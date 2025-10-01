@@ -57,6 +57,7 @@
       let config = import ./crate-config.nix;
       in if lib.isFunction config then pkgs.callPackage ./crate-config.nix {} else config
     else {}
+, localCratesSrc ? src: ./. + src
 }:
 
 rec {
@@ -214,7 +215,7 @@ rec {
         {%- elif crate.source.Nix?.file?.package is string %}
         src = pkgs.callPackage {{crate.source.Nix.file.package | safe}} {};
         {%- elif crate.source.LocalDirectory?.path is string %}
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = {{crate.source.LocalDirectory.path | safe}}; };
+        src = lib.cleanSourceWith { filter = sourceFilter; src = localCratesSrc "{{crate.source.LocalDirectory.path | safe}}"; };
         {%- elif crate.source.Git %}
         workspace_member = null;
         src = pkgs.fetchgit {
