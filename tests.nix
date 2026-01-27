@@ -241,6 +241,15 @@ let
       pregeneratedBuild = "sample_projects/sub_dir_crates/Cargo.nix";
     }
 
+    # Git dependency whose crate uses workspace inheritance
+    # (`edition.workspace = true`, `dep.workspace = true`), see #311.
+    {
+      name = "bin_with_workspace_git_dep";
+      src = ./sample_projects/bin_with_workspace_git_dep;
+      pregeneratedBuild = "sample_projects/bin_with_workspace_git_dep/Cargo.nix";
+      expectedOutput = "Hello from bin_with_workspace_git_dep! features=flakes nix-command";
+    }
+
     # Test for PR #394: git dependencies with subcrates in nested directories
     # This exercises the IFD path in tools.nix that handles finding the correct
     # Cargo.toml when a git repo has multiple crates without a root workspace
