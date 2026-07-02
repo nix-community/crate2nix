@@ -30,6 +30,9 @@ description: A list of all major changes per version.
   `resolver.feature-unification = "workspace"`. The default, `"package"`, keeps
   resolving each member on its own and gives the same derivations as before. See
   [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
+* Forward each crate's `license`, `repository`, and `homepage` from its
+  `Cargo.toml` into the generated `Cargo.nix`, alongside the existing `authors`.
+  This makes the metadata available to consumers such as SBOM generators.
 
 ### Fixes
 
