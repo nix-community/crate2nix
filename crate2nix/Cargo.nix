@@ -13,6 +13,13 @@
 , defaultCrateOverrides ? pkgs.defaultCrateOverrides
   # The features to enable for the root_crate or the workspace_members.
 , rootFeatures ? [ "default" ]
+  # How the features of dependencies are unified between workspace members:
+  # "package": separately for each workspace member's build, like
+  #   `cargo build -p <member>`.
+  # "workspace": across all workspace members, so that their builds share one
+  #   build of each dependency (and their test builds another one), like
+  #   cargo's `resolver.feature-unification = "workspace"`.
+, featureUnification ? "package"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -99,6 +106,7 @@ rec {
         edition = "2021";
         sha256 = "05mrpkvdgp5d20y2p989f187ry9diliijgwrs254fs9s1m1x6q4f";
         libName = "aho_corasick";
+        license = "Unlicense OR MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -123,6 +131,7 @@ rec {
         version = "0.12.1";
         edition = "2015";
         sha256 = "1ljmkbilxgmhavxvxqa7qvm6f3fjggi7q2l3a72q9x0cxjvrnanm";
+        license = "MIT";
         authors = [
           "ogham@bsago.me"
           "Ryan Scheel (Havvy) <ryan.havvy@gmail.com>"
@@ -143,14 +152,14 @@ rec {
       };
       "anyhow" = rec {
         crateName = "anyhow";
-        version = "1.0.86";
-        edition = "2018";
-        sha256 = "1nk301x8qhpdaks6a9zvcp7yakjqnczjmqndbg7vk4494d3d1ldk";
+        version = "1.0.105";
+        edition = "2021";
+        sha256 = "00nrrzik3z7jyc4x4ga1mkhp31j19lfx9yjwkbb86mmqi70k3f9c";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
         features = {
-          "backtrace" = [ "dep:backtrace" ];
           "default" = [ "std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" ];
@@ -160,6 +169,7 @@ rec {
         version = "0.2.14";
         edition = "2015";
         sha256 = "1s7yslcs6a28c5vz7jwj63lkfgyx8mx99fdirlhi9lbhhzhrpcyr";
+        license = "MIT";
         authors = [
           "softprops <d.tangren@gmail.com>"
         ];
@@ -189,6 +199,7 @@ rec {
         version = "1.3.2";
         edition = "2018";
         sha256 = "12ki6w8gn1ldq7yz9y680llwk5gmrhrzszaa17g1sbrw2r2qvwxy";
+        license = "MIT/Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -204,6 +215,7 @@ rec {
         version = "2.6.0";
         edition = "2021";
         sha256 = "1pkidwzn3hnxlsl8zizh0bncgbjnw7c41cx7bby26ncbzmiznj5h";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -222,6 +234,7 @@ rec {
         edition = "2018";
         sha256 = "0w9sa2ypmrsqqvc20nhwr75wbb5cjr4kkyhpjm1z1lv2kdicfy1h";
         libName = "block_buffer";
+        license = "MIT OR Apache-2.0";
         authors = [
           "RustCrypto Developers"
         ];
@@ -238,6 +251,7 @@ rec {
         version = "1.9.1";
         edition = "2021";
         sha256 = "01ipr5rncw3kf4dyc1p2g00njn1df2b0xpviwhb8830iv77wbvq5";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -265,9 +279,10 @@ rec {
       };
       "camino" = rec {
         crateName = "camino";
-        version = "1.1.7";
-        edition = "2018";
-        sha256 = "0ff28kc3qjcrmi8k88b2j2p7mzrvbag20yqcrj9sl30n3fanpv70";
+        version = "1.2.6";
+        edition = "2021";
+        sha256 = "14g55g2pn08yb29rqq8nqdbp4cial62x1bn87jga652c9c7d7fmv";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Without Boats <saoirse@without.boats>"
           "Ashley Williams <ashley666ashley@gmail.com>"
@@ -276,39 +291,43 @@ rec {
         ];
         dependencies = [
           {
-            name = "serde";
-            packageId = "serde";
+            name = "serde_core";
+            packageId = "serde_core";
             optional = true;
-            features = [ "derive" ];
           }
         ];
         features = {
-          "proptest" = [ "dep:proptest" ];
-          "proptest1" = [ "proptest" ];
-          "serde" = [ "dep:serde" ];
-          "serde1" = [ "serde" ];
+          "proptest1" = [ "dep:proptest" ];
+          "serde1" = [ "dep:serde_core" ];
         };
-        resolvedDefaultFeatures = [ "serde" "serde1" ];
+        resolvedDefaultFeatures = [ "serde1" ];
       };
       "cargo-platform" = rec {
         crateName = "cargo-platform";
-        version = "0.1.8";
-        edition = "2021";
-        sha256 = "1z5b7ivbj508wkqdg2vb0hw4vi1k1pyhcn6h1h1b8svcb8vg1c94";
+        version = "0.3.3";
+        edition = "2024";
+        sha256 = "1fm418dzcc5rm8qm8a5vlrql7vamflwic3m05vhzl5crfgd6206x";
         libName = "cargo_platform";
+        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "serde";
             packageId = "serde";
+            target = { target, features }: false;
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
           }
         ];
 
       };
       "cargo_metadata" = rec {
         crateName = "cargo_metadata";
-        version = "0.18.1";
-        edition = "2018";
-        sha256 = "0drh0zndl4qgndy6kg6783cydbvhxgv0hcg7d9hhqx0zwi3nb21d";
+        version = "0.23.1";
+        edition = "2021";
+        sha256 = "1sddycfscjy47av3ykzykqgz8zjds0i00gcxs76vw4x1n0bpv67g";
+        license = "MIT";
         authors = [
           "Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>"
         ];
@@ -339,7 +358,7 @@ rec {
           }
           {
             name = "thiserror";
-            packageId = "thiserror";
+            packageId = "thiserror 2.0.21";
           }
         ];
         features = {
@@ -354,6 +373,7 @@ rec {
         edition = "2018";
         sha256 = "1za0vb97n4brpzpv8lsbnzmq5r8f2b0cpqqr0sy8h5bn751xxwds";
         libName = "cfg_if";
+        license = "MIT/Apache-2.0";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
         ];
@@ -368,6 +388,7 @@ rec {
         version = "2.34.0";
         edition = "2018";
         sha256 = "071q5d8jfwbazi6zhik9xwpacx5i6kb2vkzy060vhf0c3120aqd0";
+        license = "MIT";
         authors = [
           "Kevin K. <kbknapp@gmail.com>"
         ];
@@ -429,6 +450,7 @@ rec {
         edition = "2015";
         sha256 = "1dfwjxd13f8l8bdzm76kkp6cp4sr1pyc8lavp52avwy313mhh0j1";
         libName = "colored_diff";
+        license = "MIT OR Unlicense";
         dependencies = [
           {
             name = "ansi_term";
@@ -451,6 +473,7 @@ rec {
         version = "0.2.12";
         edition = "2018";
         sha256 = "012m7rrak4girqlii3jnqwrr73gv1i980q4wra5yyyhvzwk5xzjk";
+        license = "MIT OR Apache-2.0";
         authors = [
           "RustCrypto Developers"
         ];
@@ -490,6 +513,7 @@ rec {
           }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
+        license = "Apache-2.0";
         authors = [
           "Peter Kolloch <info@eigenvalue.net>"
         ];
@@ -582,6 +606,7 @@ rec {
         edition = "2021";
         sha256 = "03bp38ljx4wj6vvy4fbhx41q8f585zyqix6pncz1mkz93z08qgv1";
         libName = "crossbeam_deque";
+        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "crossbeam-epoch";
@@ -606,6 +631,7 @@ rec {
         edition = "2021";
         sha256 = "03j2np8llwf376m3fxqx859mgp9f83hj1w34153c7a9c7i5ar0jv";
         libName = "crossbeam_epoch";
+        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "crossbeam-utils";
@@ -628,6 +654,7 @@ rec {
         edition = "2021";
         sha256 = "100fksq5mm1n7zj242cclkw6yf7a4a8ix3lvpfkhxvdhbda9kv12";
         libName = "crossbeam_utils";
+        license = "MIT OR Apache-2.0";
         features = {
           "default" = [ "std" ];
           "loom" = [ "dep:loom" ];
@@ -640,6 +667,7 @@ rec {
         edition = "2018";
         sha256 = "1cvby95a6xg7kxdz5ln3rl9xh66nz66w46mm3g56ri1z5x815yqv";
         libName = "crypto_common";
+        license = "MIT OR Apache-2.0";
         authors = [
           "RustCrypto Developers"
         ];
@@ -664,6 +692,7 @@ rec {
         version = "0.10.7";
         edition = "2018";
         sha256 = "14p2n6ih29x81akj097lvz7wi9b6b9hvls0lwrv7b6xwyy0s5ncy";
+        license = "MIT OR Apache-2.0";
         authors = [
           "RustCrypto Developers"
         ];
@@ -698,6 +727,7 @@ rec {
         version = "1.0.9";
         edition = "2018";
         sha256 = "0bcn4s99ghigd3yadpd7i3gljv5z2hkr07ijvvxvsxmz3yfygy2r";
+        license = "Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -708,6 +738,7 @@ rec {
         version = "1.13.0";
         edition = "2018";
         sha256 = "1w2c1mybrd7vljyxk77y9f4w9dyjrmp3yp82mk7bcm8848fazcb0";
+        license = "MIT OR Apache-2.0";
         authors = [
           "bluss"
         ];
@@ -722,6 +753,7 @@ rec {
         version = "1.0.1";
         edition = "2015";
         sha256 = "1malmx5f4lkfvqasz319lq6gb3ddg19yzf9s8cykfsgzdmyq0hsl";
+        license = "Apache-2.0 OR MIT";
 
       };
       "form_urlencoded" = rec {
@@ -729,6 +761,7 @@ rec {
         version = "1.2.1";
         edition = "2018";
         sha256 = "0milh8x7nl4f450s3ddhg57a3flcv6yq8hlkyk6fyr3mcb128dp1";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -751,6 +784,7 @@ rec {
         version = "1.3.0";
         edition = "2018";
         sha256 = "075i25z70j2mz9r7i9p9r521y8xdj81q7skslyb7zhqnnw33fw22";
+        license = "MIT";
         authors = [
           "Denis Kurilenko <webdesus@gmail.com>"
         ];
@@ -773,6 +807,7 @@ rec {
         edition = "2015";
         sha256 = "16lyyrzrljfq424c3n8kfwkqihlimmsg5nhshbbp48np3yjrqr45";
         libName = "generic_array";
+        license = "MIT";
         authors = [
           "Bartłomiej Kamiński <fizyk20@gmail.com>"
           "Aaron Trent <novacrazy@gmail.com>"
@@ -800,6 +835,7 @@ rec {
         version = "0.4.14";
         edition = "2021";
         sha256 = "1qab0c1drpybgm4nc92lf8b46x0ap44c9y4k23rndgc5bfdkpnjp";
+        license = "Unlicense OR MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -845,6 +881,7 @@ rec {
         version = "0.9.1";
         edition = "2021";
         sha256 = "0mz7bsa66p2rrgnz3l94ac4kbklh7mq8j30iizyxjy4qyvmn1xqb";
+        license = "MIT";
         authors = [
           "Gilad Naaman <gilad@naaman.io>"
         ];
@@ -869,6 +906,7 @@ rec {
         version = "0.14.5";
         edition = "2021";
         sha256 = "1wa1vy1xs3mp11bn3z9dv0jricgr6a2j0zkf1g19yz3vw4il89z5";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
         ];
@@ -893,6 +931,7 @@ rec {
         version = "0.3.3";
         edition = "2018";
         sha256 = "0b0kkr790p66lvzn9nsmfjvydrbmh9z5gb664jchwgw64vxiwqkd";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Without Boats <woboats@gmail.com>"
         ];
@@ -910,6 +949,7 @@ rec {
         edition = "2018";
         sha256 = "0cxcm8093nf5fyn114w8vxbrbcyvv91d4015rdnlgfll7cs6gd32";
         libName = "hermit_abi";
+        license = "MIT/Apache-2.0";
         authors = [
           "Stefan Lankes"
         ];
@@ -932,6 +972,7 @@ rec {
         version = "0.4.3";
         edition = "2018";
         sha256 = "0w1a4davm1lgzpamwnba907aysmlrnygbqmfis2mqjx5m552a93z";
+        license = "MIT OR Apache-2.0";
         authors = [
           "KokaKiwi <kokakiwi@kokakiwi.net>"
         ];
@@ -947,6 +988,7 @@ rec {
         version = "0.5.0";
         edition = "2018";
         sha256 = "1xhjrcjqq0l5bpzvdgylvpkgk94panxgsirzhjnnqfdgc4a9nkb3";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -974,6 +1016,7 @@ rec {
         version = "0.4.22";
         edition = "2021";
         sha256 = "1wcaqpi6djqgi1brghrdyw4d5qgnwzhqrqyn4mar4vp677gi0s5l";
+        license = "Unlicense OR MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -1022,6 +1065,7 @@ rec {
         version = "2.2.6";
         edition = "2021";
         sha256 = "09hgwi2ig0wyj5rjziia76zmhgfj95k0jb4ic3iiawm4vlavg3qn";
+        license = "Apache-2.0 OR MIT";
         dependencies = [
           {
             name = "equivalent";
@@ -1051,6 +1095,7 @@ rec {
         version = "0.10.5";
         edition = "2018";
         sha256 = "0ww45h7nxx5kj6z2y6chlskxd1igvs4j507anr6dzg99x1h25zdh";
+        license = "MIT/Apache-2.0";
         authors = [
           "bluss"
         ];
@@ -1071,6 +1116,7 @@ rec {
         version = "0.12.1";
         edition = "2018";
         sha256 = "0s95jbb3ndj1lvfxyq5wanc0fm0r6hg6q4ngb92qlfdxvci10ads";
+        license = "MIT OR Apache-2.0";
         authors = [
           "bluss"
         ];
@@ -1092,6 +1138,7 @@ rec {
         version = "1.0.11";
         edition = "2018";
         sha256 = "0nv9cqjwzr3q58qz84dcz63ggc54yhf1yqar1m858m1kfd4g3wa9";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1101,9 +1148,10 @@ rec {
       };
       "lazy_static" = rec {
         crateName = "lazy_static";
-        version = "1.5.0";
+        version = "1.5.1";
         edition = "2015";
-        sha256 = "1zk6dqqni0193xg6iijh7i3i44sryglwgvx20spdvwk3r6sbrlmv";
+        sha256 = "1yqaqmp510xw2ldpw88mx9b5s5qj8flb4rw0wd9ks1zpk9j0z1r0";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Marvin Löbel <loebel.marvin@gmail.com>"
         ];
@@ -1117,6 +1165,7 @@ rec {
         version = "0.2.155";
         edition = "2015";
         sha256 = "0z44c53z54znna8n322k5iwg80arxxpdzjj5260pxxzc9a58icwp";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -1133,6 +1182,7 @@ rec {
         version = "0.4.22";
         edition = "2021";
         sha256 = "093vs0wkm1rgyykk7fjbqp2lwizbixac1w52gv109p5r4jh0p9x7";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -1155,6 +1205,7 @@ rec {
         version = "2.7.4";
         edition = "2021";
         sha256 = "18z32bhxrax0fnjikv475z7ii718hq457qwmaryixfxsl2qrmjkq";
+        license = "Unlicense OR MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
           "bluss"
@@ -1176,6 +1227,7 @@ rec {
         edition = "2018";
         sha256 = "04jnq6arig0amz0scadavbzn9bg9k4zphmrm1562n6ygfj1dnj45";
         libName = "nix_base32";
+        license = "Apache-2.0";
         authors = [
           "Peter Kolloch <info@eigenvalue.net>"
         ];
@@ -1186,6 +1238,7 @@ rec {
         version = "1.19.0";
         edition = "2021";
         sha256 = "14kvw7px5z96dk4dwdm1r9cqhhy2cyj1l5n5b29mynbb8yr15nrz";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Aleksey Kladov <aleksey.kladov@gmail.com>"
         ];
@@ -1205,6 +1258,7 @@ rec {
         version = "0.2.1";
         edition = "2018";
         sha256 = "1pa4dcmb7lwir4himg1mnl97a05b2z0svczg62l8940pbim12dc8";
+        license = "MIT/Apache-2.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
@@ -1218,6 +1272,7 @@ rec {
         edition = "2018";
         sha256 = "0gi8wgx0dcy8rnv1kywdv98lwcx67hz0a0zwpib5v2i08r88y573";
         libName = "percent_encoding";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -1232,6 +1287,7 @@ rec {
         version = "2.7.10";
         edition = "2021";
         sha256 = "1s4fvis7h6l872g6nk17r130kcllj4c0hjvwkzd3hi196g3320an";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Dragoș Tiselice <dragostiselice@gmail.com>"
         ];
@@ -1243,7 +1299,7 @@ rec {
           }
           {
             name = "thiserror";
-            packageId = "thiserror";
+            packageId = "thiserror 1.0.61";
             optional = true;
           }
           {
@@ -1266,6 +1322,7 @@ rec {
         edition = "2021";
         sha256 = "0n8lsk9s21dp7958p9yarbk2gsc8wg0rvdzr7cd7pjpvjf8kqa96";
         procMacro = true;
+        license = "MIT OR Apache-2.0";
         authors = [
           "Dragoș Tiselice <dragostiselice@gmail.com>"
         ];
@@ -1294,6 +1351,7 @@ rec {
         version = "2.7.10";
         edition = "2021";
         sha256 = "11s6q0vf25lckbzak0qndzpv87ksaxy6pa9cvn2hlizvsgvjmhiy";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Dragoș Tiselice <dragostiselice@gmail.com>"
         ];
@@ -1317,7 +1375,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 2.0.68";
+            packageId = "syn 2.0.87";
           }
         ];
         features = {
@@ -1333,6 +1391,7 @@ rec {
         version = "2.7.10";
         edition = "2021";
         sha256 = "1kdxl164yyjsmn01lvllsll4sz3xbgy4dmkq33n63hrp5w1418np";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Dragoș Tiselice <dragostiselice@gmail.com>"
         ];
@@ -1364,6 +1423,7 @@ rec {
         edition = "2018";
         sha256 = "1373bhxaf0pagd8zkyd03kkx6bchzf6g0dkwrwzsnal9z47lj9fs";
         libName = "proc_macro_error";
+        license = "MIT OR Apache-2.0";
         authors = [
           "CreepySkeleton <creepy-skeleton@yandex.ru>"
         ];
@@ -1407,6 +1467,7 @@ rec {
         sha256 = "0sgq6m5jfmasmwwy8x4mjygx5l7kp8s4j60bv25ckv2j1qc41gm1";
         procMacro = true;
         libName = "proc_macro_error_attr";
+        license = "MIT OR Apache-2.0";
         authors = [
           "CreepySkeleton <creepy-skeleton@yandex.ru>"
         ];
@@ -1430,10 +1491,11 @@ rec {
       };
       "proc-macro2" = rec {
         crateName = "proc-macro2";
-        version = "1.0.86";
+        version = "1.0.107";
         edition = "2021";
-        sha256 = "0xrv22p8lqlfdf1w0pj4si8n2ws4aw0kilmziwf0vpv5ys6rwway";
+        sha256 = "1nb6ly8kp65f724kj73ippc7lvydss24sm2vagk6qpklpg4pwplq";
         libName = "proc_macro2";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -1454,6 +1516,7 @@ rec {
         version = "1.0.36";
         edition = "2018";
         sha256 = "19xcmh445bg6simirnnd4fvkmp6v2qiwxh5f6rw4a70h76pnm9qg";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1475,6 +1538,7 @@ rec {
         version = "0.4.6";
         edition = "2015";
         sha256 = "14qjfv3gggzhnma20k0sc1jf8y6pplsaq7n1j9ls5c8kf2wl0a2m";
+        license = "MIT/Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -1521,6 +1585,7 @@ rec {
         version = "0.3.1";
         edition = "2015";
         sha256 = "0jzdgszfa4bliigiy4hi66k7fs3gfwi2qxn8vik84ph77fwdwvvs";
+        license = "MIT/Apache-2.0";
         authors = [
           "The Rand Project Developers"
           "The Rust Project Developers"
@@ -1543,6 +1608,7 @@ rec {
         version = "0.4.2";
         edition = "2015";
         sha256 = "1p09ynysrq1vcdlmcqnapq4qakl2yd1ng3kxh3qscpx09k2a6cww";
+        license = "MIT/Apache-2.0";
         authors = [
           "The Rand Project Developers"
           "The Rust Project Developers"
@@ -1559,6 +1625,7 @@ rec {
         version = "0.4.0";
         edition = "2015";
         sha256 = "1cjq0kwx1bk7jx3kzyciiish5gqsj7620dm43dc52sr8fzmm9037";
+        license = "ISC";
         authors = [
           "Simonas Kazlauskas <rdrand@kazlauskas.me>"
         ];
@@ -1579,6 +1646,7 @@ rec {
         version = "1.10.5";
         edition = "2021";
         sha256 = "0zsiqk2sxc1kd46qw0yp87s2a14ialwyxinpl0k266ddkm1i64mr";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -1638,6 +1706,7 @@ rec {
         edition = "2021";
         sha256 = "1pwjdi4jckpbaivpl6x4v5g4crb37zr2wac93wlfsbzgqn6gbjiq";
         libName = "regex_automata";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -1699,6 +1768,7 @@ rec {
         edition = "2021";
         sha256 = "16r0kjy20vx33dr4mhasj5l1f87czas714x2fz6zl0f8wwxa0rks";
         libName = "regex_syntax";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -1715,6 +1785,7 @@ rec {
         version = "0.5.3";
         edition = "2015";
         sha256 = "1rzqbsgkmr053bxxl04vmvsd1njyz0nxvly97aip6aa2cmb15k9s";
+        license = "MIT/Apache-2.0";
         authors = [
           "Aaronepower <theaaronepower@gmail.com>"
         ];
@@ -1728,24 +1799,13 @@ rec {
         ];
 
       };
-      "ryu" = rec {
-        crateName = "ryu";
-        version = "1.0.18";
-        edition = "2018";
-        sha256 = "17xx2s8j1lln7iackzd9p0sv546vjq71i779gphjq923vjh5pjzk";
-        authors = [
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        features = {
-          "no-panic" = [ "dep:no-panic" ];
-        };
-      };
       "same-file" = rec {
         crateName = "same-file";
         version = "1.0.6";
         edition = "2018";
         sha256 = "00h5j1w87dmhnvbv9l8bic3y7xxsnjmssvifw2ayvgx9mb1ivz4k";
         libName = "same_file";
+        license = "Unlicense/MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -1760,9 +1820,10 @@ rec {
       };
       "semver" = rec {
         crateName = "semver";
-        version = "1.0.23";
-        edition = "2018";
-        sha256 = "12wqpxfflclbq4dv8sa6gchdh92ahhwn4ci1ls22wlby3h57wsb1";
+        version = "1.0.28";
+        edition = "2021";
+        sha256 = "1kaimrpy876bcgi8bfj0qqfxk77zm9iz2zhn1hp9hj685z854y4a";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1770,6 +1831,14 @@ rec {
           {
             name = "serde";
             packageId = "serde";
+            optional = true;
+            usesDefaultFeatures = false;
+            target = { target, features }: false;
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
+            rename = "serde";
             optional = true;
             usesDefaultFeatures = false;
           }
@@ -1782,19 +1851,49 @@ rec {
       };
       "serde" = rec {
         crateName = "serde";
-        version = "1.0.203";
-        edition = "2018";
-        sha256 = "1500ghq198n6py5anvz5qbqagd9h1hq04f4qpsvjzrvix56snlvj";
+        version = "1.0.229";
+        edition = "2021";
+        sha256 = "1fp04fq4a79bpm61xz1zy0pbz4kpc7d771zii1k3inmszq55jj21";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
           "David Tolnay <dtolnay@gmail.com>"
         ];
         dependencies = [
           {
+            name = "serde_core";
+            packageId = "serde_core";
+            usesDefaultFeatures = false;
+            features = [ "result" ];
+          }
+          {
             name = "serde_derive";
             packageId = "serde_derive";
             optional = true;
           }
+        ];
+        features = {
+          "alloc" = [ "serde_core/alloc" ];
+          "default" = [ "std" ];
+          "derive" = [ "serde_derive" ];
+          "rc" = [ "serde_core/rc" ];
+          "serde_derive" = [ "dep:serde_derive" ];
+          "std" = [ "serde_core/std" ];
+          "unstable" = [ "serde_core/unstable" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" "default" "derive" "serde_derive" "std" ];
+      };
+      "serde_core" = rec {
+        crateName = "serde_core";
+        version = "1.0.229";
+        edition = "2021";
+        sha256 = "0j1ajiha76h3nmd976il9li6975k121xa7jb39ws8n0yqp4s5p37";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        dependencies = [
           {
             name = "serde_derive";
             packageId = "serde_derive";
@@ -1808,18 +1907,17 @@ rec {
           }
         ];
         features = {
-          "default" = [ "std" ];
-          "derive" = [ "serde_derive" ];
-          "serde_derive" = [ "dep:serde_derive" ];
+          "default" = [ "std" "result" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "derive" "serde_derive" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "result" "std" ];
       };
       "serde_derive" = rec {
         crateName = "serde_derive";
-        version = "1.0.203";
-        edition = "2015";
-        sha256 = "1fmmqmfza3mwxb1v80737dj01gznrh8mhgqgylkndx5npq7bq32h";
+        version = "1.0.229";
+        edition = "2021";
+        sha256 = "0j4k63i7h1bikxwz2c89ig0hrwbnl9mz1czn85xx99x5cc9dg9g7";
         procMacro = true;
+        license = "MIT OR Apache-2.0";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
           "David Tolnay <dtolnay@gmail.com>"
@@ -1839,7 +1937,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 2.0.68";
+            packageId = "syn 3.0.10";
             usesDefaultFeatures = false;
             features = [ "clone-impls" "derive" "parsing" "printing" "proc-macro" ];
           }
@@ -1850,26 +1948,34 @@ rec {
       };
       "serde_json" = rec {
         crateName = "serde_json";
-        version = "1.0.118";
+        version = "1.0.154";
         edition = "2021";
-        sha256 = "1r7jpqdfnrv8skn5va1r202g6lhdhka0vyn42vm5g21x2srzciyr";
-        authors = [
-          "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
+        sha256 = "1mjby21g8fxhrsfp73yz8wg6n2f4h23ah0nczds409l53f5wrsg7";
+        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "itoa";
             packageId = "itoa";
           }
           {
-            name = "ryu";
-            packageId = "ryu";
+            name = "memchr";
+            packageId = "memchr";
+            usesDefaultFeatures = false;
           }
           {
             name = "serde";
             packageId = "serde";
             usesDefaultFeatures = false;
+            target = { target, features }: false;
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "zmij";
+            packageId = "zmij";
           }
         ];
         devDependencies = [
@@ -1880,11 +1986,11 @@ rec {
           }
         ];
         features = {
-          "alloc" = [ "serde/alloc" ];
+          "alloc" = [ "serde_core/alloc" ];
           "default" = [ "std" ];
           "indexmap" = [ "dep:indexmap" ];
-          "preserve_order" = [ "indexmap" "std" ];
-          "std" = [ "serde/std" ];
+          "preserve_order" = [ "indexmap" "alloc" "dep:foldhash" ];
+          "std" = [ "memchr/std" "serde_core/std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" "unbounded_depth" ];
       };
@@ -1893,6 +1999,7 @@ rec {
         version = "0.6.6";
         edition = "2021";
         sha256 = "1839b6m5p9ijjmcwamiya2r612ks2vg6w2pp95yg76lr3zh79rkr";
+        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "serde";
@@ -1916,6 +2023,7 @@ rec {
         version = "0.10.8";
         edition = "2018";
         sha256 = "1j1x78zk9il95w9iv46dh9wm73r6xrgj32y6lzzw7bxws9dbfgbr";
+        license = "MIT OR Apache-2.0";
         authors = [
           "RustCrypto Developers"
         ];
@@ -1955,6 +2063,7 @@ rec {
         version = "0.8.0";
         edition = "2015";
         sha256 = "0sjsm7hrvjdifz661pjxq5w4hf190hx53fra8dfvamacvff139cf";
+        license = "MIT";
         authors = [
           "Danny Guo <dannyguo91@gmail.com>"
         ];
@@ -1965,6 +2074,7 @@ rec {
         version = "0.3.26";
         edition = "2018";
         sha256 = "043sg3qxllann6q9i71d05qp3q13scmcvhxhd950ka2v8ij5qsqc";
+        license = "Apache-2.0 OR MIT";
         authors = [
           "Guillaume Pinot <texitoi@texitoi.eu>"
           "others"
@@ -2006,6 +2116,7 @@ rec {
         sha256 = "1q5gcigmvw0cinjxzpyrkflliq5r1ivljmrvfrl3phcwgwraxdfw";
         procMacro = true;
         libName = "structopt_derive";
+        license = "Apache-2.0/MIT";
         authors = [
           "Guillaume Pinot <texitoi@texitoi.eu>"
         ];
@@ -2040,6 +2151,7 @@ rec {
         version = "1.0.109";
         edition = "2018";
         sha256 = "0ds2if4600bd59wsv7jjgfkayfzy3hnazs394kz6zdkmna8l3dkj";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2069,11 +2181,46 @@ rec {
         };
         resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "full" "parsing" "printing" "proc-macro" "quote" ];
       };
-      "syn 2.0.68" = rec {
+      "syn 2.0.87" = rec {
         crateName = "syn";
-        version = "2.0.68";
+        version = "2.0.87";
         edition = "2021";
-        sha256 = "1sf1y2hajhjav38ipg63c934xrgkz4v42fz24a0ckmmri06sf7wh";
+        sha256 = "0bd3mfcswvn4jkrp7ich5kk58kmpph8412yxd36nsfnh8vilrai5";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "unicode-ident";
+            packageId = "unicode-ident";
+          }
+        ];
+        features = {
+          "default" = [ "derive" "parsing" "printing" "clone-impls" "proc-macro" ];
+          "printing" = [ "dep:quote" ];
+          "proc-macro" = [ "proc-macro2/proc-macro" "quote?/proc-macro" ];
+          "test" = [ "syn-test-suite/all-features" ];
+        };
+        resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "parsing" "printing" "proc-macro" ];
+      };
+      "syn 3.0.10" = rec {
+        crateName = "syn";
+        version = "3.0.10";
+        edition = "2021";
+        sha256 = "0ygaz8ccgap0vb0faifk1xv1p2sayg490r038fab1c57lfzcrsaa";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2107,6 +2254,7 @@ rec {
         version = "0.3.7";
         edition = "2015";
         sha256 = "1n5n86zxpgd85y0mswrp5cfdisizq2rv3la906g6ipyc03xvbwhm";
+        license = "MIT/Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -2127,6 +2275,7 @@ rec {
         version = "1.20.0";
         edition = "2018";
         sha256 = "1vnj9imw2h9szkd1izsrhwrc9jvazvdsp84x65wg2rg88ldqb7db";
+        license = "MIT";
         authors = [
           "Vincent Prouillet <hello@prouilletvincent.com>"
         ];
@@ -2183,6 +2332,7 @@ rec {
         version = "0.11.0";
         edition = "2015";
         sha256 = "0q5hky03ik3y50s9sz25r438bc4nwhqc6dqwynv4wylc807n29nk";
+        license = "MIT";
         authors = [
           "Martin Geisler <martin@geisler.net>"
         ];
@@ -2197,29 +2347,51 @@ rec {
           "term_size" = [ "dep:term_size" ];
         };
       };
-      "thiserror" = rec {
+      "thiserror 1.0.61" = rec {
         crateName = "thiserror";
         version = "1.0.61";
         edition = "2021";
         sha256 = "028prh962l16cmjivwb1g9xalbpqip0305zhq006mg74dc6whin5";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
         dependencies = [
           {
             name = "thiserror-impl";
-            packageId = "thiserror-impl";
+            packageId = "thiserror-impl 1.0.61";
           }
         ];
 
       };
-      "thiserror-impl" = rec {
+      "thiserror 2.0.21" = rec {
+        crateName = "thiserror";
+        version = "2.0.21";
+        edition = "2021";
+        sha256 = "17hq1lh5dyr3bkc7zzjrbrp4qgkvhc48kgq1n5fdxkindaw2rr89";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "thiserror-impl";
+            packageId = "thiserror-impl 2.0.21";
+          }
+        ];
+        features = {
+          "default" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "default" "std" ];
+      };
+      "thiserror-impl 1.0.61" = rec {
         crateName = "thiserror-impl";
         version = "1.0.61";
         edition = "2021";
         sha256 = "0cvm37hp0kbcyk1xac1z0chpbd9pbn2g456iyid6sah0a113ihs6";
         procMacro = true;
         libName = "thiserror_impl";
+        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2234,7 +2406,34 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 2.0.68";
+            packageId = "syn 2.0.87";
+          }
+        ];
+
+      };
+      "thiserror-impl 2.0.21" = rec {
+        crateName = "thiserror-impl";
+        version = "2.0.21";
+        edition = "2021";
+        sha256 = "0945n8agp7kg6n6b35yyjb4g5xv2q22vrw15h6jj1nw76a99flgy";
+        procMacro = true;
+        libName = "thiserror_impl";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+          }
+          {
+            name = "syn";
+            packageId = "syn 3.0.10";
           }
         ];
 
@@ -2244,6 +2443,7 @@ rec {
         version = "1.6.1";
         edition = "2018";
         sha256 = "10idfhsvp7zhbr8pn37wfra2bn02vr5xg6mhdvrbxlp2zg31alf5";
+        license = "Zlib OR Apache-2.0 OR MIT";
         authors = [
           "Lokathor <zefria@gmail.com>"
         ];
@@ -2270,6 +2470,7 @@ rec {
         version = "0.1.1";
         edition = "2018";
         sha256 = "081gag86208sc3y6sdkshgw3vysm5d34p431dzw0bshz66ncng0z";
+        license = "MIT OR Apache-2.0 OR Zlib";
         authors = [
           "Soveu <marx.tomasz@gmail.com>"
         ];
@@ -2280,6 +2481,7 @@ rec {
         version = "0.8.14";
         edition = "2021";
         sha256 = "0dgk8bacrza09npifba1xsx7wyjjvhz3igxpdnyjcbqxn8mfnjbg";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
         ];
@@ -2327,6 +2529,7 @@ rec {
         version = "0.6.6";
         edition = "2021";
         sha256 = "1grcrr3gh7id3cy3j700kczwwfbn04p5ncrrj369prjaj9bgvbab";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
         ];
@@ -2347,6 +2550,7 @@ rec {
         version = "0.22.14";
         edition = "2021";
         sha256 = "0f2fw0viqvisjhqwjavgypz5mgbldh53przrsjlrrggijyppl77j";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Andronik Ordian <write@reusable.software>"
           "Ed Page <eopage@gmail.com>"
@@ -2392,6 +2596,7 @@ rec {
         edition = "2018";
         sha256 = "09dqxv69m9lj9zvv6xw5vxaqx15ps0vxyy5myg33i0kbqvq0pzs2";
         build = "build/main.rs";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Paho Lurie-Gregg <paho@paholg.com>"
           "Andre Bogus <bogusandre@gmail.com>"
@@ -2407,6 +2612,7 @@ rec {
         edition = "2021";
         sha256 = "1ff4yfksirqs37ybin9aw71aa5gva00hw7jdxbw8w668zy964r7d";
         libName = "ucd_trie";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -2421,6 +2627,7 @@ rec {
         edition = "2018";
         sha256 = "08g21dn3wwix3ycfl0vrbahn0835nv2q3swm8wms0vwvgm07mid8";
         libName = "unic_char_property";
+        license = "MIT/Apache-2.0";
         authors = [
           "The UNIC Project Developers"
         ];
@@ -2438,6 +2645,7 @@ rec {
         edition = "2018";
         sha256 = "1g0z7iwvjhqspi6194zsff8vy6i3921hpqcrp3v1813hbwnh5603";
         libName = "unic_char_range";
+        license = "MIT/Apache-2.0";
         authors = [
           "The UNIC Project Developers"
         ];
@@ -2453,6 +2661,7 @@ rec {
         edition = "2018";
         sha256 = "1g1mm954m0zr497dl4kx3vr09yaly290zs33bbl4wrbaba1gzmw0";
         libName = "unic_common";
+        license = "MIT/Apache-2.0";
         authors = [
           "The UNIC Project Developers"
         ];
@@ -2466,6 +2675,7 @@ rec {
         edition = "2018";
         sha256 = "08wgz2q6vrdvmbd23kf9pbg8cyzm5q8hq9spc4blzy2ppqk5vvg4";
         libName = "unic_segment";
+        license = "MIT/Apache-2.0";
         authors = [
           "The UNIC Project Developers"
         ];
@@ -2483,6 +2693,7 @@ rec {
         edition = "2018";
         sha256 = "0027lczcg0r401g6fnzm2bq9fxhgxvri1nlryhhv8192lqic2y90";
         libName = "unic_ucd_segment";
+        license = "MIT/Apache-2.0";
         authors = [
           "The UNIC Project Developers"
         ];
@@ -2508,6 +2719,7 @@ rec {
         edition = "2018";
         sha256 = "1i5hnzpfnxkp4ijfk8kvhpvj84bij575ybqx1b6hyigy6wi2zgcn";
         libName = "unic_ucd_version";
+        license = "MIT/Apache-2.0";
         authors = [
           "The UNIC Project Developers"
         ];
@@ -2525,6 +2737,7 @@ rec {
         edition = "2018";
         sha256 = "0xcdxm7h0ydyprwpcbh436rbs6s6lph7f3gr527lzgv6lw053y88";
         libName = "unicode_bidi";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The Servo Project Developers"
         ];
@@ -2544,6 +2757,7 @@ rec {
         edition = "2018";
         sha256 = "0jzf1znfpb2gx8nr8mvmyqs1crnv79l57nxnbiszc7xf7ynbjm1k";
         libName = "unicode_ident";
+        license = "(MIT OR Apache-2.0) AND Unicode-DFS-2016";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2555,6 +2769,7 @@ rec {
         edition = "2018";
         sha256 = "1x81a50h2zxigj74b9bqjsirxxbyhmis54kg600xj213vf31cvd5";
         libName = "unicode_normalization";
+        license = "MIT/Apache-2.0";
         authors = [
           "kwantam <kwantam@gmail.com>"
           "Manish Goregaokar <manishsmail@gmail.com>"
@@ -2577,6 +2792,7 @@ rec {
         edition = "2018";
         sha256 = "00kjpwp1g8fqm45drmwivlacn3y9jx73bvs09n6s3x73nqi7vj6l";
         libName = "unicode_segmentation";
+        license = "MIT/Apache-2.0";
         authors = [
           "kwantam <kwantam@gmail.com>"
           "Manish Goregaokar <manishsmail@gmail.com>"
@@ -2590,6 +2806,7 @@ rec {
         edition = "2021";
         sha256 = "0p92vl8n7qc8mxz45xn6qbgi0259z96n32a158l6vj5bywwdadh3";
         libName = "unicode_width";
+        license = "MIT OR Apache-2.0";
         authors = [
           "kwantam <kwantam@gmail.com>"
           "Manish Goregaokar <manishsmail@gmail.com>"
@@ -2607,6 +2824,7 @@ rec {
         version = "2.5.2";
         edition = "2018";
         sha256 = "0v2dx50mx7xzl9454cl5qmpjnhkbahmn59gd3apyipbgyyylsy12";
+        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -2647,6 +2865,7 @@ rec {
         version = "0.8.2";
         edition = "2015";
         sha256 = "1481w9g1dw9rxp3l6snkdqihzyrd2f8vispzqmwjwsdyhw8xzggi";
+        license = "MIT/Apache-2.0";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
           "Jorge Aparicio <japaricious@gmail.com>"
@@ -2685,6 +2904,7 @@ rec {
         version = "0.9.4";
         edition = "2015";
         sha256 = "0gs8grwdlgh0xq660d7wr80x14vxbizmd8dbp29p2pdncx8lp1s9";
+        license = "MIT/Apache-2.0";
         authors = [
           "Sergio Benitez <sb@sergio.bz>"
         ];
@@ -2695,6 +2915,7 @@ rec {
         version = "2.5.0";
         edition = "2018";
         sha256 = "0jsy7a710qv8gld5957ybrnc07gavppp963gs32xk4ag8130jy99";
+        license = "Unlicense/MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -2716,6 +2937,7 @@ rec {
         version = "0.3.9";
         edition = "2015";
         sha256 = "06gl025x418lchw1wxj64ycr7gha83m44cjr5sarhynd9xkrm0sw";
+        license = "MIT/Apache-2.0";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
         ];
@@ -2742,6 +2964,7 @@ rec {
         edition = "2015";
         sha256 = "1dmpa6mvcvzz16zg6d5vrfy4bxgg541wxrcip7cnshi06v38ffxc";
         libName = "winapi_i686_pc_windows_gnu";
+        license = "MIT/Apache-2.0";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
         ];
@@ -2753,6 +2976,7 @@ rec {
         edition = "2021";
         sha256 = "0svcgddd2rw06mj4r76gj655qsa1ikgz3d3gzax96fz7w62c6k2d";
         libName = "winapi_util";
+        license = "Unlicense OR MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
@@ -2772,6 +2996,7 @@ rec {
         edition = "2015";
         sha256 = "0gqq64czqb64kskjryj8isp62m2sgvx25yyj3kpc2myh85w24bki";
         libName = "winapi_x86_64_pc_windows_gnu";
+        license = "MIT/Apache-2.0";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
         ];
@@ -2783,6 +3008,7 @@ rec {
         edition = "2021";
         sha256 = "0gd3v4ji88490zgb6b5mq5zgbvwv7zx1ibn8v3x83rwcdbryaar8";
         libName = "windows_sys";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3031,6 +3257,7 @@ rec {
         edition = "2021";
         sha256 = "1sz7jrnkygmmlj1ia8fk85wbyil450kq5qkh5qh9sh2rcnj161vg";
         libName = "windows_targets";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3083,6 +3310,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "0qrjimbj67nnyn7zqy15mzzmqg0mn5gsr2yciqjxm3cb3vbyx23h";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3093,6 +3321,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "1dmga8kqlmln2ibckk6mxc9n59vdg8ziqa2zr8awcl720hazv1cr";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3103,6 +3332,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "0w4np3l6qwlra9s2xpflqrs60qk1pz6ahhn91rr74lvdy4y0gfl8";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3113,6 +3343,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "1s9f4gff0cixd86mw3n63rpmsm4pmr4ffndl6s7qa2h35492dx47";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3123,6 +3354,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "1gw7fklxywgpnwbwg43alb4hm0qjmx72hqrlwy5nanrxs7rjng6v";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3133,6 +3365,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "1n8p2mcf3lw6300k77a0knksssmgwb9hynl793mhkzyydgvlchjf";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3143,6 +3376,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "15n56jrh4s5bz66zimavr1rmcaw6wa306myrvmbc6rydhbj9h8l5";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3153,6 +3387,7 @@ rec {
         version = "0.52.5";
         edition = "2021";
         sha256 = "1w1bn24ap8dp9i85s8mlg8cim2bl2368bd6qyvm0xzqvzmdpxi5y";
+        license = "MIT OR Apache-2.0";
         authors = [
           "Microsoft"
         ];
@@ -3163,6 +3398,7 @@ rec {
         version = "0.6.13";
         edition = "2021";
         sha256 = "189b0mrr9lkckdyr0177hwj1c59igxc2lsl71f4wg8wrqbvfbdar";
+        license = "MIT";
         dependencies = [
           {
             name = "memchr";
@@ -3180,7 +3416,26 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
+      "zmij" = rec {
+        crateName = "zmij";
+        version = "1.0.23";
+        edition = "2021";
+        sha256 = "06zwri21nnrl34rwinmvbciap8yk1mrl8qfg9pff7lgspc56sri9";
+        license = "MIT";
+        authors = [
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        features = {
+          "no-panic" = [ "dep:no-panic" ];
+        };
+      };
     };
+
+    # The package ids of the workspace members, whose features are unified
+    # with featureUnification = "workspace".
+    workspaceMemberIds = [
+      "crate2nix"
+    ];
 
     #
 # crate2nix/default.nix (excerpt start)
@@ -3340,6 +3595,8 @@ rec {
 
             inherit testCrateFlags;
 
+            dontInstall = true;
+
             buildInputs = testInputs;
 
             buildPhase = ''
@@ -3353,7 +3610,7 @@ rec {
               # executables of the crate
               # we copy to prevent std::env::current_exe() to resolve to a store location
               for i in ${crate}/bin/*; do
-                cp "$i" "$testRoot"
+                cp -r "$i" "$testRoot"
               done
               chmod +w -R .
 
@@ -3394,9 +3651,9 @@ rec {
     , runTests ? false
     , testCrateFlags ? [ ]
     , testInputs ? [ ]
-    , # Any command to run immediatelly before a test is executed.
+    , # Any command to run immediately before a test is executed.
       testPreRun ? ""
-    , # Any command run immediatelly after a test is executed.
+    , # Any command run immediately after a test is executed.
       testPostRun ? ""
     ,
     }:
@@ -3485,17 +3742,34 @@ rec {
       assert (builtins.isList features);
       assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
       assert (builtins.isBool runTests);
+      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
       let
         rootPackageId = packageId;
-        mergedFeatures = mergePackageFeatures (
-          args
-          // {
-            inherit rootPackageId;
-            target = makeTarget stdenv.hostPlatform // {
-              test = runTests;
+        target = makeTarget stdenv.hostPlatform // {
+          test = runTests;
+        };
+        # Every workspace member's build with rootFeatures and the defaults
+        # resolves the same features: share them.
+        usesWorkspaceMergedFeatures =
+          features == rootFeatures
+          && builtins.elem packageId workspaceMemberIds
+          && !(args ? crateConfigs)
+          && !(args ? makeTarget);
+        mergedFeatures =
+          if featureUnification == "package" then
+            mergePackageFeatures (args // { inherit rootPackageId target; })
+          else if usesWorkspaceMergedFeatures then
+            if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
+          else
+            mergeWorkspaceFeatures {
+              inherit
+                crateConfigs
+                packageId
+                features
+                target
+                runTests
+                ;
             };
-          }
-        );
         # Memoize built packages so that reappearing packages are only built once.
         builtByPackageIdByPkgs = mkBuiltByPackageIdByPkgs pkgs;
         mkBuiltByPackageIdByPkgs =
@@ -3508,7 +3782,15 @@ rec {
                 )
                 crateConfigs;
               target = makeTarget pkgs.stdenv.hostPlatform;
-              build = mkBuiltByPackageIdByPkgs pkgs.buildPackages;
+              # Build-time dependency graph (for proc-macros and build
+              # dependencies). When not cross-compiling it equals the host
+              # graph, so reuse `self`; otherwise build it for
+              # `pkgs.buildPackages`.
+              build =
+                if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
+                  self
+                else
+                  mkBuiltByPackageIdByPkgs pkgs.buildPackages;
             };
           in
           self;
@@ -3524,38 +3806,35 @@ rec {
             devDependencies = lib.optionals (runTests && packageId == rootPackageId) (
               crateConfig'.devDependencies or [ ]
             );
-            dependencies = dependencyDerivations {
+            # Enabled (platform- and feature-filtered) dependency lists, reused
+            # for both derivation wiring and the crate renames below.
+            enabledDependencies = filterEnabledDependencies {
               inherit features;
               inherit (self) target;
-              buildByPackageId =
-                depPackageId:
-                # proc_macro crates must be compiled for the build architecture
-                if crateConfigs.${depPackageId}.procMacro or false then
-                  self.build.crates.${depPackageId}
-                else
-                  self.crates.${depPackageId};
               dependencies = (crateConfig.dependencies or [ ]) ++ devDependencies;
             };
-            buildDependencies = dependencyDerivations {
+            enabledBuildDependencies = filterEnabledDependencies {
               inherit features;
               inherit (self.build) target;
-              buildByPackageId = depPackageId: self.build.crates.${depPackageId};
               dependencies = crateConfig.buildDependencies or [ ];
             };
+            dependencies = map
+              (
+                dependency:
+                # proc_macro crates must be compiled for the build architecture
+                if crateConfigs.${dependency.packageId}.procMacro or false then
+                  self.build.crates.${dependency.packageId}
+                else
+                  self.crates.${dependency.packageId}
+              )
+              enabledDependencies;
+            buildDependencies = map
+              (dependency: self.build.crates.${dependency.packageId})
+              enabledBuildDependencies;
+            # Order (build dependencies, then normal dependencies) feeds the
+            # crateRenames grouping below.
             dependenciesWithRenames =
-              let
-                buildDeps = filterEnabledDependencies {
-                  inherit features;
-                  inherit (self) target;
-                  dependencies = crateConfig.dependencies or [ ] ++ devDependencies;
-                };
-                hostDeps = filterEnabledDependencies {
-                  inherit features;
-                  inherit (self.build) target;
-                  dependencies = crateConfig.buildDependencies or [ ];
-                };
-              in
-              lib.filter (d: d ? "rename") (hostDeps ++ buildDeps);
+              lib.filter (d: d ? "rename") (enabledBuildDependencies ++ enabledDependencies);
             # Crate renames have the form:
             #
             # {
@@ -3664,10 +3943,14 @@ rec {
             };
             inherit packageId;
           });
-          mergedPackageFeatures = mergePackageFeatures {
-            features = rootFeatures;
-            inherit packageId target;
-          };
+          mergedPackageFeatures =
+            if featureUnification == "workspace" then
+              mergeWorkspaceFeatures { inherit packageId target; }
+            else
+              mergePackageFeatures {
+                features = rootFeatures;
+                inherit packageId target;
+              };
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
           };
@@ -3727,6 +4010,74 @@ rec {
     corresponding feature sets are merged. Features in rust are additive.
   */
   mergePackageFeatures =
+    args: builtins.mapAttrs (_packageId: builtins.attrNames) (mergePackageFeaturesImpl args);
+
+  /*
+    Returns an attrset mapping packageId to the list of enabled features, like
+    mergePackageFeatures, but resolved for all workspace members together, as
+    cargo does with `resolver.feature-unification = "workspace"`.
+
+    `packageId` (if it is not a member, it is added) is resolved with `features`,
+    every other workspace member with `rootFeatures`. With `runTests`, the
+    devDependencies of all of them are included, as `cargo test` at the
+    workspace root does.
+  */
+  mergeWorkspaceFeatures =
+    { crateConfigs ? crates
+    , packageId ? null
+    , features ? rootFeatures
+    , target
+    , runTests ? false
+    , memberIds ? workspaceMemberIds
+    ,
+    }:
+      assert (builtins.isList memberIds);
+      let
+        rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
+        mergeRoot =
+          featuresByPackageId: rootPackageId:
+          mergePackageFeaturesImpl {
+            inherit
+              crateConfigs
+              featuresByPackageId
+              rootPackageId
+              target
+              runTests
+              ;
+            packageId = rootPackageId;
+            features = if rootPackageId == packageId then features else rootFeatures;
+          };
+      in
+      builtins.mapAttrs (_packageId: builtins.attrNames) (lib.foldl' mergeRoot { } rootPackageIds);
+
+  # mergeWorkspaceFeatures for the workspace members with rootFeatures on the
+  # host platform, for normal builds and for test builds. Shared by the builds
+  # of all workspace members with featureUnification = "workspace".
+  workspaceMergedFeatures =
+    let
+      mergeFor =
+        runTests:
+        mergeWorkspaceFeatures {
+          inherit runTests;
+          target = makeDefaultTarget stdenv.hostPlatform // {
+            test = runTests;
+          };
+        };
+    in
+    {
+      build = mergeFor false;
+      test = mergeFor true;
+    };
+
+  /*
+    Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
+    maps each packageId to a feature *set* (an attrset `feature -> 1`) rather
+    than a sorted list, so the fold merges with `//` and detects convergence
+    with attrset equality instead of re-concatenating and re-sorting the
+    accumulated feature list on every step. `mergePackageFeatures` projects the
+    result back to canonical sorted lists.
+  */
+  mergePackageFeaturesImpl =
     { crateConfigs ? crates
     , packageId
     , rootPackageId ? packageId
@@ -3775,14 +4126,15 @@ rec {
               cache:
               { packageId, features }:
               let
-                cacheFeatures = cache.${packageId} or [ ];
-                combinedFeatures = sortedUnique (cacheFeatures ++ features);
+                cacheFeatures = cache.${packageId} or { };
+                # `features` is the (small) incoming list; merge it into the set.
+                combinedFeatures = cacheFeatures // listToSet features;
               in
-              if cache ? ${packageId} && cache.${packageId} == combinedFeatures then
+              if cache ? ${packageId} && cacheFeatures == combinedFeatures then
                 cache
               else
-                mergePackageFeatures {
-                  features = combinedFeatures;
+                mergePackageFeaturesImpl {
+                  features = builtins.attrNames combinedFeatures;
                   featuresByPackageId = cache;
                   inherit
                     crateConfigs
@@ -3795,8 +4147,8 @@ rec {
             );
         cacheWithSelf =
           let
-            cacheFeatures = featuresByPackageId.${packageId} or [ ];
-            combinedFeatures = sortedUnique (cacheFeatures ++ enabledFeatures);
+            cacheFeatures = featuresByPackageId.${packageId} or { };
+            combinedFeatures = cacheFeatures // listToSet enabledFeatures;
           in
           featuresByPackageId
           // {
@@ -3823,27 +4175,31 @@ rec {
       assert (builtins.isList features);
       assert (builtins.isAttrs target);
 
+      let
+        # Identical for every dep in this call; build the predicate arg once.
+        targetArgs = { inherit features target; };
+      in
       lib.filter
         (
           dep:
-          let
-            targetFunc = dep.target or (features: true);
-          in
-          targetFunc { inherit features target; }
+          (dep.target or (features: true)) targetArgs
           && (!(dep.optional or false) || builtins.any (doesFeatureEnableDependency dep) features)
         )
         dependencies;
 
   # Returns whether the given feature should enable the given dependency.
   doesFeatureEnableDependency =
-    dependency: feature:
+    dependency:
+    # Callers partially apply this once per dependency, then test every feature,
+    # so hoist the dep-invariant strings out of the per-feature comparison.
     let
       name = dependency.rename or dependency.name;
+      depName = "dep:" + name;
       prefix = "${name}/";
       len = builtins.stringLength prefix;
-      startsWithPrefix = builtins.substring 0 len feature == prefix;
     in
-    feature == name || feature == "dep:" + name || startsWithPrefix;
+    feature:
+    feature == name || feature == depName || builtins.substring 0 len feature == prefix;
 
   /*
     Returns the expanded features for the given inputFeatures by applying the
@@ -3857,29 +4213,24 @@ rec {
       assert (builtins.isAttrs featureMap);
       assert (builtins.isList inputFeatures);
       let
+        # Transitive closure of `inputFeatures` under `featureMap`. `seen`
+        # tracks already-expanded features so each is visited at most once;
+        # this also breaks feature cycles (issue #209).
         expandFeaturesNoCycle =
-          oldSeen: inputFeatures:
-          if inputFeatures != [ ] then
-            let
-              # The feature we're currently expanding.
-              feature = builtins.head inputFeatures;
-              # All the features we've seen/expanded so far, including the one
-              # we're currently processing.
-              seen = oldSeen // {
-                ${feature} = 1;
-              };
-              # Expand the feature but be careful to not re-introduce a feature
-              # that we've already seen: this can easily cause a cycle, see issue
-              # #209.
-              enables = builtins.filter (f: !(seen ? "${f}")) (featureMap."${feature}" or [ ]);
-            in
-            [ feature ] ++ (expandFeaturesNoCycle seen (builtins.tail inputFeatures ++ enables))
-          # No more features left, nothing to expand to.
-          else
-            [ ];
-        outFeatures = expandFeaturesNoCycle { } inputFeatures;
+          seen: features:
+          builtins.foldl'
+            (
+              acc: feature:
+              if acc ? ${feature} then
+                acc
+              else
+                expandFeaturesNoCycle (acc // { ${feature} = 1; }) (featureMap.${feature} or [ ])
+            )
+            seen
+            features;
+        seen = expandFeaturesNoCycle { } inputFeatures;
       in
-      sortedUnique outFeatures;
+      sortedUnique (builtins.attrNames seen);
 
   /*
     This function adds optional dependencies as features if they are enabled
@@ -3938,16 +4289,19 @@ rec {
       in
       defaultOrNil ++ explicitFeatures ++ additionalDependencyFeatures;
 
+  # Builds a feature set (attrset `feature -> 1`) from a list of feature names.
+  listToSet =
+    features:
+    builtins.listToAttrs (map (feature: { name = feature; value = 1; }) features);
+
   # Sorts and removes duplicates from a list of strings.
   sortedUnique =
     features:
       assert (builtins.isList features);
-      assert (builtins.all builtins.isString features);
-      let
-        outFeaturesSet = lib.foldl (set: feature: set // { "${feature}" = 1; }) { } features;
-        outFeaturesUnique = builtins.attrNames outFeaturesSet;
-      in
-      builtins.sort (a: b: a < b) outFeaturesUnique;
+      # attrNames returns keys in ascending string order, so the result is
+      # sorted and deduplicated. The feature-merge fixpoint relies on this
+      # canonical order to detect convergence.
+      builtins.attrNames (listToSet features);
 
   deprecationWarning =
     message: value:

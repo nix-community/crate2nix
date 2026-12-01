@@ -1,6 +1,6 @@
 {
   perSystem = { config, self', inputs', pkgs, lib, system, ... }:
-    let nodejs = pkgs.nodejs_22; in {
+    let nodejs = pkgs.nodejs_24; in {
       devshells.default = {
         commands = [
           { package = nodejs; category = "docs"; }
@@ -54,13 +54,8 @@
           ]
             ./.;
 
-        buildInputs = [
-          pkgs.vips
-        ];
-
-        nativeBuildInputs = [
-          pkgs.pkg-config
-        ];
+        # Make sharp use its prebuilt libvips from the npm cache, never a system one.
+        env.SHARP_IGNORE_GLOBAL_LIBVIPS = "1";
 
         installPhase = ''
           runHook preInstall
@@ -68,7 +63,7 @@
           runHook postInstall
         '';
 
-        npmDepsHash = "sha256-hGyNh1JG1P1UGfpVB3YvK5+Eu6RZsinQaAdQp9PARcw=";
+        npmDepsHash = "sha256-S3iUQUOmX0Od5Ii5PH2ooz5wwBID8x1R7xYFO16Q0h4=";
       };
     };
 }

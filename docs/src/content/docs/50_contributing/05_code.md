@@ -13,7 +13,7 @@ request.
 ## Running tests
 
 `run_tests.sh` will regenerate build files AND run cargo test for you. It will
-call out to nix to build the sample projects -- so a considerable number of
+call out to nix to build the sample projects — so a considerable number of
 dependencies will be fetched and built. Consecutive runs are much faster.
 
 ### Running an individual integration test

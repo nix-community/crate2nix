@@ -6,7 +6,7 @@ description: About contributing to crate2nix.
 Contributions in the form of documentation and bug fixes are highly welcome.
 Please start a discussion with us maintainers before working on larger features.
 
-Feature ideas are also welcome -- just know that this is a pure hobby side
+Feature ideas are also welcome — just know that this is a pure hobby side
 project and we might not allocate a lot of bandwidth to this. Therefore, important
 bug fixes are always prioritized.
 

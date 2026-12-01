@@ -6,7 +6,7 @@ use cargo_metadata::Node;
 use cargo_metadata::Package;
 use cargo_metadata::PackageId;
 use cargo_metadata::{Dependency, Source};
-use cargo_metadata::{DependencyKind, Target};
+use cargo_metadata::{DependencyKind, Target, TargetKind};
 use cargo_platform::Platform;
 use pathdiff::diff_paths;
 use semver::Version;
@@ -31,6 +31,7 @@ pub struct CrateDerivation {
     pub package_id: PackageId,
     pub crate_name: String,
     pub edition: String,
+    pub license: Option<String>,
     pub authors: Vec<String>,
     pub version: Version,
     /// The name of a native library the package is linking to.
@@ -127,7 +128,14 @@ impl CrateDerivation {
             .iter()
             .find(|t| {
                 t.kind.iter().any(|k| {
-                    k == "lib" || k == "cdylib" || k == "dylib" || k == "rlib" || k == "proc-macro"
+                    matches!(
+                        k,
+                        TargetKind::Lib
+                            | TargetKind::CDyLib
+                            | TargetKind::DyLib
+                            | TargetKind::RLib
+                            | TargetKind::ProcMacro
+                    )
                 })
             })
             .and_then(|target| BuildTarget::new(target, &package_path).ok());
@@ -135,19 +143,19 @@ impl CrateDerivation {
         let build = package
             .targets
             .iter()
-            .find(|t| t.kind.iter().any(|k| k == "custom-build"))
+            .find(|t| t.kind.contains(&TargetKind::CustomBuild))
             .and_then(|target| BuildTarget::new(target, &package_path).ok());
 
         let proc_macro = package
             .targets
             .iter()
-            .any(|t| t.kind.iter().any(|k| k == "proc-macro"));
+            .any(|t| t.kind.contains(&TargetKind::ProcMacro));
 
         let binaries = package
             .targets
             .iter()
             .filter_map(|t| {
-                if t.kind.iter().any(|k| k == "bin") {
+                if t.kind.contains(&TargetKind::Bin) {
                     BuildTarget::new(t, &package_path).ok()
                 } else {
                     None
@@ -156,8 +164,9 @@ impl CrateDerivation {
             .collect();
 
         Ok(CrateDerivation {
-            crate_name: package.name.clone(),
+            crate_name: package.name.to_string(),
             edition: package.edition.to_string(),
+            license: package.license.clone(),
             authors: package.authors.clone(),
             package_id: package.id.clone(),
             version: package.version.clone(),
@@ -171,15 +180,20 @@ impl CrateDerivation {
             resolved_default_features: metadata
                 .nodes_by_id
                 .get(&package.id)
-                .map(|n| n.features.clone())
+                .map(|n| n.features.iter().map(|f| f.to_string()).collect())
                 .unwrap_or_default(),
             lib_crate_types: package
                 .targets
                 .iter()
-                .filter(|target| target.kind.iter().any(|kind| kind.ends_with("lib")))
+                .filter(|target| {
+                    target
+                        .kind
+                        .iter()
+                        .any(|kind| kind.to_string().ends_with("lib"))
+                })
                 .flat_map(|target| target.crate_types.iter())
+                .map(|crate_type| crate_type.to_string())
                 .unique()
-                .cloned()
                 .collect(),
             dependencies,
             build_dependencies,
@@ -449,7 +463,7 @@ impl ResolvedSource {
             Some(source) if source.is_crates_io() => {
                 // Will sha256 will be filled later by prefetch_and_fill_crates_sha256.
                 Ok(ResolvedSource::CratesIo(CratesIoSource {
-                    name: package.name.clone(),
+                    name: package.name.to_string(),
                     version: package.version.clone(),
                     sha256: None,
                 }))
@@ -463,7 +477,7 @@ impl ResolvedSource {
                         .to_string()
                         .parse()
                         .unwrap(),
-                    name: package.name.clone(),
+                    name: package.name.to_string(),
                     version: package.version.clone(),
                     sha256: None,
                 }))
@@ -810,7 +824,10 @@ impl<'a> ResolvedDependencies<'a> {
                             matches
                                 .into_iter()
                                 .filter(|p| {
-                                    sources_match(package_dep.source.as_deref(), p.source.as_ref())
+                                    sources_match(
+                                        package_dep.source.as_ref().map(|s| s.repr.as_str()),
+                                        p.source.as_ref(),
+                                    )
                                         .unwrap_or(false)
                                 })
                                 .collect()

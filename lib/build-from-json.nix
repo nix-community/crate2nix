@@ -40,7 +40,11 @@ let
       relPath = if source == null then "." else source.path or ".";
     in
     if sourceType == "local" then
-      if relPath == "." then src else src + "/${relPath}"
+      builtins.path
+        {
+          name = "${crateInfo.crateName}-src";
+          path = if relPath == "." then src else src + "/${relPath}";
+        }
     else if sourceType == "crates-io" then
       pkgs.fetchurl
         {
@@ -176,7 +180,7 @@ let
             let
               base = buildRustCrateForPkgs cratePkgs;
             in
-            if defaultCrateOverrides != pkgs.defaultCrateOverrides then
+            if base ? override && defaultCrateOverrides != pkgs.defaultCrateOverrides then
               base.override { defaultCrateOverrides = defaultCrateOverrides; }
             else
               base;

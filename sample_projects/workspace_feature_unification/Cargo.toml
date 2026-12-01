@@ -1,0 +1,6 @@
+# Two workspace members that enable different features of a shared
+# dependency, see tests.nix ("workspace_feature_unification").
+[workspace]
+members = ["member_a", "member_b"]
+exclude = ["shared"]
+resolver = "2"

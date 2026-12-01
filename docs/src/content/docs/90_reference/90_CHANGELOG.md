@@ -3,6 +3,19 @@ title: CHANGELOG
 description: A list of all major changes per version.
 ---
 
+## Unreleased
+
+### New features
+
+* [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
+  workspace feature unification: with the new `Cargo.nix` argument
+  `featureUnification = "workspace"`, the features of all workspace members are
+  resolved together, so that the members share one build of each dependency
+  (and their test builds another one), like cargo's
+  `resolver.feature-unification = "workspace"`. The default, `"package"`, keeps
+  resolving each member on its own and gives the same derivations as before. See
+  [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
+
 ## 0.15.0 (2026-01-28)
 
 ### New features
@@ -229,7 +242,7 @@ is motivated to put in some time into reviewing PRs, updating docs, fixing bugs,
   on different versions of the same crate!
 * Some strides towards cross-compilation support. Docs missing and would be
   appreciated! Thanks, @Ericson2314, @lopsided98!
-* [Experimental out-of-tree support](./out-of-tree-sources.md) -- with no time
+* [Experimental out-of-tree support](./out-of-tree-sources.md) — with no time
   to work further on it :(
 
 ### Under the hood
