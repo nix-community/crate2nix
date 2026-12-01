@@ -1,0 +1,26 @@
+version: 2
+updates:
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      # Check for updates to GitHub Actions every weekday
+      interval: "daily"
+
+  - package-ecosystem: "cargo"
+    directory: "/crate2nix"
+    schedule:
+      interval: "monthly"
+
+  # Keep regression fixture dependencies pinned, including for security update PRs.
+  - package-ecosystem: "cargo"
+    directories:
+      - "/sample_projects"
+      - "/sample_projects/**"
+      - "/sample_workspace"
+      - "/sample_workspace/**"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"

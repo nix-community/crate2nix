@@ -1,6 +1,6 @@
 [package]
 name = "crate2nix"
-version = "0.14.1"
+version = "0.15.0"
 authors = ["Peter Kolloch <info@eigenvalue.net>"]
 edition = "2021"
 license = "Apache-2.0"
@@ -14,8 +14,8 @@ resolver = "2"
 
 [dependencies]
 anyhow = "1.0.28"
-cargo_metadata = "0.18"
-cargo-platform = "0.1"
+cargo_metadata = "0.23"
+cargo-platform = "0.3"
 hex = "0.4"
 itertools = "0.12"
 lazy_static = "1"

@@ -20,19 +20,19 @@
           niv
           coreutils
           gnugrep
-          utillinux
+          util-linux
           cacert
         ];
 
         commands = with pkgs; [
           { package = gitMinimal; }
-          { package = pre-commit; }
+          { package = prek; }
           { package = nixpkgs-fmt; category = "nix"; }
           { package = nix; category = "nix"; }
           { package = nix-prefetch-git; category = "nix"; }
           {
+            inherit (callPackage ../nix-test-runner { }) package;
             name = "nix-test";
-            package = (import ../nix-test-runner.nix { inherit pkgs; });
             category = "nix";
             help = "nix test runner for unit tests.";
           }

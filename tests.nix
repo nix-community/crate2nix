@@ -4,7 +4,7 @@
   # created with the "buildTest" function (e.g. those in the buildTestConfigs array)
   # and not for building crate2nix etc itself.
 , buildTestNixpkgs ? nixpkgs
-, buildTestPkgs ? import buildTestNixpkgs { config = { }; }
+, buildTestPkgs ? import buildTestNixpkgs { system = pkgs.stdenv.hostPlatform.system; config = { }; }
 , lib ? pkgs.lib
 , stdenv ? pkgs.stdenv
 }:
@@ -235,6 +235,15 @@ let
       pregeneratedBuild = "sample_projects/sub_dir_crates/Cargo.nix";
     }
 
+    # Test for PR #394: git dependencies with subcrates in nested directories
+    # This exercises the IFD path in tools.nix that handles finding the correct
+    # Cargo.toml when a git repo has multiple crates without a root workspace
+    {
+      name = "sub_dir_crates_ifd";
+      src = ./sample_projects/sub_dir_crates;
+      expectedOutput = "main with lib1 lib2";
+    }
+
     {
       name = "cfg_test";
       src = ./sample_projects/cfg-test;
@@ -297,6 +306,24 @@ let
         stdenv.hostPlatform.isUnix
         "Hello, bin_with_cond_lib_dep!";
       derivationAttrPath = [ "workspaceMembers" "bin_with_cond_lib_dep" ];
+    }
+
+    {
+      name = "workspace_feature_unification_package";
+      src = ./sample_projects/workspace_feature_unification;
+      expectedOutput = "member_b: shared features: b;";
+      derivationAttrPath = [ "workspaceMembers" "member_b" ];
+    }
+
+    {
+      name = "workspace_feature_unification";
+      src = ./sample_projects/workspace_feature_unification;
+      customBuild = "sample_projects/workspace_feature_unification/test.nix";
+      expectedOutput = "member_b: shared features: a,b;";
+      expectedTestOutputs = [
+        "test tests::unified_features_in_tests ... ok"
+      ];
+      derivationAttrPath = [ "workspaceMembers" "member_b" ];
     }
 
     {
@@ -541,6 +568,12 @@ let
       # # FIXME: https://github.com/nix-community/crate2nix/issues/319
       skip = true;
     }
+
+    {
+      name = "aliased_dependencies";
+      src = ./sample_projects/aliased-dependencies;
+      expectedOutput = "Hello World !\nHello World !";
+    }
   ];
   buildTestDerivationAttrSet =
     let
@@ -552,288 +585,321 @@ let
     builtins.listToAttrs buildTestDerivations;
 in
 {
-  help = pkgs.stdenv.mkDerivation {
-    name = "help";
-    phases = [ "buildPhase" ];
-    buildPhase = ''
-      mkdir -p $out
-      ${crate2nix}/bin/crate2nix help >$out/crate2nix.log
-      echo grepping
-      grep USAGE $out/crate2nix.log
-    '';
-  };
+  checks = {
 
-  fail = pkgs.stdenv.mkDerivation {
-    name = "fail";
-    phases = [ "buildPhase" ];
-    buildPhase = ''
-      mkdir -p $out
-      ${crate2nix}/bin/crate2nix 2>$out/crate2nix.log \
-          && exit 23 || echo expect error
-      echo grepping
-      grep USAGE $out/crate2nix.log
-    '';
-  };
+    help = pkgs.stdenv.mkDerivation {
+      name = "help";
+      phases = [ "buildPhase" ];
+      buildPhase = ''
+        mkdir -p $out
+        ${crate2nix}/bin/crate2nix help >$out/crate2nix.log
+        echo grepping
+        grep USAGE $out/crate2nix.log
+      '';
+    };
 
-  buildNixTestWithLatestCrate2nix = pkgs.callPackage ./nix/nix-test-runner.nix {
-    inherit tools;
-  };
+    fail = pkgs.stdenv.mkDerivation
+      {
+        name = "fail";
+        phases = [ "buildPhase" ];
+        buildPhase = ''
+          mkdir -p $out
+          ${crate2nix}/bin/crate2nix 2>$out/crate2nix.log \
+              && exit 23 || echo expect error
+          echo grepping
+          grep USAGE $out/crate2nix.log
+        '';
+      };
+  }
+  // {
+    #
+    # "source add" tests
+    #
+
+    sourceAddGit = pkgs.stdenv.mkDerivation {
+      name = "source_add_git";
+      src = pkgs.symlinkJoin { name = "empty"; paths = [ ]; };
+      buildInputs = [
+        crate2nix
+        pkgs.jq
+        (
+          pkgs.writeShellScriptBin "nix-prefetch-git" ''
+            case "$@" in
+              "--url https://github.com/kolloch/nix-base32.git --fetch-submodules --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2")
+                echo '
+                {
+                  "url": "https://github.com/kolloch/nix-base32.git",
+                  "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
+                  "date": "2019-11-29T22:22:24+01:00",
+                  "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw",
+                  "fetchSubmodules": true
+                }
+                '
+                ;;
+              *)
+                echo -e "\e[31mUnrecognized fetch:\e[0m $(basename $0) $@" >&2
+                exit 1
+                ;;
+            esac
+          ''
+        )
+      ];
+      phases = [ "buildPhase" ];
+      expectedSources = pkgs.writeTextFile {
+        name = "expected-sources.json";
+        text = ''
+          {
+            "nix-base32": {
+              "type": "Git",
+              "url": "https://github.com/kolloch/nix-base32.git",
+              "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
+              "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw"
+            },
+            "other-name": {
+              "type": "Git",
+              "url": "https://github.com/kolloch/nix-base32.git",
+              "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
+              "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw"
+            }
+          }
+        '';
+      };
+      buildPhase = ''
+        mkdir $out
+        jq . $expectedSources >$out/expected-sources.json
+
+        crate2nix source add git https://github.com/kolloch/nix-base32.git \
+          --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
+        crate2nix source add git --name other-name https://github.com/kolloch/nix-base32.git \
+          --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
+
+        jq .sources <crate2nix.json >$out/sources.json
+        diff -u $out/expected-sources.json $out/sources.json
+      '';
+    };
+
+    sourceAddCratesIo = pkgs.stdenv.mkDerivation {
+      name = "source_add_crates_io";
+      src = pkgs.symlinkJoin { name = "empty"; paths = [ ]; };
+      buildInputs = [
+        crate2nix
+        pkgs.jq
+        (
+          pkgs.writeShellScriptBin "nix-prefetch-url" ''
+            case "$@" in
+              "https://static.crates.io/crates/ripgrep/ripgrep-12.0.1.crate --name ripgrep-12.0.1")
+                echo "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
+                ;;
+              *)
+                echo -e "\e[31mUnrecognized fetch:\e[0m $(basename $0) $@" >&2
+                exit 1
+                ;;
+            esac
+          ''
+        )
+      ];
+      phases = [ "buildPhase" ];
+      expectedSources = pkgs.writeTextFile {
+        name = "expected-sources.json";
+        text = ''
+          {
+            "other-name": {
+              "type": "CratesIo",
+              "name": "ripgrep",
+              "version": "12.0.1",
+              "sha256": "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
+            },
+            "ripgrep": {
+              "type": "CratesIo",
+              "name": "ripgrep",
+              "version": "12.0.1",
+              "sha256": "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
+            }
+          }
+        '';
+      };
+      buildPhase = ''
+        mkdir $out
+        jq . $expectedSources >$out/expected-sources.json
+
+        crate2nix source add cratesIo ripgrep 12.0.1
+        crate2nix source add cratesIo --name other-name ripgrep 12.0.1
+
+        jq .sources <crate2nix.json >$out/sources.json
+        diff -u $out/expected-sources.json $out/sources.json
+      '';
+    };
+
+    sourceAddNix = pkgs.stdenv.mkDerivation {
+      name = "source_add_nix";
+      src = pkgs.symlinkJoin { name = "empty"; paths = [ ]; };
+      buildInputs = [
+        crate2nix
+        pkgs.jq
+      ];
+      phases = [ "buildPhase" ];
+      expectedSources = pkgs.writeTextFile {
+        name = "expected-sources.json";
+        text = ''
+          {
+            "import-sources": {
+              "type": "Nix",
+              "import": "sources.nix"
+            },
+            "import-sources-attr": {
+              "type": "Nix",
+              "import": "sources2.nix",
+              "attr": "attr.path"
+            },
+            "name-from-attr": {
+              "type": "Nix",
+              "package": "sources.nix",
+              "attr": "attr.path.name-from-attr"
+            },
+            "name-from-attr2": {
+              "type": "Nix",
+              "import": "sources.nix",
+              "attr": "attr.path.name-from-attr2"
+            },
+            "package-sources": {
+              "type": "Nix",
+              "package": "package.nix"
+            },
+            "package-sources-attr": {
+              "type": "Nix",
+              "package": "package2.nix",
+              "attr": "attr.path"
+            }
+          }
+        '';
+      };
+      buildPhase = ''
+        mkdir $out
+        jq . $expectedSources >$out/expected-sources.json
+
+        crate2nix source add nix --name import-sources --import sources.nix
+        crate2nix source add nix --name import-sources-attr --import sources2.nix attr.path
+        crate2nix source add nix --package sources.nix attr.path.name-from-attr
+        crate2nix source add nix --import sources.nix attr.path.name-from-attr2
+        crate2nix source add nix --name package-sources --package package.nix
+        crate2nix source add nix --name package-sources-attr --package package2.nix attr.path
+
+        jq .sources <crate2nix.json >$out/sources.json
+        diff -u $out/expected-sources.json $out/sources.json
+      '';
+    };
+
+    buildNixTestWithLatestCrate2nix = pkgs.callPackage ./nix/nix-test-runner/package.nix {
+      crate2nixTools = tools;
+    };
+
+    # PR #453: verify JSON-mode buildTests wires dev-dependencies.
+    # Without the fix, rustc fails with "unresolved import cli_test_dir".
+    json_build_tests =
+      let
+        cargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs;
+          src = ./sample_projects/integration_test;
+          resolvedJson = ./sample_projects/integration_test/Cargo.json;
+        };
+        testDrv = cargoNix.rootCrate.buildTests;
+      in
+      pkgs.stdenv.mkDerivation {
+        name = "json_build_tests";
+        phases = [ "buildPhase" ];
+        buildPhase = ''
+          mkdir -p $out
+
+          echo === VERIFYING test binary exists
+          test -x ${testDrv}/tests/integration_test
+          echo "test binary compiled successfully with dev-dependencies"
+
+          echo === VERIFYING test binary lists expected tests
+          # --list prints test names without running them
+          ${testDrv}/tests/integration_test --list 2>&1 | tee $out/test-list.log
+          grep 'read_source_file' $out/test-list.log
+          grep 'write_output_file' $out/test-list.log
+        '';
+      };
+  }
+  // rec {
+    #
+    # "source generate" tests
+    #
+    withFetchedSources = pkgs.runCommandNoCCLocal "with-fetched-sources" { } ''
+      mkdir $out
+      ln -s ${crate2nixJsonWithRipgrep}/* $out
+      ln -s ${sourcesMemberDirectory} $out/crate2nix-sources
+    '';
+
+    generatedWithFetchedSources = tools.generatedCargoNix {
+      name = "generatedWithFetchedSources";
+      src = withFetchedSources;
+    };
+
+    # buildSourcesProject =
+    #   (pkgs.callPackage generatedCargoFilesUpdateProject { }).workspaceMembers.ripgrep;
+
+    # Test support
+    #
+    # It is to have them directly as attributes for testing.
+
+    registryGit = pkgs.fetchgit {
+      url = "https://github.com/rust-lang/crates.io-index";
+      rev = "18e3f063f594fc08a078f0de2bb3f94beed16ae2";
+      sha256 = "0rpv12ifgnni55phlkb5ppmala7y3zrsc9dl8l99pbsjpqx95vmj";
+    };
+
+    registry = pkgs.linkFarm "crates.io-index" [
+      { name = "index"; path = registryGit; }
+    ];
+
+    cargoConfigWithLocalRegistry = pkgs.writeTextFile {
+      name = "cargo_config";
+      destination = "/.cargo/config";
+      text = ''
+        [source]
+        [source.crates-io]
+        replace-with = "local-copy"
+        [source.local-copy]
+        local-registry = "${registry}"
+      '';
+    };
+
+    crate2nixJsonWithRipgrep = pkgs.writeTextFile {
+      name = "crate2nix_json";
+      destination = "/crate2nix.json";
+      text = ''
+        {
+          "sources": {
+            "ripgrep": {
+              "type": "CratesIo",
+              "name": "ripgrep",
+              "version": "12.0.1",
+              "sha256": "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
+            }
+          }
+        }
+      '';
+    };
+
+    sourcesMemberDirectory = (pkgs.callPackage sourcesNix { }).fetchedSources;
+
+    sourcesNix = pkgs.stdenv.mkDerivation {
+      name = "crate2nix-sources_nix";
+      src = crate2nixJsonWithRipgrep;
+      buildInputs = [ crate2nix ];
+      phases = [ "buildPhase" ];
+      buildPhase = ''
+        ln -s $src/crate2nix.json .
+        crate2nix source generate
+        mkdir $out
+        ln -s $src/crate2nix.json $out
+        cp crate2nix-sources.nix $out/default.nix
+      '';
+    };
+
+  } // buildTestDerivationAttrSet;
 
   inherit buildTestConfigs;
 }
-// {
-  #
-  # "source add" tests
-  #
-
-  sourceAddGit = pkgs.stdenv.mkDerivation {
-    name = "source_add_git";
-    src = pkgs.symlinkJoin { name = "empty"; paths = [ ]; };
-    buildInputs = [
-      crate2nix
-      pkgs.jq
-      (
-        pkgs.writeShellScriptBin "nix-prefetch-git" ''
-          case "$@" in
-            "--url https://github.com/kolloch/nix-base32.git --fetch-submodules --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2")
-              echo '
-              {
-                "url": "https://github.com/kolloch/nix-base32.git",
-                "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
-                "date": "2019-11-29T22:22:24+01:00",
-                "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw",
-                "fetchSubmodules": true
-              }
-              '
-              ;;
-            *)
-              echo -e "\e[31mUnrecognized fetch:\e[0m $(basename $0) $@" >&2
-              exit 1
-              ;;
-          esac
-        ''
-      )
-    ];
-    phases = [ "buildPhase" ];
-    expectedSources = pkgs.writeTextFile {
-      name = "expected-sources.json";
-      text = ''
-        {
-          "nix-base32": {
-            "type": "Git",
-            "url": "https://github.com/kolloch/nix-base32.git",
-            "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
-            "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw"
-          },
-          "other-name": {
-            "type": "Git",
-            "url": "https://github.com/kolloch/nix-base32.git",
-            "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
-            "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw"
-          }
-        }
-      '';
-    };
-    buildPhase = ''
-      mkdir $out
-      jq . $expectedSources >$out/expected-sources.json
-
-      crate2nix source add git https://github.com/kolloch/nix-base32.git \
-        --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
-      crate2nix source add git --name other-name https://github.com/kolloch/nix-base32.git \
-        --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
-
-      jq .sources <crate2nix.json >$out/sources.json
-      diff -u $out/expected-sources.json $out/sources.json
-    '';
-  };
-
-  sourceAddCratesIo = pkgs.stdenv.mkDerivation {
-    name = "source_add_crates_io";
-    src = pkgs.symlinkJoin { name = "empty"; paths = [ ]; };
-    buildInputs = [
-      crate2nix
-      pkgs.jq
-      (
-        pkgs.writeShellScriptBin "nix-prefetch-url" ''
-          case "$@" in
-            "https://static.crates.io/crates/ripgrep/ripgrep-12.0.1.crate --name ripgrep-12.0.1")
-              echo "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
-              ;;
-            *)
-              echo -e "\e[31mUnrecognized fetch:\e[0m $(basename $0) $@" >&2
-              exit 1
-              ;;
-          esac
-        ''
-      )
-    ];
-    phases = [ "buildPhase" ];
-    expectedSources = pkgs.writeTextFile {
-      name = "expected-sources.json";
-      text = ''
-        {
-          "other-name": {
-            "type": "CratesIo",
-            "name": "ripgrep",
-            "version": "12.0.1",
-            "sha256": "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
-          },
-          "ripgrep": {
-            "type": "CratesIo",
-            "name": "ripgrep",
-            "version": "12.0.1",
-            "sha256": "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
-          }
-        }
-      '';
-    };
-    buildPhase = ''
-      mkdir $out
-      jq . $expectedSources >$out/expected-sources.json
-
-      crate2nix source add cratesIo ripgrep 12.0.1
-      crate2nix source add cratesIo --name other-name ripgrep 12.0.1
-
-      jq .sources <crate2nix.json >$out/sources.json
-      diff -u $out/expected-sources.json $out/sources.json
-    '';
-  };
-
-  sourceAddNix = pkgs.stdenv.mkDerivation {
-    name = "source_add_nix";
-    src = pkgs.symlinkJoin { name = "empty"; paths = [ ]; };
-    buildInputs = [
-      crate2nix
-      pkgs.jq
-    ];
-    phases = [ "buildPhase" ];
-    expectedSources = pkgs.writeTextFile {
-      name = "expected-sources.json";
-      text = ''
-        {
-          "import-sources": {
-            "type": "Nix",
-            "import": "sources.nix"
-          },
-          "import-sources-attr": {
-            "type": "Nix",
-            "import": "sources2.nix",
-            "attr": "attr.path"
-          },
-          "name-from-attr": {
-            "type": "Nix",
-            "package": "sources.nix",
-            "attr": "attr.path.name-from-attr"
-          },
-          "name-from-attr2": {
-            "type": "Nix",
-            "import": "sources.nix",
-            "attr": "attr.path.name-from-attr2"
-          },
-          "package-sources": {
-            "type": "Nix",
-            "package": "package.nix"
-          },
-          "package-sources-attr": {
-            "type": "Nix",
-            "package": "package2.nix",
-            "attr": "attr.path"
-          }
-        }
-      '';
-    };
-    buildPhase = ''
-      mkdir $out
-      jq . $expectedSources >$out/expected-sources.json
-
-      crate2nix source add nix --name import-sources --import sources.nix
-      crate2nix source add nix --name import-sources-attr --import sources2.nix attr.path
-      crate2nix source add nix --package sources.nix attr.path.name-from-attr
-      crate2nix source add nix --import sources.nix attr.path.name-from-attr2
-      crate2nix source add nix --name package-sources --package package.nix
-      crate2nix source add nix --name package-sources-attr --package package2.nix attr.path
-
-      jq .sources <crate2nix.json >$out/sources.json
-      diff -u $out/expected-sources.json $out/sources.json
-    '';
-  };
-}
-// rec {
-  #
-  # "source generate" tests
-  #
-  withFetchedSources = pkgs.runCommandNoCCLocal "with-fetched-sources" { } ''
-    mkdir $out
-    ln -s ${crate2nixJsonWithRipgrep}/* $out
-    ln -s ${sourcesMemberDirectory} $out/crate2nix-sources
-  '';
-
-  generatedWithFetchedSources = tools.generatedCargoNix {
-    name = "generatedWithFetchedSources";
-    src = withFetchedSources;
-  };
-
-  # buildSourcesProject =
-  #   (pkgs.callPackage generatedCargoFilesUpdateProject { }).workspaceMembers.ripgrep;
-
-  # Test support
-  #
-  # It is to have them directly as attributes for testing.
-
-  registryGit = pkgs.fetchgit {
-    url = "https://github.com/rust-lang/crates.io-index";
-    rev = "18e3f063f594fc08a078f0de2bb3f94beed16ae2";
-    sha256 = "0rpv12ifgnni55phlkb5ppmala7y3zrsc9dl8l99pbsjpqx95vmj";
-  };
-
-  registry = pkgs.linkFarm "crates.io-index" [
-    { name = "index"; path = registryGit; }
-  ];
-
-  cargoConfigWithLocalRegistry = pkgs.writeTextFile {
-    name = "cargo_config";
-    destination = "/.cargo/config";
-    text = ''
-      [source]
-      [source.crates-io]
-      replace-with = "local-copy"
-      [source.local-copy]
-      local-registry = "${registry}"
-    '';
-  };
-
-  crate2nixJsonWithRipgrep = pkgs.writeTextFile {
-    name = "crate2nix_json";
-    destination = "/crate2nix.json";
-    text = ''
-      {
-        "sources": {
-          "ripgrep": {
-            "type": "CratesIo",
-            "name": "ripgrep",
-            "version": "12.0.1",
-            "sha256": "1arw9pk1qiih0szd26wq76bc0wwbcmhyyy3d4dnwcflka8kfkikx"
-          }
-        }
-      }
-    '';
-  };
-
-  sourcesMemberDirectory = (pkgs.callPackage sourcesNix { }).fetchedSources;
-
-  sourcesNix = pkgs.stdenv.mkDerivation {
-    name = "crate2nix-sources_nix";
-    src = crate2nixJsonWithRipgrep;
-    buildInputs = [ crate2nix ];
-    phases = [ "buildPhase" ];
-    buildPhase = ''
-      ln -s $src/crate2nix.json .
-      crate2nix source generate
-      mkdir $out
-      ln -s $src/crate2nix.json $out
-      cp crate2nix-sources.nix $out/default.nix
-    '';
-  };
-
-} // buildTestDerivationAttrSet

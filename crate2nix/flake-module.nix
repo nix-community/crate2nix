@@ -5,6 +5,7 @@
 
   perSystem =
     { pkgs
+    , system
     , ...
     }@perSystem: {
       # imports = [
@@ -18,6 +19,7 @@
         ];
 
         packages = with pkgs; [
+          rust-analyzer
           clippy
           rustc
           rustfmt
@@ -33,8 +35,7 @@
       };
 
       config.pre-commit = {
-        settings.settings.rust.cargoManifestPath = "${self}/crate2nix/Cargo.toml";
-
+        settings.settings.rust.cargoManifestPath = "crate2nix/Cargo.toml";
         settings.hooks = {
           # rust
           rustfmt.enable = true;
@@ -43,5 +44,17 @@
       };
 
       config.packages.default = pkgs.callPackage ./default.nix { };
+      config.packages.crate2nix-from-json = pkgs.callPackage ./default-json.nix { };
+      config.checks =
+        let
+          # Note: This uses the build of the nix-test binary using the stable nixpkgs/crate2nix.
+          #       The "unstable" build is tested in the tests.nix checks.
+          nixTestRunner = import "${self}/nix/nix-test-runner" { inherit system; };
+        in
+        {
+          unit-tests = pkgs.callPackage ./templates/nix/crate2nix/tests/run.nix {
+            inherit nixTestRunner;
+          };
+        } // (pkgs.callPackage ../tests.nix { }).checks;
     };
 }

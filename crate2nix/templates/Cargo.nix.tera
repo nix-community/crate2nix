@@ -15,12 +15,24 @@
 , defaultCrateOverrides ? pkgs.defaultCrateOverrides
   # The features to enable for the root_crate or the workspace_members.
 , rootFeatures ? [ "default" ]
+  # How the features of dependencies are unified between workspace members:
+  # "package": separately for each workspace member's build, like
+  #   `cargo build -p <member>`.
+  # "workspace": across all workspace members, so that their builds share one
+  #   build of each dependency (and their test builds another one), like
+  #   cargo's `resolver.feature-unification = "workspace"`.
+, featureUnification ? "package"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
   # (separated by `,`, prefixed with `+`).
   # Used for conditional compilation based on CPU feature detection.
 , targetFeatures ? []
+  # Additional target attributes for conditional dependencies.
+  # Use this for custom cfg flags that are passed via rustcflags but need to
+  # be known at Nix evaluation time for dependency resolution.
+  # Example: { tracing_unstable = true; } for crates using cfg(tracing_unstable).
+, extraTargetFlags ? {}
   # Whether to perform release builds: longer compile times, faster binaries.
 , release ? true
   # Additional crate2nix configuration if it exists.
@@ -196,6 +208,10 @@ rec {
         {%- endif -%}
         {%- endif -%}
 
+        {%- if crate.license %}
+        license = {{ crate.license }};
+        {%- endif %}
+
         {%- if crate.authors|length > 0 %}
         authors = [
         {%- for author in crate.authors %}
@@ -297,6 +313,14 @@ rec {
       };
     {%- endfor %}
     };
+
+    # The package ids of the workspace members, whose features are unified
+    # with featureUnification = "workspace".
+    workspaceMemberIds = [
+    {%- for name, pkg_id in workspace_members %}
+      {{pkg_id}}
+    {%- endfor %}
+    ];
 
     {% include "nix/crate2nix/default.nix" %}
   };

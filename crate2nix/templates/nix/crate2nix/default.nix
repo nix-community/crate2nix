@@ -2,6 +2,7 @@
 # crate2nix/default.nix (excerpt start)
 #{#
 { pkgs
+, fetchurl
 , lib
 , stdenv
 , buildRustCrate
@@ -13,7 +14,10 @@
 , strictDeprecation ? true
 , crates ? { }
 , rootFeatures ? [ ]
+, featureUnification ? "package"
+, workspaceMemberIds ? [ ]
 , targetFeatures ? [ ]
+, extraTargetFlags ? { }
 , release ? true
 ,
 }:
@@ -42,7 +46,7 @@ rec {
     endian = if platform.parsed.cpu.significantByte.name == "littleEndian" then "little" else "big";
     pointer_width = toString platform.parsed.cpu.bits;
     debug_assertions = false;
-  };
+  } // extraTargetFlags;
 
   registryUrl =
     { registries
@@ -177,6 +181,8 @@ rec {
 
             inherit testCrateFlags;
 
+            dontInstall = true;
+
             buildInputs = testInputs;
 
             buildPhase = ''
@@ -190,7 +196,7 @@ rec {
               # executables of the crate
               # we copy to prevent std::env::current_exe() to resolve to a store location
               for i in ${crate}/bin/*; do
-                cp "$i" "$testRoot"
+                cp -r "$i" "$testRoot"
               done
               chmod +w -R .
 
@@ -208,7 +214,7 @@ rec {
       in
       pkgs.runCommand "${crate.name}-linked"
         {
-          inherit (crate) outputs crateName;
+          inherit (crate) outputs crateName meta;
           passthru = (crate.passthru or { }) // {
             inherit test;
           };
@@ -231,9 +237,9 @@ rec {
     , runTests ? false
     , testCrateFlags ? [ ]
     , testInputs ? [ ]
-    , # Any command to run immediatelly before a test is executed.
+    , # Any command to run immediately before a test is executed.
       testPreRun ? ""
-    , # Any command run immediatelly after a test is executed.
+    , # Any command run immediately after a test is executed.
       testPostRun ? ""
     ,
     }:
@@ -322,17 +328,34 @@ rec {
       assert (builtins.isList features);
       assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
       assert (builtins.isBool runTests);
+      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
       let
         rootPackageId = packageId;
-        mergedFeatures = mergePackageFeatures (
-          args
-          // {
-            inherit rootPackageId;
-            target = makeTarget stdenv.hostPlatform // {
-              test = runTests;
+        target = makeTarget stdenv.hostPlatform // {
+          test = runTests;
+        };
+        # Every workspace member's build with rootFeatures and the defaults
+        # resolves the same features: share them.
+        usesWorkspaceMergedFeatures =
+          features == rootFeatures
+          && builtins.elem packageId workspaceMemberIds
+          && !(args ? crateConfigs)
+          && !(args ? makeTarget);
+        mergedFeatures =
+          if featureUnification == "package" then
+            mergePackageFeatures (args // { inherit rootPackageId target; })
+          else if usesWorkspaceMergedFeatures then
+            if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
+          else
+            mergeWorkspaceFeatures {
+              inherit
+                crateConfigs
+                packageId
+                features
+                target
+                runTests
+                ;
             };
-          }
-        );
         # Memoize built packages so that reappearing packages are only built once.
         builtByPackageIdByPkgs = mkBuiltByPackageIdByPkgs pkgs;
         mkBuiltByPackageIdByPkgs =
@@ -345,7 +368,15 @@ rec {
                 )
                 crateConfigs;
               target = makeTarget pkgs.stdenv.hostPlatform;
-              build = mkBuiltByPackageIdByPkgs pkgs.buildPackages;
+              # Build-time dependency graph (for proc-macros and build
+              # dependencies). When not cross-compiling it equals the host
+              # graph, so reuse `self`; otherwise build it for
+              # `pkgs.buildPackages`.
+              build =
+                if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
+                  self
+                else
+                  mkBuiltByPackageIdByPkgs pkgs.buildPackages;
             };
           in
           self;
@@ -361,38 +392,35 @@ rec {
             devDependencies = lib.optionals (runTests && packageId == rootPackageId) (
               crateConfig'.devDependencies or [ ]
             );
-            dependencies = dependencyDerivations {
+            # Enabled (platform- and feature-filtered) dependency lists, reused
+            # for both derivation wiring and the crate renames below.
+            enabledDependencies = filterEnabledDependencies {
               inherit features;
               inherit (self) target;
-              buildByPackageId =
-                depPackageId:
-                # proc_macro crates must be compiled for the build architecture
-                if crateConfigs.${depPackageId}.procMacro or false then
-                  self.build.crates.${depPackageId}
-                else
-                  self.crates.${depPackageId};
               dependencies = (crateConfig.dependencies or [ ]) ++ devDependencies;
             };
-            buildDependencies = dependencyDerivations {
+            enabledBuildDependencies = filterEnabledDependencies {
               inherit features;
               inherit (self.build) target;
-              buildByPackageId = depPackageId: self.build.crates.${depPackageId};
               dependencies = crateConfig.buildDependencies or [ ];
             };
+            dependencies = map
+              (
+                dependency:
+                # proc_macro crates must be compiled for the build architecture
+                if crateConfigs.${dependency.packageId}.procMacro or false then
+                  self.build.crates.${dependency.packageId}
+                else
+                  self.crates.${dependency.packageId}
+              )
+              enabledDependencies;
+            buildDependencies = map
+              (dependency: self.build.crates.${dependency.packageId})
+              enabledBuildDependencies;
+            # Order (build dependencies, then normal dependencies) feeds the
+            # crateRenames grouping below.
             dependenciesWithRenames =
-              let
-                buildDeps = filterEnabledDependencies {
-                  inherit features;
-                  inherit (self) target;
-                  dependencies = crateConfig.dependencies or [ ] ++ devDependencies;
-                };
-                hostDeps = filterEnabledDependencies {
-                  inherit features;
-                  inherit (self.build) target;
-                  dependencies = crateConfig.buildDependencies or [ ];
-                };
-              in
-              lib.filter (d: d ? "rename") (hostDeps ++ buildDeps);
+              lib.filter (d: d ? "rename") (enabledBuildDependencies ++ enabledDependencies);
             # Crate renames have the form:
             #
             # {
@@ -420,7 +448,7 @@ rec {
             crateConfig
             // {
               src =
-                crateConfig.src or (pkgs.fetchurl rec {
+                crateConfig.src or (fetchurl rec {
                   name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
                   # https://www.pietroalbini.org/blog/downloading-crates-io/
                   # Not rate-limited, CDN URL.
@@ -501,10 +529,14 @@ rec {
             };
             inherit packageId;
           });
-          mergedPackageFeatures = mergePackageFeatures {
-            features = rootFeatures;
-            inherit packageId target;
-          };
+          mergedPackageFeatures =
+            if featureUnification == "workspace" then
+              mergeWorkspaceFeatures { inherit packageId target; }
+            else
+              mergePackageFeatures {
+                features = rootFeatures;
+                inherit packageId target;
+              };
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
           };
@@ -564,6 +596,74 @@ rec {
     corresponding feature sets are merged. Features in rust are additive.
   */
   mergePackageFeatures =
+    args: builtins.mapAttrs (_packageId: builtins.attrNames) (mergePackageFeaturesImpl args);
+
+  /*
+    Returns an attrset mapping packageId to the list of enabled features, like
+    mergePackageFeatures, but resolved for all workspace members together, as
+    cargo does with `resolver.feature-unification = "workspace"`.
+
+    `packageId` (if it is not a member, it is added) is resolved with `features`,
+    every other workspace member with `rootFeatures`. With `runTests`, the
+    devDependencies of all of them are included, as `cargo test` at the
+    workspace root does.
+  */
+  mergeWorkspaceFeatures =
+    { crateConfigs ? crates
+    , packageId ? null
+    , features ? rootFeatures
+    , target
+    , runTests ? false
+    , memberIds ? workspaceMemberIds
+    ,
+    }:
+      assert (builtins.isList memberIds);
+      let
+        rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
+        mergeRoot =
+          featuresByPackageId: rootPackageId:
+          mergePackageFeaturesImpl {
+            inherit
+              crateConfigs
+              featuresByPackageId
+              rootPackageId
+              target
+              runTests
+              ;
+            packageId = rootPackageId;
+            features = if rootPackageId == packageId then features else rootFeatures;
+          };
+      in
+      builtins.mapAttrs (_packageId: builtins.attrNames) (lib.foldl' mergeRoot { } rootPackageIds);
+
+  # mergeWorkspaceFeatures for the workspace members with rootFeatures on the
+  # host platform, for normal builds and for test builds. Shared by the builds
+  # of all workspace members with featureUnification = "workspace".
+  workspaceMergedFeatures =
+    let
+      mergeFor =
+        runTests:
+        mergeWorkspaceFeatures {
+          inherit runTests;
+          target = makeDefaultTarget stdenv.hostPlatform // {
+            test = runTests;
+          };
+        };
+    in
+    {
+      build = mergeFor false;
+      test = mergeFor true;
+    };
+
+  /*
+    Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
+    maps each packageId to a feature *set* (an attrset `feature -> 1`) rather
+    than a sorted list, so the fold merges with `//` and detects convergence
+    with attrset equality instead of re-concatenating and re-sorting the
+    accumulated feature list on every step. `mergePackageFeatures` projects the
+    result back to canonical sorted lists.
+  */
+  mergePackageFeaturesImpl =
     { crateConfigs ? crates
     , packageId
     , rootPackageId ? packageId
@@ -612,14 +712,15 @@ rec {
               cache:
               { packageId, features }:
               let
-                cacheFeatures = cache.${packageId} or [ ];
-                combinedFeatures = sortedUnique (cacheFeatures ++ features);
+                cacheFeatures = cache.${packageId} or { };
+                # `features` is the (small) incoming list; merge it into the set.
+                combinedFeatures = cacheFeatures // listToSet features;
               in
-              if cache ? ${packageId} && cache.${packageId} == combinedFeatures then
+              if cache ? ${packageId} && cacheFeatures == combinedFeatures then
                 cache
               else
-                mergePackageFeatures {
-                  features = combinedFeatures;
+                mergePackageFeaturesImpl {
+                  features = builtins.attrNames combinedFeatures;
                   featuresByPackageId = cache;
                   inherit
                     crateConfigs
@@ -632,8 +733,8 @@ rec {
             );
         cacheWithSelf =
           let
-            cacheFeatures = featuresByPackageId.${packageId} or [ ];
-            combinedFeatures = sortedUnique (cacheFeatures ++ enabledFeatures);
+            cacheFeatures = featuresByPackageId.${packageId} or { };
+            combinedFeatures = cacheFeatures // listToSet enabledFeatures;
           in
           featuresByPackageId
           // {
@@ -660,27 +761,31 @@ rec {
       assert (builtins.isList features);
       assert (builtins.isAttrs target);
 
+      let
+        # Identical for every dep in this call; build the predicate arg once.
+        targetArgs = { inherit features target; };
+      in
       lib.filter
         (
           dep:
-          let
-            targetFunc = dep.target or (features: true);
-          in
-          targetFunc { inherit features target; }
+          (dep.target or (features: true)) targetArgs
           && (!(dep.optional or false) || builtins.any (doesFeatureEnableDependency dep) features)
         )
         dependencies;
 
   # Returns whether the given feature should enable the given dependency.
   doesFeatureEnableDependency =
-    dependency: feature:
+    dependency:
+    # Callers partially apply this once per dependency, then test every feature,
+    # so hoist the dep-invariant strings out of the per-feature comparison.
     let
       name = dependency.rename or dependency.name;
+      depName = "dep:" + name;
       prefix = "${name}/";
       len = builtins.stringLength prefix;
-      startsWithPrefix = builtins.substring 0 len feature == prefix;
     in
-    feature == name || feature == "dep:" + name || startsWithPrefix;
+    feature:
+    feature == name || feature == depName || builtins.substring 0 len feature == prefix;
 
   /*
     Returns the expanded features for the given inputFeatures by applying the
@@ -694,29 +799,24 @@ rec {
       assert (builtins.isAttrs featureMap);
       assert (builtins.isList inputFeatures);
       let
+        # Transitive closure of `inputFeatures` under `featureMap`. `seen`
+        # tracks already-expanded features so each is visited at most once;
+        # this also breaks feature cycles (issue #209).
         expandFeaturesNoCycle =
-          oldSeen: inputFeatures:
-          if inputFeatures != [ ] then
-            let
-              # The feature we're currently expanding.
-              feature = builtins.head inputFeatures;
-              # All the features we've seen/expanded so far, including the one
-              # we're currently processing.
-              seen = oldSeen // {
-                ${feature} = 1;
-              };
-              # Expand the feature but be careful to not re-introduce a feature
-              # that we've already seen: this can easily cause a cycle, see issue
-              # #209.
-              enables = builtins.filter (f: !(seen ? "${f}")) (featureMap."${feature}" or [ ]);
-            in
-            [ feature ] ++ (expandFeaturesNoCycle seen (builtins.tail inputFeatures ++ enables))
-          # No more features left, nothing to expand to.
-          else
-            [ ];
-        outFeatures = expandFeaturesNoCycle { } inputFeatures;
+          seen: features:
+          builtins.foldl'
+            (
+              acc: feature:
+              if acc ? ${feature} then
+                acc
+              else
+                expandFeaturesNoCycle (acc // { ${feature} = 1; }) (featureMap.${feature} or [ ])
+            )
+            seen
+            features;
+        seen = expandFeaturesNoCycle { } inputFeatures;
       in
-      sortedUnique outFeatures;
+      sortedUnique (builtins.attrNames seen);
 
   /*
     This function adds optional dependencies as features if they are enabled
@@ -775,16 +875,19 @@ rec {
       in
       defaultOrNil ++ explicitFeatures ++ additionalDependencyFeatures;
 
+  # Builds a feature set (attrset `feature -> 1`) from a list of feature names.
+  listToSet =
+    features:
+    builtins.listToAttrs (map (feature: { name = feature; value = 1; }) features);
+
   # Sorts and removes duplicates from a list of strings.
   sortedUnique =
     features:
       assert (builtins.isList features);
-      assert (builtins.all builtins.isString features);
-      let
-        outFeaturesSet = lib.foldl (set: feature: set // { "${feature}" = 1; }) { } features;
-        outFeaturesUnique = builtins.attrNames outFeaturesSet;
-      in
-      builtins.sort (a: b: a < b) outFeaturesUnique;
+      # attrNames returns keys in ascending string order, so the result is
+      # sorted and deduplicated. The feature-merge fixpoint relies on this
+      # canonical order to detect convergence.
+      builtins.attrNames (listToSet features);
 
   deprecationWarning =
     message: value:

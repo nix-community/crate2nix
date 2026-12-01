@@ -8,9 +8,9 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'crate2nix',
-			social: {
-				github: 'https://github.com/nix-community/crate2nix',
-			},
+			social: [
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/nix-community/crate2nix' },
+			],
 			editLink: {
 				baseUrl: 'https://github.com/nix-community/crate2nix/edit/master/docs/',
 			},
@@ -20,20 +20,36 @@ export default defineConfig({
 					link: '/',
 				},
 				{
-					label: 'Guides',
-					autogenerate: { directory: '00_guides' },
+					label: 'Getting Started',
+					items: [{ autogenerate: { directory: '10_getting_started' } }],
+				},
+				{
+					label: 'Generating',
+					items: [{ autogenerate: { directory: '20_generating' } }],
+				},
+				{
+					label: 'Building',
+					items: [{ autogenerate: { directory: '30_building' } }],
+				},
+				{
+					label: 'Toolchains',
+					items: [{ autogenerate: { directory: '35_toolchains' } }],
+				},
+				{
+					label: 'External Sources',
+					items: [{ autogenerate: { directory: '40_external_sources' } }],
 				},
 				{
 					label: 'Contributing',
-					autogenerate: { directory: '50_contributing' },
+					items: [{ autogenerate: { directory: '50_contributing' } }],
 				},
 				{
 					label: 'Design & Background',
-					autogenerate: { directory: '70_design' },
+					items: [{ autogenerate: { directory: '70_design' } }],
 				},
 				{
 					label: 'Reference',
-					autogenerate: { directory: '90_reference' },
+					items: [{ autogenerate: { directory: '90_reference' } }],
 				},
 			],
 		}),

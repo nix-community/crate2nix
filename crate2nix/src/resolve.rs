@@ -6,7 +6,7 @@ use cargo_metadata::Node;
 use cargo_metadata::Package;
 use cargo_metadata::PackageId;
 use cargo_metadata::{Dependency, Source};
-use cargo_metadata::{DependencyKind, Target};
+use cargo_metadata::{DependencyKind, Target, TargetKind};
 use cargo_platform::Platform;
 use pathdiff::diff_paths;
 use semver::Version;
@@ -31,6 +31,7 @@ pub struct CrateDerivation {
     pub package_id: PackageId,
     pub crate_name: String,
     pub edition: String,
+    pub license: Option<String>,
     pub authors: Vec<String>,
     pub version: Version,
     /// The name of a native library the package is linking to.
@@ -127,7 +128,14 @@ impl CrateDerivation {
             .iter()
             .find(|t| {
                 t.kind.iter().any(|k| {
-                    k == "lib" || k == "cdylib" || k == "dylib" || k == "rlib" || k == "proc-macro"
+                    matches!(
+                        k,
+                        TargetKind::Lib
+                            | TargetKind::CDyLib
+                            | TargetKind::DyLib
+                            | TargetKind::RLib
+                            | TargetKind::ProcMacro
+                    )
                 })
             })
             .and_then(|target| BuildTarget::new(target, &package_path).ok());
@@ -135,19 +143,19 @@ impl CrateDerivation {
         let build = package
             .targets
             .iter()
-            .find(|t| t.kind.iter().any(|k| k == "custom-build"))
+            .find(|t| t.kind.contains(&TargetKind::CustomBuild))
             .and_then(|target| BuildTarget::new(target, &package_path).ok());
 
         let proc_macro = package
             .targets
             .iter()
-            .any(|t| t.kind.iter().any(|k| k == "proc-macro"));
+            .any(|t| t.kind.contains(&TargetKind::ProcMacro));
 
         let binaries = package
             .targets
             .iter()
             .filter_map(|t| {
-                if t.kind.iter().any(|k| k == "bin") {
+                if t.kind.contains(&TargetKind::Bin) {
                     BuildTarget::new(t, &package_path).ok()
                 } else {
                     None
@@ -156,8 +164,9 @@ impl CrateDerivation {
             .collect();
 
         Ok(CrateDerivation {
-            crate_name: package.name.clone(),
+            crate_name: package.name.to_string(),
             edition: package.edition.to_string(),
+            license: package.license.clone(),
             authors: package.authors.clone(),
             package_id: package.id.clone(),
             version: package.version.clone(),
@@ -171,15 +180,20 @@ impl CrateDerivation {
             resolved_default_features: metadata
                 .nodes_by_id
                 .get(&package.id)
-                .map(|n| n.features.clone())
+                .map(|n| n.features.iter().map(|f| f.to_string()).collect())
                 .unwrap_or_default(),
             lib_crate_types: package
                 .targets
                 .iter()
-                .filter(|target| target.kind.iter().any(|kind| kind.ends_with("lib")))
+                .filter(|target| {
+                    target
+                        .kind
+                        .iter()
+                        .any(|kind| kind.to_string().ends_with("lib"))
+                })
                 .flat_map(|target| target.crate_types.iter())
+                .map(|crate_type| crate_type.to_string())
                 .unique()
-                .cloned()
                 .collect(),
             dependencies,
             build_dependencies,
@@ -449,7 +463,7 @@ impl ResolvedSource {
             Some(source) if source.is_crates_io() => {
                 // Will sha256 will be filled later by prefetch_and_fill_crates_sha256.
                 Ok(ResolvedSource::CratesIo(CratesIoSource {
-                    name: package.name.clone(),
+                    name: package.name.to_string(),
                     version: package.version.clone(),
                     sha256: None,
                 }))
@@ -463,7 +477,7 @@ impl ResolvedSource {
                         .to_string()
                         .parse()
                         .unwrap(),
-                    name: package.name.clone(),
+                    name: package.name.to_string(),
                     version: package.version.clone(),
                     sha256: None,
                 }))
@@ -577,7 +591,7 @@ impl ResolvedSource {
         } else {
             let path = diff_paths(package_path.as_ref(), &output_build_file_directory)
                 .unwrap_or_else(|| package_path.as_ref().to_path_buf());
-            if path == PathBuf::from("../") {
+            if &path == "../" {
                 path.join(PathBuf::from("."))
             } else if path.starts_with("../") {
                 path
@@ -633,14 +647,14 @@ impl ResolvedSource {
     }
 }
 
-impl ToString for ResolvedSource {
-    fn to_string(&self) -> String {
+impl Display for ResolvedSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::CratesIo(source) => source.to_string(),
-            Self::Registry(source) => source.to_string(),
-            Self::Git(source) => source.to_string(),
-            Self::LocalDirectory(source) => source.to_string(),
-            Self::Nix(source) => source.to_string(),
+            Self::CratesIo(source) => source.fmt(f),
+            Self::Registry(source) => source.fmt(f),
+            Self::Git(source) => source.fmt(f),
+            Self::LocalDirectory(source) => source.fmt(f),
+            Self::Nix(source) => source.fmt(f),
         }
     }
 }
@@ -773,27 +787,61 @@ impl<'a> ResolvedDependencies<'a> {
                 let resolved = resolved_packages_by_crate_name
                     .get(&name)
                     .and_then(|packages| {
-                        let exact_match = packages
+                        let matches = packages
                             .iter()
-                            .find(|p| package_dep.req.matches(&p.version));
+                            .filter(|p| package_dep.req.matches(&p.version))
+                            .collect::<Vec<_>>();
 
                         // Strip prerelease/build info from versions if we
                         // did not find an exact match.
                         //
                         // E.g. "*" does not match a prerelease version in this
                         // library but cargo thinks differently.
+                        let matches = if matches.is_empty() {
+                            packages
+                                .iter()
+                                .filter(|p| {
+                                    let without_metadata = {
+                                        let mut version = p.version.clone();
+                                        version.pre = semver::Prerelease::EMPTY;
+                                        version.build = semver::BuildMetadata::EMPTY;
+                                        version
+                                    };
+                                    package_dep.req.matches(&without_metadata)
+                                })
+                                .collect()
+                        } else {
+                            matches
+                        };
 
-                        exact_match.or_else(|| {
-                            packages.iter().find(|p| {
-                                let without_metadata = {
-                                    let mut version = p.version.clone();
-                                    version.pre = semver::Prerelease::EMPTY;
-                                    version.build = semver::BuildMetadata::EMPTY;
-                                    version
-                                };
-                                package_dep.req.matches(&without_metadata)
-                            })
-                        })
+                        // It is possible to have multiple packages that match the name and version
+                        // requirement of the dependency. In particular if there are multiple
+                        // dependencies on the same package via git at different revisions - in
+                        // that case `package_dep.req` is set to `*` so we can't use the version
+                        // requirement to match the appropriate locked package with the dependency.
+                        // Instead it's necessary to compare by source instead.
+                        let matches = if matches.len() > 1 {
+                            matches
+                                .into_iter()
+                                .filter(|p| {
+                                    sources_match(
+                                        package_dep.source.as_ref().map(|s| s.repr.as_str()),
+                                        p.source.as_ref(),
+                                    )
+                                        .unwrap_or(false)
+                                })
+                                .collect()
+                        } else {
+                            matches
+                        };
+
+                        if matches.len() == 1 {
+                            Some(matches[0])
+                        } else if matches.is_empty() {
+                            None
+                        } else {
+                            panic!("Could not find an unambiguous package match for dependency, {}. Candidates are: {}", &package_dep.name, matches.iter().map(|p| &p.id).join(", "));
+                        }
                     });
 
                 let dep_package = resolved?;
@@ -813,6 +861,35 @@ impl<'a> ResolvedDependencies<'a> {
         resolved.sort_by(|d1, d2| d1.package_id.cmp(&d2.package_id));
         resolved
     }
+}
+
+fn sources_match(
+    dependency_source: Option<&str>,
+    package_source: Option<&Source>,
+) -> Result<bool, anyhow::Error> {
+    let Some(dependency_source) = dependency_source else {
+        return Ok(package_source.is_none());
+    };
+    let Some(package_source) = package_source else {
+        return Ok(false); // fail if dependency has a source, but package does not
+    };
+
+    let dependency = Url::parse(dependency_source)?;
+    let package = Url::parse(&package_source.repr)?;
+
+    let scheme_matches = dependency.scheme() == package.scheme();
+    let domain_matches = dependency.domain() == package.domain();
+    let path_matches = dependency.path() == package.path();
+    let query_matches = {
+        let package_query = package.query_pairs().collect::<HashMap<_, _>>();
+        dependency.query_pairs().all(|(key, dep_value)| {
+            package_query
+                .get(&key)
+                .is_some_and(|pkg_value| &dep_value == pkg_value)
+        })
+    };
+
+    Ok(scheme_matches && domain_matches && path_matches && query_matches)
 }
 
 /// Converts one type into another by serializing/deserializing it.

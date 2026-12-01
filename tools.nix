@@ -32,6 +32,7 @@ rec {
     , additionalCargoNixArgs ? [ ]
     , additionalCrateHashes ? internal.parseOptHashesFile
         (src + "/crate-hashes.json")
+    , cargo ? pkgs.cargo
     }:
     let
       crateDir = dirOf (src + "/${cargoToml}");
@@ -44,7 +45,7 @@ rec {
     stdenv.mkDerivation {
       name = "${name}-crate2nix";
 
-      buildInputs = [ pkgs.cargo pkgs.jq crate2nix ];
+      buildInputs = [ cargo crate2nix pkgs.jq ];
       preferLocalBuild = true;
 
       inherit src;
@@ -247,6 +248,13 @@ rec {
         toPackageId = { name, version, source, ... }:
           "${name} ${version} (${source})";
 
+        # New-format package ID matching cargo 1.78+, used as crate-hashes.json
+        # keys. Strips the commit fragment from the Cargo.lock source URL and
+        # replaces it with "name@version".
+        toHashKey = { name, version, source, ... }:
+          let sourceBase = builtins.head (lib.splitString "#" source);
+          in "${sourceBase}#${name}@${version}";
+
         locked =
           let
             parseFile = cargoLock: lib.importTOML cargoLock;
@@ -278,9 +286,9 @@ rec {
             '';
           in
           rec {
-            name = toPackageId attrs;
+            name = toHashKey attrs;
             # Fetching git submodules with builtins.fetchGit is only supported in nix > 2.3
-            value = hashes.${name} or
+            value = hashes.${name} or hashes.${toPackageId attrs} or
               (if lib.versionAtLeast builtins.nixVersion "2.4"
               then builtins.readFile hash
               else builtins.throw "Checksum for ${name} not found in `hashes`");
@@ -390,8 +398,8 @@ rec {
           "git" = { name, version, source, ... } @ package:
             assert (sourceType package) == "git";
             let
-              packageId = toPackageId package;
-              sha256 = extendedHashes.${packageId};
+              hashKey = toHashKey package;
+              sha256 = extendedHashes.${hashKey} or extendedHashes.${toPackageId package};
               parsed = parseGitSource source;
               src = pkgs.fetchgit {
                 name = "${name}-${version}";
@@ -403,32 +411,30 @@ rec {
                   else parsed.urlFragment;
               };
 
-              rootCargo = builtins.fromTOML (builtins.readFile "${src}/Cargo.toml");
-              isWorkspace = rootCargo ? "workspace";
-              isPackage = rootCargo ? "package";
-              containedCrates = rootCargo.workspace.members ++ (if isPackage then [ "." ] else [ ]);
+              allCargoTomls = lib.filter
+                (lib.hasSuffix "Cargo.toml")
+                (lib.filesystem.listFilesRecursive src);
 
               getCrateNameFromPath = path:
                 let
-                  cargoTomlCrate = builtins.fromTOML (builtins.readFile "${src}/${path}/Cargo.toml");
+                  cargoTomlCrate = builtins.fromTOML (builtins.readFile path);
                 in
-                cargoTomlCrate.package.name;
+                  cargoTomlCrate.package.name or null;
 
-              pathToExtract =
-                if isWorkspace then
-                  builtins.head
-                    (builtins.filter
-                      (to_filter:
-                        (getCrateNameFromPath to_filter) == name
-                      )
-                      containedCrates)
-                else
-                  ".";
+              packageCargoToml =
+                builtins.head
+                  (builtins.filter
+                    (to_filter:
+                      (getCrateNameFromPath to_filter) == name
+                    )
+                    allCargoTomls);
+
+              pathToExtract = lib.removeSuffix "Cargo.toml" packageCargoToml;
             in
             pkgs.runCommand (lib.removeSuffix ".tar.gz" src.name) { }
               ''
                 mkdir -p $out
-                cp -apR ${src}/${pathToExtract}/* $out
+                cp -apR ${pathToExtract}/* $out
                 echo '{"package":null,"files":{}}' > $out/.cargo-checksum.json
               '';
 
