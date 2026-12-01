@@ -7,7 +7,7 @@ description: A list of all major changes per version.
 
 ### New features
 
-* [#TODO](https://github.com/nix-community/crate2nix/pull/TODO) (TODO: pull request number): Opt-in
+* [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are
   resolved together, so that the members share one build of each dependency
