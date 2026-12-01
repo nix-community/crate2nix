@@ -9,6 +9,7 @@ let
     "enableFeatures"
     "expandFeatures"
     "packageFeatures"
+    "workspaceFeatures"
   ];
   testsInFile = f:
     let

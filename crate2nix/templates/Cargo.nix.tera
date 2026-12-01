@@ -15,6 +15,13 @@
 , defaultCrateOverrides ? pkgs.defaultCrateOverrides
   # The features to enable for the root_crate or the workspace_members.
 , rootFeatures ? [ "default" ]
+  # How the features of dependencies are unified between workspace members:
+  # "package": separately for each workspace member's build, like
+  #   `cargo build -p <member>`.
+  # "workspace": across all workspace members, so that their builds share one
+  #   build of each dependency (and their test builds another one), like
+  #   cargo's `resolver.feature-unification = "workspace"`.
+, featureUnification ? "package"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -306,6 +313,14 @@ rec {
       };
     {%- endfor %}
     };
+
+    # The package ids of the workspace members, whose features are unified
+    # with featureUnification = "workspace".
+    workspaceMemberIds = [
+    {%- for name, pkg_id in workspace_members %}
+      {{pkg_id}}
+    {%- endfor %}
+    ];
 
     {% include "nix/crate2nix/default.nix" %}
   };

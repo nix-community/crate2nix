@@ -309,6 +309,24 @@ let
     }
 
     {
+      name = "workspace_feature_unification_package";
+      src = ./sample_projects/workspace_feature_unification;
+      expectedOutput = "member_b: shared features: b;";
+      derivationAttrPath = [ "workspaceMembers" "member_b" ];
+    }
+
+    {
+      name = "workspace_feature_unification";
+      src = ./sample_projects/workspace_feature_unification;
+      customBuild = "sample_projects/workspace_feature_unification/test.nix";
+      expectedOutput = "member_b: shared features: a,b;";
+      expectedTestOutputs = [
+        "test tests::unified_features_in_tests ... ok"
+      ];
+      derivationAttrPath = [ "workspaceMembers" "member_b" ];
+    }
+
+    {
       name = "bin_with_git_submodule_dep";
       src = ./sample_projects/bin_with_git_submodule_dep;
       pregeneratedBuild = "sample_projects/bin_with_git_submodule_dep/Cargo.nix";

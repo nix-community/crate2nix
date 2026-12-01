@@ -1,0 +1,10 @@
+[package]
+name = "member_a"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+shared = { path = "../shared", features = ["a"] }
+
+[dev-dependencies]
+shared = { path = "../shared", features = ["dev"] }
