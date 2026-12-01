@@ -4608,15 +4608,26 @@ rec {
             # name (target/lib/lib<name>-<hash>.dylib) and buildRustCrate does
             # not fix it, so binaries linked against them fail to load them.
             # fixDarwinDylibNames rewrites the install name to the store path.
+            # It is passed as buildRustCrate's nativeBuildInputs argument, not
+            # as a crate attribute, so that crate overrides which set
+            # nativeBuildInputs cannot drop it.
             # https://github.com/nix-community/crate2nix/issues/116
             buildsDynamicLibrary = lib.any
               (crateType: crateType == "cdylib" || crateType == "dylib")
               (crateConfig.type or [ ]);
-            darwinDylibNativeBuildInputs = lib.optional
-              (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
-              pkgs.buildPackages.fixDarwinDylibNames;
+            fixDarwinDylibNames =
+              drv:
+              if pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary && drv ? override then
+                drv.override
+                  (args: {
+                    nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [
+                      pkgs.buildPackages.fixDarwinDylibNames
+                    ];
+                  })
+              else
+                drv;
           in
-          buildRustCrateForPkgsFunc pkgs (
+          fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (
             crateConfig
             // {
               src =
@@ -4632,7 +4643,6 @@ rec {
               extraRustcOpts =
                 lib.lists.optional (targetFeatures != [ ])
                   "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-              nativeBuildInputs = (crateConfig.nativeBuildInputs or [ ]) ++ darwinDylibNativeBuildInputs;
               inherit
                 features
                 dependencies
@@ -4641,7 +4651,7 @@ rec {
                 release
                 ;
             }
-          );
+          ));
       in
       builtByPackageIdByPkgs;
 
