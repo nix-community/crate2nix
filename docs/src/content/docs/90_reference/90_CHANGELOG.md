@@ -3,6 +3,19 @@ title: CHANGELOG
 description: A list of all major changes per version.
 ---
 
+## Unreleased
+
+### New features
+
+* [#TODO](https://github.com/nix-community/crate2nix/pull/TODO) (TODO: pull request number): Opt-in
+  workspace feature unification: with the new `Cargo.nix` argument
+  `featureUnification = "workspace"`, the features of all workspace members are
+  resolved together, so that the members share one build of each dependency
+  (and their test builds another one), like cargo's
+  `resolver.feature-unification = "workspace"`. The default, `"package"`, keeps
+  resolving each member on its own and gives the same derivations as before. See
+  [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
+
 ## 0.15.0 (2026-01-28)
 
 ### New features

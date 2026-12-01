@@ -32,3 +32,8 @@ If you want full flexibility, you can use `crate2nix generate --all-features` to
 generate the most general build file. If you want to strip down the generated
 build file, you may want to use `crate2nix generate --no-default-features
 --features "feature1 feature2"`.
+
+In a workspace, the features of dependencies are resolved separately for each
+member by default. To resolve them for all members together, so that the members
+share their dependencies' builds, see
+[Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
