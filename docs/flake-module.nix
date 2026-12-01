@@ -54,8 +54,7 @@
           ]
             ./.;
 
-        # Make sharp use its prebuilt binaries from the npm cache and never try
-        # to compile against a system libvips (that would need node-addon-api).
+        # Make sharp use its prebuilt libvips from the npm cache, never a system one.
         env.SHARP_IGNORE_GLOBAL_LIBVIPS = "1";
 
         installPhase = ''
