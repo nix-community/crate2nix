@@ -29,8 +29,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-        - uses: actions/checkout@v6
-        - uses: cachix/install-nix-action@v31
+        - uses: actions/checkout@v7
+        - uses: cachix/install-nix-action@v32
           with:
             nix_path: nixpkgs=channel:nixos-unstable
         - uses: cachix/cachix-action@v17
@@ -39,11 +39,11 @@ jobs:
             signingKey: '${{ secrets.CACHIX_SIGNING_KEY }}'
         - run: 'nix build .#docs'
         - name: Setup Pages
-          uses: actions/configure-pages@v5
+          uses: actions/configure-pages@v6
         - name: Upload artifact
-          uses: actions/upload-pages-artifact@v4
+          uses: actions/upload-pages-artifact@v5
           with:
             path: 'result'
         - name: Deploy to GitHub Pages
           id: deployment
-          uses: actions/deploy-pages@v4
+          uses: actions/deploy-pages@v5
