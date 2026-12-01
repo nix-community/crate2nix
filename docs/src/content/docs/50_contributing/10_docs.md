@@ -24,7 +24,7 @@ the "Edit page" link at the bottom of the page. It will lead you to in-place
 editing in GitHub.
 
 This will eventually allow you to create a pull request with your changes.
-Check for any "build errors" -- there is some linting that is run across
+Check for any "build errors" — there is some linting that is run across
 the markdown files and it is rather strict.
 
 ## 💻 Editing the documentation in a local copy

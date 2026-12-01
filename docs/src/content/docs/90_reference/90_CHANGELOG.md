@@ -229,7 +229,7 @@ is motivated to put in some time into reviewing PRs, updating docs, fixing bugs,
   on different versions of the same crate!
 * Some strides towards cross-compilation support. Docs missing and would be
   appreciated! Thanks, @Ericson2314, @lopsided98!
-* [Experimental out-of-tree support](./out-of-tree-sources.md) -- with no time
+* [Experimental out-of-tree support](./out-of-tree-sources.md) — with no time
   to work further on it :(
 
 ### Under the hood
