@@ -19,7 +19,7 @@ cargo-platform = "0.3"
 hex = "0.4"
 itertools = "0.12"
 lazy_static = "1"
-nix-base32 = "0.1"
+nix-base32 = "0.2"
 pathdiff = "0.2"
 structopt = { version = "0.3", default-features = false }
 # clap 2 (via structopt) without its "color" feature, which pulls in the
