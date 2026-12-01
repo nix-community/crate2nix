@@ -382,8 +382,6 @@ let
       src = ./sample_projects/cdylib;
       customBuild = "sample_projects/cdylib/test.nix";
       expectedOutput = "cdylib test";
-      # Disable this on Mac OS. FIXME: https://github.com/kolloch/crate2nix/issues/116
-      skip = stdenv.hostPlatform.isDarwin;
     }
 
     {
