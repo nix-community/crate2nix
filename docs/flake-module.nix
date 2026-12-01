@@ -64,7 +64,7 @@
           runHook postInstall
         '';
 
-        npmDepsHash = "sha256-sBgNXxCrpbH5Wkux+DCKS/0EgBDhtWAgld4EOFeZMZg=";
+        npmDepsHash = "sha256-GrkPRhYsz2ip9pV0OBhH4xpp//QFAf/1Sbjif6gSnUU=";
       };
     };
 }
