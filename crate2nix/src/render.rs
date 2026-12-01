@@ -204,7 +204,7 @@ fn cfg_to_nix_expr(cfg: &CfgExpr) -> String {
     fn render(result: &mut String, cfg: &CfgExpr) {
         match cfg {
             CfgExpr::Value(Cfg::Name(name)) => {
-                result.push_str(&format!("(target.{} or false)", target(name)));
+                result.push_str(&format!("(target.{} or false)", target(name.as_str())));
             }
             CfgExpr::Value(Cfg::KeyPair(key, value)) => {
                 let escaped_value = escape_nix_string(value);
@@ -213,11 +213,21 @@ fn cfg_to_nix_expr(cfg: &CfgExpr) -> String {
                 } else if key == "target_feature" {
                     format!("(builtins.elem {} targetFeatures)", escaped_value)
                 } else if key == "target_family" {
-                    format!("(builtins.elem {} target.{})", escaped_value, target(key))
+                    format!(
+                        "(builtins.elem {} target.{})",
+                        escaped_value,
+                        target(key.as_str())
+                    )
                 } else {
-                    format!("({} == target.{} or null)", escaped_value, target(key))
+                    format!(
+                        "({} == target.{} or null)",
+                        escaped_value,
+                        target(key.as_str())
+                    )
                 });
             }
+            CfgExpr::True => result.push_str("true"),
+            CfgExpr::False => result.push_str("false"),
             CfgExpr::Not(expr) => {
                 result.push_str("(!");
                 render(result, expr);
@@ -259,12 +269,19 @@ fn cfg_to_nix_expr(cfg: &CfgExpr) -> String {
 
 #[test]
 fn test_render_cfg_to_nix_expr() {
+    fn ident(name: &str) -> cargo_platform::Ident {
+        cargo_platform::Ident {
+            name: name.to_string(),
+            raw: false,
+        }
+    }
+
     fn name(value: &str) -> CfgExpr {
-        CfgExpr::Value(Cfg::Name(value.to_string()))
+        CfgExpr::Value(Cfg::Name(ident(value)))
     }
 
     fn kv(key: &str, value: &str) -> CfgExpr {
-        CfgExpr::Value(Cfg::KeyPair(key.to_string(), value.to_string()))
+        CfgExpr::Value(Cfg::KeyPair(ident(key), value.to_string()))
     }
 
     assert_eq!(

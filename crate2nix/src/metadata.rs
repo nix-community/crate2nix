@@ -200,7 +200,7 @@ impl PackageIdShortener {
 
             for p in &packages {
                 let substitute = match unique_component {
-                    UniqueComponent::Name => Some(p.name.clone()),
+                    UniqueComponent::Name => Some(p.name.to_string()),
                     UniqueComponent::NameVersion => Some(format!("{} {}", p.name, p.version)),
                     UniqueComponent::PackageId => None,
                 };
