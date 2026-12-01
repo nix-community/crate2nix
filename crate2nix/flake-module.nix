@@ -14,7 +14,7 @@
 
       config.devshells.default = {
         # devshell's language/c.nix sets LIBRARY_PATH to "-L$DEVSHELL_DIR/lib",
-        # which is not a search path, so linking against libiconv failed on
+        # which is not a search path, so linking against libiconv fails on
         # macOS. language/rust.nix already sets LIBRARY_PATH correctly, so we
         # add the C compiler and libiconv ourselves instead.
         imports = [

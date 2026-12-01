@@ -8,9 +8,10 @@
     , ...
     }: {
       config.devshells.default = {
-        # We do not use devshell's language/c.nix: it sets LIBRARY_PATH to
-        # "-L$DEVSHELL_DIR/lib", which is not a search path, so linking against
-        # libiconv fails on macOS.
+        # We do not use devshell's language/c.nix: it does not set a usable
+        # LIBRARY_PATH (older versions not at all, newer ones as
+        # "-L$DEVSHELL_DIR/lib", which is not a search path), so linking
+        # against libiconv fails on macOS. We set LIBRARY_PATH ourselves.
         packages = with pkgs; [
           clang
         ] ++ lib.optional pkgs.stdenv.isDarwin (lib.getLib pkgs.libiconv);
