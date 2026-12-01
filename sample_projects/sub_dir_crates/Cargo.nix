@@ -13,6 +13,13 @@
 , defaultCrateOverrides ? pkgs.defaultCrateOverrides
   # The features to enable for the root_crate or the workspace_members.
 , rootFeatures ? [ "default" ]
+  # How the features of dependencies are unified between workspace members:
+  # "package": separately for each workspace member's build, like
+  #   `cargo build -p <member>`.
+  # "workspace": across all workspace members, so that their builds share one
+  #   build of each dependency (and their test builds another one), like
+  #   cargo's `resolver.feature-unification = "workspace"`.
+, featureUnification ? "package"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -151,6 +158,12 @@ rec {
 
       };
     };
+
+    # The package ids of the workspace members, whose features are unified
+    # with featureUnification = "workspace".
+    workspaceMemberIds = [
+      "sub_dir_crates"
+    ];
 
     #
 # crate2nix/default.nix (excerpt start)
@@ -457,17 +470,34 @@ rec {
       assert (builtins.isList features);
       assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
       assert (builtins.isBool runTests);
+      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
       let
         rootPackageId = packageId;
-        mergedFeatures = mergePackageFeatures (
-          args
-          // {
-            inherit rootPackageId;
-            target = makeTarget stdenv.hostPlatform // {
-              test = runTests;
+        target = makeTarget stdenv.hostPlatform // {
+          test = runTests;
+        };
+        # Every workspace member's build with rootFeatures and the defaults
+        # resolves the same features: share them.
+        usesWorkspaceMergedFeatures =
+          features == rootFeatures
+          && builtins.elem packageId workspaceMemberIds
+          && !(args ? crateConfigs)
+          && !(args ? makeTarget);
+        mergedFeatures =
+          if featureUnification == "package" then
+            mergePackageFeatures (args // { inherit rootPackageId target; })
+          else if usesWorkspaceMergedFeatures then
+            if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
+          else
+            mergeWorkspaceFeatures {
+              inherit
+                crateConfigs
+                packageId
+                features
+                target
+                runTests
+                ;
             };
-          }
-        );
         # Memoize built packages so that reappearing packages are only built once.
         builtByPackageIdByPkgs = mkBuiltByPackageIdByPkgs pkgs;
         mkBuiltByPackageIdByPkgs =
@@ -641,10 +671,14 @@ rec {
             };
             inherit packageId;
           });
-          mergedPackageFeatures = mergePackageFeatures {
-            features = rootFeatures;
-            inherit packageId target;
-          };
+          mergedPackageFeatures =
+            if featureUnification == "workspace" then
+              mergeWorkspaceFeatures { inherit packageId target; }
+            else
+              mergePackageFeatures {
+                features = rootFeatures;
+                inherit packageId target;
+              };
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
           };
@@ -705,6 +739,63 @@ rec {
   */
   mergePackageFeatures =
     args: builtins.mapAttrs (_packageId: builtins.attrNames) (mergePackageFeaturesImpl args);
+
+  /*
+    Returns an attrset mapping packageId to the list of enabled features, like
+    mergePackageFeatures, but resolved for all workspace members together, as
+    cargo does with `resolver.feature-unification = "workspace"`.
+
+    `packageId` (if it is not a member, it is added) is resolved with `features`,
+    every other workspace member with `rootFeatures`. With `runTests`, the
+    devDependencies of all of them are included, as `cargo test` at the
+    workspace root does.
+  */
+  mergeWorkspaceFeatures =
+    { crateConfigs ? crates
+    , packageId ? null
+    , features ? rootFeatures
+    , target
+    , runTests ? false
+    , memberIds ? workspaceMemberIds
+    ,
+    }:
+      assert (builtins.isList memberIds);
+      let
+        rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
+        mergeRoot =
+          featuresByPackageId: rootPackageId:
+          mergePackageFeaturesImpl {
+            inherit
+              crateConfigs
+              featuresByPackageId
+              rootPackageId
+              target
+              runTests
+              ;
+            packageId = rootPackageId;
+            features = if rootPackageId == packageId then features else rootFeatures;
+          };
+      in
+      builtins.mapAttrs (_packageId: builtins.attrNames) (lib.foldl' mergeRoot { } rootPackageIds);
+
+  # mergeWorkspaceFeatures for the workspace members with rootFeatures on the
+  # host platform, for normal builds and for test builds. Shared by the builds
+  # of all workspace members with featureUnification = "workspace".
+  workspaceMergedFeatures =
+    let
+      mergeFor =
+        runTests:
+        mergeWorkspaceFeatures {
+          inherit runTests;
+          target = makeDefaultTarget stdenv.hostPlatform // {
+            test = runTests;
+          };
+        };
+    in
+    {
+      build = mergeFor false;
+      test = mergeFor true;
+    };
 
   /*
     Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
