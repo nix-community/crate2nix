@@ -16,6 +16,12 @@ description: A list of all major changes per version.
   resolving each member on its own and gives the same derivations as before. See
   [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
 
+### Fixes
+
+* [#515](https://github.com/nix-community/crate2nix/pull/515): The dev shell of
+  the `flake-binary` template can link Rust binaries on macOS again. It no
+  longer fails with `ld: library not found for -liconv`.
+
 ## 0.15.0 (2026-01-28)
 
 ### New features
