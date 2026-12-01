@@ -54,13 +54,9 @@
           ]
             ./.;
 
-        buildInputs = [
-          pkgs.vips
-        ];
-
-        nativeBuildInputs = [
-          pkgs.pkg-config
-        ];
+        # Make sharp use its prebuilt binaries from the npm cache and never try
+        # to compile against a system libvips (that would need node-addon-api).
+        env.SHARP_IGNORE_GLOBAL_LIBVIPS = "1";
 
         installPhase = ''
           runHook preInstall
@@ -68,7 +64,7 @@
           runHook postInstall
         '';
 
-        npmDepsHash = "sha256-+K+B7DHfzUnVW05LVRjZj6X9wRJavJXZgy0BXbaFYkI=";
+        npmDepsHash = "sha256-sBgNXxCrpbH5Wkux+DCKS/0EgBDhtWAgld4EOFeZMZg=";
       };
     };
 }

@@ -8,9 +8,9 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'crate2nix',
-			social: {
-				github: 'https://github.com/nix-community/crate2nix',
-			},
+			social: [
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/nix-community/crate2nix' },
+			],
 			editLink: {
 				baseUrl: 'https://github.com/nix-community/crate2nix/edit/master/docs/',
 			},
