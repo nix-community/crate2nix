@@ -21,6 +21,10 @@ gives me a feeling of what is worth working on.
   17](https://github.com/nix-community/crate2nix/issues/17). I used to consider this
   "works as intended" but now I think that we should use the "workspaceMember"
   argument of buildRustCrate for this.
+* Features are resolved per package, not per role: a crate used both as a build
+  dependency (or by a proc-macro) and as a normal dependency gets the union of
+  the features of both uses, unlike cargo's resolver 2. See also
+  [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
 * It does translates target strings to nix expressions. The support should be
   reasonable but probably not complete - please let me know if you hit problems.
   ~~Before 0.2.x: Filters all dependencies for the *hard-coded "Linux x86_64"
