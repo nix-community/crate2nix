@@ -272,9 +272,9 @@ rec {
       };
       "camino" = rec {
         crateName = "camino";
-        version = "1.1.7";
-        edition = "2018";
-        sha256 = "0ff28kc3qjcrmi8k88b2j2p7mzrvbag20yqcrj9sl30n3fanpv70";
+        version = "1.2.6";
+        edition = "2021";
+        sha256 = "14g55g2pn08yb29rqq8nqdbp4cial62x1bn87jga652c9c7d7fmv";
         license = "MIT OR Apache-2.0";
         authors = [
           "Without Boats <saoirse@without.boats>"
@@ -284,40 +284,42 @@ rec {
         ];
         dependencies = [
           {
-            name = "serde";
-            packageId = "serde";
+            name = "serde_core";
+            packageId = "serde_core";
             optional = true;
-            features = [ "derive" ];
           }
         ];
         features = {
-          "proptest" = [ "dep:proptest" ];
-          "proptest1" = [ "proptest" ];
-          "serde" = [ "dep:serde" ];
-          "serde1" = [ "serde" ];
+          "proptest1" = [ "dep:proptest" ];
+          "serde1" = [ "dep:serde_core" ];
         };
-        resolvedDefaultFeatures = [ "serde" "serde1" ];
+        resolvedDefaultFeatures = [ "serde1" ];
       };
       "cargo-platform" = rec {
         crateName = "cargo-platform";
-        version = "0.1.8";
-        edition = "2021";
-        sha256 = "1z5b7ivbj508wkqdg2vb0hw4vi1k1pyhcn6h1h1b8svcb8vg1c94";
+        version = "0.3.3";
+        edition = "2024";
+        sha256 = "1fm418dzcc5rm8qm8a5vlrql7vamflwic3m05vhzl5crfgd6206x";
         libName = "cargo_platform";
         license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "serde";
             packageId = "serde";
+            target = { target, features }: false;
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
           }
         ];
 
       };
       "cargo_metadata" = rec {
         crateName = "cargo_metadata";
-        version = "0.18.1";
-        edition = "2018";
-        sha256 = "0drh0zndl4qgndy6kg6783cydbvhxgv0hcg7d9hhqx0zwi3nb21d";
+        version = "0.23.1";
+        edition = "2021";
+        sha256 = "1sddycfscjy47av3ykzykqgz8zjds0i00gcxs76vw4x1n0bpv67g";
         license = "MIT";
         authors = [
           "Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>"
@@ -349,7 +351,7 @@ rec {
           }
           {
             name = "thiserror";
-            packageId = "thiserror";
+            packageId = "thiserror 2.0.21";
           }
         ];
         features = {
@@ -1290,7 +1292,7 @@ rec {
           }
           {
             name = "thiserror";
-            packageId = "thiserror";
+            packageId = "thiserror 1.0.61";
             optional = true;
           }
           {
@@ -1811,9 +1813,9 @@ rec {
       };
       "semver" = rec {
         crateName = "semver";
-        version = "1.0.23";
-        edition = "2018";
-        sha256 = "12wqpxfflclbq4dv8sa6gchdh92ahhwn4ci1ls22wlby3h57wsb1";
+        version = "1.0.28";
+        edition = "2021";
+        sha256 = "1kaimrpy876bcgi8bfj0qqfxk77zm9iz2zhn1hp9hj685z854y4a";
         license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -1822,6 +1824,14 @@ rec {
           {
             name = "serde";
             packageId = "serde";
+            optional = true;
+            usesDefaultFeatures = false;
+            target = { target, features }: false;
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
+            rename = "serde";
             optional = true;
             usesDefaultFeatures = false;
           }
@@ -1892,7 +1902,7 @@ rec {
         features = {
           "default" = [ "std" "result" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "result" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "result" "std" ];
       };
       "serde_derive" = rec {
         crateName = "serde_derive";
@@ -2230,7 +2240,7 @@ rec {
           "proc-macro" = [ "proc-macro2/proc-macro" "quote?/proc-macro" ];
           "test" = [ "syn-test-suite/all-features" ];
         };
-        resolvedDefaultFeatures = [ "clone-impls" "derive" "parsing" "printing" "proc-macro" ];
+        resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "parsing" "printing" "proc-macro" ];
       };
       "tempdir" = rec {
         crateName = "tempdir";
@@ -2330,7 +2340,7 @@ rec {
           "term_size" = [ "dep:term_size" ];
         };
       };
-      "thiserror" = rec {
+      "thiserror 1.0.61" = rec {
         crateName = "thiserror";
         version = "1.0.61";
         edition = "2021";
@@ -2342,12 +2352,32 @@ rec {
         dependencies = [
           {
             name = "thiserror-impl";
-            packageId = "thiserror-impl";
+            packageId = "thiserror-impl 1.0.61";
           }
         ];
 
       };
-      "thiserror-impl" = rec {
+      "thiserror 2.0.21" = rec {
+        crateName = "thiserror";
+        version = "2.0.21";
+        edition = "2021";
+        sha256 = "17hq1lh5dyr3bkc7zzjrbrp4qgkvhc48kgq1n5fdxkindaw2rr89";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "thiserror-impl";
+            packageId = "thiserror-impl 2.0.21";
+          }
+        ];
+        features = {
+          "default" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "default" "std" ];
+      };
+      "thiserror-impl 1.0.61" = rec {
         crateName = "thiserror-impl";
         version = "1.0.61";
         edition = "2021";
@@ -2370,6 +2400,33 @@ rec {
           {
             name = "syn";
             packageId = "syn 2.0.87";
+          }
+        ];
+
+      };
+      "thiserror-impl 2.0.21" = rec {
+        crateName = "thiserror-impl";
+        version = "2.0.21";
+        edition = "2021";
+        sha256 = "0945n8agp7kg6n6b35yyjb4g5xv2q22vrw15h6jj1nw76a99flgy";
+        procMacro = true;
+        libName = "thiserror_impl";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "David Tolnay <dtolnay@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+          }
+          {
+            name = "syn";
+            packageId = "syn 3.0.10";
           }
         ];
 

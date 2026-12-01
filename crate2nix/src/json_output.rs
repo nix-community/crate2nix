@@ -479,7 +479,10 @@ mod tests {
                     repr: "winapi 0.3.0".to_string(),
                 },
                 target: Some(Platform::Cfg(CfgExpr::Value(Cfg::KeyPair(
-                    "target_os".to_string(),
+                    cargo_platform::Ident {
+                        name: "target_os".to_string(),
+                        raw: false,
+                    },
                     "windows".to_string(),
                 )))),
                 optional: false,
@@ -492,7 +495,12 @@ mod tests {
                 package_id: cargo_metadata::PackageId {
                     repr: "libc 0.2.0".to_string(),
                 },
-                target: Some(Platform::Cfg(CfgExpr::Value(Cfg::Name("unix".to_string())))),
+                target: Some(Platform::Cfg(CfgExpr::Value(Cfg::Name(
+                    cargo_platform::Ident {
+                        name: "unix".to_string(),
+                        raw: false,
+                    },
+                )))),
                 optional: false,
                 uses_default_features: true,
                 features: vec![],

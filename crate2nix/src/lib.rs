@@ -149,7 +149,7 @@ impl BuildInfo {
                     metadata
                         .pkgs_by_id
                         .get(pkg_id)
-                        .map(|pkg| (pkg.name.clone(), pkg_id.clone()))
+                        .map(|pkg| (pkg.name.to_string(), pkg_id.clone()))
                 })
                 .collect(),
             registries: BTreeMap::new(),
