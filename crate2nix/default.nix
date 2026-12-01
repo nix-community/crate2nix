@@ -6,7 +6,6 @@
 , lib ? pkgs.lib
 , symlinkJoin ? pkgs.symlinkJoin
 , makeWrapper ? pkgs.makeWrapper
-, darwin ? pkgs.darwin
 , defaultCrateOverrides ? pkgs.defaultCrateOverrides
 , nix ? pkgs.nix
 , cargo ? pkgs.cargo
@@ -39,9 +38,6 @@ let
               inherit src;
             };
         dontFixup = !release;
-      };
-      cssparser-macros = attrs: assert builtins.trace "cssparser" true;{
-        buildInputs = lib.optionals stdenv.isDarwin [ darwin.apple_sdk.frameworks.Security ];
       };
     };
   };
