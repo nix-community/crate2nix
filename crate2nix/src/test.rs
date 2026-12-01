@@ -4,7 +4,7 @@
 
 use cargo_metadata::{Dependency, Metadata, Node, NodeDep, Package, PackageId, Resolve};
 use std::path::PathBuf;
-use tempdir::TempDir;
+use tempfile::TempDir;
 
 /// Returns bogus crate::GenerateConfig.
 pub fn generate_config() -> crate::GenerateConfig {
@@ -49,7 +49,10 @@ impl Default for MetadataEnv {
 
 impl MetadataEnv {
     pub fn temp_dir(&mut self) -> PathBuf {
-        let temp_dir = TempDir::new("crate2nix_test").expect("temp dir creation failed");
+        let temp_dir = tempfile::Builder::new()
+            .prefix("crate2nix_test")
+            .tempdir()
+            .expect("temp dir creation failed");
         let path = temp_dir.path().to_path_buf();
         self.temp_dirs.push(temp_dir);
         path
@@ -240,7 +243,7 @@ impl<'a> PackageAndNodeDep<'a> {
 #[must_use = "Please close."]
 pub struct TestPackage {
     inner: Package,
-    crate_dir: tempdir::TempDir,
+    crate_dir: TempDir,
 }
 
 impl TestPackage {
@@ -301,8 +304,10 @@ pub fn crates_io_package_id(name: &str, version: &str) -> PackageId {
 /// this is a valid package.
 pub fn package(name: &str, version: &str) -> TestPackage {
     semver::Version::parse(version).expect("invalid version");
-    let crate_dir: TempDir =
-        TempDir::new(&format!("crate2nix_crate_{}_{}", name, version)).expect("test dir creation");
+    let crate_dir: TempDir = tempfile::Builder::new()
+        .prefix(&format!("crate2nix_crate_{}_{}", name, version))
+        .tempdir()
+        .expect("test dir creation");
 
     TestPackage {
         inner: from_json!(
