@@ -1855,6 +1855,17 @@ rec {
                   };
               in
               lib.mapAttrs (name: builtins.map versionAndRename) grouped;
+            # On Darwin, rustc gives dynamic libraries a relative install
+            # name (target/lib/lib<name>-<hash>.dylib) and buildRustCrate does
+            # not fix it, so binaries linked against them fail to load them.
+            # fixDarwinDylibNames rewrites the install name to the store path.
+            # https://github.com/nix-community/crate2nix/issues/116
+            buildsDynamicLibrary = lib.any
+              (crateType: crateType == "cdylib" || crateType == "dylib")
+              (crateConfig.type or [ ]);
+            darwinDylibNativeBuildInputs = lib.optional
+              (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
+              pkgs.buildPackages.fixDarwinDylibNames;
           in
           buildRustCrateForPkgsFunc pkgs (
             crateConfig
@@ -1872,6 +1883,7 @@ rec {
               extraRustcOpts =
                 lib.lists.optional (targetFeatures != [ ])
                   "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
+              nativeBuildInputs = (crateConfig.nativeBuildInputs or [ ]) ++ darwinDylibNativeBuildInputs;
               inherit
                 features
                 dependencies

@@ -22,6 +22,10 @@ description: A list of all major changes per version.
   the `flake-binary` template now sets `LIBRARY_PATH`, so it can link Rust
   binaries on macOS. It no longer fails with
   `ld: library not found for -liconv`.
+* [#516](https://github.com/nix-community/crate2nix/pull/516): On macOS, `cdylib`
+  and `dylib` crates get their store path as install name, so binaries linked
+  against them find them at runtime
+  ([#116](https://github.com/nix-community/crate2nix/issues/116)).
 
 ## 0.15.0 (2026-01-28)
 
