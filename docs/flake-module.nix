@@ -1,6 +1,6 @@
 {
   perSystem = { config, self', inputs', pkgs, lib, system, ... }:
-    let nodejs = pkgs.nodejs_22; in {
+    let nodejs = pkgs.nodejs_24; in {
       devshells.default = {
         commands = [
           { package = nodejs; category = "docs"; }
@@ -64,7 +64,7 @@
           runHook postInstall
         '';
 
-        npmDepsHash = "sha256-GrkPRhYsz2ip9pV0OBhH4xpp//QFAf/1Sbjif6gSnUU=";
+        npmDepsHash = "sha256-S3iUQUOmX0Od5Ii5PH2ooz5wwBID8x1R7xYFO16Q0h4=";
       };
     };
 }
