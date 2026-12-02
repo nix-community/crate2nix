@@ -30,7 +30,9 @@ description: A list of all major changes per version.
   these dependencies once more and rewrites `crate-hashes.json`. Dependencies
   pinned with `rev = "..."` keep their keys. With `tools.nix`
   (`generatedCargoNix`), a checked-in `crate-hashes.json` with the old keys
-  makes the build fail with a diff until it is regenerated.
+  makes the build fail with a diff until it is regenerated. Hashes of git
+  dependencies are also no longer reused for a crates.io dependency with the
+  same name and version.
 
 ### New features
 

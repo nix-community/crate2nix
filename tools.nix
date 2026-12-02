@@ -285,9 +285,12 @@ rec {
           "${name} ${version} (${sourceBase}#${parsed.rev or parsed.urlFragment})";
 
         # All keys crate2nix might look up the hash of a git package under.
+        # The legacy package ID (`toPackageId`) ends with the full commit and
+        # differs from `toGitHashKey` if `rev` is a short commit hash. It is
+        # the key crate2nix uses with cargo < 1.77.
         gitHashKeys = attrs:
-          [ (toGitHashKey attrs) ]
-          ++ lib.optional (isPinnedGitSource attrs) (toHashKey attrs);
+          lib.unique ([ (toGitHashKey attrs) (toPackageId attrs) ]
+            ++ lib.optional (isPinnedGitSource attrs) (toHashKey attrs));
 
         # Returns a list of { name, value } with the hash of the git package
         # under all keys from `gitHashKeys`.

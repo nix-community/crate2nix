@@ -83,13 +83,49 @@ fn git_cache_keys(
         .map(|url| url.query_pairs().any(|(k, _)| k == "rev"))
         .unwrap_or(false);
 
-    if pinned_to_rev {
+    // Cargo percent-encodes ref names in package IDs (`?branch=feat%2Fx`) but
+    // `tools.nix` builds its keys from the `source` in `Cargo.lock`, which
+    // older lock file versions write unencoded (`?branch=feat/x`). Accept
+    // both spellings.
+    let decoded = PackageId {
+        repr: format!(
+            "{crate_name} {version} ({}#{})",
+            percent_decode(source_base),
+            source.rev
+        ),
+    };
+
+    let (key, mut lookup_keys) = if pinned_to_rev {
         // The package ID contains the commit: keep using it as the key but
         // also accept hashes stored in the legacy format.
         (package_id.clone(), vec![package_id.clone(), with_commit])
     } else {
         (with_commit.clone(), vec![with_commit])
+    };
+    if !lookup_keys.contains(&decoded) {
+        lookup_keys.push(decoded);
     }
+    (key, lookup_keys)
+}
+
+/// Decodes `%XX` escapes. Invalid escapes are kept as they are.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |b: u8| (b as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The key under which the hash of the given package is stored in
@@ -497,7 +533,10 @@ impl PrefetchableSource for GitSource {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_key, cached_hash, git_cache_keys, parse_package_id_components, prefetch};
+    use super::{
+        cache_key, cached_hash, git_cache_keys, parse_package_id_components, percent_decode,
+        prefetch,
+    };
     use crate::metadata::PackageIdShortener;
     use crate::resolve::{CrateDerivation, CratesIoSource, GitSource, ResolvedSource};
     use cargo_metadata::PackageId;
@@ -624,6 +663,31 @@ mod tests {
             "mypkg 1.0.0 (git+https://github.com/example/repo?branch=main#{NEW_COMMIT})"
         ));
         assert_eq!(git_keys(&p), (expected.clone(), vec![expected]));
+    }
+
+    #[test]
+    fn git_cache_key_of_encoded_branch_also_accepts_decoded_key() {
+        // The package ID percent-encodes the branch name, Cargo.lock v3 (and
+        // so tools.nix) does not.
+        let p = git_derivation(
+            "git+https://github.com/example/repo?branch=feat%2Fx%2By#mypkg@1.0.0",
+            "mypkg",
+            "1.0.0",
+            NEW_COMMIT,
+        );
+        let encoded = id(&format!(
+            "mypkg 1.0.0 (git+https://github.com/example/repo?branch=feat%2Fx%2By#{NEW_COMMIT})"
+        ));
+        let decoded = id(&format!(
+            "mypkg 1.0.0 (git+https://github.com/example/repo?branch=feat/x+y#{NEW_COMMIT})"
+        ));
+        assert_eq!(git_keys(&p), (encoded.clone(), vec![encoded, decoded]));
+    }
+
+    #[test]
+    fn percent_decode_keeps_invalid_escapes() {
+        assert_eq!(percent_decode("a%2Fb%zz%4"), "a/b%zz%4");
+        assert_eq!(percent_decode("%C3%A4ö%"), "äö%");
     }
 
     #[test]
