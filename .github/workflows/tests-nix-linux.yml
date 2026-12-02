@@ -3,7 +3,8 @@ on:
   pull_request:
   push:
   # Dispatched by dependabot-regenerate-cargo-nix.yml after it pushed a commit
-  # (pushes with GITHUB_TOKEN do not trigger push/pull_request runs).
+  # (GITHUB_TOKEN pushes start no push runs and their pull_request runs
+  # wait for approval).
   workflow_dispatch:
 permissions:
   contents: read
