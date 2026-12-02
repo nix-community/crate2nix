@@ -82,6 +82,66 @@ let
         "std" = [ "num-bigint/std" ];
       };
     };
+
+    # Shaped like reqwest 0.13: `rustls` is a feature of its own that enables
+    # more than the optional dependency `rustls`, which `__rustls` enables as
+    # `dep:rustls`.
+    "pkg_tls_app" = {
+      crateName = "tls_app";
+      dependencies = [
+        {
+          name = "tls_lib_a";
+          packageId = "pkg_tls_lib_a";
+        }
+        {
+          name = "tls_lib_b";
+          packageId = "pkg_tls_lib_b";
+        }
+      ];
+    };
+    "pkg_tls_lib_a" = {
+      crateName = "tls_lib_a";
+      dependencies = [
+        {
+          name = "http";
+          packageId = "pkg_http";
+          features = [ "rustls-no-provider" ];
+        }
+      ];
+    };
+    "pkg_tls_lib_b" = {
+      crateName = "tls_lib_b";
+      dependencies = [
+        {
+          name = "http";
+          packageId = "pkg_http";
+          features = [ "json" ];
+        }
+      ];
+    };
+    "pkg_http" = {
+      crateName = "http";
+      dependencies = [
+        {
+          name = "rustls";
+          packageId = "pkg_rustls";
+          optional = true;
+          usesDefaultFeatures = false;
+        }
+      ];
+      features = {
+        "__rustls" = [ "dep:rustls" ];
+        "json" = [ ];
+        "rustls" = [ "__rustls" "rustls/aws-lc-rs" ];
+        "rustls-no-provider" = [ "__rustls" ];
+      };
+    };
+    "pkg_rustls" = {
+      crateName = "rustls";
+      features = {
+        "aws-lc-rs" = [ ];
+      };
+    };
   };
   packageFeatures =
     packageId: features:
@@ -142,6 +202,19 @@ in
       "pkg_id1" = [ "default" ];
       "pkg_id2" = [ "default" ];
       "pkg_id3" = [ ];
+    };
+  };
+
+  # Resolving pkg_http again for tls_lib_b's `json` must not turn on its
+  # feature `rustls` (and with it rustls' `aws-lc-rs`).
+  testDepSyntaxAddsNoImplicitFeature = {
+    expr = packageFeatures "pkg_tls_app" [ "default" ];
+    expected = {
+      "pkg_tls_app" = [ "default" ];
+      "pkg_tls_lib_a" = [ "default" ];
+      "pkg_tls_lib_b" = [ "default" ];
+      "pkg_http" = [ "__rustls" "default" "dep:rustls" "json" "rustls-no-provider" ];
+      "pkg_rustls" = [ ];
     };
   };
 
