@@ -563,4 +563,13 @@ in
       { package = { name = "x"; workspace = ".."; }; };
     expected = null;
   };
+
+  # Cargo ignores other keys of a member, e.g. `version`, with a warning.
+  testResolveDependency_ignoresOtherMemberKeys = {
+    expr = internal.resolveDependency
+      { foo = "1"; }
+      "foo"
+      { workspace = true; version = "2"; path = "../foo"; optional = true; };
+    expected = { version = "1"; optional = true; };
+  };
 }

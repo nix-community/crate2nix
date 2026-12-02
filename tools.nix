@@ -180,12 +180,9 @@ rec {
           baseDefaultFeatures = defaultFeatures baseDepAttrs;
           memberDefaultFeatures = defaultFeatures dep;
           features = (baseDepAttrs.features or [ ]) ++ (dep.features or [ ]);
-          memberOverrides = builtins.removeAttrs dep [
-            "workspace"
-            "features"
-            "default-features"
-            "default_features"
-          ];
+          # Besides `features` and `default-features`, a member may only set
+          # these keys; cargo ignores (and warns about) any others.
+          memberOverrides = lib.filterAttrs (n: _: builtins.elem n [ "optional" "public" ]) dep;
         in
         builtins.removeAttrs baseDepAttrs [ "default-features" "default_features" ]
         // lib.optionalAttrs (baseDepAttrs ? path) {
@@ -637,7 +634,7 @@ rec {
               crateDir = lib.removeSuffix "/" (lib.removePrefix "${src}/" pathToExtract);
               workspaceRoot = findWorkspaceRoot src crateDir crateCargoTomlParsed;
               usesWorkspaceInheritance =
-                workspaceRoot != null && hasWorkspaceTrue crateCargoTomlParsed;
+                hasWorkspaceTrue crateCargoTomlParsed && workspaceRoot != null;
               resolvedCargoTomlFile =
                 (pkgs.formats.toml { }).generate "${name}-Cargo.toml"
                   (resolveWorkspaceInheritanceWith
