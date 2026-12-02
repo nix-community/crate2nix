@@ -1093,6 +1093,30 @@ in
       assert lib.all (check viaJson) expected;
       pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
 
+    # #469: `cfg(target_has_atomic = "...")` matches the platform's atomic
+    # widths in JSON mode, too.
+    json_target_has_atomic =
+      let
+        cargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs;
+          src = ./sample_projects/integration_test;
+          resolvedJson = ./sample_projects/integration_test/Cargo.json;
+        };
+        matches = system: cfg: cargoNix.platformMatches cfg (lib.systems.elaborate system);
+        checks = {
+          x86_64_has_64 = matches "x86_64-linux" ''cfg(target_has_atomic = "64")'';
+          x86_64_has_ptr = matches "x86_64-linux" ''cfg(target_has_atomic = "ptr")'';
+          x86_64_lacks_128 = !(matches "x86_64-linux" ''cfg(target_has_atomic = "128")'');
+          aarch64_has_128 = matches "aarch64-linux" ''cfg(target_has_atomic = "128")'';
+          mips_lacks_64 = !(matches "mips-linux" ''cfg(target_has_atomic = "64")'');
+          mips_not_64 = matches "mips-linux" ''cfg(not(target_has_atomic = "64"))'';
+          bare_name_unset = !(matches "x86_64-linux" "cfg(target_has_atomic)");
+        };
+        failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+      in
+      assert lib.assertMsg (failed == [ ]) "JSON target_has_atomic checks failed: ${toString failed}";
+      pkgs.runCommand "json_target_has_atomic" { } "touch $out";
+
     # PR #453: verify JSON-mode buildTests wires dev-dependencies.
     # Without the fix, rustc fails with "unresolved import cli_test_dir".
     json_build_tests =

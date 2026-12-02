@@ -227,6 +227,11 @@ fn cfg_to_nix_expr(cfg: &CfgExpr) -> String {
 
     fn render(result: &mut String, cfg: &CfgExpr) {
         match cfg {
+            // Stable rustc never sets the bare `target_has_atomic` (only
+            // nightly does), and `target.has_atomic` is a list of widths.
+            CfgExpr::Value(Cfg::Name(name)) if name.as_str() == "target_has_atomic" => {
+                result.push_str("false");
+            }
             CfgExpr::Value(Cfg::Name(name)) => {
                 result.push_str(&format!("(target.{} or false)", target(name.as_str())));
             }
@@ -239,6 +244,13 @@ fn cfg_to_nix_expr(cfg: &CfgExpr) -> String {
                 } else if key == "target_family" {
                     format!(
                         "(builtins.elem {} target.{})",
+                        escaped_value,
+                        target(key.as_str())
+                    )
+                } else if key == "target_has_atomic" {
+                    // rustc sets `target_has_atomic` once per supported width.
+                    format!(
+                        "(builtins.elem {} (target.{} or [ ]))",
                         escaped_value,
                         target(key.as_str())
                     )
@@ -327,6 +339,15 @@ fn test_render_cfg_to_nix_expr() {
         "(\"linux\" == target.\"os\" or null)",
         &cfg_to_nix_expr(&kv("target_os", "linux"))
     );
+    assert_eq!(
+        "(builtins.elem \"64\" (target.\"has_atomic\" or [ ]))",
+        &cfg_to_nix_expr(&kv("target_has_atomic", "64"))
+    );
+    assert_eq!(
+        "(!(builtins.elem \"ptr\" (target.\"has_atomic\" or [ ])))",
+        &cfg_to_nix_expr(&CfgExpr::Not(Box::new(kv("target_has_atomic", "ptr"))))
+    );
+    assert_eq!("false", &cfg_to_nix_expr(&name("target_has_atomic")));
     assert_eq!(
         "(!(\"linux\" == target.\"os\" or null))",
         &cfg_to_nix_expr(&CfgExpr::Not(Box::new(kv("target_os", "linux"))))

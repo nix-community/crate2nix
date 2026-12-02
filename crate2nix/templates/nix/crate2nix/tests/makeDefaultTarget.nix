@@ -47,6 +47,16 @@ let
 
   templateEnv = platform: (crate2nix.makeDefaultTarget platform).env;
   envs = getEnv: f: lib.mapAttrs (name: v: getEnv (f (elaborate name v))) expectedEnvs;
+
+  target = system: crate2nix.makeDefaultTarget (lib.systems.elaborate system);
+  # A platform with the given rust target, like a cross `crossSystem`.
+  withRustTarget = config: rustcTarget: { inherit config; rust = { inherit rustcTarget; }; };
+
+  # The `target_has_atomic` values of `rustc --print cfg --target <target>`.
+  upTo32 = [ "8" "16" "32" "ptr" ];
+  upTo64 = [ "8" "16" "32" "64" "ptr" ];
+  upTo128 = [ "8" "16" "32" "64" "128" "ptr" ];
+  hasAtomic = system: (target system).has_atomic;
 in
 {
   testEnvFromNixpkgs = {
@@ -98,4 +108,157 @@ in
       expr = [ (templateEnv platform) (buildFromJson.rustTargetEnv platform) ];
       expected = [ "custom_env" "custom_env" ];
     };
+
+  testHasAtomicX86_64Linux = {
+    expr = hasAtomic "x86_64-linux";
+    expected = upTo64;
+  };
+  testHasAtomicX86_64Darwin = {
+    expr = hasAtomic "x86_64-darwin";
+    expected = upTo128;
+  };
+  testHasAtomicX86_64Windows = {
+    expr = hasAtomic { config = "x86_64-w64-mingw32"; };
+    expected = upTo128;
+  };
+  testHasAtomicAarch64Linux = {
+    expr = hasAtomic "aarch64-linux";
+    expected = upTo128;
+  };
+  testHasAtomicAarch64Darwin = {
+    expr = hasAtomic "aarch64-darwin";
+    expected = upTo128;
+  };
+  testHasAtomicI686Linux = {
+    expr = hasAtomic "i686-linux";
+    expected = upTo64;
+  };
+  testHasAtomicArmv6l = {
+    expr = hasAtomic "armv6l-linux";
+    expected = upTo64;
+  };
+  testHasAtomicArmv7l = {
+    expr = hasAtomic "armv7l-linux";
+    expected = upTo64;
+  };
+  testHasAtomicArmv5tel = {
+    expr = hasAtomic "armv5tel-linux";
+    expected = upTo32;
+  };
+  testHasAtomicArmv5teBareMetal = {
+    expr = hasAtomic (withRustTarget "arm-none-eabi" "armv5te-none-eabi");
+    expected = [ ];
+  };
+  testHasAtomicThumbv6m = {
+    expr = hasAtomic (withRustTarget "arm-none-eabi" "thumbv6m-none-eabi");
+    expected = [ ];
+  };
+  testHasAtomicThumbv7m = {
+    expr = hasAtomic (withRustTarget "arm-none-eabi" "thumbv7m-none-eabi");
+    expected = upTo32;
+  };
+  testHasAtomicThumbv8mMain = {
+    expr = hasAtomic (withRustTarget "arm-none-eabihf" "thumbv8m.main-none-eabihf");
+    expected = upTo32;
+  };
+  testHasAtomicRiscv32imc = {
+    expr = hasAtomic (withRustTarget "riscv32-none-elf" "riscv32imc-unknown-none-elf");
+    expected = [ ];
+  };
+  testHasAtomicRiscv32imac = {
+    expr = hasAtomic (withRustTarget "riscv32-none-elf" "riscv32imac-unknown-none-elf");
+    expected = upTo32;
+  };
+  testHasAtomicRiscv32Linux = {
+    expr = hasAtomic "riscv32-linux";
+    expected = upTo32;
+  };
+  testHasAtomicRiscv64Linux = {
+    expr = hasAtomic "riscv64-linux";
+    expected = upTo64;
+  };
+  testHasAtomicWasm32 = {
+    expr = hasAtomic lib.systems.examples.wasi32;
+    expected = upTo64;
+  };
+  testHasAtomicMips = {
+    expr = hasAtomic "mips-linux";
+    expected = upTo32;
+  };
+  testHasAtomicMipsel = {
+    expr = hasAtomic "mipsel-linux";
+    expected = upTo32;
+  };
+  testHasAtomicPowerpc64le = {
+    expr = hasAtomic "powerpc64le-linux";
+    expected = upTo64;
+  };
+  testHasAtomicS390x = {
+    expr = hasAtomic "s390x-linux";
+    expected = upTo128;
+  };
+  testHasAtomicLoongarch64 = {
+    expr = hasAtomic "loongarch64-linux";
+    expected = upTo64;
+  };
+  testHasAtomicAvr = {
+    expr = hasAtomic lib.systems.examples.avr;
+    expected = [ ];
+  };
+
+  # A custom target spec's atomic widths win over the approximation.
+  testHasAtomicFromTargetSpec = {
+    expr = hasAtomic {
+      config = "x86_64-unknown-linux-gnu";
+      rust.platform = {
+        arch = "x86_64";
+        os = "linux";
+        vendor = "unknown";
+        target-family = [ "unix" ];
+        max-atomic-width = 32;
+      };
+    };
+    expected = [ "8" "16" "32" ];
+  };
+  testHasAtomicTargetSpecWithoutCas = {
+    expr = hasAtomic {
+      config = "arm-none-eabi";
+      rust.platform = {
+        arch = "arm";
+        os = "none";
+        vendor = "unknown";
+        target-family = [ ];
+        max-atomic-width = 32;
+        atomic-cas = false;
+      };
+    };
+    expected = [ ];
+  };
+
+  # extraTargetFlags overrides it.
+  testHasAtomicOverride = {
+    expr = ((pkgs.callPackage ../default.nix {
+      extraTargetFlags.has_atomic = [ "8" ];
+    }).makeDefaultTarget (lib.systems.elaborate "x86_64-linux")).has_atomic;
+    expected = [ "8" ];
+  };
+
+  # As rendered for `[target.'cfg(target_has_atomic = "64")'.dependencies]`
+  # (e.g. by arkworks 0.5).
+  testTargetHasAtomicDependency = {
+    expr = map
+      (system: map (d: d.packageId) (crate2nix.filterEnabledDependencies {
+        target = target system;
+        features = [ ];
+        dependencies = [
+          {
+            name = "dep";
+            packageId = "dep";
+            target = { target, features }: (builtins.elem "64" (target."has_atomic" or [ ]));
+          }
+        ];
+      }))
+      [ "x86_64-linux" "mips-linux" ];
+    expected = [ [ "dep" ] [ ] ];
+  };
 }

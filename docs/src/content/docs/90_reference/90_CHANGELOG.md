@@ -156,6 +156,17 @@ description: A list of all major changes per version.
   `CARGO_PKG_REPOSITORY` and `CARGO_PKG_HOMEPAGE` with `--crate-metadata`.
   Quotes, backticks and `$` in these values no longer break the build. All
   crates' derivations change, so expect a one-time rebuild.
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Dependencies
+  under `[target.'cfg(target_has_atomic = "64")'.dependencies]` (and the other
+  widths) are enabled on platforms with atomics of that width, as in Cargo
+  (fixes [#469](https://github.com/nix-community/crate2nix/issues/469)).
+  Before, the condition was always false, which broke e.g. arkworks 0.5.
+  `makeDefaultTarget` now sets `has_atomic` to the widths rustc reports for the
+  platform, e.g. `[ "8" "16" "32" "64" "ptr" ]` for x86_64-linux. nixpkgs does
+  not know these, so they are derived from the CPU (or from `max-atomic-width`
+  of a custom target spec); pass `extraTargetFlags.has_atomic` if they differ
+  from `rustc --print cfg --target <target>` for your target. The JSON output
+  (`lib/build-from-json.nix`) evaluates `target_has_atomic` the same way.
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
   Crates that declare no `default` feature no longer get
