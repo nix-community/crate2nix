@@ -28,6 +28,20 @@ Lists in `crateConfig`, such as `extraRustcOpts`, `buildInputs` or
 `buildRustCrate` (e.g. the `-C target-feature=...` option for the
 `targetFeatures` argument). Any other value replaces the one crate2nix passes.
 
+This also applies to lists that describe the crate rather than how to build
+it, such as `type`, `crateBin`, `features` or `dependencies`: don't set those
+in `crateConfig`. Features and dependencies are resolved before `crateConfig`
+is applied, so changing them here does not do what you want.
+
+## Crates built for the build platform
+
+`crateConfig` applies to all crates, including build scripts' dependencies and
+proc-macros (and their dependencies), which are built for and run on the build
+platform. Options specific to the target CPU, such as
+`-C target-cpu=native` or `-C target-feature=...`, therefore also reach them,
+like the `targetFeatures` argument does. That is harmless when building for
+the machine you build on, but not when cross-compiling.
+
 ## Different settings per crate
 
 `crateConfig` can also be a function. It gets the `buildRustCrate` arguments
@@ -52,11 +66,10 @@ and return either an attribute set or a per-crate function:
 
 ```nix
 # crate-config.nix
-{ lib, stdenv }:
+{ lib }:
 crate: {
-  extraRustcOpts = lib.optionals stdenv.hostPlatform.isx86_64 [
-    "-C" "target-feature=+fma,+avx2"
-  ];
+  extraRustcOpts = [ "-C" "debuginfo=1" ]
+    ++ lib.optionals (crate.crateName == "my_app") [ "--cfg" "my_app_extra" ];
 }
 ```
 
@@ -66,7 +79,9 @@ call it with an empty set instead of the crate. Wrap it like in the example
 above (`{ }: crate: { ... }`).
 
 With [`generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/) from
-`tools.nix`, put `crate-config.nix` next to your `Cargo.toml`.
+`tools.nix`, the `Cargo.nix` is generated into the root of `src`, so put
+`crate-config.nix` there (next to `Cargo.toml`, unless you pass a `cargoToml`
+in a subdirectory).
 
 ## crateConfig and crate overrides
 

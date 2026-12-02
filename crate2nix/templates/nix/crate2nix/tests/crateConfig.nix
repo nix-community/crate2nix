@@ -10,9 +10,15 @@ let
     "pkg_root" = crate "root" {
       dependencies = [
         { name = "dep"; packageId = "pkg_dep"; }
+        { name = "pm"; packageId = "pkg_pm"; }
+      ];
+      buildDependencies = [
+        { name = "build_dep"; packageId = "pkg_build_dep"; }
       ];
     };
     "pkg_dep" = crate "dep" { };
+    "pkg_pm" = crate "pm" { procMacro = true; };
+    "pkg_build_dep" = crate "build_dep" { };
   };
   # The template functions as included in a Cargo.nix with these crates,
   # called with `args`.
@@ -23,7 +29,7 @@ let
   } // args);
   # Returns the config passed to `buildRustCrate` instead of a derivation.
   buildRustCrateForPkgsFunc = _: crateConfig: crateConfig;
-  # The `buildRustCrate` arguments of the root crate and of its dependency.
+  # The `buildRustCrate` arguments of the root crate and of its dependencies.
   builtWith =
     args:
     let
@@ -36,7 +42,17 @@ let
     in
     {
       inherit root;
-      dep = builtins.head root.dependencies;
+      dep = builtins.elemAt root.dependencies 0;
+    };
+  # The proc-macro and the build dependency, built for the build platform.
+  buildPlatformCratesWith =
+    args:
+    let
+      root = (builtWith args).root;
+    in
+    {
+      pm = builtins.elemAt root.dependencies 1;
+      build_dep = builtins.head root.buildDependencies;
     };
   opts = args: lib.mapAttrs (_: c: c.extraRustcOpts) (builtWith args);
 in
@@ -72,8 +88,9 @@ in
 
   # Other values replace the ones crate2nix sets.
   testOtherValuesReplace = {
-    expr = (builtWith { crateConfig = { edition = "2018"; release = false; }; }).root.edition;
-    expected = "2018";
+    expr = lib.getAttrs [ "edition" "release" ]
+      (builtWith { crateConfig = { edition = "2018"; release = false; }; }).root;
+    expected = { edition = "2018"; release = false; };
   };
 
   # A function is called with the `buildRustCrate` arguments of each crate.
@@ -108,6 +125,27 @@ in
       { extraRustcOpts = [ "a" ]; hasOverride = false; }
       { extraRustcOpts = [ "root" ]; hasOverride = false; }
     ];
+  };
+
+  # Crates built for the build platform get it, too.
+  testAppliesToBuildPlatformCrates = {
+    expr = lib.mapAttrs (_: c: c.extraRustcOpts) (buildPlatformCratesWith {
+      crateConfig = { extraRustcOpts = [ "x" ]; };
+    });
+    expected = { pm = [ "x" ]; build_dep = [ "x" ]; };
+  };
+
+  # With featureUnification = "workspace", the shared crate table of the
+  # workspace members applies it.
+  testAppliesWithWorkspaceUnification = {
+    expr = (
+      (crate2nixWith {
+        featureUnification = "workspace";
+        buildRustCrateForPkgs = buildRustCrateForPkgsFunc;
+        crateConfig = { extraRustcOpts = [ "x" ]; };
+      }).workspaceBuiltRustCrates.build.crates.pkg_root
+    ).extraRustcOpts;
+    expected = [ "x" ];
   };
 
   # The shared crate table of `allWorkspaceMembers` applies it as well.
