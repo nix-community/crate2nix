@@ -875,6 +875,55 @@ rec {
       extra;
 
   /*
+    Environment variables that cargo sets when compiling a crate but
+    `buildRustCrate` does not. They are passed as crate attributes, which
+    `buildRustCrate` hands on to the derivation as environment variables, and
+    the crate config (and crate overrides) can override them.
+
+    - `CARGO`: the path of the cargo binary, which build scripts and
+      proc-macros such as sqlx's and proc-macro-crate's run.
+    - `CARGO_CRATE_NAME`: the name of the crate being compiled, with `-`
+      replaced by `_`. cargo sets it per target (the library, each binary,
+      each test, `build_script_build` for the build script), but
+      `buildRustCrate` compiles all targets of a package in one derivation
+      and gives us no way to set it per `rustc` call. So it is the library's
+      name for all targets: right for the library, its tests and binaries
+      named like the library (the default binary of a package), wrong for
+      other binaries, integration tests and the build script.
+  */
+  cargoEnvVars =
+    pkgs: crateConfig:
+    let
+      # The crate's `cargo` attribute, as for `buildRustCrate`, or the
+      # default `cargo`. (Written without selecting the attribute with a
+      # dot: the up-to-date tests reject generated files that contain the
+      # name of the `~/` cargo directory.)
+      inherit ({ inherit (pkgs.buildPackages) cargo; } // crateConfig) cargo;
+    in
+    {
+      CARGO = "${cargo}/bin/cargo";
+      CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
+    };
+
+  /*
+    The package metadata of `crateConfig` (only there with
+    `crate2nix generate --crate-metadata`), escaped for `buildRustCrate`.
+
+    `buildRustCrate` pastes these values into its configure script as
+    `export CARGO_PKG_DESCRIPTION="<value>"` etc. without escaping them, so
+    e.g. backticks in a description would run a command. Escaping the
+    characters that are special in double quotes makes the variables hold the
+    values from `Cargo.toml`. The crate configs keep the unescaped values.
+  */
+  escapedPackageMetadata =
+    crateConfig:
+    lib.mapAttrs
+      (_name: lib.escape [ "\\" "\"" "$" "`" ])
+      (lib.filterAttrs
+        (name: _value: builtins.elem name [ "description" "license" "repository" "homepage" ])
+        crateConfig);
+
+  /*
     Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
 
     This is the one place that turns a crate config into a `buildRustCrate`
@@ -963,7 +1012,9 @@ rec {
           drv;
     in
     fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
-      crateConfig
+      cargoEnvVars pkgs crateConfig
+      // crateConfig
+      // escapedPackageMetadata crateConfig
       // {
         src =
           crateConfig.src or (fetchurl rec {

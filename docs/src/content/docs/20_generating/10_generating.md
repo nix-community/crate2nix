@@ -43,8 +43,8 @@ crate2nix generate \
 
 By default, `Cargo.nix` contains only what is needed to build. If you want to
 use it as a source for license reports or SBOM generators, ask `crate2nix` to
-also forward each crate's `license`, `repository` and `homepage` from its
-`Cargo.toml`, either on the command line:
+also forward each crate's `description`, `license`, `repository` and
+`homepage` from its `Cargo.toml`, either on the command line:
 
 ```bash
 crate2nix generate --crate-metadata
@@ -65,6 +65,12 @@ and in the output of `crate2nix generate --format json`. With
 [`generatedCargoNix`](../20_auto_generating/), pass
 `additionalCargoNixArgs = [ "--crate-metadata" ];` or put a `crate2nix.json`
 into the source directory.
+
+`buildRustCrate` also passes these values to the compiler as the environment
+variables `CARGO_PKG_DESCRIPTION`, `CARGO_PKG_LICENSE`,
+`CARGO_PKG_REPOSITORY` and `CARGO_PKG_HOMEPAGE`, as cargo does. Without
+`--crate-metadata`, they are empty, so crates that read them with `env!` (e.g.
+for a `--help` text) need this option.
 
 Use `crate2nix help` to show all commands and options.
 

@@ -137,7 +137,24 @@ description: A list of all major changes per version.
   `Cargo.toml`, as with the generated `Cargo.nix`; regenerate older JSON to
   get `path`. Git dependencies are now also fetched with their submodules, as
   Cargo does.
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Crates are
+  compiled with more of the environment variables that cargo sets:
+  * `CARGO`, the path of the cargo binary, which build scripts and proc-macros
+    such as sqlx's run (fixes
+    [#409](https://github.com/nix-community/crate2nix/issues/409)). It is the
+    `cargo` of the build platform, or the crate's `cargo` attribute.
+  * `CARGO_CRATE_NAME` (fixes
+    [#158](https://github.com/nix-community/crate2nix/issues/158)). It is the
+    library's name for all targets of a package, see
+    [Known restrictions](/crate2nix/90_reference/20_known_restrictions/).
+  * `CARGO_PKG_DESCRIPTION`, with `--crate-metadata` (fixes
+    [#356](https://github.com/nix-community/crate2nix/issues/356)), which now
+    also forwards the `description` from `Cargo.toml`.
 
+  `--format json` builds now also get `CARGO_PKG_LICENSE`,
+  `CARGO_PKG_REPOSITORY` and `CARGO_PKG_HOMEPAGE` with `--crate-metadata`.
+  Quotes, backticks and `$` in these values no longer break the build. All
+  crates' derivations change, so expect a one-time rebuild.
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
   Crates that declare no `default` feature no longer get
