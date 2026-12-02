@@ -149,7 +149,7 @@ in
     };
     expected = {
       "root" = [ "dep:dep" "with_dep" ];
-      "pkg_dep" = [ "default" ];
+      "pkg_dep" = [ ];
     };
   };
 
@@ -161,7 +161,7 @@ in
     };
     expected = {
       "root" = [ "dep" "dep/std" "dep:dep" "flag" "with_dep_std" ];
-      "pkg_dep" = [ "default" "std" ];
+      "pkg_dep" = [ "std" ];
     };
   };
 
@@ -205,7 +205,7 @@ in
     };
     expected = {
       "root" = [ "dep" "dep/std" "dep:dep" "flag" "with_dep_std" ];
-      "pkg_dep" = [ "default" "std" ];
+      "pkg_dep" = [ "std" ];
     };
   };
 
@@ -254,8 +254,8 @@ in
     };
     expected = {
       "root" = [ "dep:serde" "derive" "serde" "serde/derive" "tinystr/serde" ];
-      "serde" = [ "default" "derive" ];
-      "tinystr" = [ "default" "serde" ];
+      "serde" = [ "derive" ];
+      "tinystr" = [ "serde" ];
     };
   };
 }

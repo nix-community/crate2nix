@@ -113,10 +113,10 @@ let
   featuresOf = crate: crate.features;
 
   expectedBuild = {
-    "member_a" = [ "default" ];
-    "member_b" = [ "default" ];
+    "member_a" = [ ];
+    "member_b" = [ ];
     "shared" = [ "a" "b" "default" "leaf" "leaf/from_b" ];
-    "leaf" = [ "default" "from_b" ];
+    "leaf" = [ "from_b" ];
   };
 in
 {
@@ -125,7 +125,7 @@ in
   testPackageMemberA = {
     expr = packageFeatures "member_a" false;
     expected = {
-      "member_a" = [ "default" ];
+      "member_a" = [ ];
       "shared" = [ "a" "default" ];
     };
   };
@@ -133,16 +133,16 @@ in
   testPackageMemberB = {
     expr = packageFeatures "member_b" false;
     expected = {
-      "member_b" = [ "default" ];
+      "member_b" = [ ];
       "shared" = [ "b" "default" "leaf" "leaf/from_b" ];
-      "leaf" = [ "default" "from_b" ];
+      "leaf" = [ "from_b" ];
     };
   };
 
   testPackageMemberATests = {
     expr = packageFeatures "member_a" true;
     expected = {
-      "member_a" = [ "default" ];
+      "member_a" = [ ];
       "shared" = [ "a" "default" "dev" ];
     };
   };
@@ -191,7 +191,7 @@ in
   testWorkspaceNonMember = {
     expr = workspaceFeatures { packageId = "not_a_member"; };
     expected = expectedBuild // {
-      "not_a_member" = [ "default" ];
+      "not_a_member" = [ ];
       "shared" = [ "a" "b" "c" "default" "leaf" "leaf/from_b" ];
     };
   };

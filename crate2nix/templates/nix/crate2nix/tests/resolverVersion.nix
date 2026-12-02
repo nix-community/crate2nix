@@ -212,8 +212,8 @@ in
       in
       { inherit (leaf) features platform; };
     expected = {
-      # `default` through `shared`.
-      features = [ "build" "default" ];
+      # Not `default`, which leaf does not declare.
+      features = [ "build" ];
       platform = pkgs.stdenv.hostPlatform.config;
     };
   };

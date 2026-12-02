@@ -333,6 +333,20 @@ let
     }
 
     {
+      name = "undeclared_default_feature_with_defaults";
+      src = ./sample_projects/undeclared_default_feature;
+      expectedOutput = "with_defaults: no_default, empty_default default: true;";
+      derivationAttrPath = [ "workspaceMembers" "with_defaults" ];
+    }
+
+    {
+      name = "undeclared_default_feature_without_defaults";
+      src = ./sample_projects/undeclared_default_feature;
+      expectedOutput = "without_defaults: no_default, empty_default default: false;";
+      derivationAttrPath = [ "workspaceMembers" "without_defaults" ];
+    }
+
+    {
       name = "bin_with_git_submodule_dep";
       src = ./sample_projects/bin_with_git_submodule_dep;
       pregeneratedBuild = "sample_projects/bin_with_git_submodule_dep/Cargo.nix";
@@ -921,6 +935,30 @@ in
         diff -u $expected $actual
         cp $actual $out
       '';
+
+    # A crate without a `default` feature is built once, whether it is
+    # reached with default features or without, as with cargo (#485).
+    undeclared_default_feature_built_once =
+      let
+        cargoNix = pkgs.callPackage
+          (tools.generatedCargoNix {
+            name = "undeclared_default_feature";
+            src = ./sample_projects/undeclared_default_feature;
+          })
+          { };
+        dependency =
+          member: name:
+          builtins.unsafeDiscardStringContext
+            (lib.findFirst
+              (d: d.crateName == name)
+              (throw "${member} has no dependency ${name}")
+              cargoNix.workspaceMembers.${member}.build.dependencies).drvPath;
+        same = dependency "with_defaults" "no_default" == dependency "without_defaults" "no_default";
+        different = dependency "with_defaults" "empty_default" != dependency "without_defaults" "empty_default";
+      in
+      assert lib.assertMsg same "no_default is built twice";
+      assert lib.assertMsg different "empty_default is built once, with and without its declared `default`";
+      pkgs.runCommand "undeclared_default_feature_built_once" { } "touch $out";
 
     # PR #453: verify JSON-mode buildTests wires dev-dependencies.
     # Without the fix, rustc fails with "unresolved import cli_test_dir".

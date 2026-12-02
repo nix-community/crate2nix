@@ -77,6 +77,44 @@ let
       features = { };
     };
 
+    # Declares an empty `default = []`, like document-features, which checks
+    # `cfg(feature = "default")`.
+    "pkg_empty_default" = {
+      crateName = "empty_default";
+      features = {
+        "default" = [ ];
+      };
+    };
+    "pkg_default_edges" = {
+      crateName = "default_edges";
+      dependencies = [
+        # Default features on, but pkg_id3 declares no `default` feature.
+        {
+          name = "id3";
+          packageId = "pkg_id3";
+        }
+        {
+          name = "empty_default";
+          packageId = "pkg_empty_default";
+        }
+      ];
+    };
+    "pkg_no_default_edges" = {
+      crateName = "no_default_edges";
+      dependencies = [
+        {
+          name = "id3";
+          packageId = "pkg_id3";
+          usesDefaultFeatures = false;
+        }
+        {
+          name = "empty_default";
+          packageId = "pkg_empty_default";
+          usesDefaultFeatures = false;
+        }
+      ];
+    };
+
     "pkg_numtest" = {
       crateName = "numtest";
       dependencies = [
@@ -200,7 +238,7 @@ in
   testNumTestDependencies = {
     expr = packageFeatures "pkg_numtest" [ "default" ];
     expected = {
-      "pkg_numtest" = [ "default" ];
+      "pkg_numtest" = [ ];
       "pkg_num" = [ "default" "num-bigint" "num-bigint/std" "std" ];
       "pkg_num_bigint" = [ "std" ];
     };
@@ -223,7 +261,8 @@ in
   testRootPackage = {
     expr = packageFeatures "pkg_root" [ "default" ];
     expected = {
-      "pkg_root" = [ "default" ];
+      # pkg_root declares no `default` feature.
+      "pkg_root" = [ ];
       "pkg_id1" = [ "default" ];
       "pkg_id3" = [ ];
     };
@@ -232,9 +271,9 @@ in
   testRootPackageWithOptional = {
     expr = packageFeatures "pkg_root" [ "default" "optional_id2" ];
     expected = {
-      "pkg_root" = [ "default" "optional_id2" ];
+      "pkg_root" = [ "optional_id2" ];
       "pkg_id1" = [ "default" ];
-      "pkg_id2" = [ "default" ];
+      "pkg_id2" = [ ];
       "pkg_id3" = [ ];
     };
   };
@@ -244,11 +283,85 @@ in
   testDepSyntaxAddsNoImplicitFeature = {
     expr = packageFeatures "pkg_tls_app" [ "default" ];
     expected = {
-      "pkg_tls_app" = [ "default" ];
-      "pkg_tls_lib_a" = [ "default" ];
-      "pkg_tls_lib_b" = [ "default" ];
-      "pkg_http" = [ "__rustls" "default" "dep:rustls" "json" "rustls-no-provider" ];
+      "pkg_tls_app" = [ ];
+      "pkg_tls_lib_a" = [ ];
+      "pkg_tls_lib_b" = [ ];
+      "pkg_http" = [ "__rustls" "dep:rustls" "json" "rustls-no-provider" ];
       "pkg_rustls" = [ ];
+    };
+  };
+
+  # Like cargo, "default" is only enabled for crates that declare it, so
+  # that a crate without it is built the same whether it is reached with
+  # default features or without (#485).
+  testDefaultOnlyIfDeclared = {
+    expr = packageFeatures "pkg_default_edges" [ "default" ];
+    expected = {
+      "pkg_default_edges" = [ ];
+      "pkg_id3" = [ ];
+      "pkg_empty_default" = [ "default" ];
+    };
+  };
+
+  # An empty `default = []` is not enabled when nothing requests it, as in
+  # cargo.
+  testEmptyDefaultNotRequested = {
+    expr = packageFeatures "pkg_no_default_edges" [ "default" ];
+    expected = {
+      "pkg_no_default_edges" = [ ];
+      "pkg_id3" = [ ];
+      "pkg_empty_default" = [ ];
+    };
+  };
+
+  # A dependency resolved before with the same features is not resolved
+  # again, even if the edge requests a "default" that the dependency does not
+  # declare. Otherwise, crates are resolved again for every path to them.
+  # The dependencies are in the cache already and their `dependencies`
+  # throw if they are resolved again.
+  testCacheHitForUndeclaredDefault = {
+    expr = crate2nix.mergePackageFeatures {
+      target = crate2nix.makeDefaultTarget stdenv.hostPlatform;
+      packageId = "cached_root";
+      features = [ ];
+      featuresByPackageId = {
+        target = {
+          cached_no_default = crate2nix.listToSet [ ];
+          cached_empty_default = crate2nix.listToSet [ "default" ];
+        };
+        host = { };
+      };
+      crateConfigs = {
+        "cached_root" = {
+          crateName = "cached_root";
+          dependencies = [
+            {
+              name = "cached_no_default";
+              packageId = "cached_no_default";
+            }
+            {
+              name = "cached_empty_default";
+              packageId = "cached_empty_default";
+            }
+          ];
+        };
+        "cached_no_default" = {
+          crateName = "cached_no_default";
+          dependencies = throw "cached_no_default was resolved again";
+        };
+        "cached_empty_default" = {
+          crateName = "cached_empty_default";
+          features = {
+            "default" = [ ];
+          };
+          dependencies = throw "cached_empty_default was resolved again";
+        };
+      };
+    };
+    expected = {
+      "cached_root" = [ ];
+      "cached_no_default" = [ ];
+      "cached_empty_default" = [ "default" ];
     };
   };
 
@@ -277,7 +390,7 @@ in
     expr = packageFeatures "pkg_with_proc_macro" [ ];
     expected = {
       "pkg_with_proc_macro" = [ ];
-      "pkg_proc_macro" = [ "default" ];
+      "pkg_proc_macro" = [ ];
       "pkg_id1" = [ "default" "for_proc_macro" ];
     };
   };
@@ -290,7 +403,7 @@ in
         "pkg_id1" = [ "default" ];
       };
       host = {
-        "pkg_proc_macro" = [ "default" ];
+        "pkg_proc_macro" = [ ];
         "pkg_id1" = [ "default" "for_proc_macro" ];
       };
     };
