@@ -153,7 +153,9 @@ fn normalize_name(name: &str) -> String {
 /// the package name. This handles:
 /// - `dep:foo` syntax: directly activates the dep
 /// - `dep_name/feature` syntax: activates the dep
-/// - Implicit activation: feature name matching an optional dep's effective name
+/// - Implicit features: `cargo metadata` lists them as `foo = ["dep:foo"]`, so
+///   they activate their dep through the feature map. An explicit feature
+///   that only shares an optional dep's name does not activate it, as in Cargo.
 /// - Transitive expansion through the feature map
 fn activated_optional_deps(
     features_map: &BTreeMap<String, Vec<String>>,
@@ -195,10 +197,16 @@ fn activated_optional_deps(
             }
         }
 
-        // Feature with same name as an optional dep implicitly activates it
-        let normalized_feat = normalize_name(&feat);
-        if optional_dep_effective_names.contains(&normalized_feat) {
-            activated.insert(normalized_feat);
+        // A feature that shares an optional dep's name enables that dep only if
+        // it is the dep's implicit feature. Cargo creates `foo = ["dep:foo"]`
+        // only when no feature names `dep:foo`, and `cargo metadata` lists it,
+        // so the feature map below covers it. An enabled feature missing from
+        // the map can only be an implicit feature that the metadata left out.
+        if !features_map.contains_key(&feat) {
+            let normalized_feat = normalize_name(&feat);
+            if optional_dep_effective_names.contains(&normalized_feat) {
+                activated.insert(normalized_feat);
+            }
         }
 
         // Follow feature rules
@@ -395,6 +403,93 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
 mod tests {
     use super::*;
     use cargo_platform::{Cfg, CfgExpr, Platform};
+
+    fn optional_dep(name: &str) -> ResolvedDependency {
+        ResolvedDependency {
+            name: name.to_string(),
+            rename: None,
+            package_id: cargo_metadata::PackageId {
+                repr: format!("{name} 1.0.0"),
+            },
+            target: None,
+            optional: true,
+            uses_default_features: true,
+            features: vec![],
+        }
+    }
+
+    fn activated_by(features: &[(&str, &[&str])], deps: &[&str], enabled: &[&str]) -> Vec<String> {
+        let features = features
+            .iter()
+            .map(|(name, entries)| {
+                let entries = entries.iter().map(|e| e.to_string()).collect();
+                (name.to_string(), entries)
+            })
+            .collect();
+        let deps: Vec<ResolvedDependency> = deps.iter().map(|d| optional_dep(d)).collect();
+        let deps: Vec<&ResolvedDependency> = deps.iter().collect();
+        let enabled: Vec<String> = enabled.iter().map(|f| f.to_string()).collect();
+        let mut activated: Vec<String> = activated_optional_deps(&features, &deps, &enabled)
+            .into_iter()
+            .collect();
+        activated.sort();
+        activated
+    }
+
+    #[test]
+    fn implicit_feature_activates_optional_dep() {
+        // `cargo metadata` lists the implicit feature of `foo` as `foo = ["dep:foo"]`.
+        let activated = activated_by(&[("foo", &["dep:foo"])], &["foo"], &["foo"]);
+        assert_eq!(activated, ["foo"]);
+    }
+
+    #[test]
+    fn explicit_same_named_feature_does_not_activate_optional_dep() {
+        // Like tinystr: `serde = ["dep:serde_core"]`, while the optional dep
+        // `serde` is only enabled by `serde_derive = ["dep:serde"]`.
+        let features: &[(&str, &[&str])] = &[
+            ("serde", &["dep:serde_core"]),
+            ("serde_derive", &["dep:serde"]),
+        ];
+        let deps = ["serde", "serde_core"];
+        assert_eq!(activated_by(features, &deps, &["serde"]), ["serde_core"]);
+        assert_eq!(
+            activated_by(features, &deps, &["serde", "serde_derive"]),
+            ["serde", "serde_core"]
+        );
+    }
+
+    #[test]
+    fn explicit_same_named_feature_activates_dep_it_names() {
+        // Like reqwest: `rustls = ["rustls-no-provider", "dep:aws-lc-rs"]`,
+        // `rustls-no-provider = ["dep:rustls"]`.
+        let features: &[(&str, &[&str])] = &[
+            ("rustls", &["rustls-no-provider", "dep:aws-lc-rs"]),
+            ("rustls-no-provider", &["dep:rustls"]),
+        ];
+        let deps = ["rustls", "aws-lc-rs"];
+        assert_eq!(
+            activated_by(features, &deps, &["rustls-no-provider"]),
+            ["rustls"]
+        );
+        assert_eq!(
+            activated_by(features, &deps, &["rustls", "rustls-no-provider"]),
+            ["aws_lc_rs", "rustls"]
+        );
+    }
+
+    #[test]
+    fn dep_feature_activates_optional_dep_but_weak_form_does_not() {
+        let features: &[(&str, &[&str])] = &[("std", &["foo/std"]), ("weak", &["foo?/std"])];
+        assert_eq!(activated_by(features, &["foo"], &["std"]), ["foo"]);
+        assert!(activated_by(features, &["foo"], &["weak"]).is_empty());
+    }
+
+    #[test]
+    fn feature_missing_from_map_falls_back_to_implicit() {
+        // Metadata without implicit features: the enabled feature `foo` has no rule.
+        assert_eq!(activated_by(&[], &["foo"], &["foo"]), ["foo"]);
+    }
 
     #[test]
     fn dep_syntax_activates_optional_dep() {
