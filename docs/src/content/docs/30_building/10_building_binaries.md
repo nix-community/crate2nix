@@ -74,8 +74,11 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
   of members, that can take minutes and gigabytes of memory.
 * `allWorkspaceMembers` and `allWorkspaceMembers.members` evaluate all members
   together and share the crates they have in common. That's much cheaper when
-  you need many members, but evaluating any single one of them evaluates the
-  dependency graphs of all members.
+  you need many members, but evaluating any single one of them resolves the
+  features and dependency graphs of all members (only the requested member's
+  derivations are instantiated). An evaluation error in one member's
+  dependency graph, such as a missing package, therefore also breaks the
+  others.
 * `allWorkspaceMembers.members` always uses the `rootFeatures`,
   `defaultCrateOverrides` and other arguments of the `Cargo.nix` call. There is
   no `.override`; to build one member with other features, or its tests, use

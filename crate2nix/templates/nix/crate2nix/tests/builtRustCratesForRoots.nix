@@ -94,8 +94,52 @@ let
     };
   commonFeatures =
     root: map (d: d.features) (lib.filter (d: d.crateName == "common") root.dependencies);
+  # Like `buildRustCrateForPkgsFunc`, but every call returns a distinct
+  # value: attribute sets containing a function only compare equal if they
+  # are the same value, so `==` tells whether two roots share an instance.
+  instancesFunc = _: crateConfig: crateConfig // { instance = x: x; };
+  dependencyNamed = name: root: lib.findFirst (d: d.crateName == name) null root.dependencies;
+  leafOf = root: dependencyNamed "leaf" (dependencyNamed "common" root);
+  sameInstances =
+    roots:
+    let
+      a = roots.pkg_root_a;
+      b = roots.pkg_root_b;
+      c = roots.pkg_root_c;
+    in
+    {
+      # The same features from root a and root c.
+      common = dependencyNamed "common" a == dependencyNamed "common" c;
+      # `leaf` below the two feature variants of `common`.
+      leaf = leafOf a == leafOf b;
+    };
 in
 {
+  # The point of builtRustCratesForRoots: crates with the same inputs are
+  # instantiated once for all roots ...
+  testSharesInstances = {
+    expr = sameInstances (crate2nix.builtRustCratesForRoots {
+      inherit crateConfigs;
+      runTests = false;
+      buildRustCrateForPkgsFunc = instancesFunc;
+      packageIds = roots;
+      features = [ "default" ];
+    });
+    expected = { common = true; leaf = true; };
+  };
+
+  # ... while per-root memoization instantiates them per root.
+  testPerRootDoesNotShareInstances = {
+    expr = sameInstances (lib.genAttrs roots (packageId:
+      (crate2nix.builtRustCratesWithFeatures {
+        inherit packageId crateConfigs;
+        buildRustCrateForPkgsFunc = instancesFunc;
+        runTests = false;
+        features = [ "default" ];
+      }).crates.${packageId}));
+    expected = { common = false; leaf = false; };
+  };
+
   testSameAsPerRoot = {
     expr = shared false;
     expected = perRootAll false;

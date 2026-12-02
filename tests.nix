@@ -905,7 +905,12 @@ in
           resolvedJson = ./sample_projects/integration_test/Cargo.json;
         };
         testDrv = cargoNix.rootCrate.buildTests;
+        # allWorkspaceMembers.members is the same as in the generated Cargo.nix.
+        membersMatch = lib.mapAttrsToList
+          (name: m: m.build.drvPath == cargoNix.allWorkspaceMembers.members.${name}.drvPath)
+          cargoNix.workspaceMembers;
       in
+      assert lib.assertMsg (membersMatch == [ true ]) "JSON allWorkspaceMembers.members differ from workspaceMembers";
       pkgs.stdenv.mkDerivation {
         name = "json_build_tests";
         phases = [ "buildPhase" ];
