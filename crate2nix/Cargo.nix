@@ -3957,43 +3957,58 @@ rec {
       };
 
   /*
-    Returns differences between cargo default features and crate2nix default
-    features.
+    Returns differences between the features that cargo resolved when
+    `Cargo.nix` was generated (`resolvedDefaultFeatures`) and the features
+    that crate2nix resolves for `packageId` with `features`, as JSON:
 
-    This is useful for verifying the feature resolution in crate2nix.
+    * `onlyInCargo`: crates in `crateConfigs` (that cargo resolved) that
+      crate2nix does not build for `packageId`, e.g. those of other workspace
+      members, of other platforms or dev-dependencies.
+    * `onlyInCrate2Nix`: crates that crate2nix builds but cargo did not
+      resolve. Always empty, as feature resolution fails for crates missing
+      from `crateConfigs`; kept for the shape of the output.
+    * `differentFeatures`: `{ <packageId> = { cargo; crate2nix; }; }` for the
+      crates whose features differ. Only feature names are compared:
+      crate2nix's `dep:<name>` and `<dep>/<feature>` entries are left out, as
+      cargo does not list them.
+
+    This is useful for verifying the feature resolution in crate2nix. Cargo
+    resolves the features of the whole workspace together (like
+    `featureUnification = "workspace"`), for all platforms, with the features
+    `crate2nix generate` was called with, so some differences are expected.
   */
   diffDefaultPackageFeatures =
     { crateConfigs ? crates
     , packageId
     , target
+    , features ? rootFeatures
     ,
     }:
       assert (builtins.isAttrs crateConfigs);
       let
-        prefixValues = prefix: lib.mapAttrs (n: v: { "${prefix}" = v; });
-        mergedFeatures = prefixValues "crate2nix" (mergePackageFeatures {
-          inherit crateConfigs packageId target;
-          features = [ "default" ];
-        });
-        configs = prefixValues "cargo" crateConfigs;
-        combined = lib.foldAttrs (a: b: a // b) { } [
-          mergedFeatures
-          configs
-        ];
+        isFeatureName =
+          feature: !(lib.hasPrefix "dep:" feature) && !(lib.hasInfix "/" feature);
+        crate2nixFeatures = builtins.mapAttrs
+          (_: builtins.filter isFeatureName)
+          (mergePackageFeatures {
+            inherit crateConfigs packageId target features;
+          });
+        # Every crate in `crateConfigs` was resolved by cargo; those without
+        # features have no `resolvedDefaultFeatures`.
+        cargoFeaturesOf = packageId: crateConfigs.${packageId}.resolvedDefaultFeatures or [ ];
+        sort = lib.sort (a: b: a < b);
         onlyInCargo = builtins.attrNames (
-          lib.filterAttrs (n: v: !(v ? "crate2nix") && (v ? "cargo")) combined
+          builtins.removeAttrs crateConfigs (builtins.attrNames crate2nixFeatures)
         );
-        onlyInCrate2Nix = builtins.attrNames (
-          lib.filterAttrs (n: v: (v ? "crate2nix") && !(v ? "cargo")) combined
-        );
+        onlyInCrate2Nix = [ ];
         differentFeatures = lib.filterAttrs
-          (
-            n: v:
-              (v ? "crate2nix")
-              && (v ? "cargo")
-              && (v.crate2nix.features or [ ]) != (v."cargo".resolved_default_features or [ ])
-          )
-          combined;
+          (_: { cargo, crate2nix }: cargo != crate2nix)
+          (builtins.mapAttrs
+            (packageId: crateFeatures: {
+              cargo = sort (cargoFeaturesOf packageId);
+              crate2nix = sort crateFeatures;
+            })
+            crate2nixFeatures);
       in
       builtins.toJSON {
         inherit onlyInCargo onlyInCrate2Nix differentFeatures;
