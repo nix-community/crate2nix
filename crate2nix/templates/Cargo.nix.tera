@@ -344,7 +344,10 @@ rec {
         {% if crate.features|length > 0 -%}
         features = {
         {%- for feature, features in crate.features -%}
-          {% if features|length > 0 %}
+          {#- An empty `default` is kept: it tells `normalizeDefaultFeature` that the
+              crate declares `default`, so `cfg(feature = "default")` is set when
+              it is requested, as cargo does. -#}
+          {% if features|length > 0 or feature == "default" %}
           {{feature}} = [ {% for feature in features %}{{feature}} {% endfor %}];
           {%- endif %}
         {%- endfor %}

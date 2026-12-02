@@ -1330,6 +1330,7 @@ rec {
           "Win32_UI_Wpf" = [ "Win32_UI" ];
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
+          "default" = [ ];
         };
         resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_System" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_LibraryLoader" "default" ];
       };
@@ -2585,6 +2586,28 @@ rec {
     };
 
   /*
+    Drops a requested "default" feature if the crate does not declare one.
+
+    Edges with default features on (`dependencyFeatures`) and the default
+    `rootFeatures` request "default" whether or not the crate declares that
+    feature. Cargo ignores such a request: it never sets
+    `cfg(feature = "default")` for a crate without a `default` feature. If
+    crate2nix kept it, the crate would be built with and without it,
+    depending on how it is reached, as two derivations (with different
+    `-C metadata`), and so would everything that depends on it.
+
+    A declared but empty `default = []` is kept in the crate's `features`
+    (see `Cargo.nix.tera`), so "default" stays as requested for it, as cargo
+    does: crates like document-features check `cfg(feature = "default")`.
+  */
+  normalizeDefaultFeature =
+    crateConfig: features:
+    if (crateConfig.features or { }) ? default then
+      features
+    else
+      builtins.filter (feature: feature != "default") features;
+
+  /*
     Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
     maps each kind (`target`, `host`) and packageId to a feature *set* (an
     attrset `feature -> 1`) rather than a sorted list, so the fold merges with
@@ -2629,7 +2652,7 @@ rec {
         enabledFeatures = expandAndEnableFeatures
           (crateConfig.features or { })
           ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
-          features;
+          (normalizeDefaultFeature crateConfig features);
         # Whether `dependency` of this crate is resolved into `host`.
         isHostDependency =
           dependency: forHost || (splitHost && isProcMacroDependency crateConfigs dependency);
@@ -2656,8 +2679,16 @@ rec {
                   forHost = isHost dependency;
                   dependencyKind = if forHost then "host" else "target";
                   cacheFeatures = cache.${dependencyKind}.${packageId} or { };
+                  # Normalized as the dependency itself will: the cache holds
+                  # normalized features, so with a raw "default" the check
+                  # below would fail on every edge to a crate without a
+                  # `default` feature, and resolve its dependencies again for
+                  # every path to it.
+                  requestedFeatures = normalizeDefaultFeature
+                    (crateConfigs.${packageId} or { })
+                    (dependencyFeatures enabledFeatures dependency);
                   # The incoming feature list is small; merge it into the set.
-                  combinedFeatures = cacheFeatures // listToSet (dependencyFeatures enabledFeatures dependency);
+                  combinedFeatures = cacheFeatures // listToSet requestedFeatures;
                 in
                 if cache.${dependencyKind} ? ${packageId} && cacheFeatures == combinedFeatures then
                   cache

@@ -1,0 +1,8 @@
+[package]
+name = "with_defaults"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+no_default = { path = "../no_default" }
+empty_default = { path = "../empty_default" }

@@ -107,7 +107,7 @@ in
 
   testWorkspaceSharedFeatures = {
     expr = (memberCrates "workspace" plain false { }).member_a.shared.features;
-    expected = [ "a" "b" "default" ];
+    expected = [ "a" "b" ];
   };
 
   # Only the tested member gets its dev-dependencies, in the shared crates as

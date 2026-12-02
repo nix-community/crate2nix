@@ -33,6 +33,18 @@ generate the most general build file. If you want to strip down the generated
 build file, you may want to use `crate2nix generate --no-default-features
 --features "feature1 feature2"`.
 
+## The `default` feature
+
+As in cargo, `default` is only enabled for crates that declare it. A crate
+without a `default` feature is built without `--cfg feature="default"`, even if
+it is depended on with default features or built as a root crate with
+`rootFeatures = [ "default" ]`. So it is built once, whether it is reached with
+default features or with `default-features = false`.
+
+A crate that declares an empty `default = []` gets `default` when it is
+requested, as in cargo: it enables no other features, but the crate's code can
+check `cfg(feature = "default")`.
+
 ## Feature resolver
 
 Like cargo, `crate2nix` resolves features according to the [feature

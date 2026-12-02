@@ -75,6 +75,18 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM) (based on
+  [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
+  Crates that declare no `default` feature no longer get
+  `--cfg feature="default"` when they are depended on with default features
+  (or built as a root with `rootFeatures = [ "default" ]`), as in Cargo
+  (fixes [#485](https://github.com/nix-community/crate2nix/issues/485)).
+  Before, such a crate was built twice if it was also reached with
+  `default-features = false`, and so was everything that depended on it. A
+  crate that declares an empty `default = []` keeps `default` when it is
+  requested, and the generated `Cargo.nix` now lists it as `default = [ ];`.
+  The derivations of crates without a `default` feature change, so expect a
+  one-time rebuild.
 * [#539](https://github.com/nix-community/crate2nix/pull/539): Optional
   dependencies that a feature names as `dep:<name>` no longer get an implicit
   feature `<name>`, as in Cargo. crate2nix added it whenever the dependency was

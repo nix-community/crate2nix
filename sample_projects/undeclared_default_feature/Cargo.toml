@@ -1,0 +1,8 @@
+# Crates reached with and without default features, see tests.nix
+# ("undeclared_default_feature"). `no_default` declares no `default` feature,
+# so cargo never sets `cfg(feature = "default")` for it and builds it once.
+# `empty_default` declares `default = []`, which cargo sets if requested.
+[workspace]
+members = ["with_defaults", "without_defaults"]
+exclude = ["no_default", "empty_default"]
+resolver = "2"
