@@ -1657,9 +1657,9 @@ rec {
       };
       "nix-base32" = rec {
         crateName = "nix-base32";
-        version = "0.1.1";
+        version = "0.2.0";
         edition = "2018";
-        sha256 = "04jnq6arig0amz0scadavbzn9bg9k4zphmrm1562n6ygfj1dnj45";
+        sha256 = "0dnmv3jzkxzf4q30f8m9v25s6g7nis571qv28bp76ql3xm9qjqnj";
         libName = "nix_base32";
         license = "Apache-2.0";
         authors = [
