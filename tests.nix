@@ -1086,6 +1086,44 @@ in
           grep 'write_output_file' $out/test-list.log
         '';
       };
+
+    # Issue #492: JSON mode builds git dependencies that live in a
+    # subdirectory of their repository. The JSON records the subdirectory
+    # ("path"); without it, buildRustCrate searches for the Cargo.toml.
+    #
+    # Regenerate the JSON with:
+    #   crate2nix generate --format json -f sample_projects/sub_dir_crates/Cargo.toml \
+    #     -o sample_projects/sub_dir_crates/Cargo.json \
+    #     -h sample_projects/sub_dir_crates/crate-hashes.json
+    json_git_sub_dir_crates =
+      let
+        src = ./sample_projects/sub_dir_crates;
+        resolvedJson = ./sample_projects/sub_dir_crates/Cargo.json;
+        resolved = lib.importJSON resolvedJson;
+        gitPaths = lib.mapAttrsToList (_: c: c.source.path or null)
+          (lib.filterAttrs (_: c: (c.source.type or null) == "git") resolved.crates);
+        build = resolvedJson: (import ./lib/build-from-json.nix {
+          inherit pkgs src resolvedJson;
+        }).rootCrate.build;
+        withPath = build resolvedJson;
+        # As for vendored sources, whose location in the repository is unknown.
+        withoutPath = build (pkgs.writeText "Cargo-without-git-paths.json" (builtins.toJSON (
+          resolved // {
+            crates = lib.mapAttrs
+              (_: c: c // lib.optionalAttrs (c ? source) { source = removeAttrs c.source [ "path" ]; })
+              resolved.crates;
+          }
+        )));
+      in
+      assert lib.assertMsg (lib.sort lib.lessThan gitPaths == [ "lib1" "lib2" ])
+        "Cargo.json does not record the subdirectories of the git crates: ${builtins.toJSON gitPaths}";
+      pkgs.runCommand "json_git_sub_dir_crates" { } ''
+        mkdir -p $out
+        ${withPath}/bin/sub_dir_crates | tee $out/with-path.log
+        grep 'main with lib1 lib2' $out/with-path.log
+        ${withoutPath}/bin/sub_dir_crates | tee $out/without-path.log
+        grep 'main with lib1 lib2' $out/without-path.log
+      '';
   }
   // rec {
     #

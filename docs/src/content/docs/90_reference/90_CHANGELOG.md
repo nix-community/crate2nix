@@ -126,6 +126,15 @@ description: A list of all major changes per version.
   `"p1"` or `""`. crate2nix takes `target_env` from nixpkgs'
   `rust.platform.env` and, with older nixpkgs that lack it, derives it from the
   platform's ABI.
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): JSON mode
+  (`crate2nix generate --format json` with `lib/build-from-json.nix`) builds
+  git dependencies that live in a subdirectory of their repository (fixes
+  [#492](https://github.com/nix-community/crate2nix/issues/492)). The JSON
+  records the crate's directory in the repository as `path` in its git
+  source, and `build-from-json.nix` builds the crate there, inside the whole
+  checkout, as Cargo does. If `path` is missing, e.g. in JSON generated from
+  vendored sources, `buildRustCrate` searches the repository for the crate's
+  `Cargo.toml`, as with the generated `Cargo.nix`.
 
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):

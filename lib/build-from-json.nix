@@ -277,6 +277,8 @@ let
         lib.mapAttrs (_name: builtins.map versionAndRename) grouped;
 
       crateSrc = resolveSrc crateInfo;
+      source = crateInfo.source or null;
+      isGit = source != null && (source.type or null) == "git";
     in
     buildRustCrate (
       {
@@ -290,6 +292,12 @@ let
         features = crateInfo.resolvedDefaultFeatures or [ ];
         procMacro = crateInfo.procMacro or false;
         crateBin = crateInfo.crateBin or [ ];
+      }
+      // lib.optionalAttrs isGit {
+        # The whole repository is the source, like cargo builds a git
+        # dependency inside its checkout. Build in the crate's directory if
+        # known, otherwise let buildRustCrate search for its Cargo.toml.
+        workspace_member = source.path or null;
       }
       // lib.optionalAttrs isTestRoot {
         buildTests = true;

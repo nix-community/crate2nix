@@ -44,6 +44,11 @@ pub struct CrateDerivation {
     /// The `readme` field as `cargo metadata` reports it (usually relative to the crate root).
     pub readme: Option<String>,
     pub source: ResolvedSource,
+    /// For git sources: the directory of the crate relative to the root of its
+    /// git repository (e.g. `crates/foo`), if it could be determined from the
+    /// cargo checkout. `None` for all other sources, and for git sources whose
+    /// checkout location is unknown (e.g. vendored sources).
+    pub git_subdirectory: Option<String>,
     /// The crate types of the lib targets of this crate, e.g. "lib", "dylib", "rlib", ...
     pub lib_crate_types: Vec<String>,
     pub dependencies: Vec<ResolvedDependency>,
@@ -132,6 +137,13 @@ impl CrateDerivation {
             ResolvedSource::new(config, package, package_path)?
         };
 
+        let git_subdirectory = match (&source, &package.source) {
+            (ResolvedSource::Git(_), Some(cargo_source)) => {
+                git_checkout_subdirectory(package_path.as_std_path(), cargo_source)
+            }
+            _ => None,
+        };
+
         let package_path = package_path.canonicalize().map_err(|e| {
             format_err!(
                 "while canonicalizing crate path path {}: {}",
@@ -188,6 +200,7 @@ impl CrateDerivation {
             repository: crate_metadata(&package.repository),
             homepage: crate_metadata(&package.homepage),
             package_id: package.id.clone(),
+            git_subdirectory,
             version: package.version.clone(),
             links: package.links.clone(),
             readme: package.readme.as_ref().map(|readme| readme.to_string()),
@@ -225,6 +238,68 @@ impl CrateDerivation {
             is_root_or_workspace_member,
         })
     }
+}
+
+/// Returns the directory of a git dependency relative to the root of its
+/// repository, e.g. `crates/foo` for a crate in a subdirectory.
+///
+/// Cargo checks out git dependencies into
+/// `$CARGO_HOME/git/checkouts/<ident>/<short commit>/` and marks a complete
+/// checkout with a `.cargo-ok` file. We look for the closest ancestor of the
+/// crate directory that is such a checkout of the commit from the package's
+/// source. Returns `None` if there is none, e.g. for vendored sources.
+fn git_checkout_subdirectory(package_path: &Path, source: &Source) -> Option<String> {
+    let commit = source.repr.rsplit_once('#')?.1;
+    package_path
+        .ancestors()
+        .find(|dir| {
+            let is_commit_dir = dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.len() >= 7 && commit.starts_with(name));
+            is_commit_dir && dir.join(".cargo-ok").is_file() && dir.join(".git").exists()
+        })
+        .and_then(|checkout_root| package_path.strip_prefix(checkout_root).ok())
+        .map(|subdir| {
+            let subdir = subdir.to_string_lossy().to_string();
+            if subdir.is_empty() {
+                ".".to_string()
+            } else {
+                subdir
+            }
+        })
+}
+
+#[test]
+fn git_checkout_subdirectory_finds_crate_in_checkout() {
+    let commit = "f8ad2b98ff0eb5fea4962f55e3ced5b0b5afe973";
+    let source = Source {
+        repr: format!("git+https://github.com/kolloch/with_sub_crates.git?rev={commit}#{commit}"),
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let checkout = tmp.path().join("checkouts/with_sub_crates-0123/f8ad2b9");
+    let crate_dir = checkout.join("crates/lib1");
+    std::fs::create_dir_all(&crate_dir).unwrap();
+
+    // Not a complete checkout yet.
+    assert_eq!(git_checkout_subdirectory(&crate_dir, &source), None);
+
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    std::fs::write(checkout.join(".cargo-ok"), "").unwrap();
+    assert_eq!(
+        git_checkout_subdirectory(&crate_dir, &source),
+        Some("crates/lib1".to_string())
+    );
+    assert_eq!(
+        git_checkout_subdirectory(&checkout, &source),
+        Some(".".to_string())
+    );
+
+    // A checkout of another commit.
+    let other = Source {
+        repr: "git+https://github.com/kolloch/with_sub_crates.git#0000000000000000000000000000000000000000".to_string(),
+    };
+    assert_eq!(git_checkout_subdirectory(&crate_dir, &other), None);
 }
 
 #[test]
