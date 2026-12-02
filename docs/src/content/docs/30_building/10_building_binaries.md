@@ -46,3 +46,44 @@ derivation like this:
 let cargo_nix = callPackage ./Cargo.nix {};
 in cargo_nix.workspaceMembers."${your_crate_name}".build
 ```
+
+### Building all or many workspace members
+
+To build every member of the workspace into one output, use
+`allWorkspaceMembers`:
+
+```bash
+nix build -f Cargo.nix allWorkspaceMembers
+```
+
+To work with the members separately, for example to expose each of them as a
+flake package or check, or to pick only some of them, use
+`allWorkspaceMembers.members`:
+
+```nix
+let cargo_nix = callPackage ./Cargo.nix {};
+in cargo_nix.allWorkspaceMembers.members."${your_crate_name}"
+```
+
+Each `allWorkspaceMembers.members.<name>` is the same derivation as
+`workspaceMembers.<name>.build`. The difference is in evaluation:
+
+* Each `workspaceMembers.<name>.build` evaluates the dependency graph of its
+  member on its own. If you evaluate many members this way, the dependencies
+  they share are evaluated again for every member. In a workspace with hundreds
+  of members, that can take minutes and gigabytes of memory.
+* `allWorkspaceMembers` and `allWorkspaceMembers.members` evaluate all members
+  together and share the crates they have in common. That's much cheaper when
+  you need many members, but evaluating any single one of them evaluates the
+  dependency graphs of all members.
+* `allWorkspaceMembers.members` always uses the `rootFeatures`,
+  `defaultCrateOverrides` and other arguments of the `Cargo.nix` call. There is
+  no `.override`; to build one member with other features, or its tests, use
+  `workspaceMembers.<name>.build.override { ... }`.
+
+| You want to                                       | Use                                         |
+| :------------------------------------------------ | :------------------------------------------ |
+| build one or a few members                        | `workspaceMembers.<name>.build`             |
+| build or check all (or most) members              | `allWorkspaceMembers.members.<name>`        |
+| get all members' outputs in one directory         | `allWorkspaceMembers`                       |
+| change features, overrides or run tests of one member | `workspaceMembers.<name>.build.override { ... }` |
