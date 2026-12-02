@@ -46,8 +46,9 @@ In a flake with flake-parts:
           
           # crate2nix calls this function with different package sets:
           # `pkgs` for the crates of your program and `pkgs.buildPackages`
-          # for build scripts and proc-macros. Always use the argument it
-          # receives, not the outer `pkgs`, or cross-compilation breaks.
+          # for build scripts and proc-macros. Always use the `pkgs` argument
+          # it receives (which shadows the outer `pkgs`), or cross-compilation
+          # breaks.
           buildRustCrateForPkgs =
             pkgs:
             pkgs.buildRustCrate.override {

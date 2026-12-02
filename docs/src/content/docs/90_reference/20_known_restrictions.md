@@ -17,7 +17,9 @@ gives me a feeling of what is worth working on.
   and not e.g. to other directories in the same workspace. See
   [#346](https://github.com/nix-community/crate2nix/issues/346). As a workaround,
   override the crate's `src` with a wider directory and set `workspace_member`
-  to the crate's path inside it (see [Crate Overrides](/crate2nix/30_building/30_crateoverrides/)).
+  to the crate's path inside it (see [Crate Overrides](/crate2nix/30_building/30_crateoverrides/)),
+  e.g. `my-crate = attrs: { src = ./.; workspace_member = "crates/my-crate"; };`.
+  The crate is then rebuilt whenever anything in that wider directory changes.
 * It does translates target strings to nix expressions. The support should be
   reasonable but probably not complete - please let me know if you hit problems.
   ~~Before 0.2.x: Filters all dependencies for the *hard-coded "Linux x86_64"
