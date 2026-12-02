@@ -76,7 +76,7 @@ in
     };
   };
 
-  # Lists are appended to the ones crate2nix sets, so the options for
+  # extraRustcOpts is appended to the one crate2nix sets, so the options for
   # `targetFeatures` are kept.
   testListsAreAppended = {
     expr = (opts {
