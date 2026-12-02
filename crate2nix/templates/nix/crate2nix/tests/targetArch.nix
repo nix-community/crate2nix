@@ -1,6 +1,7 @@
 { lib, pkgs, crate2nix }:
 let
-  # `target_arch` as `rustc --print cfg --target <target>` prints it.
+  # `target_arch` as `rustc --print cfg --target <target>` prints it. (rustc has
+  # no i486 or powerpcle targets; for those, the family name is assumed.)
   arch = system: (crate2nix.makeDefaultTarget (lib.systems.elaborate system)).arch;
 in
 {
@@ -61,19 +62,19 @@ in
     expected = "wasm32";
   };
 
-  # A custom target spec already uses rustc's names.
+  # A custom target spec already uses rustc's names and is not remapped.
   testArchCustomTargetSpec = {
     expr = arch {
       config = "i686-unknown-linux-gnu";
       rust.platform = {
-        arch = "x86";
+        arch = "x86_64";
         os = "linux";
         vendor = "unknown";
         target-family = [ "unix" ];
       };
       rust.rustcTarget = "i686-custom";
     };
-    expected = "x86";
+    expected = "x86_64";
   };
 
   testArchOverride =
@@ -92,7 +93,7 @@ in
         {
           name = "dep";
           packageId = "dep";
-          target = { target, features }: (target."arch" == "x86");
+          target = { target, features }: ("x86" == target."arch" or null);
         }
       ];
       enabled = system: map (d: d.name) (crate2nix.filterEnabledDependencies {

@@ -150,6 +150,8 @@ rec {
 
     nixpkgs uses the CPU name for some CPUs where rustc uses the
     architecture family, e.g. "i686" where rustc says "x86".
+
+    Keep in sync with `rustTargetArch` in `lib/build-from-json.nix`.
   */
   rustTargetArch = arch:
     if builtins.elem arch [ "i386" "i486" "i586" "i686" ] then "x86"
