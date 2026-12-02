@@ -57,6 +57,8 @@ let
         {
           url = source.url;
           rev = source.rev;
+          # Like cargo, which checks out git dependencies with their submodules.
+          submodules = true;
         }
     else
       src;

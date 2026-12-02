@@ -134,7 +134,9 @@ description: A list of all major changes per version.
   source, and `build-from-json.nix` builds the crate there, inside the whole
   checkout, as Cargo does. If `path` is missing, e.g. in JSON generated from
   vendored sources, `buildRustCrate` searches the repository for the crate's
-  `Cargo.toml`, as with the generated `Cargo.nix`.
+  `Cargo.toml`, as with the generated `Cargo.nix`; regenerate older JSON to
+  get `path`. Git dependencies are now also fetched with their submodules, as
+  Cargo does.
 
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
