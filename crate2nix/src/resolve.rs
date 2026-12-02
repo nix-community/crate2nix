@@ -31,8 +31,13 @@ pub struct CrateDerivation {
     pub package_id: PackageId,
     pub crate_name: String,
     pub edition: String,
-    pub license: Option<String>,
     pub authors: Vec<String>,
+    /// The SPDX license expression of the crate, as declared in its `Cargo.toml`.
+    pub license: Option<String>,
+    /// The URL of the crate's source repository, as declared in its `Cargo.toml`.
+    pub repository: Option<String>,
+    /// The URL of the crate's homepage, as declared in its `Cargo.toml`.
+    pub homepage: Option<String>,
     pub version: Version,
     /// The name of a native library the package is linking to.
     pub links: Option<String>,
@@ -64,6 +69,16 @@ impl CrateDerivation {
         package: &Package,
     ) -> Result<CrateDerivation, Error> {
         let resolved_dependencies = ResolvedDependencies::new(metadata, package)?;
+
+        // Package metadata that is not needed for building (license, repository, homepage)
+        // is only forwarded to the output when requested.
+        let crate_metadata = |value: &Option<String>| {
+            if config.crate_metadata {
+                value.clone()
+            } else {
+                None
+            }
+        };
 
         let build_dependencies =
             resolved_dependencies.filtered_dependencies(|d| d.kind == DependencyKind::Build);
@@ -166,8 +181,10 @@ impl CrateDerivation {
         Ok(CrateDerivation {
             crate_name: package.name.to_string(),
             edition: package.edition.to_string(),
-            license: package.license.clone(),
             authors: package.authors.clone(),
+            license: crate_metadata(&package.license),
+            repository: crate_metadata(&package.repository),
+            homepage: crate_metadata(&package.homepage),
             package_id: package.id.clone(),
             version: package.version.clone(),
             links: package.links.clone(),
@@ -341,6 +358,50 @@ pub fn double_crate_with_rename() {
     println!("crate_derivation: {:#?}", crate_derivation);
 
     assert_eq!(crate_derivation.dependencies.len(), 2);
+
+    env.close();
+}
+
+#[test]
+pub fn crate_metadata_is_only_forwarded_when_requested() {
+    let mut env = test::MetadataEnv::default();
+
+    let mut main = env.add_package_and_node("main");
+    main.make_root();
+    main.update_package(|p| {
+        p.license = Some("MIT OR Apache-2.0".to_string());
+        p.repository = Some("https://example.com/main.git".to_string());
+        p.homepage = Some("https://example.com/main".to_string());
+    });
+
+    let indexed = env.indexed_metadata();
+    let root_package = &indexed.root_package().expect("root package");
+    let resolve = |crate_metadata: bool| {
+        let config = crate::GenerateConfig {
+            crate_metadata,
+            ..test::generate_config()
+        };
+        CrateDerivation::resolve(
+            &config,
+            &crate::config::Config::default(),
+            &indexed,
+            root_package,
+        )
+        .unwrap()
+    };
+
+    let without = resolve(false);
+    assert_eq!(without.license, None);
+    assert_eq!(without.repository, None);
+    assert_eq!(without.homepage, None);
+
+    let with = resolve(true);
+    assert_eq!(with.license.as_deref(), Some("MIT OR Apache-2.0"));
+    assert_eq!(
+        with.repository.as_deref(),
+        Some("https://example.com/main.git")
+    );
+    assert_eq!(with.homepage.as_deref(), Some("https://example.com/main"));
 
     env.close();
 }

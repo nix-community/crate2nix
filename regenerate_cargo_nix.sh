@@ -70,6 +70,11 @@ nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict -
 
    echo "=============== Regenerating ${cargo_nix} ================"
 
-   noisily "$crate2nix" generate -f "$dir/Cargo.toml" -o "$cargo_nix" ||\
+   config_args=()
+   if [ -r "$dir/crate2nix.json" ]; then
+     config_args=(-c "$dir/crate2nix.json")
+   fi
+
+   noisily "$crate2nix" generate -f "$dir/Cargo.toml" -o "$cargo_nix" "${config_args[@]}" ||\
      { echo "Regeneration of ${cargo_nix} failed." >&2 ; exit 1; }
  done

@@ -38,7 +38,17 @@ impl Config {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
     /// Out of tree sources.
+    #[serde(default)]
     pub sources: BTreeMap<String, Source>,
+    /// Whether `crate2nix generate` forwards package metadata that is not needed for
+    /// building (`license`, `repository`, `homepage`) into `Cargo.nix`, as if
+    /// `--crate-metadata` was given.
+    #[serde(
+        default,
+        rename = "crateMetadata",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub crate_metadata: bool,
 }
 
 impl Config {
@@ -237,4 +247,16 @@ impl Source {
             } => format!("nix --name '{}' {} '{}'", name, file.as_command(), attr),
         }
     }
+}
+
+#[test]
+fn crate_metadata_config() {
+    let config: Config = serde_json::from_str(r#"{ "crateMetadata": true }"#).unwrap();
+    assert!(config.crate_metadata);
+    assert!(config.sources.is_empty());
+
+    let config: Config = serde_json::from_str(r#"{ "sources": {} }"#).unwrap();
+    assert!(!config.crate_metadata);
+    // Not written back when off, so `crate2nix source add` keeps existing files unchanged.
+    assert_eq!(serde_json::to_string(&config).unwrap(), r#"{"sources":{}}"#);
 }

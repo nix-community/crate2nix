@@ -328,4 +328,8 @@ pub struct GenerateConfig {
     pub other_metadata_options: Vec<String>,
     /// Whether to read a `crate-hashes.json` file.
     pub read_crate_hashes: bool,
+    /// Whether to forward package metadata that is not needed for building
+    /// (`license`, `repository`, `homepage`) into the output, e.g. for SBOM generators.
+    #[serde(default)]
+    pub crate_metadata: bool,
 }

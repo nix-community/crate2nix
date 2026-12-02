@@ -35,6 +35,7 @@ fn self_up_to_date() {
             use_cargo_lock_checksums: true,
             read_crate_hashes: true,
             registry_hashes_json: PathBuf::from("./registry-hashes.json"),
+            crate_metadata: false,
         },
     )
     .unwrap();
@@ -78,6 +79,20 @@ fn assert_up_to_date(project_dir: &Path) {
     let cargo_toml = project_dir.join("Cargo.toml");
     let output = project_dir.join("Cargo.nix");
     println!("Checking pregenerated {}", output.to_str().unwrap());
+    // Like regenerate_cargo_nix.sh, use the project's crate2nix.json if it has one.
+    let crate2nix_json = project_dir.join("crate2nix.json");
+    let crate2nix_json_args: Vec<String> = if PathBuf::from("../").join(&crate2nix_json).exists() {
+        vec![
+            "-c".to_string(),
+            crate2nix_json.to_str().unwrap().to_string(),
+        ]
+    } else {
+        vec![]
+    };
+    let project_config = crate2nix::config::Config::read_from_or_default(
+        &PathBuf::from("../").join(&crate2nix_json),
+    )
+    .expect("while reading crate2nix.json");
     let config = GenerateConfig {
         cargo_toml: vec![PathBuf::from("../").join(cargo_toml.clone())],
         output: PathBuf::from("../").join(output.clone()),
@@ -91,6 +106,7 @@ fn assert_up_to_date(project_dir: &Path) {
         registry_hashes_json: PathBuf::from("../")
             .join(project_dir)
             .join("./registry-hashes.json"),
+        crate_metadata: project_config.crate_metadata,
     };
     let metadata = BuildInfo::for_config(
         &GenerateInfo {
@@ -103,6 +119,7 @@ fn assert_up_to_date(project_dir: &Path) {
             ]
             .iter()
             .map(|s| s.to_string())
+            .chain(crate2nix_json_args)
             .collect(),
             ..GenerateInfo::default()
         },

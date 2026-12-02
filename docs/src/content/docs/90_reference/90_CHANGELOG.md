@@ -30,6 +30,15 @@ description: A list of all major changes per version.
   `resolver.feature-unification = "workspace"`. The default, `"package"`, keeps
   resolving each member on its own and gives the same derivations as before. See
   [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
+* [#542](https://github.com/nix-community/crate2nix/pull/542),
+  [#490](https://github.com/nix-community/crate2nix/pull/490),
+  [#496](https://github.com/nix-community/crate2nix/pull/496): Opt-in
+  forwarding of each crate's `license`, `repository`, and `homepage` from its
+  `Cargo.toml` into the generated `Cargo.nix`, for consumers such as SBOM
+  generators. Enable it with `crate2nix generate --crate-metadata` or
+  `"crateMetadata": true` in `crate2nix.json`; see
+  [Generate Cargo.nix manually](/crate2nix/20_generating/10_generating/).
+  Thank you, @charludo and @ksil!
 
 ### Fixes
 

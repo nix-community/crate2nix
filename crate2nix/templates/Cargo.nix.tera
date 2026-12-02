@@ -211,6 +211,12 @@ rec {
         {%- if crate.license is string %}
         license = {{ crate.license }};
         {%- endif %}
+        {%- if crate.repository is string %}
+        repository = {{ crate.repository }};
+        {%- endif %}
+        {%- if crate.homepage is string %}
+        homepage = {{ crate.homepage }};
+        {%- endif %}
 
         {%- if crate.authors|length > 0 %}
         authors = [
