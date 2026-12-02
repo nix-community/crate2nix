@@ -45,13 +45,27 @@ let
 
   # The template functions as included in a Cargo.nix with these crates, with
   # `buildRustCrate` as the default buildRustCrate.
-  crate2nixWith = featureUnification: buildRustCrate: pkgs.callPackage ../default.nix {
-    crates = crateConfigs;
-    rootFeatures = [ "default" ];
-    workspaceMemberIds = memberIds;
+  crate2nixWith = featureUnification: buildRustCrate: crate2nixWithArgs {
     buildRustCrateForPkgs = _: buildRustCrate;
     inherit featureUnification;
   };
+  crate2nixWithArgs = args: pkgs.callPackage ../default.nix ({
+    crates = crateConfigs;
+    rootFeatures = [ "default" ];
+    workspaceMemberIds = memberIds;
+    buildRustCrateForPkgs = _: withOverrides pkgs.defaultCrateOverrides;
+    featureUnification = "workspace";
+  } // args);
+  # Like `marked`, and records the names of the crate overrides that
+  # buildRustCrate is overridden with, without forcing them.
+  withOverrides = overrides: {
+    __functor = _: crateConfig: crateConfig // {
+      overrides = builtins.attrNames overrides;
+      instance = x: x;
+    };
+    override = { defaultCrateOverrides }: withOverrides defaultCrateOverrides;
+  };
+  named = name: lib.findFirst (d: d.crateName == name) (throw "no ${name}");
   # The crates of each member's build, as `.build` builds them, or with
   # other arguments `args`.
   memberCrates =
@@ -146,6 +160,64 @@ in
           == sharedOf { packageId = "member_b"; buildRustCrateForPkgsFunc = _: marked; })
       ];
     expected = [ true false ];
+  };
+
+  # `.build.override { crateOverrides = … }` applies the overrides and only
+  # shares when they are the default ones.
+  testCrateOverrides =
+    let
+      c = crate2nixWithArgs { };
+      sharedOf = args: named "shared" (c.buildRustCrateWithFeatures args).dependencies;
+      defaultShared = sharedOf { packageId = "member_b"; };
+      custom = sharedOf { packageId = "member_a"; crateOverrides = { custom = _: { }; }; };
+      explicitDefault = sharedOf { packageId = "member_a"; crateOverrides = pkgs.defaultCrateOverrides; };
+    in
+    {
+      expr = {
+        customOverrides = custom.overrides;
+        customShared = custom == defaultShared;
+        explicitDefaultShared = explicitDefault == defaultShared;
+      };
+      expected = {
+        customOverrides = [ "custom" ];
+        customShared = false;
+        explicitDefaultShared = true;
+      };
+    };
+
+  # Deciding whether to share does not force the crate overrides.
+  testCrateOverridesNotForced = {
+    expr =
+      let
+        c = crate2nixWithArgs {
+          defaultCrateOverrides = pkgs.defaultCrateOverrides // { unrelated = throw "forced"; };
+        };
+      in
+      map (d: d.crateName) (c.buildRustCrateWithFeatures { packageId = "member_a"; }).dependencies;
+    expected = [ "shared" ];
+  };
+
+  # A dev-dependency that depends back on the tested member gets the member
+  # without its dev-dependencies, as with cargo.
+  testDevDependencyCycle = {
+    expr =
+      let
+        c = crate2nixWithArgs {
+          buildRustCrateForPkgs = _: plain;
+          crates = crateConfigs // {
+            dev_only = crateConfigs.dev_only // {
+              dependencies = [{ name = "member_a"; packageId = "member_a"; }];
+            };
+          };
+        };
+        tested = (c.builtRustCratesWithFeatures {
+          packageId = "member_a";
+          features = [ "default" ];
+          runTests = true;
+        }).crates.member_a;
+      in
+      map (d: d.crateName) (named "member_a" (named "dev_only" tested.dependencies).dependencies).dependencies;
+    expected = [ "shared" ];
   };
 
   # allWorkspaceMembers uses the same shared crates.

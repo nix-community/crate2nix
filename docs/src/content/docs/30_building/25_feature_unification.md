@@ -28,8 +28,9 @@ binary cache, or as the packages and checks of a flake, use
 * evaluating many members is much faster: the members' builds share their
   crate derivations instead of instantiating them once per member. In a
   generated workspace with 300 members sharing 100 crates, evaluating every
-  `workspaceMembers.<name>.build` took 0.5 s instead of 13 s, and 0.8 s
-  instead of 23 s with tests.
+  `workspaceMembers.<name>.build` took 0.5 s instead of 10 to 13 s (with
+  `"package"`, or without sharing), and 0.8 s instead of about 20 s with
+  tests.
 
 Stay with the default `"package"` if members must be built with only the
 features they need themselves, or if the features some members enable
@@ -125,7 +126,8 @@ more to you than building each member with the minimal set of features.
 
 It also makes evaluation cheaper. As every member gets the same features, the
 builds of all members share one table of crate derivations (lazily: evaluating
-one member still only evaluates its own dependencies). That holds for
+one member still only instantiates its own dependencies, though features are
+resolved for the whole workspace). That holds for
 `workspaceMembers.<name>.build`, its test build
 (`.build.override { runTests = true; }`) and `allWorkspaceMembers`, as long as
 they use `rootFeatures` and the `defaultCrateOverrides` of the `Cargo.nix`

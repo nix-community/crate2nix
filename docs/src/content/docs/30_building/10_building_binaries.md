@@ -81,8 +81,8 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
   others.
 * With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/), all
   members get the same features, so `workspaceMembers.<name>.build` shares
-  the crates the members have in common, too, lazily and without the caveat
-  above. `allWorkspaceMembers` then uses the same shared crates.
+  the crates the members have in common, too, and only instantiates the
+  crates of the members you evaluate. `allWorkspaceMembers` then uses the same shared crates.
 * `allWorkspaceMembers.members` always uses the `rootFeatures`,
   `defaultCrateOverrides` and other arguments of the `Cargo.nix` call. There is
   no `.override`; to build one member with other features, or its tests, use

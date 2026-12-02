@@ -247,7 +247,7 @@ rec {
   # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`.
   buildRustCrateForPkgsWithOverrides =
     crateOverrides:
-    if crateOverrides == pkgs.defaultCrateOverrides then
+    if { o = crateOverrides; } == { o = pkgs.defaultCrateOverrides; } then
       buildRustCrateForPkgs
     else
       pkgs:
@@ -288,7 +288,9 @@ rec {
           buildRustCrateForPkgsFuncArgs =
             if buildRustCrateForPkgsFunc != null then
               { inherit buildRustCrateForPkgsFunc; }
-            else if crateOverrides == defaultCrateOverrides then
+            # Wrapped, so that `==` compares the sets by identity first
+            # instead of forcing every override.
+            else if { o = crateOverrides; } == { o = defaultCrateOverrides; } then
               { }
             else
               { buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides crateOverrides; };
@@ -441,11 +443,15 @@ rec {
     The crate derivations of the workspace members built with
     featureUnification = "workspace" and the defaults, for normal and for test
     builds, memoized together for all members: evaluating several members
-    instantiates the crates they share only once. As lazy as the per-member
-    memo: evaluating one member evaluates only the crates it depends on.
+    instantiates the crates they share only once. Evaluating one member
+    instantiates only the crates it depends on.
 
     In the `test` graph no crate has its dev-dependencies;
-    `builtRustCratesWithFeatures` adds the tested member with them.
+    `builtRustCratesWithFeatures` adds the tested member with them. A crate
+    that depends back on the tested member, such as a dev-dependency, gets the
+    member without its dev-dependencies, as with cargo. Without sharing
+    ("package", or other features or overrides), such a cycle still recurses
+    infinitely.
   */
   workspaceBuiltRustCrates =
     let

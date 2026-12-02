@@ -52,7 +52,10 @@ description: A list of all major changes per version.
   `featureUnification = "workspace"`, the builds of all workspace members share
   their crate derivations, lazily: evaluating every
   `workspaceMembers.<name>.build` of a 300-member workspace takes 0.5 s instead
-  of 13 s. The derivations are unchanged. The docs now recommend
+  of 13 s. The derivations are unchanged, except that a test build whose
+  dev-dependency depends back on the tested member now evaluates (the
+  dev-dependency gets the member without its dev-dependencies) instead of
+  recursing infinitely. The docs now recommend
   `featureUnification = "workspace"` for workspaces that are built as a whole.
 
 ### Fixes
