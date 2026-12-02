@@ -82,6 +82,9 @@ description: A list of all major changes per version.
   e.g. reqwest 0.13's `rustls` (and with it aws-lc-rs) when only
   `rustls-no-provider` was asked for. Builds may lose such spurious features,
   e.g. `--cfg feature="memchr"` on aho-corasick.
+* [#544](https://github.com/nix-community/crate2nix/pull/544): The same fix for
+  `--format json`: an explicit feature that shares an optional dependency's
+  name no longer adds that dependency.
 * [#541](https://github.com/nix-community/crate2nix/pull/541): Forward the
   manifest's `readme` field, so `buildRustCrate` sets `CARGO_PKG_README` and
   build scripts that read it (e.g. rusqlite_migration's) work (fixes
