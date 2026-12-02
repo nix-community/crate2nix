@@ -169,7 +169,7 @@ description: A list of all major changes per version.
   `rustc --print cfg --target <target>` for your target. The JSON output
   (`lib/build-from-json.nix`) evaluates `target_has_atomic` the same way,
   but has no override.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Dependencies
+* [#555](https://github.com/nix-community/crate2nix/pull/555): Dependencies
   under `cfg(target_arch = "x86")` are now enabled for i686 (and i386, i486,
   i586) targets: crate2nix used nixpkgs' CPU name `"i686"` where rustc says
   `"x86"`. `aarch64_be`, `mipsel` and `powerpcle` are mapped to rustc's
