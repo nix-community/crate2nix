@@ -81,7 +81,7 @@ fn assert_up_to_date(project_dir: &Path) {
     println!("Checking pregenerated {}", output.to_str().unwrap());
     // Like regenerate_cargo_nix.sh, use the project's crate2nix.json if it has one.
     let crate2nix_json = project_dir.join("crate2nix.json");
-    let crate2nix_json_args: Vec<String> = if crate2nix_json.exists() {
+    let crate2nix_json_args: Vec<String> = if PathBuf::from("../").join(&crate2nix_json).exists() {
         vec![
             "-c".to_string(),
             crate2nix_json.to_str().unwrap().to_string(),
