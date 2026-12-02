@@ -47,7 +47,7 @@ rec {
   # "public" attributes that we attempt to keep stable with new versions of crate2nix.
   #
 
-  {% if root_package_id -%}
+  {% if root_package_id is string -%}
   rootCrate = rec {
     packageId = {{root_package_id}};
 
@@ -122,7 +122,7 @@ rec {
         crateName = {{crate.crate_name}};
         version = {{crate.version}};
         edition = {{crate.edition}};
-        {%- if crate.links %}
+        {%- if crate.links is string %}
         links = {{crate.links}};
         {%- endif %}
 
@@ -141,9 +141,9 @@ rec {
         ];
         {%- endif -%}
 
-        {%- if crate.source.CratesIo.sha256 %}
+        {%- if crate.source.CratesIo?.sha256 is string %}
         sha256 = {{crate.source.CratesIo.sha256}};
-	{%- elif crate.source.Registry.sha256 %}
+	{%- elif crate.source.Registry?.sha256 is string %}
 	src = fetchurl {
 	  name = "{{crate.source.Registry.name | safe}}-{{crate.source.Registry.version | safe}}.tar.gz";
 	  url = registryUrl {
@@ -156,22 +156,22 @@ rec {
           sha256 = {{crate.source.Registry.sha256}};
 	};
         sha256 = {{crate.source.Registry.sha256}};
-        {%- elif crate.source.Nix.file.import and crate.source.Nix.attr %}
+        {%- elif crate.source.Nix?.file?.import is string and crate.source.Nix.attr is string %}
         src = (import {{crate.source.Nix.file.import | safe}}).{{crate.source.Nix.attr | safe}};
-        {%- elif crate.source.Nix.file.package and crate.source.Nix.attr %}
+        {%- elif crate.source.Nix?.file?.package is string and crate.source.Nix.attr is string %}
         src = (pkgs.callPackage {{crate.source.Nix.file.package | safe}} {}).{{crate.source.Nix.attr | safe}};
-        {%- elif crate.source.Nix.file.import %}
+        {%- elif crate.source.Nix?.file?.import is string %}
         src = import {{crate.source.Nix.file.import | safe}};
-        {%- elif crate.source.Nix.file.package %}
+        {%- elif crate.source.Nix?.file?.package is string %}
         src = pkgs.callPackage {{crate.source.Nix.file.package | safe}} {};
-        {%- elif crate.source.LocalDirectory.path %}
+        {%- elif crate.source.LocalDirectory?.path is string %}
         src = lib.cleanSourceWith { filter = sourceFilter;  src = {{crate.source.LocalDirectory.path | safe}}; };
         {%- elif crate.source.Git %}
         workspace_member = null;
         src = pkgs.fetchgit {
           url = {{crate.source.Git.url}};
           rev = {{crate.source.Git.rev}};
-          {%- if crate.source.Git.sha256 %}
+          {%- if crate.source.Git.sha256 is string %}
           sha256 = {{ crate.source.Git.sha256 }};
           {%- endif %}
         };
@@ -183,17 +183,17 @@ rec {
         procMacro = true;
         {%- endif -%}
 
-        {%- if crate.build.src_path and crate.build.src_path != "build.rs" -%}
+        {%- if crate.build?.src_path is string and crate.build.src_path != "build.rs" -%}
         {#- This defaults to "build.rs". #}
         build = {{crate.build.src_path}};
         {%- endif -%}
 
-        {%- if crate.lib and crate.lib.name and crate.lib.name != crate.crate_name -%}
+        {%- if crate.lib and crate.lib.name is string and crate.lib.name != crate.crate_name -%}
         {#- This defaults to crateName. #}
         libName = {{crate.lib.name}};
         {%- endif -%}
 
-        {%- if crate.lib and crate.lib.src_path and crate.lib.src_path != "src/lib.rs" -%}
+        {%- if crate.lib and crate.lib.src_path is string and crate.lib.src_path != "src/lib.rs" -%}
         {#- This defaults to empty which triggers some auto-probing. #}
         libPath = {{crate.lib.src_path}};
         {%- endif -%}
@@ -208,7 +208,7 @@ rec {
         {%- endif -%}
         {%- endif -%}
 
-        {%- if crate.license %}
+        {%- if crate.license is string %}
         license = {{ crate.license }};
         {%- endif %}
 
@@ -226,7 +226,7 @@ rec {
           {
             name = {{dependency.name}};
             packageId = {{dependency.package_id}};
-            {%- if dependency.rename %}
+            {%- if dependency.rename is string %}
             rename = {{dependency.rename}};
             {%- endif %}
             {%- if dependency.optional %}
@@ -235,7 +235,7 @@ rec {
             {%- if not dependency.uses_default_features %}
             usesDefaultFeatures = false;
             {%- endif -%}
-            {%- if dependency.target %}
+            {%- if dependency.target is string %}
             target = { target, features }: {{dependency.target | cfg_to_nix_expr | safe}};
             {%- endif %}
             {%- if dependency.features %}
@@ -255,13 +255,13 @@ rec {
             {%- if dependency.optional %}
             optional = true;
             {%- endif -%}
-            {%- if dependency.rename %}
+            {%- if dependency.rename is string %}
             rename = {{dependency.rename}};
             {%- endif %}
             {%- if not dependency.uses_default_features %}
             usesDefaultFeatures = false;
             {%- endif -%}
-            {%- if dependency.target %}
+            {%- if dependency.target is string %}
             target = { target, features }: {{dependency.target | cfg_to_nix_expr | safe}};
             {%- endif %}
             {%- if dependency.features %}
@@ -280,13 +280,13 @@ rec {
             {%- if dependency.optional %}
             optional = true;
             {%- endif -%}
-            {%- if dependency.rename %}
+            {%- if dependency.rename is string %}
             rename = {{dependency.rename}};
             {%- endif %}
             {%- if not dependency.uses_default_features %}
             usesDefaultFeatures = false;
             {%- endif -%}
-            {%- if dependency.target %}
+            {%- if dependency.target is string %}
             target = { target, features }: {{dependency.target | cfg_to_nix_expr | safe}};
             {%- endif %}
             {%- if dependency.features %}

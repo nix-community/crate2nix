@@ -5,32 +5,6 @@
     "crate2nix": "crate2nix"
   },
   "crates": {
-    "aho-corasick": {
-      "crateName": "aho-corasick",
-      "version": "1.1.3",
-      "edition": "2021",
-      "sha256": "05mrpkvdgp5d20y2p989f187ry9diliijgwrs254fs9s1m1x6q4f",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "memchr",
-          "packageId": "memchr"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "perf-literal",
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
     "ansi_term": {
       "crateName": "ansi_term",
       "version": "0.12.1",
@@ -106,52 +80,6 @@
       ],
       "authors": [
         "The Rust Project Developers"
-      ]
-    },
-    "block-buffer": {
-      "crateName": "block-buffer",
-      "version": "0.10.4",
-      "edition": "2018",
-      "sha256": "0w9sa2ypmrsqqvc20nhwr75wbb5cjr4kkyhpjm1z1lv2kdicfy1h",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "generic-array",
-          "packageId": "generic-array"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "RustCrypto Developers"
-      ]
-    },
-    "bstr": {
-      "crateName": "bstr",
-      "version": "1.9.1",
-      "edition": "2021",
-      "sha256": "01ipr5rncw3kf4dyc1p2g00njn1df2b0xpviwhb8830iv77wbvq5",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "memchr",
-          "packageId": "memchr"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "alloc",
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
       ]
     },
     "camino": {
@@ -235,7 +163,7 @@
         },
         {
           "name": "thiserror",
-          "packageId": "thiserror 2.0.21"
+          "packageId": "thiserror"
         }
       ],
       "resolvedDefaultFeatures": [
@@ -422,43 +350,6 @@
         "lib"
       ]
     },
-    "cpufeatures": {
-      "crateName": "cpufeatures",
-      "version": "0.2.12",
-      "edition": "2018",
-      "sha256": "012m7rrak4girqlii3jnqwrr73gv1i980q4wra5yyyhvzwk5xzjk",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "libc",
-          "packageId": "libc",
-          "target": "aarch64-linux-android"
-        },
-        {
-          "name": "libc",
-          "packageId": "libc",
-          "target": "cfg(all(target_arch = \"aarch64\", target_os = \"linux\"))"
-        },
-        {
-          "name": "libc",
-          "packageId": "libc",
-          "target": "cfg(all(target_arch = \"aarch64\", target_vendor = \"apple\"))"
-        },
-        {
-          "name": "libc",
-          "packageId": "libc",
-          "target": "cfg(all(target_arch = \"loongarch64\", target_os = \"linux\"))"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "RustCrypto Developers"
-      ]
-    },
     "crate2nix": {
       "crateName": "crate2nix",
       "version": "0.15.0",
@@ -560,124 +451,6 @@
         "Peter Kolloch <info@eigenvalue.net>"
       ]
     },
-    "crossbeam-deque": {
-      "crateName": "crossbeam-deque",
-      "version": "0.8.5",
-      "edition": "2021",
-      "sha256": "03bp38ljx4wj6vvy4fbhx41q8f585zyqix6pncz1mkz93z08qgv1",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "crossbeam-epoch",
-          "packageId": "crossbeam-epoch"
-        },
-        {
-          "name": "crossbeam-utils",
-          "packageId": "crossbeam-utils"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ]
-    },
-    "crossbeam-epoch": {
-      "crateName": "crossbeam-epoch",
-      "version": "0.9.18",
-      "edition": "2021",
-      "sha256": "03j2np8llwf376m3fxqx859mgp9f83hj1w34153c7a9c7i5ar0jv",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "crossbeam-utils",
-          "packageId": "crossbeam-utils"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "alloc",
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ]
-    },
-    "crossbeam-utils": {
-      "crateName": "crossbeam-utils",
-      "version": "0.8.20",
-      "edition": "2021",
-      "sha256": "100fksq5mm1n7zj242cclkw6yf7a4a8ix3lvpfkhxvdhbda9kv12",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ]
-    },
-    "crypto-common": {
-      "crateName": "crypto-common",
-      "version": "0.1.6",
-      "edition": "2018",
-      "sha256": "1cvby95a6xg7kxdz5ln3rl9xh66nz66w46mm3g56ri1z5x815yqv",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "generic-array",
-          "packageId": "generic-array"
-        },
-        {
-          "name": "typenum",
-          "packageId": "typenum"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "RustCrypto Developers"
-      ]
-    },
-    "digest": {
-      "crateName": "digest",
-      "version": "0.10.7",
-      "edition": "2018",
-      "sha256": "14p2n6ih29x81akj097lvz7wi9b6b9hvls0lwrv7b6xwyy0s5ncy",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "block-buffer",
-          "packageId": "block-buffer"
-        },
-        {
-          "name": "crypto-common",
-          "packageId": "crypto-common"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "block-buffer",
-        "core-api",
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "RustCrypto Developers"
-      ]
-    },
     "displaydoc": {
       "crateName": "displaydoc",
       "version": "0.2.7",
@@ -776,7 +549,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys 0.52.0",
+          "packageId": "windows-sys",
           "target": "cfg(windows)"
         }
       ],
@@ -851,37 +624,6 @@
         "Denis Kurilenko <webdesus@gmail.com>"
       ]
     },
-    "generic-array": {
-      "crateName": "generic-array",
-      "version": "0.14.7",
-      "edition": "2015",
-      "sha256": "16lyyrzrljfq424c3n8kfwkqihlimmsg5nhshbbp48np3yjrqr45",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "typenum",
-          "packageId": "typenum"
-        }
-      ],
-      "buildDependencies": [
-        {
-          "name": "version_check",
-          "packageId": "version_check"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "more_lengths"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Bartłomiej Kamiński <fizyk20@gmail.com>",
-        "Aaron Trent <novacrazy@gmail.com>"
-      ]
-    },
     "getrandom": {
       "crateName": "getrandom",
       "version": "0.4.3",
@@ -946,76 +688,6 @@
       ],
       "authors": [
         "The Rand Project Developers"
-      ]
-    },
-    "globset": {
-      "crateName": "globset",
-      "version": "0.4.14",
-      "edition": "2021",
-      "sha256": "1qab0c1drpybgm4nc92lf8b46x0ap44c9y4k23rndgc5bfdkpnjp",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "aho-corasick",
-          "packageId": "aho-corasick"
-        },
-        {
-          "name": "bstr",
-          "packageId": "bstr"
-        },
-        {
-          "name": "log",
-          "packageId": "log"
-        },
-        {
-          "name": "regex-automata",
-          "packageId": "regex-automata"
-        },
-        {
-          "name": "regex-syntax",
-          "packageId": "regex-syntax"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "log"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
-    "globwalk": {
-      "crateName": "globwalk",
-      "version": "0.9.1",
-      "edition": "2021",
-      "sha256": "0mz7bsa66p2rrgnz3l94ac4kbklh7mq8j30iizyxjy4qyvmn1xqb",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "bitflags",
-          "packageId": "bitflags"
-        },
-        {
-          "name": "ignore",
-          "packageId": "ignore"
-        },
-        {
-          "name": "walkdir",
-          "packageId": "walkdir"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Gilad Naaman <gilad@naaman.io>"
       ]
     },
     "hashbrown": {
@@ -1363,56 +1035,6 @@
         "The rust-url developers"
       ]
     },
-    "ignore": {
-      "crateName": "ignore",
-      "version": "0.4.22",
-      "edition": "2021",
-      "sha256": "1wcaqpi6djqgi1brghrdyw4d5qgnwzhqrqyn4mar4vp677gi0s5l",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "crossbeam-deque",
-          "packageId": "crossbeam-deque"
-        },
-        {
-          "name": "globset",
-          "packageId": "globset"
-        },
-        {
-          "name": "log",
-          "packageId": "log"
-        },
-        {
-          "name": "memchr",
-          "packageId": "memchr"
-        },
-        {
-          "name": "regex-automata",
-          "packageId": "regex-automata"
-        },
-        {
-          "name": "same-file",
-          "packageId": "same-file"
-        },
-        {
-          "name": "walkdir",
-          "packageId": "walkdir"
-        },
-        {
-          "name": "winapi-util",
-          "packageId": "winapi-util",
-          "target": "cfg(windows)"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
     "indexmap": {
       "crateName": "indexmap",
       "version": "2.14.2",
@@ -1432,6 +1054,7 @@
         }
       ],
       "resolvedDefaultFeatures": [
+        "default",
         "std"
       ],
       "libCrateTypes": [
@@ -1524,7 +1147,6 @@
         "type": "crates-io"
       },
       "resolvedDefaultFeatures": [
-        "default",
         "std"
       ],
       "libCrateTypes": [
@@ -1569,21 +1191,6 @@
         "The ICU4X Project Developers"
       ]
     },
-    "log": {
-      "crateName": "log",
-      "version": "0.4.22",
-      "edition": "2021",
-      "sha256": "093vs0wkm1rgyykk7fjbqp2lwizbixac1w52gv109p5r4jh0p9x7",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The Rust Project Developers"
-      ]
-    },
     "memchr": {
       "crateName": "memchr",
       "version": "2.7.4",
@@ -1594,7 +1201,6 @@
       },
       "resolvedDefaultFeatures": [
         "alloc",
-        "default",
         "std"
       ],
       "libCrateTypes": [
@@ -1630,7 +1236,6 @@
       },
       "resolvedDefaultFeatures": [
         "alloc",
-        "default",
         "race",
         "std"
       ],
@@ -1673,141 +1278,6 @@
       ],
       "authors": [
         "The rust-url developers"
-      ]
-    },
-    "pest": {
-      "crateName": "pest",
-      "version": "2.7.10",
-      "edition": "2021",
-      "sha256": "1s4fvis7h6l872g6nk17r130kcllj4c0hjvwkzd3hi196g3320an",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "memchr",
-          "packageId": "memchr"
-        },
-        {
-          "name": "thiserror",
-          "packageId": "thiserror 1.0.61"
-        },
-        {
-          "name": "ucd-trie",
-          "packageId": "ucd-trie"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "memchr",
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Dragoș Tiselice <dragostiselice@gmail.com>"
-      ]
-    },
-    "pest_derive": {
-      "crateName": "pest_derive",
-      "version": "2.7.10",
-      "edition": "2021",
-      "sha256": "0n8lsk9s21dp7958p9yarbk2gsc8wg0rvdzr7cd7pjpvjf8kqa96",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "pest",
-          "packageId": "pest"
-        },
-        {
-          "name": "pest_generator",
-          "packageId": "pest_generator"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "std"
-      ],
-      "procMacro": true,
-      "authors": [
-        "Dragoș Tiselice <dragostiselice@gmail.com>"
-      ]
-    },
-    "pest_generator": {
-      "crateName": "pest_generator",
-      "version": "2.7.10",
-      "edition": "2021",
-      "sha256": "11s6q0vf25lckbzak0qndzpv87ksaxy6pa9cvn2hlizvsgvjmhiy",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "pest",
-          "packageId": "pest"
-        },
-        {
-          "name": "pest_meta",
-          "packageId": "pest_meta"
-        },
-        {
-          "name": "proc-macro2",
-          "packageId": "proc-macro2"
-        },
-        {
-          "name": "quote",
-          "packageId": "quote"
-        },
-        {
-          "name": "syn",
-          "packageId": "syn 2.0.87"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Dragoș Tiselice <dragostiselice@gmail.com>"
-      ]
-    },
-    "pest_meta": {
-      "crateName": "pest_meta",
-      "version": "2.7.10",
-      "edition": "2021",
-      "sha256": "1kdxl164yyjsmn01lvllsll4sz3xbgy4dmkq33n63hrp5w1418np",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "once_cell",
-          "packageId": "once_cell"
-        },
-        {
-          "name": "pest",
-          "packageId": "pest"
-        }
-      ],
-      "buildDependencies": [
-        {
-          "name": "sha2",
-          "packageId": "sha2"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Dragoș Tiselice <dragostiselice@gmail.com>"
       ]
     },
     "potential_utf": {
@@ -1897,143 +1367,6 @@
         "lib"
       ]
     },
-    "regex": {
-      "crateName": "regex",
-      "version": "1.10.5",
-      "edition": "2021",
-      "sha256": "0zsiqk2sxc1kd46qw0yp87s2a14ialwyxinpl0k266ddkm1i64mr",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "aho-corasick",
-          "packageId": "aho-corasick"
-        },
-        {
-          "name": "memchr",
-          "packageId": "memchr"
-        },
-        {
-          "name": "regex-automata",
-          "packageId": "regex-automata"
-        },
-        {
-          "name": "regex-syntax",
-          "packageId": "regex-syntax"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "perf",
-        "perf-backtrack",
-        "perf-cache",
-        "perf-dfa",
-        "perf-inline",
-        "perf-literal",
-        "perf-onepass",
-        "std",
-        "unicode",
-        "unicode-age",
-        "unicode-bool",
-        "unicode-case",
-        "unicode-gencat",
-        "unicode-perl",
-        "unicode-script",
-        "unicode-segment"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The Rust Project Developers",
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
-    "regex-automata": {
-      "crateName": "regex-automata",
-      "version": "0.4.7",
-      "edition": "2021",
-      "sha256": "1pwjdi4jckpbaivpl6x4v5g4crb37zr2wac93wlfsbzgqn6gbjiq",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "aho-corasick",
-          "packageId": "aho-corasick"
-        },
-        {
-          "name": "memchr",
-          "packageId": "memchr"
-        },
-        {
-          "name": "regex-syntax",
-          "packageId": "regex-syntax"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "alloc",
-        "dfa-onepass",
-        "hybrid",
-        "meta",
-        "nfa",
-        "nfa-backtrack",
-        "nfa-pikevm",
-        "nfa-thompson",
-        "perf",
-        "perf-inline",
-        "perf-literal",
-        "perf-literal-multisubstring",
-        "perf-literal-substring",
-        "std",
-        "syntax",
-        "unicode",
-        "unicode-age",
-        "unicode-bool",
-        "unicode-case",
-        "unicode-gencat",
-        "unicode-perl",
-        "unicode-script",
-        "unicode-segment",
-        "unicode-word-boundary"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The Rust Project Developers",
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
-    "regex-syntax": {
-      "crateName": "regex-syntax",
-      "version": "0.8.4",
-      "edition": "2021",
-      "sha256": "16r0kjy20vx33dr4mhasj5l1f87czas714x2fz6zl0f8wwxa0rks",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "default",
-        "std",
-        "unicode",
-        "unicode-age",
-        "unicode-bool",
-        "unicode-case",
-        "unicode-gencat",
-        "unicode-perl",
-        "unicode-script",
-        "unicode-segment"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The Rust Project Developers",
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
     "rustix": {
       "crateName": "rustix",
       "version": "1.1.5",
@@ -2076,7 +1409,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys 0.52.0",
+          "packageId": "windows-sys",
           "target": "cfg(windows)"
         }
       ],
@@ -2093,28 +1426,6 @@
       "authors": [
         "Dan Gohman <dev@sunfishcode.online>",
         "Jakub Konka <kubkon@jakubkonka.com>"
-      ]
-    },
-    "same-file": {
-      "crateName": "same-file",
-      "version": "1.0.6",
-      "edition": "2018",
-      "sha256": "00h5j1w87dmhnvbv9l8bic3y7xxsnjmssvifw2ayvgx9mb1ivz4k",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "winapi-util",
-          "packageId": "winapi-util",
-          "target": "cfg(windows)"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
       ]
     },
     "semver": {
@@ -2168,7 +1479,6 @@
         }
       ],
       "resolvedDefaultFeatures": [
-        "alloc",
         "default",
         "derive",
         "serde_derive",
@@ -2303,36 +1613,6 @@
       ],
       "libCrateTypes": [
         "lib"
-      ]
-    },
-    "sha2": {
-      "crateName": "sha2",
-      "version": "0.10.8",
-      "edition": "2018",
-      "sha256": "1j1x78zk9il95w9iv46dh9wm73r6xrgj32y6lzzw7bxws9dbfgbr",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "cfg-if",
-          "packageId": "cfg-if"
-        },
-        {
-          "name": "cpufeatures",
-          "packageId": "cpufeatures",
-          "target": "cfg(any(target_arch = \"aarch64\", target_arch = \"x86_64\", target_arch = \"x86\"))"
-        },
-        {
-          "name": "digest",
-          "packageId": "digest"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "RustCrypto Developers"
       ]
     },
     "smallvec": {
@@ -2524,7 +1804,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys 0.52.0",
+          "packageId": "windows-sys",
           "target": "cfg(windows)"
         }
       ],
@@ -2544,51 +1824,27 @@
     },
     "tera": {
       "crateName": "tera",
-      "version": "1.20.0",
-      "edition": "2018",
-      "sha256": "1vnj9imw2h9szkd1izsrhwrc9jvazvdsp84x65wg2rg88ldqb7db",
+      "version": "2.4.0",
+      "edition": "2024",
+      "sha256": "02aq2yr45iv7q48mbhicahzjks4wfrcmsff5nj060hjlxggcmq31",
       "source": {
         "type": "crates-io"
       },
       "dependencies": [
         {
-          "name": "globwalk",
-          "packageId": "globwalk"
-        },
-        {
-          "name": "lazy_static",
-          "packageId": "lazy_static"
-        },
-        {
-          "name": "pest",
-          "packageId": "pest"
-        },
-        {
-          "name": "pest_derive",
-          "packageId": "pest_derive"
-        },
-        {
-          "name": "regex",
-          "packageId": "regex"
+          "name": "indexmap",
+          "packageId": "indexmap"
         },
         {
           "name": "serde",
           "packageId": "serde"
-        },
-        {
-          "name": "serde_json",
-          "packageId": "serde_json"
-        },
-        {
-          "name": "unic-segment",
-          "packageId": "unic-segment"
         }
+      ],
+      "resolvedDefaultFeatures": [
+        "preserve_order"
       ],
       "libCrateTypes": [
         "lib"
-      ],
-      "authors": [
-        "Vincent Prouillet <hello@prouilletvincent.com>"
       ]
     },
     "terminal_size": {
@@ -2607,7 +1863,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys 0.61.2",
+          "packageId": "windows-sys",
           "target": "cfg(windows)"
         }
       ],
@@ -2618,28 +1874,7 @@
         "Andrew Chin <achin@eminence32.net>"
       ]
     },
-    "thiserror 1.0.61": {
-      "crateName": "thiserror",
-      "version": "1.0.61",
-      "edition": "2021",
-      "sha256": "028prh962l16cmjivwb1g9xalbpqip0305zhq006mg74dc6whin5",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "thiserror-impl",
-          "packageId": "thiserror-impl 1.0.61"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    "thiserror 2.0.21": {
+    "thiserror": {
       "crateName": "thiserror",
       "version": "2.0.21",
       "edition": "2021",
@@ -2650,7 +1885,7 @@
       "dependencies": [
         {
           "name": "thiserror-impl",
-          "packageId": "thiserror-impl 2.0.21"
+          "packageId": "thiserror-impl"
         }
       ],
       "resolvedDefaultFeatures": [
@@ -2664,34 +1899,7 @@
         "David Tolnay <dtolnay@gmail.com>"
       ]
     },
-    "thiserror-impl 1.0.61": {
-      "crateName": "thiserror-impl",
-      "version": "1.0.61",
-      "edition": "2021",
-      "sha256": "0cvm37hp0kbcyk1xac1z0chpbd9pbn2g456iyid6sah0a113ihs6",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "proc-macro2",
-          "packageId": "proc-macro2"
-        },
-        {
-          "name": "quote",
-          "packageId": "quote"
-        },
-        {
-          "name": "syn",
-          "packageId": "syn 2.0.87"
-        }
-      ],
-      "procMacro": true,
-      "authors": [
-        "David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
-    "thiserror-impl 2.0.21": {
+    "thiserror-impl": {
       "crateName": "thiserror-impl",
       "version": "2.0.21",
       "edition": "2021",
@@ -2852,169 +2060,6 @@
         "lib"
       ]
     },
-    "typenum": {
-      "crateName": "typenum",
-      "version": "1.17.0",
-      "edition": "2018",
-      "sha256": "09dqxv69m9lj9zvv6xw5vxaqx15ps0vxyy5myg33i0kbqvq0pzs2",
-      "source": {
-        "type": "crates-io"
-      },
-      "build": "build/main.rs",
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Paho Lurie-Gregg <paho@paholg.com>",
-        "Andre Bogus <bogusandre@gmail.com>"
-      ]
-    },
-    "ucd-trie": {
-      "crateName": "ucd-trie",
-      "version": "0.1.6",
-      "edition": "2021",
-      "sha256": "1ff4yfksirqs37ybin9aw71aa5gva00hw7jdxbw8w668zy964r7d",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "std"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
-    "unic-char-property": {
-      "crateName": "unic-char-property",
-      "version": "0.9.0",
-      "edition": "2018",
-      "sha256": "08g21dn3wwix3ycfl0vrbahn0835nv2q3swm8wms0vwvgm07mid8",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "unic-char-range",
-          "packageId": "unic-char-range"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The UNIC Project Developers"
-      ]
-    },
-    "unic-char-range": {
-      "crateName": "unic-char-range",
-      "version": "0.9.0",
-      "edition": "2018",
-      "sha256": "1g0z7iwvjhqspi6194zsff8vy6i3921hpqcrp3v1813hbwnh5603",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The UNIC Project Developers"
-      ]
-    },
-    "unic-common": {
-      "crateName": "unic-common",
-      "version": "0.9.0",
-      "edition": "2018",
-      "sha256": "1g1mm954m0zr497dl4kx3vr09yaly290zs33bbl4wrbaba1gzmw0",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The UNIC Project Developers"
-      ]
-    },
-    "unic-segment": {
-      "crateName": "unic-segment",
-      "version": "0.9.0",
-      "edition": "2018",
-      "sha256": "08wgz2q6vrdvmbd23kf9pbg8cyzm5q8hq9spc4blzy2ppqk5vvg4",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "unic-ucd-segment",
-          "packageId": "unic-ucd-segment"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The UNIC Project Developers"
-      ]
-    },
-    "unic-ucd-segment": {
-      "crateName": "unic-ucd-segment",
-      "version": "0.9.0",
-      "edition": "2018",
-      "sha256": "0027lczcg0r401g6fnzm2bq9fxhgxvri1nlryhhv8192lqic2y90",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "unic-char-property",
-          "packageId": "unic-char-property"
-        },
-        {
-          "name": "unic-char-range",
-          "packageId": "unic-char-range"
-        },
-        {
-          "name": "unic-ucd-version",
-          "packageId": "unic-ucd-version"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The UNIC Project Developers"
-      ]
-    },
-    "unic-ucd-version": {
-      "crateName": "unic-ucd-version",
-      "version": "0.9.0",
-      "edition": "2018",
-      "sha256": "1i5hnzpfnxkp4ijfk8kvhpvj84bij575ybqx1b6hyigy6wi2zgcn",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "unic-common",
-          "packageId": "unic-common"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The UNIC Project Developers"
-      ]
-    },
     "unicode-ident": {
       "crateName": "unicode-ident",
       "version": "1.0.12",
@@ -3108,47 +2153,6 @@
         "Henri Sivonen <hsivonen@hsivonen.fi>"
       ]
     },
-    "version_check": {
-      "crateName": "version_check",
-      "version": "0.9.4",
-      "edition": "2015",
-      "sha256": "0gs8grwdlgh0xq660d7wr80x14vxbizmd8dbp29p2pdncx8lp1s9",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Sergio Benitez <sb@sergio.bz>"
-      ]
-    },
-    "walkdir": {
-      "crateName": "walkdir",
-      "version": "2.5.0",
-      "edition": "2018",
-      "sha256": "0jsy7a710qv8gld5957ybrnc07gavppp963gs32xk4ag8130jy99",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "same-file",
-          "packageId": "same-file"
-        },
-        {
-          "name": "winapi-util",
-          "packageId": "winapi-util",
-          "target": "cfg(windows)"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
     "winapi": {
       "crateName": "winapi",
       "version": "0.3.9",
@@ -3198,28 +2202,6 @@
         "Peter Atashian <retep998@gmail.com>"
       ]
     },
-    "winapi-util": {
-      "crateName": "winapi-util",
-      "version": "0.1.8",
-      "edition": "2021",
-      "sha256": "0svcgddd2rw06mj4r76gj655qsa1ikgz3d3gzax96fz7w62c6k2d",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "windows-sys",
-          "packageId": "windows-sys 0.52.0",
-          "target": "cfg(windows)"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ]
-    },
     "winapi-x86_64-pc-windows-gnu": {
       "crateName": "winapi-x86_64-pc-windows-gnu",
       "version": "0.4.0",
@@ -3247,42 +2229,7 @@
         "lib"
       ]
     },
-    "windows-sys 0.52.0": {
-      "crateName": "windows-sys",
-      "version": "0.52.0",
-      "edition": "2021",
-      "sha256": "0gd3v4ji88490zgb6b5mq5zgbvwv7zx1ibn8v3x83rwcdbryaar8",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "windows-targets",
-          "packageId": "windows-targets"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "Win32",
-        "Win32_Foundation",
-        "Win32_Networking",
-        "Win32_Networking_WinSock",
-        "Win32_Storage",
-        "Win32_Storage_FileSystem",
-        "Win32_System",
-        "Win32_System_Console",
-        "Win32_System_Diagnostics",
-        "Win32_System_Diagnostics_Debug",
-        "Win32_System_SystemInformation",
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows-sys 0.61.2": {
+    "windows-sys": {
       "crateName": "windows-sys",
       "version": "0.61.2",
       "edition": "2021",
@@ -3299,189 +2246,18 @@
       "resolvedDefaultFeatures": [
         "Win32",
         "Win32_Foundation",
+        "Win32_Networking",
+        "Win32_Networking_WinSock",
+        "Win32_Storage",
+        "Win32_Storage_FileSystem",
         "Win32_System",
         "Win32_System_Console",
+        "Win32_System_Diagnostics",
+        "Win32_System_Diagnostics_Debug",
         "default"
       ],
       "libCrateTypes": [
         "lib"
-      ]
-    },
-    "windows-targets": {
-      "crateName": "windows-targets",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "1sz7jrnkygmmlj1ia8fk85wbyil450kq5qkh5qh9sh2rcnj161vg",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "windows_aarch64_gnullvm",
-          "packageId": "windows_aarch64_gnullvm",
-          "target": "aarch64-pc-windows-gnullvm"
-        },
-        {
-          "name": "windows_aarch64_msvc",
-          "packageId": "windows_aarch64_msvc",
-          "target": "cfg(all(target_arch = \"aarch64\", target_env = \"msvc\", not(windows_raw_dylib)))"
-        },
-        {
-          "name": "windows_i686_gnu",
-          "packageId": "windows_i686_gnu",
-          "target": "cfg(all(target_arch = \"x86\", target_env = \"gnu\", not(target_abi = \"llvm\"), not(windows_raw_dylib)))"
-        },
-        {
-          "name": "windows_i686_gnullvm",
-          "packageId": "windows_i686_gnullvm",
-          "target": "i686-pc-windows-gnullvm"
-        },
-        {
-          "name": "windows_i686_msvc",
-          "packageId": "windows_i686_msvc",
-          "target": "cfg(all(target_arch = \"x86\", target_env = \"msvc\", not(windows_raw_dylib)))"
-        },
-        {
-          "name": "windows_x86_64_gnu",
-          "packageId": "windows_x86_64_gnu",
-          "target": "cfg(all(target_arch = \"x86_64\", target_env = \"gnu\", not(target_abi = \"llvm\"), not(windows_raw_dylib)))"
-        },
-        {
-          "name": "windows_x86_64_gnullvm",
-          "packageId": "windows_x86_64_gnullvm",
-          "target": "x86_64-pc-windows-gnullvm"
-        },
-        {
-          "name": "windows_x86_64_msvc",
-          "packageId": "windows_x86_64_msvc",
-          "target": "cfg(all(any(target_arch = \"x86_64\", target_arch = \"arm64ec\"), target_env = \"msvc\", not(windows_raw_dylib)))"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_aarch64_gnullvm": {
-      "crateName": "windows_aarch64_gnullvm",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "0qrjimbj67nnyn7zqy15mzzmqg0mn5gsr2yciqjxm3cb3vbyx23h",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_aarch64_msvc": {
-      "crateName": "windows_aarch64_msvc",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "1dmga8kqlmln2ibckk6mxc9n59vdg8ziqa2zr8awcl720hazv1cr",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_i686_gnu": {
-      "crateName": "windows_i686_gnu",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "0w4np3l6qwlra9s2xpflqrs60qk1pz6ahhn91rr74lvdy4y0gfl8",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_i686_gnullvm": {
-      "crateName": "windows_i686_gnullvm",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "1s9f4gff0cixd86mw3n63rpmsm4pmr4ffndl6s7qa2h35492dx47",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_i686_msvc": {
-      "crateName": "windows_i686_msvc",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "1gw7fklxywgpnwbwg43alb4hm0qjmx72hqrlwy5nanrxs7rjng6v",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_x86_64_gnu": {
-      "crateName": "windows_x86_64_gnu",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "1n8p2mcf3lw6300k77a0knksssmgwb9hynl793mhkzyydgvlchjf",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_x86_64_gnullvm": {
-      "crateName": "windows_x86_64_gnullvm",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "15n56jrh4s5bz66zimavr1rmcaw6wa306myrvmbc6rydhbj9h8l5",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
-      ]
-    },
-    "windows_x86_64_msvc": {
-      "crateName": "windows_x86_64_msvc",
-      "version": "0.52.5",
-      "edition": "2021",
-      "sha256": "1w1bn24ap8dp9i85s8mlg8cim2bl2368bd6qyvm0xzqvzmdpxi5y",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Microsoft"
       ]
     },
     "winnow": {
