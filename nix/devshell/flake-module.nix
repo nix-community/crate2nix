@@ -50,9 +50,17 @@
           }
         ];
 
-        devshell.startup.pre-commit.text = ''
-          ${perSystem.config.pre-commit.installationScript}
-        '';
+        # Not git-hooks.nix's installationScript: see install-hooks.nix.
+        devshell.startup.pre-commit.text =
+          let
+            installHooks = pkgs.callPackage ../pre-commit/install-hooks.nix {
+              inherit (perSystem.config.pre-commit.settings) configFile configPath;
+              prek = perSystem.config.pre-commit.settings.package;
+            };
+          in
+          ''
+            ${lib.getExe installHooks}
+          '';
       };
     };
 }
