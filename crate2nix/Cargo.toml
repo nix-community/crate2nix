@@ -24,7 +24,7 @@ pathdiff = "0.2"
 structopt = { version = "0.3", default-features = false }
 # clap 2 (via structopt) without its "color" feature, which pulls in the
 # unmaintained atty crate (RUSTSEC-2021-0145). Keep "did you mean" hints.
-clap = { version = "2.34", default-features = false, features = ["suggestions"] }
+clap = { version = "4.6", default-features = false, features = ["suggestions"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1.0.107", features = ["derive"] }
 serde_json = { version = "1.0.59", features = ["unbounded_depth"] }
