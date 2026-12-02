@@ -65,8 +65,8 @@ cd docs && npm run build             # Build via npm directly
 
 ### Rust Source (`crate2nix/src/`)
 
-The CLI entry point is `main.rs` using `structopt`. The main command is
-`generate`.
+The CLI entry point is `main.rs` using `clap` (derive API). The main
+command is `generate`.
 
 Core pipeline in `lib.rs` via `BuildInfo::for_config()`:
 
