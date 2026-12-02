@@ -1689,9 +1689,9 @@ rec {
       };
       "pathdiff" = rec {
         crateName = "pathdiff";
-        version = "0.2.1";
+        version = "0.2.3";
         edition = "2018";
-        sha256 = "1pa4dcmb7lwir4himg1mnl97a05b2z0svczg62l8940pbim12dc8";
+        sha256 = "1lrqp4ip05df8dzldq6gb2c1sq2gs54gly8lcnv3rhav1qhwx56z";
         license = "MIT/Apache-2.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
