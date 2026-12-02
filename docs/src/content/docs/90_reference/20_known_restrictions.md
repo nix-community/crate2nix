@@ -4,7 +4,7 @@ title: Known Restrictions
 
 `crate2nix` makes heavy use of `buildRustCrate` in `nixpkgs`. So we potentially
 depend on features in a recent version of `nixpkgs`. Check
-[nix/sources.json](https://github.com/nix-community/crate2nix/blob/master/nix/sources.json)
+[flake.lock](https://github.com/nix-community/crate2nix/blob/master/flake.lock)
 for the version of nixpkgs that `crate2nix` is tested against.
 
 If you feel limited by these restrictions, please do not hesitate to file an issue! That
@@ -13,14 +13,13 @@ gives me a feeling of what is worth working on.
 * There is only experimental support for running tests ~~Before 0.7.x: No
   support for building and running tests, see [nixpkgs, issue
   59177](https://github.com/NixOS/nixpkgs/issues/59177).~~
-* Target-specific features do not work automatically, see
-  [#129](https://github.com/nix-community/crate2nix/issues/129). You should be able to
-  enable the required features manually, however.
 * A crate will only have access to its own source directory during build time
-  and not e.g. to other directories in the same workspace. See [crate2nix, issue
-  17](https://github.com/nix-community/crate2nix/issues/17). I used to consider this
-  "works as intended" but now I think that we should use the "workspaceMember"
-  argument of buildRustCrate for this.
+  and not e.g. to other directories in the same workspace. See
+  [#346](https://github.com/nix-community/crate2nix/issues/346). As a workaround,
+  override the crate's `src` with a wider directory and set `workspace_member`
+  to the crate's path inside it (see [Crate Overrides](/crate2nix/30_building/30_crateoverrides/)),
+  e.g. `my-crate = attrs: { src = ./.; workspace_member = "crates/my-crate"; };`.
+  The crate is then rebuilt whenever anything in that wider directory changes.
 * It does translates target strings to nix expressions. The support should be
   reasonable but probably not complete - please let me know if you hit problems.
   ~~Before 0.2.x: Filters all dependencies for the *hard-coded "Linux x86_64"
@@ -29,6 +28,10 @@ gives me a feeling of what is worth working on.
   involved.~~
 
 Former restrictions, now supported:
+
+* ~~Binaries with `required-features` were built even if the features were
+  not enabled, see [#129](https://github.com/nix-community/crate2nix/issues/129).~~
+  Binaries whose required features are not enabled are now skipped, as with cargo.
 
 * ~~Before 0.16.x: Features are resolved per package, not per role: a crate
   used both as a build dependency (or by a proc-macro) and as a normal

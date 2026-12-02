@@ -61,4 +61,12 @@ Here is an example flake using [fenix]:
 
 ```
 
+Overriding `rustc` and `cargo` in an overlay replaces them for all of nixpkgs,
+which rebuilds every nixpkgs package that depends on them and, with
+`rust-overlay`, can lead to infinite recursion (see
+[#411](https://github.com/nix-community/crate2nix/issues/411)). To change the
+toolchain only for the crates built by `crate2nix`, pass a
+`buildRustCrateForPkgs` function instead, as shown in
+[Using a Rust overlay](../20_using_a_rust_overlay/).
+
 [fenix]: https://github.com/nix-community/fenix

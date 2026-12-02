@@ -4,10 +4,6 @@ sidebar:
   badge: { text: 'Experimental', variant: 'caution' }
 ---
 
-NOTE: This is work in progress, see
-[#102](https://github.com/kolloch/crate2nix/issues/102), the interface might
-still change.
-
 `crate2nix` has convenient support for managing out-of-tree sources: It will
 manage a nix-generated directory of the source roots for you.
 

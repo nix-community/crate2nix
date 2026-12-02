@@ -21,7 +21,8 @@ dependency tree from cargo. Therefore, it will use the exact same library versio
 version in `Cargo.lock`.
 
 **Smart caching**: It caches the builds of individual crates so that nix rebuilds exactly the crates that need to be rebuilt.
-Compare that to docker layers...
+Unlike docker layers, which form a linear stack where a change invalidates every layer above it, the cache follows the
+dependency graph: changing one crate only rebuilds that crate and the crates that depend on it, directly or indirectly.
 
 **Nix ecosystem goodness**: You can use all things that make the nix/NixOS ecosystem great, e.g. distributed/remote builds,
 build minimal docker images, deploy your binary as a service to the cloud, ...

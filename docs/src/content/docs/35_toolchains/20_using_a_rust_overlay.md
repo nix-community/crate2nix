@@ -33,7 +33,6 @@ In a flake with flake-parts:
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-linux"
         "aarch64-darwin"
       ];
 
@@ -45,8 +44,13 @@ In a flake with flake-parts:
             overlays = [ rust-overlay.overlays.default ];
           };
           
+          # crate2nix calls this function with different package sets:
+          # `pkgs` for the crates of your program and `pkgs.buildPackages`
+          # for build scripts and proc-macros. Always use the `pkgs` argument
+          # it receives (which shadows the outer `pkgs`), or cross-compilation
+          # breaks.
           buildRustCrateForPkgs =
-            crate:
+            pkgs:
             pkgs.buildRustCrate.override {
               rustc = pkgs.rust-bin.stable.latest.default;
               cargo = pkgs.rust-bin.stable.latest.default;
@@ -76,3 +80,11 @@ In a flake with flake-parts:
     };
 }
 ```
+
+This keeps nixpkgs' own `rustc` and `cargo` untouched, so other packages from
+nixpkgs are not rebuilt with your toolchain, and it avoids the infinite
+recursion that overriding `rustc`/`cargo` in a global overlay can cause with
+`rust-overlay` (see [#411](https://github.com/nix-community/crate2nix/issues/411)).
+
+Pass the same toolchain to `generatedCargoNix` if `cargo metadata` should also
+run with it: `generatedCargoNix { name = "rustnix"; src = ./.; cargo = pkgs.rust-bin.stable.latest.default; }`.
