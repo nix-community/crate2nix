@@ -32,7 +32,7 @@ gives me a feeling of what is worth working on.
   binary. `buildRustCrate` compiles all targets of a package in one derivation
   and has no way to set environment variables per `rustc` call, so it is only
   right for the library and for binaries named like the package (the default
-  binary). Setting it per target belongs into `buildRustCrate` in nixpkgs. See
+  binary). Setting it per target belongs in `buildRustCrate` in nixpkgs. See
   [#158](https://github.com/nix-community/crate2nix/issues/158).
 
 Former restrictions, now supported:

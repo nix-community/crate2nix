@@ -1166,6 +1166,26 @@ in
         ${cargoNix.rootCrate.build}/bin/cargo-env-vars | tee $out
         grep 'all cargo env vars are set' $out
       '';
+
+    # CARGO is the cargo that buildRustCrate uses, e.g. one from a Rust
+    # toolchain overlay, not the default one.
+    cargo_env_vars_custom_cargo =
+      let
+        fakeCargo = pkgs.buildPackages.writeShellScriptBin "cargo" ''
+          echo "cargo 0.0.0-crate2nix-custom-cargo"
+        '';
+        generated = tools.generatedCargoNix {
+          name = "cargo_env_vars_custom_cargo";
+          src = ./sample_projects/cargo_env_vars;
+        };
+        cargoNix = pkgs.callPackage "${generated}/default.nix" {
+          buildRustCrateForPkgs = cratePkgs: cratePkgs.buildRustCrate.override { cargo = fakeCargo; };
+        };
+      in
+      pkgs.runCommand "cargo_env_vars_custom_cargo" { } ''
+        ${cargoNix.rootCrate.build}/bin/cargo-env-vars | tee $out
+        grep 'cargo version: cargo 0.0.0-crate2nix-custom-cargo' $out
+      '';
   }
   // rec {
     #

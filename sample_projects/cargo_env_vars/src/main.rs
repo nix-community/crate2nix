@@ -26,5 +26,6 @@ fn main() {
     println!("lib crate name: {}", cargo_env_vars::LIB_CRATE_NAME);
     println!("bin crate name: {BIN_CRATE_NAME}");
     println!("description: {DESCRIPTION}");
+    println!("cargo version: {BUILD_RS_CARGO_VERSION}");
     println!("all cargo env vars are set");
 }
