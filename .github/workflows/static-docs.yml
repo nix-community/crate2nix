@@ -9,11 +9,9 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+# Default GITHUB_TOKEN permissions; the deploy job adds what Pages needs.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
 # However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
@@ -22,11 +20,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  # Build and deploy run as separate jobs. With deploy-pages@v5 in the same
+  # job as upload-pages-artifact@v5, the just-uploaded artifact was sometimes
+  # not listed yet ("No artifacts named "github-pages" were found").
+  build:
     runs-on: ubuntu-latest
     steps:
         - uses: actions/checkout@v7
@@ -44,6 +41,26 @@ jobs:
           uses: actions/upload-pages-artifact@v5
           with:
             path: 'result'
+
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.first_attempt.outputs.page_url || steps.retry.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
         - name: Deploy to GitHub Pages
-          id: deployment
+          id: first_attempt
+          continue-on-error: true
+          uses: actions/deploy-pages@v5
+        # The artifact listing can lag well behind the upload
+        # (actions/deploy-pages#451); retry once after a pause.
+        - if: steps.first_attempt.outcome == 'failure'
+          run: sleep 60
+        - name: Deploy to GitHub Pages (retry)
+          id: retry
+          if: steps.first_attempt.outcome == 'failure'
           uses: actions/deploy-pages@v5
