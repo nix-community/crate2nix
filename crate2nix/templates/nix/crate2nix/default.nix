@@ -75,8 +75,8 @@ rec {
     fuchsia = true;
     test = false;
 
+    arch = rustTargetArch platform.rust.platform.arch;
     inherit (platform.rust.platform)
-      arch
       os
       vendor
       ;
@@ -144,6 +144,20 @@ rec {
       widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [ 8 16 32 64 128 ];
     in
     map toString widths ++ lib.optional (builtins.elem bits widths) "ptr";
+
+  /*
+    Maps nixpkgs' `rust.platform.arch` to rustc's `target_arch`.
+
+    nixpkgs uses the CPU name for some CPUs where rustc uses the
+    architecture family, e.g. "i686" where rustc says "x86".
+  */
+  rustTargetArch = arch:
+    if builtins.elem arch [ "i386" "i486" "i586" "i686" ] then "x86"
+    else {
+      aarch64_be = "aarch64";
+      mipsel = "mips";
+      powerpcle = "powerpc";
+    }.${arch} or arch;
 
   registryUrl =
     { registries
