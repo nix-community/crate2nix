@@ -32,6 +32,19 @@
       flake = false;
     };
 
+    # The last stable release and its nixpkgs build the test runner
+    # (nix/nix-test-runner), so that it works even if the current branch has
+    # broken stuff. Not flakes, so that their own inputs do not bloat the
+    # dependency graph (https://github.com/nix-community/crate2nix/issues/371).
+    crate2nix_stable = {
+      url = "github:nix-community/crate2nix/7c33e664668faecf7655fa53861d7a80c9e464a2"; # 0.15.0
+      flake = false;
+    };
+    nixpkgs_stable = {
+      url = "github:NixOS/nixpkgs/addf7cf5f383a3101ecfba091b98d0a1263dc9b8"; # crate2nix 0.15.0's nixpkgs
+      flake = false;
+    };
+
     cachix = {
       url = "github:cachix/cachix/latest";
       # we only want the binary, so we don't do this
