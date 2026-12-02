@@ -33,6 +33,13 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#539](https://github.com/nix-community/crate2nix/pull/539): Optional
+  dependencies that a feature names as `dep:<name>` no longer get an implicit
+  feature `<name>`, as in Cargo. crate2nix added it whenever the dependency was
+  enabled, and turned on the crate's own feature of that name, if it had one:
+  e.g. reqwest 0.13's `rustls` (and with it aws-lc-rs) when only
+  `rustls-no-provider` was asked for. Builds may lose such spurious features,
+  e.g. `--cfg feature="memchr"` on aho-corasick.
 * [#515](https://github.com/nix-community/crate2nix/pull/515): The dev shell of
   the `flake-binary` template now sets `LIBRARY_PATH`, so it can link Rust
   binaries on macOS. It no longer fails with

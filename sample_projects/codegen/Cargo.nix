@@ -973,11 +973,13 @@ rec {
             enabledDependencies = filterEnabledDependencies {
               inherit features;
               inherit (self) target;
+              featureMap = crateConfig.features or { };
               dependencies = (crateConfig.dependencies or [ ]) ++ devDependencies;
             };
             enabledBuildDependencies = filterEnabledDependencies {
               inherit features;
               inherit (self.build) target;
+              featureMap = crateConfig.features or { };
               dependencies = crateConfig.buildDependencies or [ ];
             };
             dependencies = map
@@ -1283,8 +1285,10 @@ rec {
       assert (builtins.isBool runTests);
       let
         crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
-        expandedFeatures = expandFeatures (crateConfig.features or { }) features;
-        enabledFeatures = enableFeatures (crateConfig.dependencies or [ ]) expandedFeatures;
+        enabledFeatures = expandAndEnableFeatures
+          (crateConfig.features or { })
+          ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
+          features;
         depWithResolvedFeatures =
           dependency:
           let
@@ -1301,6 +1305,7 @@ rec {
             let
               enabledDependencies = filterEnabledDependencies {
                 inherit dependencies target;
+                featureMap = crateConfig.features or { };
                 features = enabledFeatures;
               };
               directDependencies = map depWithResolvedFeatures enabledDependencies;
@@ -1348,42 +1353,127 @@ rec {
       in
       cacheWithAll;
 
-  # Returns the enabled dependencies given the enabled features.
+  /*
+    Returns the enabled dependencies given the enabled (expanded) features.
+
+    featureMap is the crate's feature map. It tells which optional
+    dependencies have no implicit feature of their own name (see
+    `depsWithoutImplicitFeature`).
+  */
   filterEnabledDependencies =
     { dependencies
     , features
     , target
+    , featureMap ? { }
     ,
     }:
       assert (builtins.isList dependencies);
       assert (builtins.isList features);
       assert (builtins.isAttrs target);
+      assert (builtins.isAttrs featureMap);
 
       let
         # Identical for every dep in this call; build the predicate arg once.
         targetArgs = { inherit features target; };
+        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
       in
       lib.filter
         (
           dep:
           (dep.target or (features: true)) targetArgs
-          && (!(dep.optional or false) || builtins.any (doesFeatureEnableDependency dep) features)
+          && (
+            !(dep.optional or false)
+            || builtins.any (doesFeatureEnableDependency withoutImplicitFeature dep) features
+          )
         )
         dependencies;
 
-  # Returns whether the given feature should enable the given dependency.
+  /*
+    Returns the names (renames, if renamed) of the dependencies that have no
+    implicit feature of their own name, as an attrset `name -> 1`.
+
+    Cargo defines an implicit feature `<name> = [ "dep:<name>" ]` for an
+    optional dependency only if no feature refers to it as `dep:<name>` and
+    the crate has no feature `<name>` of its own. `cargo metadata` lists that
+    implicit feature in the feature map, so an entry that is exactly
+    `<name> = [ "dep:<name>" ]` counts as implicit here; so does an empty one,
+    as before (feature maps without `dep:` entries).
+    https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
+  */
+  depsWithoutImplicitFeature =
+    featureMap:
+      assert (builtins.isAttrs featureMap);
+      listToSet (
+        lib.concatMap
+          (
+            feature:
+            let
+              entries = featureMap.${feature};
+              isImplicit = entries == [ "dep:${feature}" ] || entries == [ ];
+            in
+            lib.optional (!isImplicit) feature
+            ++ lib.concatMap
+              (
+                entry:
+                let
+                  depName = lib.removePrefix "dep:" entry;
+                in
+                lib.optional (lib.hasPrefix "dep:" entry && depName != feature) depName
+              )
+              entries
+          )
+          (builtins.attrNames featureMap)
+      );
+
+  /*
+    Returns whether the given (expanded) feature enables the given optional
+    dependency: `dep:<name>` and `<name>/<feature>` do, and so does the
+    implicit feature `<name>` where Cargo defines one. Where it does not
+    (`withoutImplicitFeature ? <name>`), a feature named `<name>` is the
+    crate's own feature: it enables the dependency only through a
+    `dep:<name>` it expands to.
+  */
   doesFeatureEnableDependency =
-    dependency:
+    withoutImplicitFeature: dependency:
     # Callers partially apply this once per dependency, then test every feature,
     # so hoist the dep-invariant strings out of the per-feature comparison.
     let
       name = dependency.rename or dependency.name;
+      hasImplicitFeature = !(withoutImplicitFeature ? ${name});
       depName = "dep:" + name;
       prefix = "${name}/";
       len = builtins.stringLength prefix;
     in
     feature:
-    feature == name || feature == depName || builtins.substring 0 len feature == prefix;
+    (hasImplicitFeature && feature == name)
+    || feature == depName
+    || builtins.substring 0 len feature == prefix;
+
+  /*
+    Expands inputFeatures with featureMap and adds the features of enabled
+    optional dependencies (`enableFeatures`), until the crate's own features
+    that `enableFeatures` adds (see there) are expanded too, e.g.
+    `serde = [ "dep:serde" "tinystr/serde" ]` enabled by `serde/derive`.
+    Implicit features (`<name> = [ "dep:<name>" ]`) add nothing new and are
+    not expanded again.
+  */
+  expandAndEnableFeatures =
+    featureMap: dependencies: inputFeatures:
+    let
+      expanded = expandFeatures featureMap inputFeatures;
+      enabled = enableFeatures featureMap dependencies expanded;
+      isImplicitFeature = feature: featureMap.${feature} == [ "dep:${feature}" ];
+      addedOwnFeatures = builtins.filter
+        (feature:
+          featureMap ? ${feature}
+          && !(isImplicitFeature feature)
+          && !(builtins.elem feature expanded))
+        enabled;
+    in
+    if addedOwnFeatures == [ ] then
+      enabled
+    else
+      expandAndEnableFeatures featureMap dependencies enabled;
 
   /*
     Returns the expanded features for the given inputFeatures by applying the
@@ -1421,23 +1511,45 @@ rec {
     indirectly by dependency features. This function mimics Cargo's behavior
     described in a note at:
     https://doc.rust-lang.org/nightly/cargo/reference/features.html#dependency-features
+
+    Like Cargo, it adds the feature `<name>` of an enabled optional dependency
+    only where the crate has such a feature:
+    - the implicit feature, which Cargo defines only if no feature of
+      featureMap names the dependency as `dep:<name>`: it is added however
+      the dependency is enabled;
+    - otherwise, a feature `<name>` the crate defines itself (e.g. reqwest's
+      `rustls`, which enables more than the `rustls` dependency): it is added
+      only by `<name>/<feature>` (not `<name>?/<feature>`, not `dep:<name>`).
+    https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
+
+    The added features are not expanded: see `expandAndEnableFeatures`.
   */
   enableFeatures =
-    dependencies: features:
+    featureMap: dependencies: features:
+      assert (builtins.isAttrs featureMap);
       assert (builtins.isList features);
       assert (builtins.isList dependencies);
       let
+        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
         additionalFeatures = lib.concatMap
           (
             dependency:
               assert (builtins.isAttrs dependency);
               let
-                enabled = builtins.any (doesFeatureEnableDependency dependency) features;
+                name = dependency.rename or dependency.name;
+                hasImplicitFeature = !(withoutImplicitFeature ? ${name});
+                enabled = builtins.any (doesFeatureEnableDependency withoutImplicitFeature dependency) features;
+                enabledByDependencyFeature = builtins.any (lib.hasPrefix "${name}/") features;
               in
-              if (dependency.optional or false) && enabled then
-                [ (dependency.rename or dependency.name) ]
-              else
-                [ ]
+              lib.optional
+                (
+                  (dependency.optional or false)
+                  && (
+                    (hasImplicitFeature && enabled)
+                    || (enabledByDependencyFeature && featureMap ? ${name})
+                  )
+                )
+                name
           )
           dependencies;
       in

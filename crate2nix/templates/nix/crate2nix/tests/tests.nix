@@ -8,6 +8,7 @@ let
     "dependencyFeatures"
     "enableFeatures"
     "expandFeatures"
+    "filterEnabledDependencies"
     "packageFeatures"
     "workspaceFeatures"
   ];
