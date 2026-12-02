@@ -81,9 +81,9 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
   no `.override`; to build one member with other features, or its tests, use
   `workspaceMembers.<name>.build.override { ... }`.
 
-| You want to                                       | Use                                         |
-| :------------------------------------------------ | :------------------------------------------ |
-| build one or a few members                        | `workspaceMembers.<name>.build`             |
-| build or check all (or most) members              | `allWorkspaceMembers.members.<name>`        |
-| get all members' outputs in one directory         | `allWorkspaceMembers`                       |
+| You want to                                           | Use                                              |
+| :---------------------------------------------------- | :----------------------------------------------- |
+| build one or a few members                            | `workspaceMembers.<name>.build`                  |
+| build or check all (or most) members                  | `allWorkspaceMembers.members.<name>`             |
+| get all members' outputs in one directory             | `allWorkspaceMembers`                            |
 | change features, overrides or run tests of one member | `workspaceMembers.<name>.build.override { ... }` |
