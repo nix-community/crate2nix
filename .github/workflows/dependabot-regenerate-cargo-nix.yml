@@ -1,0 +1,143 @@
+# Regenerates the checked-in crate2nix/Cargo.nix on Dependabot cargo PRs and
+# pushes the result back to the PR branch, so that the "Checking for
+# uncomitted changes" step of run_tests.sh passes.
+#
+# Security model:
+# - Runs only on `pull_request` (never `pull_request_target`) for PRs opened
+#   by dependabot[bot] from a branch of this repository, and only when the
+#   run itself was triggered by dependabot[bot].
+# - The `regenerate` job builds and runs code from the PR with a read-only
+#   token and without persisted git credentials. It hands over its result
+#   as a patch artifact.
+# - The `push` job has write permissions but executes nothing from the PR:
+#   it applies the patch, verifies that it only modifies
+#   crate2nix/Cargo.nix, then commits and pushes.
+#
+# Pushes made with GITHUB_TOKEN do not trigger `push`/`pull_request` workflow
+# runs, so the `push` job dispatches the test workflows on the PR branch
+# (`workflow_dispatch` is the documented exception). This also means the
+# job's own push cannot retrigger this workflow.
+name: "dependabot-regenerate-cargo-nix"
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "crate2nix/Cargo.lock"
+      - "crate2nix/Cargo.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-regenerate-cargo-nix-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  regenerate:
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+        with:
+          install_url: "https://releases.nixos.org/nix/nix-2.33.0/install"
+          nix_path: nixpkgs=channel:nixos-unstable
+      # Read-only use of the cache: Dependabot runs have no access to the
+      # signing key anyway.
+      - uses: cachix/cachix-action@v17
+        with:
+          name: eigenvalue
+      - name: Build crate2nix
+        # Uses the checked-in (possibly stale) Cargo.nix, i.e. the old
+        # dependency versions, exactly like run_tests.sh --no-cargo-build.
+        run: nix-build --extra-experimental-features flakes --arg release false --out-link "$RUNNER_TEMP/crate2nix"
+      - name: Regenerate crate2nix/Cargo.nix
+        run: |
+          "$RUNNER_TEMP/crate2nix/bin/crate2nix" generate \
+            -n ../nix/nixpkgs.nix \
+            -f ./crate2nix/Cargo.toml \
+            -o ./crate2nix/Cargo.nix
+      - name: Create patch
+        id: diff
+        run: |
+          git status --porcelain
+          if [ -n "$(git status --porcelain -- . ':!crate2nix/Cargo.nix')" ]; then
+            echo "::error::Regeneration changed files other than crate2nix/Cargo.nix"
+            exit 1
+          fi
+          if git diff --quiet -- crate2nix/Cargo.nix; then
+            echo "::notice::crate2nix/Cargo.nix is up to date, nothing to do."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff -- crate2nix/Cargo.nix | tee "$RUNNER_TEMP/cargo-nix.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cargo-nix-patch
+          path: ${{ runner.temp }}/cargo-nix.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  push:
+    needs: regenerate
+    if: needs.regenerate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the regenerated Cargo.nix
+      actions: write # dispatch the test workflows on the new commit
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: cargo-nix-patch
+          path: ${{ runner.temp }}/patch
+      - name: Apply and verify patch
+        run: |
+          git apply --index "$RUNNER_TEMP/patch/cargo-nix.patch"
+          status="$(git status --porcelain --untracked-files=all)"
+          echo "$status"
+          # Exactly one staged content modification of crate2nix/Cargo.nix:
+          # no other paths, no mode changes, no new/deleted files.
+          if [ "$status" != "M  crate2nix/Cargo.nix" ] \
+            || [ -n "$(git diff --cached --summary)" ]; then
+            echo "::error::Patch must only modify crate2nix/Cargo.nix"
+            exit 1
+          fi
+      - name: Commit and push
+        run: |
+          remote_sha="$(git ls-remote origin "refs/heads/$HEAD_REF" | cut -f1)"
+          if [ "$remote_sha" != "$HEAD_SHA" ]; then
+            echo "::notice::$HEAD_REF moved to $remote_sha (expected $HEAD_SHA), not pushing."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Regenerate crate2nix/Cargo.nix" \
+            -m "Automatically regenerated by the dependabot-regenerate-cargo-nix workflow."
+          git push origin "HEAD:refs/heads/$HEAD_REF"
+          echo "PUSHED=1" >> "$GITHUB_ENV"
+      - name: Run tests on the new commit
+        if: env.PUSHED == '1'
+        run: |
+          for workflow in tests-nix-linux.yml tests-nix-macos.yml; do
+            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF"
+          done
