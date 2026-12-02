@@ -75,7 +75,7 @@ description: A list of all major changes per version.
 
 ### Fixes
 
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM) (based on
+* [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
   Crates that declare no `default` feature no longer get
   `--cfg feature="default"` when they are depended on with default features
