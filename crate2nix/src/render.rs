@@ -11,7 +11,6 @@ use cargo_platform::{Cfg, CfgExpr};
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use serde::Serialize;
-use std::collections::HashMap;
 use std::{fmt::Debug, marker::PhantomData, str::FromStr};
 use tera::{Context, Tera};
 
@@ -68,7 +67,7 @@ impl<C: Serialize + Debug> Template<C> {
             .render(self.template, &Context::from_serialize(context)?)
             .map_err(|e| {
                 format_err!(
-                    "while rendering {}: {:#?}\nContext: {:#?}",
+                    "while rendering {}: {}\nContext: {:#?}",
                     self.template,
                     e,
                     context
@@ -136,16 +135,27 @@ const TEMPLATES: &[&'static dyn AbstractTemplate] = &[&CARGO_NIX, &DEFAULT_NIX, 
 fn create_tera() -> Tera {
     let mut tera = Tera::default();
 
+    // Tera 2 checks that all filters used by a template exist when the
+    // template is added, so configure everything before adding templates.
+    tera.autoescape_on(vec![".nix.tera", ".nix"]);
+    tera.set_escape_fn(escape_nix_string_to);
+    tera.register_filter("cfg_to_nix_expr", cfg_to_nix_expr_filter);
+    tera.register_filter("json_encode", json_encode_filter);
+
     // For debug builds, we load the templates from the files during runtime.
     #[cfg(debug_assertions)]
     let template_dir = std::env::var("TEMPLATES_DIR")
         .expect("TEMPLATES_DIR environment variable when running in debug mode");
+    // All templates are added at once since tera 2 checks that included
+    // templates exist when adding a template.
     #[cfg(debug_assertions)]
-    for template in TEMPLATES.iter() {
-        let path = Path::new(&template_dir).join(template.template());
-        tera.add_template_file(path, Some(template.template()))
-            .expect("adding template to succeed");
-    }
+    tera.add_template_files(TEMPLATES.iter().map(|template| {
+        (
+            Path::new(&template_dir).join(template.template()),
+            Some(template.template()),
+        )
+    }))
+    .expect("adding templates to succeed");
 
     // For release builds, we compile the template definitions into the binary.
     #[cfg(not(debug_assertions))]
@@ -155,11 +165,8 @@ fn create_tera() -> Tera {
             .map(|template| (template.template(), template.template_content()))
             .collect::<Vec<_>>(),
     )
-    .expect("adding templats to succeed");
+    .expect("adding templates to succeed");
 
-    tera.autoescape_on(vec![".nix.tera", ".nix"]);
-    tera.set_escape_fn(escape_nix_string);
-    tera.register_filter("cfg_to_nix_expr", cfg_to_nix_expr_filter);
     tera
 }
 
@@ -169,30 +176,47 @@ lazy_static! {
 
 fn cfg_to_nix_expr_filter(
     value: &tera::Value,
-    _args: &HashMap<String, tera::Value>,
-) -> tera::Result<tera::Value> {
-    match value {
-        tera::Value::String(key) => {
-            if key.starts_with("cfg(") && key.ends_with(')') {
-                let cfg = &key[4..key.len() - 1];
-
-                let expr = CfgExpr::from_str(cfg).map_err(|e| {
-                    tera::Error::msg(format!(
-                        "cfg_to_nix_expr_filter: Could not parse '{}': {}",
-                        cfg, e
-                    ))
-                })?;
-                Ok(tera::Value::String(cfg_to_nix_expr(&expr)))
-            } else {
-                let condition = format!("(target.name == {})", escape_nix_string(key));
-                Ok(tera::Value::String(condition))
-            }
-        }
-        _ => Err(tera::Error::msg(format!(
+    _args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<String> {
+    let key = value.as_str().ok_or_else(|| {
+        tera::Error::message(format!(
             "cfg_to_nix_expr_filter: Expected string, got {:?}",
             value
-        ))),
+        ))
+    })?;
+    if key.starts_with("cfg(") && key.ends_with(')') {
+        let cfg = &key[4..key.len() - 1];
+
+        let expr = CfgExpr::from_str(cfg).map_err(|e| {
+            tera::Error::message(format!(
+                "cfg_to_nix_expr_filter: Could not parse '{}': {}",
+                cfg, e
+            ))
+        })?;
+        Ok(cfg_to_nix_expr(&expr))
+    } else {
+        Ok(format!("(target.name == {})", escape_nix_string(key)))
     }
+}
+
+/// Serializes the value as compact JSON, like the tera 1 builtin `json_encode`.
+///
+/// The value is converted to a `serde_json::Value` first so that object keys
+/// are sorted, as they were in tera 1.
+fn json_encode_filter(
+    value: &tera::Value,
+    _args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<String> {
+    serde_json::to_value(value)
+        .and_then(|v| serde_json::to_string(&v))
+        .map_err(|e| tera::Error::message(format!("json_encode: {}", e)))
+}
+
+/// Escape function for tera: writes the given string as a quoted nix string.
+fn escape_nix_string_to(raw_string: &str, output: &mut dyn Write) -> std::io::Result<()> {
+    output.write_all(escape_nix_string(raw_string).as_bytes())
 }
 
 /// Renders a config expression to nix code.

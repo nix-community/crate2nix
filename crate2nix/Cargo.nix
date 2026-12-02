@@ -427,6 +427,7 @@ rec {
             name = "tera";
             packageId = "tera";
             usesDefaultFeatures = false;
+            features = [ "preserve_order" ];
           }
           {
             name = "toml";
@@ -1105,7 +1106,7 @@ rec {
           "serde" = [ "dep:serde_core" "dep:serde" ];
           "sval" = [ "dep:sval" ];
         };
-        resolvedDefaultFeatures = [ "std" ];
+        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "itertools 0.10.5" = rec {
         crateName = "itertools";
@@ -2083,6 +2084,11 @@ rec {
         license = "MIT";
         dependencies = [
           {
+            name = "indexmap";
+            packageId = "indexmap";
+            optional = true;
+          }
+          {
             name = "serde";
             packageId = "serde";
           }
@@ -2103,6 +2109,7 @@ rec {
           "preserve_order" = [ "dep:indexmap" ];
           "unicode" = [ "dep:unicode-segmentation" ];
         };
+        resolvedDefaultFeatures = [ "preserve_order" ];
       };
       "textwrap" = rec {
         crateName = "textwrap";

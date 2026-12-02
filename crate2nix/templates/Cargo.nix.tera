@@ -141,9 +141,9 @@ rec {
         ];
         {%- endif -%}
 
-        {%- if crate.source.CratesIo.sha256 %}
+        {%- if crate.source.CratesIo?.sha256 %}
         sha256 = {{crate.source.CratesIo.sha256}};
-	{%- elif crate.source.Registry.sha256 %}
+	{%- elif crate.source.Registry?.sha256 %}
 	src = fetchurl {
 	  name = "{{crate.source.Registry.name | safe}}-{{crate.source.Registry.version | safe}}.tar.gz";
 	  url = registryUrl {
@@ -156,15 +156,15 @@ rec {
           sha256 = {{crate.source.Registry.sha256}};
 	};
         sha256 = {{crate.source.Registry.sha256}};
-        {%- elif crate.source.Nix.file.import and crate.source.Nix.attr %}
+        {%- elif crate.source.Nix?.file?.import and crate.source.Nix.attr %}
         src = (import {{crate.source.Nix.file.import | safe}}).{{crate.source.Nix.attr | safe}};
-        {%- elif crate.source.Nix.file.package and crate.source.Nix.attr %}
+        {%- elif crate.source.Nix?.file?.package and crate.source.Nix.attr %}
         src = (pkgs.callPackage {{crate.source.Nix.file.package | safe}} {}).{{crate.source.Nix.attr | safe}};
-        {%- elif crate.source.Nix.file.import %}
+        {%- elif crate.source.Nix?.file?.import %}
         src = import {{crate.source.Nix.file.import | safe}};
-        {%- elif crate.source.Nix.file.package %}
+        {%- elif crate.source.Nix?.file?.package %}
         src = pkgs.callPackage {{crate.source.Nix.file.package | safe}} {};
-        {%- elif crate.source.LocalDirectory.path %}
+        {%- elif crate.source.LocalDirectory?.path %}
         src = lib.cleanSourceWith { filter = sourceFilter;  src = {{crate.source.LocalDirectory.path | safe}}; };
         {%- elif crate.source.Git %}
         workspace_member = null;
@@ -183,7 +183,7 @@ rec {
         procMacro = true;
         {%- endif -%}
 
-        {%- if crate.build.src_path and crate.build.src_path != "build.rs" -%}
+        {%- if crate.build?.src_path and crate.build.src_path != "build.rs" -%}
         {#- This defaults to "build.rs". #}
         build = {{crate.build.src_path}};
         {%- endif -%}

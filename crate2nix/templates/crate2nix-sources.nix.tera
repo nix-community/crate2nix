@@ -1,6 +1,6 @@
 {# Argument: struct crate2nix::GenerateInfo
    Rendered via https://tera.netlify.com
--#}
+#}
 # Support functions to create a nix generated workspace for out-of-tree sources.
 #
 # You do not need to check this in since it will be regenerated every time it is
