@@ -104,11 +104,12 @@ before.
   still builds `my_lib` with `default`.
 * **Platform-specific dependencies** are resolved for the platform that is built
   for, as without unification.
-* **Build dependencies and proc-macros**: `crate2nix` keeps one feature set per
-  package, so a crate used both as a build dependency (or by a proc-macro) and as
-  a normal dependency gets the same features in both roles, unlike cargo's
-  resolver 2. This holds in both modes; with `"workspace"`, that set is the union
-  over all members.
+* **Build dependencies and proc-macros**: with cargo's [feature
+  resolver](/crate2nix/30_building/20_choosing_features/#feature-resolver) "2"
+  (edition 2021 or later), the crates built for the build platform get
+  features of their own, as with cargo; with `"workspace"`, those are unified
+  over all members, too. With resolver "1", every crate has one feature set
+  for both roles.
 
 A project with a single package behaves the same with both values.
 

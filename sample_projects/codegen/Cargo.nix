@@ -20,6 +20,11 @@
   #   build of each dependency (and their test builds another one), like
   #   cargo's `resolver.feature-unification = "workspace"`.
 , featureUnification ? "package"
+  # Cargo's feature resolver version: "1", "2" or "3", read from Cargo.toml
+  # (`resolver`, else implied by the edition). "2" and "3" resolve the features
+  # of build dependencies, proc-macros and their dependencies separately from
+  # those of the crates built for the target, "1" merges them.
+, resolverVersion ? "1"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -658,6 +663,16 @@ rec {
 #
 
   /*
+    Whether features are resolved separately for crates built for the build
+    platform (build dependencies, proc-macros and everything they depend on),
+    as cargo's feature resolver "2" and later do. With resolver "1", every
+    crate has one feature set for all its uses.
+  */
+  splitHostFeatures =
+    assert (builtins.isString resolverVersion);
+    resolverVersion != "1";
+
+  /*
     Target (platform) data for conditional dependencies.
     This corresponds roughly to what buildRustCrate is setting.
   */
@@ -990,18 +1005,20 @@ rec {
         target = makeTarget stdenv.hostPlatform // {
           test = runTests;
         };
+        hostTarget = makeTarget stdenv.buildPlatform;
       in
       if featureUnification == "package" then
-        mergePackageFeatures (args // { rootPackageId = packageId; inherit target; })
+        mergePackageFeaturesByKind (args // { rootPackageId = packageId; inherit target hostTarget; })
       else if usesWorkspaceMergedFeatures args then
         if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
       else
-        mergeWorkspaceFeatures {
+        mergeWorkspaceFeaturesByKind {
           inherit
             crateConfigs
             packageId
             features
             target
+            hostTarget
             runTests
             ;
         };
@@ -1060,7 +1077,6 @@ rec {
             ${packageId} = buildCrateInGraph {
               graph = shared;
               inherit packageId buildRustCrateForPkgsFunc pkgs;
-              mergedFeatures = workspaceMergedFeatures.test;
               withDevDependencies = true;
             };
           };
@@ -1105,10 +1121,12 @@ rec {
 
   /*
     The memoized derivations of all `crateConfigs` with the resolved features
-    `mergedFeatures`, built for `pkgs`: `{ crates; target; build; }`, where
-    `build` is the same for the build platform (proc-macros and build
-    dependencies). `withDevDependencies packageId` tells whether that crate
-    gets its dev-dependencies.
+    `mergedFeatures` (`{ target; host; }`, see `mergePackageFeaturesByKind`),
+    built for `pkgs`: `{ crates; target; features; build; }`, where `build` is
+    the same for the crates built for the build platform (proc-macros, build
+    dependencies and their dependencies), with the `host` features.
+    `withDevDependencies packageId` tells whether that crate gets its
+    dev-dependencies (only in the graph for the target).
   */
   builtRustCratesGraph =
     { crateConfigs
@@ -1119,7 +1137,7 @@ rec {
     }:
     let
       mkBuiltByPackageIdByPkgs =
-        pkgs:
+        pkgs: forHost:
         let
           self = {
             crates = lib.mapAttrs
@@ -1127,39 +1145,57 @@ rec {
                 packageId: _value:
                   buildCrateInGraph {
                     graph = self;
-                    inherit crateConfigs buildRustCrateForPkgsFunc mergedFeatures pkgs packageId;
-                    withDevDependencies = withDevDependencies packageId;
+                    inherit crateConfigs buildRustCrateForPkgsFunc pkgs packageId;
+                    withDevDependencies = !forHost && withDevDependencies packageId;
                   }
               )
               crateConfigs;
             target = makeTarget pkgs.stdenv.hostPlatform;
-            # Build-time dependency graph (for proc-macros and build
-            # dependencies). When not cross-compiling it equals the host
-            # graph, so reuse `self`; otherwise build it for
-            # `pkgs.buildPackages`.
-            build =
-              if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
-                self
-              else
-                mkBuiltByPackageIdByPkgs pkgs.buildPackages;
+            features = if forHost then mergedFeatures.host else mergedFeatures.target;
+            build = buildTimeGraph {
+              inherit pkgs forHost self;
+              mkGraph = _toBuildPackages: mkBuiltByPackageIdByPkgs;
+            };
           };
         in
         self;
     in
-    mkBuiltByPackageIdByPkgs pkgs;
+    mkBuiltByPackageIdByPkgs pkgs false;
+
+  /*
+    The build-time crate graph (for proc-macros and build dependencies) of
+    the crate graph `self` for `pkgs`; `forHost` tells whether `self` is
+    already such a graph. When not cross-compiling, it builds for the same
+    `pkgs`: it is `self` unless the build-time crates get features of their
+    own (`splitHostFeatures`) and `self` is the graph for the target.
+    Otherwise it is built for `pkgs.buildPackages`.
+    `mkGraph toBuildPackages pkgs forHost` builds a graph, where
+    `toBuildPackages` tells whether `pkgs` is the `buildPackages` of the
+    `pkgs` of `self`.
+  */
+  buildTimeGraph =
+    { pkgs, forHost, self, mkGraph }:
+    let
+      isNative = pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config;
+    in
+    if isNative && (forHost || !splitHostFeatures) then
+      self
+    else if isNative then
+      mkGraph false pkgs true
+    else
+      mkGraph true pkgs.buildPackages true;
 
   # The derivation of `packageId` in `graph` (see `builtRustCratesGraph`).
   buildCrateInGraph =
     { graph
     , crateConfigs ? crates
     , buildRustCrateForPkgsFunc
-    , mergedFeatures
     , pkgs
     , packageId
     , withDevDependencies
     }:
     let
-      features = mergedFeatures."${packageId}" or [ ];
+      features = graph.features."${packageId}" or [ ];
     in
     buildCrateDerivation {
       inherit
@@ -1239,18 +1275,18 @@ rec {
               builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
             );
             mkKeyedGraph =
-              depth: pkgs:
+              depth: pkgs: forHost:
               let
                 self = {
                   inherit pkgs rootPackageId;
                   target = makeTarget pkgs.stdenv.hostPlatform;
-                  build =
-                    if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
-                      self
-                    else
-                      mkKeyedGraph (depth + 1) pkgs.buildPackages;
-                  features = packageId: mergedFeatures.${packageId} or [ ];
-                  withDevDependencies = packageId: runTests && packageId == rootPackageId;
+                  build = buildTimeGraph {
+                    inherit pkgs forHost self;
+                    mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
+                  };
+                  features =
+                    packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
+                  withDevDependencies = packageId: !forHost && runTests && packageId == rootPackageId;
                   enabled = lib.mapAttrs
                     (
                       packageId: _:
@@ -1306,7 +1342,7 @@ rec {
               in
               self;
           in
-          mkKeyedGraph 0 pkgs;
+          mkKeyedGraph 0 pkgs false;
 
         graphs = map keyedGraphForRoot packageIds;
 
@@ -1554,6 +1590,7 @@ rec {
   debugCrate =
     { packageId
     , target ? makeDefaultTarget stdenv.hostPlatform
+    , hostTarget ? makeDefaultTarget stdenv.buildPlatform
     ,
     }:
       assert (builtins.isString packageId);
@@ -1573,14 +1610,20 @@ rec {
             };
             inherit packageId;
           });
+          # `{ target; host; }` with resolver "2" or later, otherwise the
+          # features of each crate as before.
           mergedPackageFeatures =
-            if featureUnification == "workspace" then
-              mergeWorkspaceFeatures { inherit packageId target; }
-            else
-              mergePackageFeatures {
-                features = rootFeatures;
-                inherit packageId target;
-              };
+            let
+              byKind =
+                if featureUnification == "workspace" then
+                  mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
+                else
+                  mergePackageFeaturesByKind {
+                    features = rootFeatures;
+                    inherit packageId target hostTarget;
+                  };
+            in
+            if splitHostFeatures then byKind else byKind.target;
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
           };
@@ -1640,7 +1683,35 @@ rec {
     corresponding feature sets are merged. Features in rust are additive.
   */
   mergePackageFeatures =
-    args: builtins.mapAttrs (_packageId: builtins.attrNames) (mergePackageFeaturesImpl args);
+    args: (mergePackageFeaturesByKind (args // { splitHost = false; })).target;
+
+  /*
+    Like `mergePackageFeatures`, but returns `{ target; host; }`: with
+    `splitHost` (`splitHostFeatures` by default), the crates built for the
+    build platform (build dependencies, proc-macros and everything they
+    depend on) get their features resolved into `host`, separately from
+    `target`, as cargo's feature resolver "2" does. Without, `host` is
+    `target`.
+
+    `hostTarget` is the platform the `host` crates are built for (by default
+    `target`).
+  */
+  mergePackageFeaturesByKind =
+    { splitHost ? splitHostFeatures, ... }@args:
+    featuresByKind splitHost (mergePackageFeaturesImpl (args // { inherit splitHost; }));
+
+  # The `{ target; host; }` feature lists of the feature sets that
+  # `mergePackageFeaturesImpl` resolved.
+  featuresByKind =
+    splitHost: featureSets:
+    let
+      toLists = builtins.mapAttrs (_packageId: builtins.attrNames);
+      target = toLists featureSets.target;
+    in
+    {
+      inherit target;
+      host = if splitHost then toLists featureSets.host else target;
+    };
 
   /*
     Returns an attrset mapping packageId to the list of enabled features, like
@@ -1653,10 +1724,17 @@ rec {
     workspace root does.
   */
   mergeWorkspaceFeatures =
+    args: (mergeWorkspaceFeaturesByKind (args // { splitHost = false; })).target;
+
+  # Like `mergeWorkspaceFeatures`, but returns `{ target; host; }`, see
+  # `mergePackageFeaturesByKind`.
+  mergeWorkspaceFeaturesByKind =
     { crateConfigs ? crates
     , packageId ? null
     , features ? rootFeatures
     , target
+    , hostTarget ? target
+    , splitHost ? splitHostFeatures
     , runTests ? false
     , memberIds ? workspaceMemberIds
     ,
@@ -1672,26 +1750,31 @@ rec {
               featuresByPackageId
               rootPackageId
               target
+              hostTarget
+              splitHost
               runTests
               ;
             packageId = rootPackageId;
             features = if rootPackageId == packageId then features else rootFeatures;
           };
       in
-      builtins.mapAttrs (_packageId: builtins.attrNames) (lib.foldl' mergeRoot { } rootPackageIds);
+      featuresByKind splitHost (
+        lib.foldl' mergeRoot { target = { }; host = { }; } rootPackageIds
+      );
 
-  # mergeWorkspaceFeatures for the workspace members with rootFeatures on the
-  # host platform, for normal builds and for test builds. Shared by the builds
-  # of all workspace members with featureUnification = "workspace".
+  # mergeWorkspaceFeaturesByKind for the workspace members with rootFeatures
+  # on the host platform, for normal builds and for test builds. Shared by the
+  # builds of all workspace members with featureUnification = "workspace".
   workspaceMergedFeatures =
     let
       mergeFor =
         runTests:
-        mergeWorkspaceFeatures {
+        mergeWorkspaceFeaturesByKind {
           inherit runTests;
           target = makeDefaultTarget stdenv.hostPlatform // {
             test = runTests;
           };
+          hostTarget = makeDefaultTarget stdenv.buildPlatform;
         };
     in
     {
@@ -1701,11 +1784,15 @@ rec {
 
   /*
     Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
-    maps each packageId to a feature *set* (an attrset `feature -> 1`) rather
-    than a sorted list, so the fold merges with `//` and detects convergence
-    with attrset equality instead of re-concatenating and re-sorting the
-    accumulated feature list on every step. `mergePackageFeatures` projects the
-    result back to canonical sorted lists.
+    maps each kind (`target`, `host`) and packageId to a feature *set* (an
+    attrset `feature -> 1`) rather than a sorted list, so the fold merges with
+    `//` and detects convergence with attrset equality instead of
+    re-concatenating and re-sorting the accumulated feature list on every step.
+    `featuresByKind` projects the result back to canonical sorted lists.
+
+    With `splitHost`, build dependencies, proc-macros and everything they
+    depend on are resolved into `host` (with `forHost`), for the platform
+    `hostTarget`; otherwise everything goes into `target`.
   */
   mergePackageFeaturesImpl =
     { crateConfigs ? crates
@@ -1713,8 +1800,12 @@ rec {
     , rootPackageId ? packageId
     , features ? rootFeatures
     , dependencyPath ? [ crates.${packageId}.crateName ]
-    , featuresByPackageId ? { }
+    , featuresByPackageId ? { target = { }; host = { }; }
     , target
+    , hostTarget ? target
+    , splitHost ? false
+    , # Whether this crate is resolved into `host`.
+      forHost ? false
     , # Adds devDependencies to the crate with rootPackageId.
       runTests ? false
     , ...
@@ -1726,72 +1817,82 @@ rec {
       assert (builtins.isList dependencyPath);
       assert (builtins.isAttrs featuresByPackageId);
       assert (builtins.isAttrs target);
+      assert (builtins.isAttrs hostTarget);
+      assert (builtins.isBool splitHost);
+      assert (builtins.isBool forHost);
       assert (builtins.isBool runTests);
       let
+        kind = if forHost then "host" else "target";
         crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
         enabledFeatures = expandAndEnableFeatures
           (crateConfig.features or { })
           ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
           features;
-        depWithResolvedFeatures =
-          dependency:
-          let
-            inherit (dependency) packageId;
-            features = dependencyFeatures enabledFeatures dependency;
-          in
-          {
-            inherit packageId features;
-          };
+        # Whether `dependency` of this crate is resolved into `host`.
+        isHostDependency =
+          dependency: forHost || (splitHost && isProcMacroDependency crateConfigs dependency);
+        # Resolver "1" filters build dependencies for `target`, as it always
+        # did.
+        buildDependencyTarget = if splitHost then hostTarget else target;
         resolveDependencies =
-          cache: path: dependencies:
+          cache: dependencyTarget: isHost: dependencies:
             assert (builtins.isAttrs cache);
             assert (builtins.isList dependencies);
             let
               enabledDependencies = filterEnabledDependencies {
-                inherit dependencies target;
+                inherit dependencies;
+                target = dependencyTarget;
                 featureMap = crateConfig.features or { };
                 features = enabledFeatures;
               };
-              directDependencies = map depWithResolvedFeatures enabledDependencies;
-              foldOverCache = op: lib.foldl op cache directDependencies;
             in
-            foldOverCache (
-              cache:
-              { packageId, features }:
-              let
-                cacheFeatures = cache.${packageId} or { };
-                # `features` is the (small) incoming list; merge it into the set.
-                combinedFeatures = cacheFeatures // listToSet features;
-              in
-              if cache ? ${packageId} && cacheFeatures == combinedFeatures then
-                cache
-              else
-                mergePackageFeaturesImpl {
-                  features = builtins.attrNames combinedFeatures;
-                  featuresByPackageId = cache;
-                  inherit
-                    crateConfigs
-                    packageId
-                    target
-                    runTests
-                    rootPackageId
-                    ;
-                }
-            );
+            lib.foldl
+              (
+                cache: dependency:
+                let
+                  inherit (dependency) packageId;
+                  forHost = isHost dependency;
+                  dependencyKind = if forHost then "host" else "target";
+                  cacheFeatures = cache.${dependencyKind}.${packageId} or { };
+                  # The incoming feature list is small; merge it into the set.
+                  combinedFeatures = cacheFeatures // listToSet (dependencyFeatures enabledFeatures dependency);
+                in
+                if cache.${dependencyKind} ? ${packageId} && cacheFeatures == combinedFeatures then
+                  cache
+                else
+                  mergePackageFeaturesImpl {
+                    features = builtins.attrNames combinedFeatures;
+                    featuresByPackageId = cache;
+                    inherit
+                      crateConfigs
+                      packageId
+                      target
+                      hostTarget
+                      splitHost
+                      forHost
+                      runTests
+                      rootPackageId
+                      ;
+                  }
+              )
+              cache
+              enabledDependencies;
         cacheWithSelf =
           let
-            cacheFeatures = featuresByPackageId.${packageId} or { };
+            cacheFeatures = featuresByPackageId.${kind}.${packageId} or { };
             combinedFeatures = cacheFeatures // listToSet enabledFeatures;
           in
           featuresByPackageId
           // {
-            "${packageId}" = combinedFeatures;
+            ${kind} = featuresByPackageId.${kind} // {
+              "${packageId}" = combinedFeatures;
+            };
           };
-        cacheWithDependencies = resolveDependencies cacheWithSelf "dep" (
+        cacheWithDependencies = resolveDependencies cacheWithSelf (if forHost then hostTarget else target) isHostDependency (
           crateConfig.dependencies or [ ]
-          ++ lib.optionals (runTests && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
+          ++ lib.optionals (runTests && !forHost && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
         );
-        cacheWithAll = resolveDependencies cacheWithDependencies "build" (
+        cacheWithAll = resolveDependencies cacheWithDependencies (if forHost then hostTarget else buildDependencyTarget) (_: splitHost || forHost) (
           crateConfig.buildDependencies or [ ]
         );
       in
