@@ -590,7 +590,7 @@ in
         mkdir -p $out
         ${crate2nix}/bin/crate2nix help >$out/crate2nix.log
         echo grepping
-        grep USAGE $out/crate2nix.log
+        grep -i usage: $out/crate2nix.log
       '';
     };
 
@@ -603,7 +603,7 @@ in
           ${crate2nix}/bin/crate2nix 2>$out/crate2nix.log \
               && exit 23 || echo expect error
           echo grepping
-          grep USAGE $out/crate2nix.log
+          grep -i usage: $out/crate2nix.log
         '';
       };
   }
