@@ -48,6 +48,12 @@ description: A list of all major changes per version.
   identical to `workspaceMembers.<name>.build`, for flakes that expose members
   separately. See
   [Building all or many workspace members](/crate2nix/30_building/10_building_binaries/#building-all-or-many-workspace-members).
+* [#540](https://github.com/nix-community/crate2nix/pull/540): With
+  `featureUnification = "workspace"`, the builds of all workspace members share
+  their crate derivations, lazily: evaluating every
+  `workspaceMembers.<name>.build` of a 300-member workspace takes 0.5 s instead
+  of 13 s. The derivations are unchanged. The docs now recommend
+  `featureUnification = "workspace"` for workspaces that are built as a whole.
 
 ### Fixes
 

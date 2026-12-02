@@ -1,0 +1,165 @@
+{ lib, pkgs, crate2nix }:
+let
+  # Two workspace members share a dependency, through different features;
+  # member_a has a dev-dependency.
+  crate = name: attrs: {
+    crateName = name;
+    version = "1.0.0";
+    edition = "2021";
+    src = "/fake/src/${name}";
+  } // attrs;
+  crateConfigs = lib.mapAttrs crate {
+    "member_a" = {
+      dependencies = [
+        { name = "shared"; packageId = "shared"; features = [ "a" ]; }
+      ];
+      devDependencies = [
+        { name = "dev_only"; packageId = "dev_only"; }
+      ];
+    };
+    "member_b" = {
+      dependencies = [
+        { name = "shared"; packageId = "shared"; features = [ "b" ]; }
+      ];
+    };
+    "shared" = {
+      dependencies = [
+        { name = "leaf"; packageId = "leaf"; }
+      ];
+      features = {
+        "a" = [ ];
+        "b" = [ ];
+      };
+    };
+    "leaf" = { };
+    "dev_only" = { };
+  };
+  memberIds = [ "member_a" "member_b" ];
+
+  # Returns the config passed to buildRustCrate in place of a derivation.
+  plain = crateConfig: crateConfig;
+  # Like `plain`, but every call returns a distinct value: attribute sets
+  # containing a function only compare equal if they are the same value, so
+  # `==` tells whether two members share an instance.
+  marked = crateConfig: crateConfig // { instance = x: x; };
+
+  # The template functions as included in a Cargo.nix with these crates, with
+  # `buildRustCrate` as the default buildRustCrate.
+  crate2nixWith = featureUnification: buildRustCrate: pkgs.callPackage ../default.nix {
+    crates = crateConfigs;
+    rootFeatures = [ "default" ];
+    workspaceMemberIds = memberIds;
+    buildRustCrateForPkgs = _: buildRustCrate;
+    inherit featureUnification;
+  };
+  # The crates of each member's build, as `.build` builds them, or with
+  # other arguments `args`.
+  memberCrates =
+    featureUnification: buildRustCrate: runTests: args:
+    let
+      c = crate2nixWith featureUnification buildRustCrate;
+    in
+    lib.genAttrs memberIds (
+      packageId:
+      (c.builtRustCratesWithFeatures ({
+        inherit packageId runTests;
+        features = [ "default" ];
+      } // args)).crates
+    );
+  sharesCrates =
+    crates: {
+      shared = crates.member_a.shared == crates.member_b.shared;
+      leaf = crates.member_a.leaf == crates.member_b.leaf;
+    };
+  shares = { shared = true; leaf = true; };
+  doesNotShare = { shared = false; leaf = false; };
+  # Passing buildRustCrateForPkgsFunc, even the default one, bypasses the
+  # shared crates.
+  unshared = { buildRustCrateForPkgsFunc = _: plain; };
+in
+{
+  # With featureUnification = "workspace", the members' builds share their
+  # crates, also in test builds ...
+  testWorkspaceMembersShareCrates = {
+    expr = map (runTests: sharesCrates (memberCrates "workspace" marked runTests { })) [ false true ];
+    expected = [ shares shares ];
+  };
+
+  # ... and are the same as without sharing.
+  testWorkspaceSharedSameAsUnshared = {
+    expr = map (runTests: memberCrates "workspace" plain runTests { }) [ false true ];
+    expected = map (runTests: memberCrates "workspace" plain runTests unshared) [ false true ];
+  };
+
+  testWorkspaceSharedFeatures = {
+    expr = (memberCrates "workspace" plain false { }).member_a.shared.features;
+    expected = [ "a" "b" "default" ];
+  };
+
+  # Only the tested member gets its dev-dependencies, in the shared crates as
+  # without sharing.
+  testWorkspaceSharedDevDependencies = {
+    expr = map (crates: map (d: d.crateName) crates.member_a.dependencies) [
+      (memberCrates "workspace" plain false { }).member_a
+      (memberCrates "workspace" plain true { }).member_a
+      (memberCrates "workspace" plain true { }).member_b
+    ];
+    expected = [
+      [ "shared" ]
+      [ "shared" "dev_only" ]
+      [ "shared" ]
+    ];
+  };
+
+  # Members do not share crates when their features may differ ...
+  testPackageMembersDoNotShareCrates = {
+    expr = sharesCrates (memberCrates "package" marked false { });
+    expected = doesNotShare;
+  };
+
+  testOtherFeaturesDoNotShareCrates = {
+    expr = sharesCrates (memberCrates "workspace" marked false { features = [ "other" ]; });
+    expected = doesNotShare;
+  };
+
+  # ... or when they are built differently.
+  testOwnBuildRustCrateDoesNotShareCrates = {
+    expr = sharesCrates (memberCrates "workspace" plain false { buildRustCrateForPkgsFunc = _: marked; });
+    expected = doesNotShare;
+  };
+
+  testOwnCrateConfigsDoNotShareCrates = {
+    expr = sharesCrates (memberCrates "workspace" marked false { inherit crateConfigs; });
+    expected = doesNotShare;
+  };
+
+  # `.build` (buildRustCrateWithFeatures) shares unless overridden.
+  testBuildShares = {
+    expr =
+      let
+        c = crate2nixWith "workspace" marked;
+        sharedOf = args: lib.head (c.buildRustCrateWithFeatures args).dependencies;
+      in
+      [
+        (sharedOf { packageId = "member_a"; } == sharedOf { packageId = "member_b"; })
+        (sharedOf { packageId = "member_a"; buildRustCrateForPkgsFunc = _: marked; }
+          == sharedOf { packageId = "member_b"; buildRustCrateForPkgsFunc = _: marked; })
+      ];
+    expected = [ true false ];
+  };
+
+  # allWorkspaceMembers uses the same shared crates.
+  testWorkspaceBuiltRustCratesIsMemberBuild = {
+    expr =
+      let
+        c = crate2nixWith "workspace" marked;
+      in
+      c.workspaceBuiltRustCrates.build.crates.member_a
+      == (c.builtRustCratesWithFeatures {
+        packageId = "member_a";
+        features = [ "default" ];
+        runTests = false;
+      }).crates.member_a;
+    expected = true;
+  };
+}

@@ -97,21 +97,30 @@ rec {
   #
   # `allWorkspaceMembers.members."${crateName}"` is the derivation of a single
   # member, identical to workspaceMembers."${crateName}".build. All members
-  # are instantiated over one crate derivation table that they share (see
-  # `internal.builtRustCratesForRoots`), which makes evaluating many members
-  # much cheaper than evaluating each `.build`, but evaluating any one member
-  # evaluates the dependency graphs of all of them. Members use `rootFeatures`;
-  # there is no per-member `.override`.
+  # share the derivations of the crates they have in common, which makes
+  # evaluating many members much cheaper than evaluating each `.build`:
+  #
+  # * With featureUnification = "workspace", all members' builds share one
+  #   lazily memoized crate table anyway (`internal.workspaceBuiltRustCrates`).
+  # * Otherwise `internal.builtRustCratesForRoots` resolves the features of
+  #   all members and instantiates each distinct crate once; evaluating any
+  #   one member then resolves the dependency graphs of all of them.
+  #
+  # Members use `rootFeatures`; there is no per-member `.override`.
   allWorkspaceMembers =
     let
       members =
         let
-          builtByPackageId = internal.builtRustCratesForRoots {
-            packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
-            features = rootFeatures;
-            buildRustCrateForPkgsFunc = internal.buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
-            runTests = false;
-          };
+          builtByPackageId =
+            if featureUnification == "workspace" then
+              internal.workspaceBuiltRustCrates.build.crates
+            else
+              internal.builtRustCratesForRoots {
+                packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
+                features = rootFeatures;
+                buildRustCrateForPkgsFunc = internal.buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+                runTests = false;
+              };
         in
         builtins.mapAttrs (_: m: builtByPackageId.${m.packageId}) workspaceMembers;
     in

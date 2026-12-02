@@ -11,6 +11,7 @@ let
     "expandFeatures"
     "filterEnabledDependencies"
     "packageFeatures"
+    "workspaceBuiltRustCrates"
     "workspaceFeatures"
   ];
   testsInFile = f:
