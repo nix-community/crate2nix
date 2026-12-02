@@ -93,15 +93,22 @@ rec {
     [ "8" "16" "32" "64" "ptr" ] for x86_64-linux.
 
     nixpkgs does not know rustc's atomic widths, so unless the platform uses
-    a custom target spec (`max-atomic-width`), they are approximated from the
+    a custom target spec (`max-atomic-width`, `target-pointer-width`,
+    `atomic-cas`), they are approximated from the
     CPU. Pass `extraTargetFlags.has_atomic` to correct them for an unusual
     target (compare with `rustc --print cfg --target <target>`).
   */
   targetHasAtomic = platform:
     let
       cpu = platform.parsed.cpu;
-      bits = cpu.bits;
       spec = platform.rust.platform or { };
+      # Only a custom target spec has these; nixpkgs' default
+      # `rust.platform` has just arch, env, os, target-family and vendor.
+      customSpec = spec ? "max-atomic-width" || spec ? "target-pointer-width";
+      bits =
+        if spec ? "target-pointer-width"
+        then lib.toInt (toString spec."target-pointer-width")
+        else cpu.bits;
       rustcTarget = platform.rust.rustcTarget or "";
       # The CPU part of the rust target, e.g. "thumbv7m" or "riscv32imc".
       targetCpu = builtins.head (lib.splitString "-" rustcTarget);
@@ -115,8 +122,9 @@ rec {
       bareMetal = platform.parsed.kernel.name == "none";
       riscvExtensions = lib.removePrefix "riscv${toString bits}" targetCpu;
       maxWidth =
-        if spec ? "max-atomic-width" then
-          (if spec."atomic-cas" or true then spec."max-atomic-width" else 0)
+        if !(spec."atomic-cas" or true) then 0
+        # Like rustc, default to the pointer width.
+        else if customSpec then spec."max-atomic-width" or bits
         else if cpu.family == "x86" then
           (if bits == 64 && (platform.isDarwin || platform.isWindows) then 128 else 64)
         else if cpu.family == "arm" then
@@ -130,7 +138,7 @@ rec {
           then bits else 0)
         else if cpu.family == "wasm" then 64
         else if cpu.family == "s390" then (if bits == 64 then 128 else 32)
-        else if builtins.elem cpu.family [ "avr" "msp430" "m68k" ] then 0
+        else if builtins.elem cpu.family [ "avr" "msp430" ] then 0
         else bits;
       minWidth = spec."min-atomic-width" or 8;
       widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [ 8 16 32 64 128 ];

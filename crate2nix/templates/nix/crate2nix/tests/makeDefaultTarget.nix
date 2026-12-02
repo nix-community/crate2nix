@@ -234,6 +234,39 @@ in
     };
     expected = [ ];
   };
+  # Without `max-atomic-width`, rustc uses the target's pointer width.
+  testHasAtomicTargetSpecPointerWidth = {
+    expr = hasAtomic {
+      config = "arm-none-eabi";
+      rust.platform = {
+        arch = "arm";
+        os = "none";
+        vendor = "unknown";
+        target-family = [ ];
+        target-pointer-width = "32";
+      };
+    };
+    expected = upTo32;
+  };
+  testHasAtomicTargetSpecWithoutCasOrWidth = {
+    expr = hasAtomic {
+      config = "arm-none-eabi";
+      rust.platform = {
+        arch = "arm";
+        os = "none";
+        vendor = "unknown";
+        target-family = [ ];
+        target-pointer-width = "32";
+        atomic-cas = false;
+      };
+    };
+    expected = [ ];
+  };
+  # m68k-unknown-linux-gnu has max-atomic-width 32.
+  testHasAtomicM68k = {
+    expr = hasAtomic "m68k-linux";
+    expected = upTo32;
+  };
 
   # extraTargetFlags overrides it.
   testHasAtomicOverride = {
