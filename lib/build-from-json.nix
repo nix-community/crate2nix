@@ -142,7 +142,10 @@ let
   #
   # nixpkgs provides it as `rust.platform.env` since
   # https://github.com/NixOS/nixpkgs/pull/531986. For older nixpkgs, derive it
-  # from the parsed ABI.
+  # from the parsed ABI. That covers the common targets but not every entry of
+  # rustc's table (e.g. Apple "sim"/"macabi" targets give ""), and for triples
+  # that are not rustc targets it may differ from newer nixpkgs, which gives
+  # "" for anything not in rustc's table.
   #
   # Keep in sync with `rustTargetEnv` in
   # crate2nix/templates/nix/crate2nix/default.nix.
@@ -150,12 +153,14 @@ let
     p:
       p.rust.platform.env or (
         let
-          wasiVersion = builtins.match ".*-wasi(p[0-9]+)" (p.rust.rustcTarget or "");
+          wasiVersion = builtins.match ".*-wasi(p[0-9]+)(-.*)?" (p.rust.rustcTarget or "");
         in
         if p.isGnu or false then
           "gnu"
         else if p.isMusl or false then
           "musl"
+        else if p.isUClibc or false then
+          "uclibc"
         else if (p.parsed.abi.name or "") == "msvc" then
           "msvc"
         else if wasiVersion != null then
@@ -352,4 +357,7 @@ in
 
   inherit resolved;
   inherit builtCrates;
+
+  # Exposed for tests.
+  inherit rustTargetEnv;
 }
