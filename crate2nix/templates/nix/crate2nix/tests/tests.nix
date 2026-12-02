@@ -7,6 +7,7 @@ let
     "builtRustCratesForRoots"
     "dependencyDerivations"
     "dependencyFeatures"
+    "diffDefaultPackageFeatures"
     "enableFeatures"
     "expandFeatures"
     "filterEnabledDependencies"

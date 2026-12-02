@@ -75,6 +75,14 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#547](https://github.com/nix-community/crate2nix/pull/547): The debugging
+  helper `debug.internal.diffedDefaultPackageFeatures` (from
+  `diffDefaultPackageFeatures`) works again. It read attributes that did not
+  exist and so always reported no feature differences. It now compares
+  crate2nix's resolved features with cargo's `resolvedDefaultFeatures`, uses
+  `rootFeatures` (or the new `features` argument) instead of always
+  `[ "default" ]`, and lists both sides in `differentFeatures`.
+
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
   Crates that declare no `default` feature no longer get
