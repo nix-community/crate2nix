@@ -143,7 +143,7 @@ Full documentation is at
 ## Contributing
 
 Contributions are welcome! See the
-[contributing guide](https://nix-community.github.io/crate2nix/50_contributing/)
+[contributing guide](https://nix-community.github.io/crate2nix/50_contributing/00_intro/)
 for details.
 
 ## License
