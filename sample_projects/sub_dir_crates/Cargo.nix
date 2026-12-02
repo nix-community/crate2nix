@@ -1190,10 +1190,16 @@ rec {
       crate2nix's `dep:<name>` and `<dep>/<feature>` entries are left out, as
       cargo does not list them.
 
-    This is useful for verifying the feature resolution in crate2nix. Cargo
-    resolves the features of the whole workspace together (like
-    `featureUnification = "workspace"`), for all platforms, with the features
-    `crate2nix generate` was called with, so some differences are expected.
+    This is useful for verifying the feature resolution in crate2nix. Some
+    differences are expected:
+
+    * Cargo resolves the features of the whole workspace together (like
+      `featureUnification = "workspace"`), while this resolves the features
+      for `packageId` alone, whatever `featureUnification` is.
+    * Cargo resolves for all platforms, including dev-dependencies.
+    * Cargo resolves with the features `crate2nix generate` was called with:
+      by default all features (`--all-features`), so a root crate with
+      non-default features differs unless `features` names them.
   */
   diffDefaultPackageFeatures =
     { crateConfigs ? crates
