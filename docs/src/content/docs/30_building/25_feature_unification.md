@@ -18,6 +18,25 @@ all workspace members together instead. Each crate then has one feature set,
 the union of what all members need, and one derivation that the builds of all
 members share.
 
+:::tip[Recommended for workspaces]
+If you build all or most members of a workspace, for example in CI, as a
+binary cache, or as the packages and checks of a flake, use
+`featureUnification = "workspace"`:
+
+* each dependency is built once for all members instead of once per feature
+  set, and
+* evaluating many members is much faster: the members' builds share their
+  crate derivations instead of instantiating them once per member. In a
+  generated workspace with 300 members sharing 100 crates, evaluating every
+  `workspaceMembers.<name>.build` took 0.5 s instead of 10 to 13 s (with
+  `"package"`, or without sharing), and 0.8 s instead of about 20 s with
+  tests.
+
+Stay with the default `"package"` if members must be built with only the
+features they need themselves, or if the features some members enable
+conflict (see [Trade-offs](#trade-offs)).
+:::
+
 ## Enabling it
 
 `featureUnification` is an argument of the generated `Cargo.nix`:
@@ -104,6 +123,16 @@ Use it when you build several members of a workspace, for example
 `allWorkspaceMembers` or several services from the same repository, and the
 number of derivations, the build time or the size of your binary cache matters
 more to you than building each member with the minimal set of features.
+
+It also makes evaluation cheaper. As every member gets the same features, the
+builds of all members share one table of crate derivations (lazily: evaluating
+one member still only instantiates its own dependencies, though features are
+resolved for the whole workspace). That holds for
+`workspaceMembers.<name>.build`, its test build
+(`.build.override { runTests = true; }`) and `allWorkspaceMembers`, as long as
+they use `rootFeatures` and the `defaultCrateOverrides` of the `Cargo.nix`
+call. A build with other features or crate overrides gets crate derivations of
+its own, as with `"package"`.
 
 ## Trade-offs
 

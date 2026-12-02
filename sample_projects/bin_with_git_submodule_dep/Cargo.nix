@@ -80,21 +80,30 @@ rec {
   #
   # `allWorkspaceMembers.members."${crateName}"` is the derivation of a single
   # member, identical to workspaceMembers."${crateName}".build. All members
-  # are instantiated over one crate derivation table that they share (see
-  # `internal.builtRustCratesForRoots`), which makes evaluating many members
-  # much cheaper than evaluating each `.build`, but evaluating any one member
-  # evaluates the dependency graphs of all of them. Members use `rootFeatures`;
-  # there is no per-member `.override`.
+  # share the derivations of the crates they have in common, which makes
+  # evaluating many members much cheaper than evaluating each `.build`:
+  #
+  # * With featureUnification = "workspace", all members' builds share one
+  #   lazily memoized crate table anyway (`internal.workspaceBuiltRustCrates`).
+  # * Otherwise `internal.builtRustCratesForRoots` resolves the features of
+  #   all members and instantiates each distinct crate once; evaluating any
+  #   one member then resolves the dependency graphs of all of them.
+  #
+  # Members use `rootFeatures`; there is no per-member `.override`.
   allWorkspaceMembers =
     let
       members =
         let
-          builtByPackageId = internal.builtRustCratesForRoots {
-            packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
-            features = rootFeatures;
-            buildRustCrateForPkgsFunc = internal.buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
-            runTests = false;
-          };
+          builtByPackageId =
+            if featureUnification == "workspace" then
+              internal.workspaceBuiltRustCrates.build.crates
+            else
+              internal.builtRustCratesForRoots {
+                packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
+                features = rootFeatures;
+                buildRustCrateForPkgsFunc = internal.buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+                runTests = false;
+              };
         in
         builtins.mapAttrs (_: m: builtByPackageId.${m.packageId}) workspaceMembers;
     in
@@ -1673,7 +1682,7 @@ rec {
   # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`.
   buildRustCrateForPkgsWithOverrides =
     crateOverrides:
-    if crateOverrides == pkgs.defaultCrateOverrides then
+    if { o = crateOverrides; } == { o = pkgs.defaultCrateOverrides; } then
       buildRustCrateForPkgs
     else
       pkgs:
@@ -1708,21 +1717,26 @@ rec {
         ,
         }:
         let
-          buildRustCrateForPkgsFuncOverriden =
+          # Leave out buildRustCrateForPkgsFunc when it is the default, so
+          # that builtRustCratesWithFeatures can share the crates of
+          # workspace members.
+          buildRustCrateForPkgsFuncArgs =
             if buildRustCrateForPkgsFunc != null then
-              buildRustCrateForPkgsFunc
+              { inherit buildRustCrateForPkgsFunc; }
+            # Wrapped, so that `==` compares the sets by identity first
+            # instead of forcing every override.
+            else if { o = crateOverrides; } == { o = defaultCrateOverrides; } then
+              { }
             else
-              buildRustCrateForPkgsWithOverrides crateOverrides;
-          builtRustCrates = builtRustCratesWithFeatures {
+              { buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides crateOverrides; };
+          builtRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // {
             inherit packageId features;
-            buildRustCrateForPkgsFunc = buildRustCrateForPkgsFuncOverriden;
             runTests = false;
-          };
-          builtTestRustCrates = builtRustCratesWithFeatures {
+          });
+          builtTestRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // {
             inherit packageId features;
-            buildRustCrateForPkgsFunc = buildRustCrateForPkgsFuncOverriden;
             runTests = true;
-          };
+          });
           drv = builtRustCrates.crates.${packageId};
           testDrv = builtTestRustCrates.crates.${packageId};
           derivation =
@@ -1778,17 +1792,10 @@ rec {
         target = makeTarget stdenv.hostPlatform // {
           test = runTests;
         };
-        # Every workspace member's build with rootFeatures and the defaults
-        # resolves the same features: share them.
-        usesWorkspaceMergedFeatures =
-          features == rootFeatures
-          && builtins.elem packageId workspaceMemberIds
-          && !(args ? crateConfigs)
-          && !(args ? makeTarget);
       in
       if featureUnification == "package" then
         mergePackageFeatures (args // { rootPackageId = packageId; inherit target; })
-      else if usesWorkspaceMergedFeatures then
+      else if usesWorkspaceMergedFeatures args then
         if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
       else
         mergeWorkspaceFeatures {
@@ -1802,14 +1809,30 @@ rec {
         };
 
   /*
+    Whether a build with the arguments `args` of `builtRustCratesWithFeatures`
+    uses `workspaceMergedFeatures` with featureUnification = "workspace": every
+    workspace member built with rootFeatures and the default `crateConfigs`
+    and `makeTarget` does.
+  */
+  usesWorkspaceMergedFeatures =
+    { packageId, features, ... }@args:
+    features == rootFeatures
+    && builtins.elem packageId workspaceMemberIds
+    && !(args ? crateConfigs)
+    && !(args ? makeTarget);
+
+  /*
     Returns an attr set with packageId mapped to the result of buildRustCrateForPkgsFunc
     for the corresponding crate.
+
+    `buildRustCrateForPkgsFunc` defaults to `buildRustCrateForPkgs` with the
+    `defaultCrateOverrides` of this file.
   */
   builtRustCratesWithFeatures =
     { packageId
     , features
     , crateConfigs ? crates
-    , buildRustCrateForPkgsFunc
+    , buildRustCrateForPkgsFunc ? buildRustCrateForPkgsWithOverrides defaultCrateOverrides
     , runTests
     , makeTarget ? makeDefaultTarget
     ,
@@ -1821,56 +1844,140 @@ rec {
       assert (builtins.isBool runTests);
       assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
       let
-        rootPackageId = packageId;
-        mergedFeatures = rootMergedFeatures args;
-        # Memoize built packages so that reappearing packages are only built once.
-        builtByPackageIdByPkgs = mkBuiltByPackageIdByPkgs pkgs;
-        mkBuiltByPackageIdByPkgs =
-          pkgs:
-          let
-            self = {
-              crates = lib.mapAttrs
-                (
-                  packageId: value: buildByPackageIdForPkgsImpl self pkgs packageId
-                )
-                crateConfigs;
-              target = makeTarget pkgs.stdenv.hostPlatform;
-              # Build-time dependency graph (for proc-macros and build
-              # dependencies). When not cross-compiling it equals the host
-              # graph, so reuse `self`; otherwise build it for
-              # `pkgs.buildPackages`.
-              build =
-                if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
-                  self
-                else
-                  mkBuiltByPackageIdByPkgs pkgs.buildPackages;
-            };
-          in
-          self;
-        buildByPackageIdForPkgsImpl =
-          self: pkgs: packageId:
-          let
-            features = mergedFeatures."${packageId}" or [ ];
-          in
-          buildCrateDerivation {
-            inherit
-              crateConfigs
-              buildRustCrateForPkgsFunc
-              pkgs
-              packageId
-              features
-              ;
-            enabled = enabledCrateDependencies {
-              inherit crateConfigs packageId features;
-              graph = self;
-              withDevDependencies = runTests && packageId == rootPackageId;
-            };
-            dependencyDerivation =
-              forBuild: dependency:
-              (if forBuild then self.build else self).crates.${dependency.packageId};
-          };
+        # With featureUnification = "workspace", all workspace members built
+        # with the defaults resolve the same features, so their crates have
+        # the same derivations: share them (see `workspaceBuiltRustCrates`).
+        usesWorkspaceBuiltRustCrates =
+          featureUnification == "workspace"
+          && usesWorkspaceMergedFeatures args
+          && !(args ? buildRustCrateForPkgsFunc);
+        shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
       in
-      builtByPackageIdByPkgs;
+      if usesWorkspaceBuiltRustCrates && !runTests then
+        shared
+      else if usesWorkspaceBuiltRustCrates then
+      # Only the tested member gets its dev-dependencies.
+        shared // {
+          crates = shared.crates // {
+            ${packageId} = buildCrateInGraph {
+              graph = shared;
+              inherit packageId buildRustCrateForPkgsFunc pkgs;
+              mergedFeatures = workspaceMergedFeatures.test;
+              withDevDependencies = true;
+            };
+          };
+        }
+      else
+        builtRustCratesGraph {
+          inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
+          mergedFeatures = rootMergedFeatures args;
+          withDevDependencies = crateId: runTests && crateId == packageId;
+        };
+
+  /*
+    The crate derivations of the workspace members built with
+    featureUnification = "workspace" and the defaults, for normal and for test
+    builds, memoized together for all members: evaluating several members
+    instantiates the crates they share only once. Evaluating one member
+    instantiates only the crates it depends on.
+
+    In the `test` graph no crate has its dev-dependencies;
+    `builtRustCratesWithFeatures` adds the tested member with them. A crate
+    that depends back on the tested member, such as a dev-dependency, gets the
+    member without its dev-dependencies, as with cargo. Without sharing
+    ("package", or other features or overrides), such a cycle still recurses
+    infinitely.
+  */
+  workspaceBuiltRustCrates =
+    let
+      graphFor =
+        mergedFeatures:
+        builtRustCratesGraph {
+          inherit mergedFeatures;
+          crateConfigs = crates;
+          buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+          makeTarget = makeDefaultTarget;
+          withDevDependencies = _: false;
+        };
+    in
+    {
+      build = graphFor workspaceMergedFeatures.build;
+      test = graphFor workspaceMergedFeatures.test;
+    };
+
+  /*
+    The memoized derivations of all `crateConfigs` with the resolved features
+    `mergedFeatures`, built for `pkgs`: `{ crates; target; build; }`, where
+    `build` is the same for the build platform (proc-macros and build
+    dependencies). `withDevDependencies packageId` tells whether that crate
+    gets its dev-dependencies.
+  */
+  builtRustCratesGraph =
+    { crateConfigs
+    , buildRustCrateForPkgsFunc
+    , makeTarget
+    , mergedFeatures
+    , withDevDependencies
+    }:
+    let
+      mkBuiltByPackageIdByPkgs =
+        pkgs:
+        let
+          self = {
+            crates = lib.mapAttrs
+              (
+                packageId: _value:
+                  buildCrateInGraph {
+                    graph = self;
+                    inherit crateConfigs buildRustCrateForPkgsFunc mergedFeatures pkgs packageId;
+                    withDevDependencies = withDevDependencies packageId;
+                  }
+              )
+              crateConfigs;
+            target = makeTarget pkgs.stdenv.hostPlatform;
+            # Build-time dependency graph (for proc-macros and build
+            # dependencies). When not cross-compiling it equals the host
+            # graph, so reuse `self`; otherwise build it for
+            # `pkgs.buildPackages`.
+            build =
+              if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
+                self
+              else
+                mkBuiltByPackageIdByPkgs pkgs.buildPackages;
+          };
+        in
+        self;
+    in
+    mkBuiltByPackageIdByPkgs pkgs;
+
+  # The derivation of `packageId` in `graph` (see `builtRustCratesGraph`).
+  buildCrateInGraph =
+    { graph
+    , crateConfigs ? crates
+    , buildRustCrateForPkgsFunc
+    , mergedFeatures
+    , pkgs
+    , packageId
+    , withDevDependencies
+    }:
+    let
+      features = mergedFeatures."${packageId}" or [ ];
+    in
+    buildCrateDerivation {
+      inherit
+        crateConfigs
+        buildRustCrateForPkgsFunc
+        pkgs
+        packageId
+        features
+        ;
+      enabled = enabledCrateDependencies {
+        inherit crateConfigs packageId features graph withDevDependencies;
+      };
+      dependencyDerivation =
+        forBuild: dependency:
+        (if forBuild then graph.build else graph).crates.${dependency.packageId};
+    };
 
   /*
     Like `builtRustCratesWithFeatures`, but for several root crates at once:

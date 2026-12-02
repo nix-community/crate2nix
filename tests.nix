@@ -796,8 +796,10 @@ in
     };
 
     # `allWorkspaceMembers` / `internal.builtRustCratesForRoots` evaluate all
-    # workspace members over one shared crate derivation table. Check that
-    # this yields exactly the derivations of the per-member path, for every
+    # workspace members over one shared crate derivation table, and with
+    # featureUnification = "workspace" the members' `.build`s share one too
+    # (`internal.workspaceBuiltRustCrates`). Check that these yield exactly
+    # the derivations of unshared per-member memoization, for every
     # multi-member sample workspace, natively and cross-compiled, with both
     # values of `featureUnification`, with and without tests. Only drvPaths
     # are compared; nothing is built.
@@ -834,6 +836,21 @@ in
               features = [ "default" ];
               runTests = true;
             };
+            # Passing buildRustCrateForPkgsFunc explicitly bypasses the crate
+            # table that members share with featureUnification = "workspace".
+            unshared =
+              packageId:
+              (internal.builtRustCratesWithFeatures {
+                inherit packageId buildRustCrateForPkgsFunc;
+                features = [ "default" ];
+                runTests = false;
+              }).crates.${packageId};
+            unsharedLinkedTests =
+              packageId:
+              internal.buildRustCrateWithFeatures {
+                inherit packageId buildRustCrateForPkgsFunc;
+                runTests = true;
+              };
             perMemberWithTests =
               packageId:
               (internal.builtRustCratesWithFeatures {
@@ -851,8 +868,10 @@ in
               (
                 lib.mapAttrsToList
                   (name: m: [
-                    (line name "build" m.build)
+                    (line name "build" (unshared m.packageId))
+                    (line name "members" m.build)
                     (line name "tests" (perMemberWithTests m.packageId))
+                    (line name "linked-tests" (unsharedLinkedTests m.packageId))
                   ])
                   workspaceMembers
               ) ++ [
@@ -864,8 +883,10 @@ in
               (
                 lib.mapAttrsToList
                   (name: m: [
-                    (line name "build" allWorkspaceMembers.members.${name})
+                    (line name "build" m.build)
+                    (line name "members" allWorkspaceMembers.members.${name})
                     (line name "tests" withTests.${m.packageId})
+                    (line name "linked-tests" (m.build.override { runTests = true; }))
                   ])
                   workspaceMembers
               ) ++ [
@@ -910,7 +931,7 @@ in
           (name: m: m.build.drvPath == cargoNix.allWorkspaceMembers.members.${name}.drvPath)
           cargoNix.workspaceMembers;
       in
-      assert lib.assertMsg (membersMatch == [ true ]) "JSON allWorkspaceMembers.members differ from workspaceMembers";
+      assert lib.assertMsg (membersMatch != [ ] && lib.all lib.id membersMatch) "JSON allWorkspaceMembers.members differ from workspaceMembers";
       pkgs.stdenv.mkDerivation {
         name = "json_build_tests";
         phases = [ "buildPhase" ];
