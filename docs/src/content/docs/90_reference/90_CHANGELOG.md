@@ -156,7 +156,7 @@ description: A list of all major changes per version.
   `CARGO_PKG_REPOSITORY` and `CARGO_PKG_HOMEPAGE` with `--crate-metadata`.
   Quotes, backticks and `$` in these values no longer break the build. All
   crates' derivations change, so expect a one-time rebuild.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Dependencies
+* [#552](https://github.com/nix-community/crate2nix/pull/552): Dependencies
   under `[target.'cfg(target_has_atomic = "64")'.dependencies]` (and the other
   widths) are enabled on platforms with atomics of that width, as in Cargo
   (fixes [#469](https://github.com/nix-community/crate2nix/issues/469)).
