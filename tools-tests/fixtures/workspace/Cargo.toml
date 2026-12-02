@@ -1,0 +1,6 @@
+# Fixture for findWorkspaceRoot in tools-tests/tests.nix.
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.2.3"

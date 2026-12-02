@@ -55,6 +55,9 @@
           unit-tests = pkgs.callPackage ./templates/nix/crate2nix/tests/run.nix {
             inherit nixTestRunner;
           };
+          tools-unit-tests = pkgs.callPackage ../tools-tests/run.nix {
+            inherit nixTestRunner;
+          };
         } // (pkgs.callPackage ../tests.nix { }).checks;
     };
 }

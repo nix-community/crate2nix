@@ -250,6 +250,14 @@ let
       expectedOutput = "Hello from bin_with_workspace_git_dep! features=flakes nix-command";
     }
 
+    # Same, but generating Cargo.nix with IFD (generatedCargoNix), which
+    # vendors the git crate without its workspace root.
+    {
+      name = "bin_with_workspace_git_dep_ifd";
+      src = ./sample_projects/bin_with_workspace_git_dep;
+      expectedOutput = "Hello from bin_with_workspace_git_dep! features=flakes nix-command";
+    }
+
     # Test for PR #394: git dependencies with subcrates in nested directories
     # This exercises the IFD path in tools.nix that handles finding the correct
     # Cargo.toml when a git repo has multiple crates without a root workspace
