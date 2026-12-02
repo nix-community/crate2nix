@@ -12,6 +12,7 @@ let
     "enableFeatures"
     "expandFeatures"
     "filterEnabledDependencies"
+    "makeDefaultTarget"
     "packageFeatures"
     "resolverVersion"
     "workspaceBuiltRustCrates"
