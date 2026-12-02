@@ -120,4 +120,22 @@ in
       [ "dep/feat" "dep:dep" "tls" ];
     expected = [ "dep/feat" "dep:dep" "tls" ];
   };
+
+  testWithRenamedDependencyFeatureAndSameNamedFeature = {
+    expr = crate2nix.enableFeatures
+      { dep2 = [ "extra" ]; tls = [ "dep:dep2" "dep2/feat" ]; extra = [ ]; }
+      [ renamedDependency ]
+      [ "dep2/feat" "dep:dep2" "tls" ];
+    expected = [ "dep2" "dep2/feat" "dep:dep2" "tls" ];
+  };
+
+  # An own feature `dep` that names no `dep:dep`: Cargo defines no implicit
+  # feature `dep`, so the feature `dep` does not enable the dependency.
+  testWithOwnSameNamedFeatureWithoutDepSyntax = {
+    expr = crate2nix.enableFeatures
+      { dep = [ "extra" ]; extra = [ ]; }
+      [ exampleDependency ]
+      [ "dep" "extra" ];
+    expected = [ "dep" "extra" ];
+  };
 }

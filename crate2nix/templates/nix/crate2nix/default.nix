@@ -724,7 +724,10 @@ rec {
       assert (builtins.isBool runTests);
       let
         crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
-        enabledFeatures = expandAndEnableFeatures (crateConfig.features or { }) (crateConfig.dependencies or [ ]) features;
+        enabledFeatures = expandAndEnableFeatures
+          (crateConfig.features or { })
+          ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
+          features;
         depWithResolvedFeatures =
           dependency:
           let
@@ -829,9 +832,11 @@ rec {
     implicit feature of their own name, as an attrset `name -> 1`.
 
     Cargo defines an implicit feature `<name> = [ "dep:<name>" ]` for an
-    optional dependency only if no feature refers to it as `dep:<name>`.
-    `cargo metadata` lists that implicit feature in the feature map, so it
-    does not count as such a reference here.
+    optional dependency only if no feature refers to it as `dep:<name>` and
+    the crate has no feature `<name>` of its own. `cargo metadata` lists that
+    implicit feature in the feature map, so an entry that is exactly
+    `<name> = [ "dep:<name>" ]` counts as implicit here; so does an empty one,
+    as before (feature maps without `dep:` entries).
     https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
   */
   depsWithoutImplicitFeature =
@@ -841,7 +846,12 @@ rec {
         lib.concatMap
           (
             feature:
-            lib.concatMap
+            let
+              entries = featureMap.${feature};
+              isImplicit = entries == [ "dep:${feature}" ] || entries == [ ];
+            in
+            lib.optional (!isImplicit) feature
+            ++ lib.concatMap
               (
                 entry:
                 let
@@ -849,7 +859,7 @@ rec {
                 in
                 lib.optional (lib.hasPrefix "dep:" entry && depName != feature) depName
               )
-              featureMap.${feature}
+              entries
           )
           (builtins.attrNames featureMap)
       );
@@ -881,17 +891,22 @@ rec {
   /*
     Expands inputFeatures with featureMap and adds the features of enabled
     optional dependencies (`enableFeatures`), until the crate's own features
-    that `enableFeatures` adds (see there) are expanded too. Implicit features
-    (`<name> = [ "dep:<name>" ]`) add nothing new and are not expanded again.
+    that `enableFeatures` adds (see there) are expanded too, e.g.
+    `serde = [ "dep:serde" "tinystr/serde" ]` enabled by `serde/derive`.
+    Implicit features (`<name> = [ "dep:<name>" ]`) add nothing new and are
+    not expanded again.
   */
   expandAndEnableFeatures =
     featureMap: dependencies: inputFeatures:
     let
       expanded = expandFeatures featureMap inputFeatures;
       enabled = enableFeatures featureMap dependencies expanded;
-      withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
+      isImplicitFeature = feature: featureMap.${feature} == [ "dep:${feature}" ];
       addedOwnFeatures = builtins.filter
-        (feature: withoutImplicitFeature ? ${feature} && !(builtins.elem feature expanded))
+        (feature:
+          featureMap ? ${feature}
+          && !(isImplicitFeature feature)
+          && !(builtins.elem feature expanded))
         enabled;
     in
     if addedOwnFeatures == [ ] then
