@@ -27,3 +27,6 @@ template/flake.lock
 # Editor configuration
 .zed/settings.json
 .vscode/settings.json
+
+# Local scratch files
+/.scratch/
