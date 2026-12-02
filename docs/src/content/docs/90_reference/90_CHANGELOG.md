@@ -67,7 +67,10 @@ description: A list of all major changes per version.
   `crate2nix generate` reads the resolver from `Cargo.toml` and renders it as
   the default of the new `Cargo.nix` argument `resolverVersion`. Regenerating
   the `Cargo.nix` of such a project changes the derivations of the crates
-  used in both roles. See
+  used in both roles with different features, and of the crates depending on
+  them. The new `mergePackageFeaturesByKind` and
+  `mergeWorkspaceFeaturesByKind` return the features per kind; with resolver
+  "2" or later, `debugCrate`'s `mergedPackageFeatures` does, too. See
   [Feature resolver](/crate2nix/30_building/20_choosing_features/#feature-resolver).
 
 ### Fixes

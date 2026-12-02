@@ -30,10 +30,11 @@ gives me a feeling of what is worth working on.
 
 Former restrictions, now supported:
 
-* Features are resolved as by cargo's feature resolver "2" when the project
-  uses it (edition 2021 or later, or `resolver = "2"`): a crate used both as a
-  build dependency (or by a proc-macro) and as a normal dependency gets the
-  features of each use separately. See
+* ~~Before 0.16.x: Features are resolved per package, not per role: a crate
+  used both as a build dependency (or by a proc-macro) and as a normal
+  dependency gets the union of the features of both uses, unlike cargo's
+  resolver 2.~~ Features are now resolved as by cargo's feature resolver "2"
+  when the project uses it (edition 2021 or later, or `resolver = "2"`). See
   [Feature resolver](/crate2nix/30_building/20_choosing_features/#feature-resolver).
 
 * ~~Before 0.8.x: Since cargo exposes local paths in package IDs, the generated

@@ -973,14 +973,20 @@ rec {
             };
             inherit packageId;
           });
+          # `{ target; host; }` with resolver "2" or later, otherwise the
+          # features of each crate as before.
           mergedPackageFeatures =
-            if featureUnification == "workspace" then
-              mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
-            else
-              mergePackageFeaturesByKind {
-                features = rootFeatures;
-                inherit packageId target hostTarget;
-              };
+            let
+              byKind =
+                if featureUnification == "workspace" then
+                  mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
+                else
+                  mergePackageFeaturesByKind {
+                    features = rootFeatures;
+                    inherit packageId target hostTarget;
+                  };
+            in
+            if splitHostFeatures then byKind else byKind.target;
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
           };

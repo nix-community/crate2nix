@@ -65,14 +65,14 @@ let
     { resolverVersion
     , featureUnification ? "package"
     , buildRustCrate ? plain
+    , buildRustCrateForPkgs ? (_: buildRustCrate)
     , pkgs' ? pkgs
     , crates ? crateConfigs
     }:
     pkgs'.callPackage ../default.nix {
-      inherit crates;
+      inherit crates buildRustCrateForPkgs;
       rootFeatures = [ "default" ];
       workspaceMemberIds = memberIds;
-      buildRustCrateForPkgs = _: buildRustCrate;
       inherit resolverVersion featureUnification;
     };
   builtCrates =
@@ -92,6 +92,10 @@ let
     build = named "shared" root.buildDependencies;
     procMacro = named "shared" (named "pm" root.dependencies).dependencies;
   };
+  # A package set that cross-compiles from this platform.
+  pkgsCross = pkgs.pkgsCross.${if pkgs.stdenv.hostPlatform.isAarch64 then "gnu64" else "aarch64-multiplatform"};
+  # Like `plain`, and records the platform the crate is built for.
+  recording = p: crateConfig: crateConfig // { platform = p.stdenv.hostPlatform.config; };
   sharedFeatures = root: lib.mapAttrs (_: shared: shared.features) (sharedUses root);
   split = {
     target = [ "default" ];
@@ -177,37 +181,88 @@ in
 
   testResolver2CrossCompiling = {
     expr =
-      let
-        pkgs' = pkgs.pkgsCross.${if pkgs.stdenv.hostPlatform.isAarch64 then "gnu64" else "aarch64-multiplatform"};
-      in
-      sharedFeatures (root { resolverVersion = "2"; inherit pkgs'; });
+      sharedFeatures (root { resolverVersion = "2"; pkgs' = pkgsCross; });
     expected = split;
   };
 
+  # A build dependency that only the build platform needs gets its features,
+  # as cargo filters build dependencies for the build platform.
+  testResolver2BuildPlatformBuildDependency = {
+    expr =
+      let
+        buildPlatform = pkgsCross.stdenv.buildPlatform.rust.rustcTarget;
+        crates = crateConfigs // {
+          root = crateConfigs.root // {
+            buildDependencies = crateConfigs.root.buildDependencies ++ [{
+              name = "leaf";
+              packageId = "leaf";
+              features = [ "build" ];
+              target = { target, features }: target.name == buildPlatform;
+            }];
+          };
+          leaf = crateConfigs.leaf // { features = { "build" = [ ]; }; };
+        };
+        built = root {
+          resolverVersion = "2";
+          pkgs' = pkgsCross;
+          inherit crates;
+          buildRustCrateForPkgs = recording;
+        };
+        leaf = named "leaf" built.buildDependencies;
+      in
+      { inherit (leaf) features platform; };
+    expected = {
+      # `default` through `shared`.
+      features = [ "build" "default" ];
+      platform = pkgs.stdenv.hostPlatform.config;
+    };
+  };
+
+  # debugCrate keeps its flat feature map with resolver "1".
+  testDebugCrateMergedFeatures = {
+    expr = map
+      (resolverVersion:
+        builtins.attrNames
+          ((crate2nixWith { inherit resolverVersion; }).debugCrate {
+            packageId = "root";
+          }).internal.mergedPackageFeatures)
+      [ "1" "2" ];
+    expected = [
+      [ "leaf" "pm" "root" "shared" ]
+      [ "host" "target" ]
+    ];
+  };
+
   # builtRustCratesForRoots gives the same results as the builds of the
-  # members.
+  # members, also when cross-compiling.
   testResolver2ForRootsSameAsPerRoot = {
     expr = lib.concatMap
-      (featureUnification:
-        map
-          (runTests:
-            let
-              c = crate2nixWith { resolverVersion = "2"; inherit featureUnification; };
-              perRoot = lib.genAttrs memberIds (packageId:
-                (c.builtRustCratesWithFeatures {
-                  inherit packageId runTests;
+      (pkgs': lib.concatMap
+        (featureUnification:
+          map
+            (runTests:
+              let
+                c = crate2nixWith {
+                  resolverVersion = "2";
+                  inherit featureUnification pkgs';
+                  buildRustCrateForPkgs = recording;
+                };
+                perRoot = lib.genAttrs memberIds (packageId:
+                  (c.builtRustCratesWithFeatures {
+                    inherit packageId runTests;
+                    features = [ "default" ];
+                  }).crates.${packageId});
+                forRoots = c.builtRustCratesForRoots {
+                  inherit runTests;
+                  packageIds = memberIds;
                   features = [ "default" ];
-                }).crates.${packageId});
-              forRoots = c.builtRustCratesForRoots {
-                inherit runTests;
-                packageIds = memberIds;
-                features = [ "default" ];
-                buildRustCrateForPkgsFunc = _: plain;
-              };
-            in
-            forRoots == perRoot)
-          [ false true ])
-      [ "package" "workspace" ];
-    expected = [ true true true true ];
+                  buildRustCrateForPkgsFunc = recording;
+                };
+              in
+              forRoots == perRoot)
+            [ false true ])
+        [ "package" "workspace" ])
+      [ pkgs pkgsCross ];
+    expected = lib.replicate 8 true;
   };
 }
