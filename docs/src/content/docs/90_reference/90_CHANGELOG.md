@@ -49,6 +49,11 @@ description: A list of all major changes per version.
   e.g. reqwest 0.13's `rustls` (and with it aws-lc-rs) when only
   `rustls-no-provider` was asked for. Builds may lose such spurious features,
   e.g. `--cfg feature="memchr"` on aho-corasick.
+* [#541](https://github.com/nix-community/crate2nix/pull/541): Forward the
+  manifest's `readme` field, so `buildRustCrate` sets `CARGO_PKG_README` and
+  build scripts that read it (e.g. rusqlite_migration's) work (fixes
+  [#440](https://github.com/nix-community/crate2nix/issues/440)). Most crates'
+  derivations change, so expect a one-time rebuild.
 * [#515](https://github.com/nix-community/crate2nix/pull/515): The dev shell of
   the `flake-binary` template now sets `LIBRARY_PATH`, so it can link Rust
   binaries on macOS. It no longer fails with

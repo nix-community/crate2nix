@@ -229,6 +229,12 @@ let
     }
 
     {
+      name = "build_rs_reads_readme";
+      src = ./sample_projects/build_rs_reads_readme;
+      expectedOutput = "Hello from the readme of build_rs_reads_readme and from the default README.md of default_readme";
+    }
+
+    {
       name = "sub_dir_crates";
       src = ./sample_projects/sub_dir_crates;
       expectedOutput = "main with lib1 lib2";

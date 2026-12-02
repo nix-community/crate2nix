@@ -1,0 +1,5 @@
+[package]
+name = "default_readme"
+version = "0.1.0"
+edition = "2021"
+# No `readme` field: Cargo picks up README.md by default.
