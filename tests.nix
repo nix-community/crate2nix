@@ -815,6 +815,8 @@ in
         };
         featureUnifications = [ "package" "workspace" ];
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # symlinkJoin keeps its `paths` as output paths (strings).
+        outPath = drv: builtins.unsafeDiscardStringContext "${drv}";
         compare =
           wsName: src: pkgsName: testPkgs: featureUnification:
           let
@@ -855,7 +857,7 @@ in
                   workspaceMembers
               ) ++ [
               "${wsName} ${pkgsName} ${featureUnification} paths ${
-                toString (map (m: drvPath m.build) (builtins.attrValues workspaceMembers))
+                toString (map (m: outPath m.build) (builtins.attrValues workspaceMembers))
               }"
             ];
             actual = lib.concatLists
@@ -868,7 +870,7 @@ in
                   workspaceMembers
               ) ++ [
               "${wsName} ${pkgsName} ${featureUnification} paths ${
-                toString (map drvPath allWorkspaceMembers.paths)
+                toString (map outPath allWorkspaceMembers.paths)
               }"
             ];
           };
