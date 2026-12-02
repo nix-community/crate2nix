@@ -16,6 +16,25 @@ current licenses of the project.
 
 :::
 
+## 🤖 AI/LLM-assisted contributions
+
+Using AI tools is fine. We ask for openness and ownership:
+
+* **Disclose it.** Say in the pull request description whether and how you
+  used AI tools, e.g. "Claude Code wrote the first draft, I revised the
+  feature resolution part by hand."
+* **Own it.** You are the author. You should understand every line you
+  submit and be able to explain and defend it in review.
+* **Verify it.** Describe what you did to check the change: which tests
+  you ran or added, which projects you tried it on, what you looked at
+  manually.
+
+We do not want pull requests that the author has not read or tested
+themselves. Reviewing them costs us more time than writing the code. If you
+have an idea but not the time to see it through, that's welcome too: open a
+[feature request](https://github.com/nix-community/crate2nix/issues) or a
+pull request with a short proposal document instead of code.
+
 ## 🥳 CHANGELOG
 
 Add your change to the CHANGELOG.
