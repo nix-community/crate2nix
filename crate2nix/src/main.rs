@@ -1,8 +1,7 @@
+use clap::{ArgAction, ArgGroup, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::Shell;
 use std::path::{Path, PathBuf};
-use structopt::clap::ArgGroup;
-use structopt::StructOpt;
 
-use anyhow::format_err;
 use anyhow::{bail, Error};
 use crate2nix::{
     config::{Config, NixFile},
@@ -11,40 +10,42 @@ use crate2nix::{
 use semver::Version;
 use serde::Deserialize;
 use serde::Serialize;
-use std::str::FromStr;
 
 const DEFAULT_OUTPUT: &str = "./Cargo.nix";
 const DEFAULT_JSON_OUTPUT: &str = "./Cargo.json";
 
-#[derive(Debug, StructOpt, Deserialize, Serialize)]
-#[structopt(
+#[derive(Debug, Parser, Deserialize, Serialize)]
+#[command(
     name = "crate2nix",
-    about = "Nix build file generator for a cargo rust projects."
+    about = "Nix build file generator for a cargo rust projects.",
+    version,
+    propagate_version = true
 )]
 pub enum Opt {
-    #[structopt(
+    #[command(
         name = "generate",
-        about = "Generates a Cargo.nix file from a cargo rust project."
+        about = "Generates a Cargo.nix file from a cargo rust project.",
+        // `-h` is taken by `--crate-hashes`, so help is only available as `--help`.
+        disable_help_flag = true
     )]
     Generate {
-        #[structopt(
-            short = "c",
+        #[arg(
+            short = 'c',
             long = "config",
-            parse(from_os_str),
             help = "The path to the crate2nix.json file (same directory as Cargo.nix ...).",
             default_value = "./crate2nix.json"
         )]
         crate2nix_json: PathBuf,
 
-        #[structopt(
-            short = "f",
+        #[arg(
+            short = 'f',
             long = "cargo-toml",
-            parse(from_os_str),
+            num_args = 1..,
             help = "The path to the Cargo.toml of the project."
         )]
         cargo_toml: Vec<PathBuf>,
 
-        #[structopt(
+        #[arg(
             long = "all-features",
             help = "Resolve project dependencies with all features enabled. \
                     This is the default and does not need to be specified. \
@@ -53,7 +54,7 @@ pub enum Opt {
         )]
         all_features: bool,
 
-        #[structopt(
+        #[arg(
             long = "default-features",
             help = "Enables the default default features \
                     (instead of all features as is the default). \
@@ -61,107 +62,109 @@ pub enum Opt {
         )]
         default_features: bool,
 
-        #[structopt(
+        #[arg(
             long = "no-default-features",
             help = "Disables all features. \
                     Often combined with --features to reenable selected features."
         )]
         no_default_features: bool,
 
-        #[structopt(
+        #[arg(
             long = "features",
+            num_args = 1..,
             help = "Resolve project dependencies additionally with these features enabled. \
                     By default, all features are resolved."
         )]
         features: Vec<String>,
 
-        #[structopt(
-            short = "o",
+        #[arg(
+            short = 'o',
             long = "output",
             help = "The path of the output.nix file. Uses ./Cargo.nix by default."
         )]
         output: Option<PathBuf>,
 
-        #[structopt(
-            short = "n",
+        #[arg(
+            short = 'n',
             long = "nixpkgs-path",
             help = "The default path for the nixpkgs to use.",
             default_value = "<nixpkgs>"
         )]
         nixpkgs_path: String,
 
-        #[structopt(
-            short = "h",
+        #[arg(
+            short = 'h',
             long = "crate-hashes",
-            parse(from_os_str),
             help = "The path to the crate hash cache file. \
                     Uses 'crate-hashes.json' in the same directory as the Cargo.nix output by default."
         )]
         crate_hashes: Option<PathBuf>,
 
-        #[structopt(
-            short = "r",
+        #[arg(
+            short = 'r',
             long = "registry-hashes",
-            parse(from_os_str),
             help = "The path to the registry hash cache file. \
                     Uses 'registry-hashes.json' in the same directory as the Cargo.nix output by default."
         )]
         registry_hashes: Option<PathBuf>,
 
         // Mostly useful for testing
-        #[structopt(
+        #[arg(
             long = "no-cargo-lock-checksums",
             help = "(FOR TESTING) Do not use checksums from Cargo.lock."
         )]
         no_cargo_lock_checksums: bool,
 
-        #[structopt(
+        #[arg(
             long = "dont-read-crate-hashes",
             help = "(FOR TESTING) Do not read crate-hashes file. \
                     If there are any prefetches, their hashes will still be written into crate-hashes.json."
         )]
         dont_read_crate_hashes: bool,
 
-        #[structopt(
+        #[arg(
             long = "format",
             help = "Output format: 'nix' (default, generates Cargo.nix) or 'json' \
                     (pre-resolved JSON with platform conditions preserved as strings).",
             default_value = "nix"
         )]
         format: String,
+
+        /// Replaces the default help flag, whose `-h` would clash with `--crate-hashes`.
+        #[arg(long = "help", action = ArgAction::Help, help = "Print help")]
+        #[serde(skip)]
+        help: Option<bool>,
     },
 
-    #[structopt(name = "source", about = "Manage out of tree sources for crate2nix.")]
+    #[command(name = "source", about = "Support for managing out-of-tree sources.")]
     Source {
-        #[structopt(
-            short = "c",
+        #[arg(
+            short = 'c',
             long = "config",
-            parse(from_os_str),
             help = "The path to the crate2nix.json file (same directory as Cargo.nix ...).",
             default_value = "./crate2nix.json"
         )]
         crate2nix_json: PathBuf,
 
-        #[structopt(subcommand)]
+        #[command(subcommand)]
         command: SourceCommands,
     },
 
-    #[structopt(
+    #[command(
         name = "completions",
         about = "Generates auto-completions for the shell."
     )]
     Completions {
-        #[structopt(
-            short = "s",
+        #[arg(
+            short = 's',
             long = "shell",
-            parse(from_str),
             help = "The shell to generate completions for. Specify 'invalid' to get a list of possibilities.",
             default_value = "bash"
         )]
         shell: String,
 
-        #[structopt(
-            short = "o",
+        #[arg(
+            short = 'o',
             long = "output",
             help = "The path of the output directory.",
             default_value = "."
@@ -170,29 +173,28 @@ pub enum Opt {
     },
 }
 
-#[derive(Debug, StructOpt, Deserialize, Serialize)]
-#[structopt(about = "Support for managing out-of-tree sources.")]
+#[derive(Debug, Subcommand, Deserialize, Serialize)]
 pub enum SourceCommands {
-    #[structopt(name = "add", about = "Adds source, prefetching it if when necessary.")]
+    #[command(name = "add", about = "Adds source, prefetching it if when necessary.")]
     Add {
-        #[structopt(subcommand)]
+        #[command(subcommand)]
         command: SourceAddingCommands,
     },
-    #[structopt(name = "remove", about = "Removes source.")]
+    #[command(name = "remove", about = "Removes source.")]
     Remove {
-        #[structopt(long = "name", help = "The name of the source to remove.")]
+        #[arg(long = "name", help = "The name of the source to remove.")]
         name: String,
     },
-    #[structopt(name = "list", about = "Lists all sources.")]
+    #[command(name = "list", about = "Lists all sources.")]
     List,
 
-    #[structopt(
+    #[command(
         name = "fetch",
         about = "Fetch all sources with nix.\n\
                  This is usually called automatically and mostly useful for testing."
     )]
     Fetch,
-    #[structopt(
+    #[command(
         name = "generate",
         about = "Generate crate2nix-sources.nix.\n\
                  This is usually called automatically and mostly useful for testing."
@@ -242,25 +244,25 @@ impl SourceCommands {
     }
 }
 
-#[derive(Debug, StructOpt, Deserialize, Serialize)]
+#[derive(Debug, Subcommand, Deserialize, Serialize)]
 pub enum SourceAddingCommands {
-    #[structopt(name = "cratesIo", about = "Adds source from crates.io.")]
+    #[command(name = "cratesIo", about = "Adds source from crates.io.")]
     CratesIo {
-        #[structopt(
+        #[arg(
             long = "name",
             help = "Use this source name instead of the crate name.\n\
                     The source name is used as a workspaceMember name."
         )]
         name: Option<String>,
 
-        #[structopt(help = "The crate name on crates.io.")]
+        #[arg(help = "The crate name on crates.io.")]
         crate_name: String,
 
-        #[structopt(help = "The full version of the crate.")]
+        #[arg(help = "The full version of the crate.")]
         crate_version: Version,
     },
 
-    #[structopt(
+    #[command(
         name = "git",
         about = "Adds git source.\n\
                  \n\
@@ -270,7 +272,7 @@ pub enum SourceAddingCommands {
                  See https://github.com/nmattia/niv."
     )]
     Git {
-        #[structopt(
+        #[arg(
             long = "name",
             help = "Use this source name instead of the last URL path segment without '.git'.\n\
                     The source name is used as a workspaceMember name."
@@ -282,24 +284,24 @@ pub enum SourceAddingCommands {
         /// E.g. https://github.com/kolloch/crate2nix.git
         url: url::Url,
 
-        #[structopt(long = "rev", parse(from_str), help = "The git revision hash.")]
+        #[arg(long = "rev", help = "The git revision hash.")]
         rev: String,
     },
 
-    #[structopt(
+    #[command(
         name = "nix",
         about = "Adds nix attribute from a file as source.\n\
-                E.g. crate2nix source add --import nix/sources.nix my_crate.
+                 E.g. crate2nix source add --import nix/sources.nix my_crate.\n\
                  \n\
                  This is the most flexible source type.\n\
                  Works well with tools like niv which support easy updating.",
         // We need either an `--import` or a `--package`.
-        group = ArgGroup::with_name("file").required(true),
+        group = ArgGroup::new("file").required(true),
         // We need an explicit `--name` or an `attr` to derive the name from.
-        group = ArgGroup::with_name("some_name").multiple(true).required(true),
+        group = ArgGroup::new("some_name").multiple(true).required(true),
     )]
     Nix {
-        #[structopt(
+        #[arg(
             long,
             help = "The name of this source \n\
                     if you do not want to use the last element of the attribute path.",
@@ -307,17 +309,17 @@ pub enum SourceAddingCommands {
         )]
         name: Option<String>,
 
-        #[structopt(long, group = "file", help = "A path to `import` in nix.")]
+        #[arg(long, group = "file", help = "A path to `import` in nix.")]
         import: Option<String>,
 
-        #[structopt(
+        #[arg(
             long,
             group = "file",
             help = "A path to call with `pkgs.callPackage` in nix."
         )]
         package: Option<String>,
 
-        #[structopt(
+        #[arg(
             help = "The attribute path that leads to the source derivation.",
             group = "some_name"
         )]
@@ -391,7 +393,7 @@ fn check_generated_json(path: impl AsRef<Path>) -> Result<(), Error> {
 }
 
 fn main() -> anyhow::Result<()> {
-    let opt = Opt::from_args();
+    let opt = Opt::parse();
     match opt {
         Opt::Generate {
             crate2nix_json,
@@ -407,6 +409,7 @@ fn main() -> anyhow::Result<()> {
             no_cargo_lock_checksums,
             dont_read_crate_hashes,
             format,
+            help: _,
         } => {
             let config = crate2nix::config::Config::read_from_or_default(&crate2nix_json)?;
 
@@ -516,8 +519,14 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Opt::Completions { shell, output } => {
-            let shell = FromStr::from_str(&shell).map_err(|s| format_err!("{}", s))?;
-            Opt::clap().gen_completions(env!("CARGO_PKG_NAME"), shell, output);
+            let shell = <Shell as ValueEnum>::from_str(&shell, true).map_err(|_| {
+                let valid: Vec<String> = Shell::value_variants()
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect();
+                anyhow::format_err!("[valid values: {}]", valid.join(", "))
+            })?;
+            clap_complete::generate_to(shell, &mut Opt::command(), env!("CARGO_PKG_NAME"), output)?;
         }
         Opt::Source {
             crate2nix_json,
@@ -528,4 +537,51 @@ fn main() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_cli() {
+        Opt::command().debug_assert();
+    }
+
+    #[test]
+    fn generate_short_h_is_crate_hashes() {
+        // As used by tools.nix.
+        let opt = Opt::try_parse_from([
+            "crate2nix",
+            "generate",
+            "-f",
+            "./Cargo.toml",
+            "-c",
+            "crate2nix.json",
+            "-o",
+            "Cargo-generated.nix",
+            "-h",
+            "crate-hashes.json",
+            "--no-default-features",
+            "--features",
+            "a",
+            "b",
+        ])
+        .unwrap();
+        match opt {
+            Opt::Generate {
+                cargo_toml,
+                crate_hashes,
+                features,
+                no_default_features,
+                ..
+            } => {
+                assert_eq!(cargo_toml, vec![PathBuf::from("./Cargo.toml")]);
+                assert_eq!(crate_hashes, Some(PathBuf::from("crate-hashes.json")));
+                assert_eq!(features, vec!["a".to_string(), "b".to_string()]);
+                assert!(no_default_features);
+            }
+            other => panic!("unexpected {:?}", other),
+        }
+    }
 }

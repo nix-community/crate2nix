@@ -90,25 +90,7 @@
         "David Tolnay <dtolnay@gmail.com>"
       ]
     },
-    "bitflags 1.3.2": {
-      "crateName": "bitflags",
-      "version": "1.3.2",
-      "edition": "2018",
-      "sha256": "12ki6w8gn1ldq7yz9y680llwk5gmrhrzszaa17g1sbrw2r2qvwxy",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "The Rust Project Developers"
-      ]
-    },
-    "bitflags 2.6.0": {
+    "bitflags": {
       "crateName": "bitflags",
       "version": "2.6.0",
       "edition": "2021",
@@ -281,36 +263,7 @@
         "Alex Crichton <alex@alexcrichton.com>"
       ]
     },
-    "clap 2.34.0": {
-      "crateName": "clap",
-      "version": "2.34.0",
-      "edition": "2018",
-      "sha256": "071q5d8jfwbazi6zhik9xwpacx5i6kb2vkzy060vhf0c3120aqd0",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "bitflags",
-          "packageId": "bitflags 1.3.2"
-        },
-        {
-          "name": "textwrap",
-          "packageId": "textwrap"
-        },
-        {
-          "name": "unicode-width",
-          "packageId": "unicode-width"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Kevin K. <kbknapp@gmail.com>"
-      ]
-    },
-    "clap 4.6.10": {
+    "clap": {
       "crateName": "clap",
       "version": "4.6.10",
       "edition": "2024",
@@ -322,10 +275,20 @@
         {
           "name": "clap_builder",
           "packageId": "clap_builder"
+        },
+        {
+          "name": "clap_derive",
+          "packageId": "clap_derive"
         }
       ],
       "resolvedDefaultFeatures": [
-        "suggestions"
+        "derive",
+        "error-context",
+        "help",
+        "std",
+        "suggestions",
+        "usage",
+        "wrap_help"
       ],
       "libCrateTypes": [
         "lib"
@@ -351,15 +314,75 @@
         {
           "name": "strsim",
           "packageId": "strsim"
+        },
+        {
+          "name": "terminal_size",
+          "packageId": "terminal_size"
         }
       ],
       "resolvedDefaultFeatures": [
         "error-context",
-        "suggestions"
+        "help",
+        "std",
+        "suggestions",
+        "usage",
+        "wrap_help"
       ],
       "libCrateTypes": [
         "lib"
       ]
+    },
+    "clap_complete": {
+      "crateName": "clap_complete",
+      "version": "4.6.12",
+      "edition": "2024",
+      "sha256": "0j3q33q3kalkglzi94j4aiznjz3jq4cspl8l3ka1h07jhc1j0dba",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "clap",
+          "packageId": "clap"
+        }
+      ],
+      "resolvedDefaultFeatures": [
+        "default"
+      ],
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
+    "clap_derive": {
+      "crateName": "clap_derive",
+      "version": "4.6.9",
+      "edition": "2024",
+      "sha256": "1mqc10w212v411pm03kmaiabv71b51g95005qsl9r6wl3zqp9hdl",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "heck",
+          "packageId": "heck"
+        },
+        {
+          "name": "proc-macro2",
+          "packageId": "proc-macro2"
+        },
+        {
+          "name": "quote",
+          "packageId": "quote"
+        },
+        {
+          "name": "syn",
+          "packageId": "syn 3.0.10"
+        }
+      ],
+      "resolvedDefaultFeatures": [
+        "default"
+      ],
+      "procMacro": true
     },
     "clap_lex": {
       "crateName": "clap_lex",
@@ -459,7 +482,11 @@
         },
         {
           "name": "clap",
-          "packageId": "clap 4.6.10"
+          "packageId": "clap"
+        },
+        {
+          "name": "clap_complete",
+          "packageId": "clap_complete"
         },
         {
           "name": "hex",
@@ -492,10 +519,6 @@
         {
           "name": "serde_json",
           "packageId": "serde_json"
-        },
-        {
-          "name": "structopt",
-          "packageId": "structopt"
         },
         {
           "name": "tera",
@@ -753,7 +776,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys",
+          "packageId": "windows-sys 0.52.0",
           "target": "cfg(windows)"
         }
       ],
@@ -977,7 +1000,7 @@
       "dependencies": [
         {
           "name": "bitflags",
-          "packageId": "bitflags 2.6.0"
+          "packageId": "bitflags"
         },
         {
           "name": "ignore",
@@ -1009,23 +1032,14 @@
     },
     "heck": {
       "crateName": "heck",
-      "version": "0.3.3",
-      "edition": "2018",
-      "sha256": "0b0kkr790p66lvzn9nsmfjvydrbmh9z5gb664jchwgw64vxiwqkd",
+      "version": "0.5.0",
+      "edition": "2021",
+      "sha256": "1sjmpsdl8czyh9ywl3qcsfsq9a307dg4ni2vnlwgnzzqhc4y0113",
       "source": {
         "type": "crates-io"
       },
-      "dependencies": [
-        {
-          "name": "unicode-segmentation",
-          "packageId": "unicode-segmentation"
-        }
-      ],
       "libCrateTypes": [
         "lib"
-      ],
-      "authors": [
-        "Without Boats <woboats@gmail.com>"
       ]
     },
     "hex": {
@@ -1820,79 +1834,6 @@
         "The ICU4X Project Developers"
       ]
     },
-    "proc-macro-error": {
-      "crateName": "proc-macro-error",
-      "version": "1.0.4",
-      "edition": "2018",
-      "sha256": "1373bhxaf0pagd8zkyd03kkx6bchzf6g0dkwrwzsnal9z47lj9fs",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "proc-macro-error-attr",
-          "packageId": "proc-macro-error-attr"
-        },
-        {
-          "name": "proc-macro2",
-          "packageId": "proc-macro2"
-        },
-        {
-          "name": "quote",
-          "packageId": "quote"
-        },
-        {
-          "name": "syn",
-          "packageId": "syn 1.0.109"
-        }
-      ],
-      "buildDependencies": [
-        {
-          "name": "version_check",
-          "packageId": "version_check"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "syn",
-        "syn-error"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "CreepySkeleton <creepy-skeleton@yandex.ru>"
-      ]
-    },
-    "proc-macro-error-attr": {
-      "crateName": "proc-macro-error-attr",
-      "version": "1.0.4",
-      "edition": "2018",
-      "sha256": "0sgq6m5jfmasmwwy8x4mjygx5l7kp8s4j60bv25ckv2j1qc41gm1",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "proc-macro2",
-          "packageId": "proc-macro2"
-        },
-        {
-          "name": "quote",
-          "packageId": "quote"
-        }
-      ],
-      "buildDependencies": [
-        {
-          "name": "version_check",
-          "packageId": "version_check"
-        }
-      ],
-      "procMacro": true,
-      "authors": [
-        "CreepySkeleton <creepy-skeleton@yandex.ru>"
-      ]
-    },
     "proc-macro2": {
       "crateName": "proc-macro2",
       "version": "1.0.107",
@@ -1921,9 +1862,9 @@
     },
     "quote": {
       "crateName": "quote",
-      "version": "1.0.36",
-      "edition": "2018",
-      "sha256": "19xcmh445bg6simirnnd4fvkmp6v2qiwxh5f6rw4a70h76pnm9qg",
+      "version": "1.0.47",
+      "edition": "2021",
+      "sha256": "00ch0yyzvv6s671ik0kcsbw8nigdaj2g3fr61kcahwx48aqlvgqz",
       "source": {
         "type": "crates-io"
       },
@@ -2104,7 +2045,7 @@
       "dependencies": [
         {
           "name": "bitflags",
-          "packageId": "bitflags 2.6.0"
+          "packageId": "bitflags"
         },
         {
           "name": "errno",
@@ -2135,7 +2076,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys",
+          "packageId": "windows-sys 0.52.0",
           "target": "cfg(windows)"
         }
       ],
@@ -2143,7 +2084,8 @@
         "alloc",
         "default",
         "fs",
-        "std"
+        "std",
+        "termios"
       ],
       "libCrateTypes": [
         "lib"
@@ -2442,110 +2384,6 @@
         "maxbachmann <oss@maxbachmann.de>"
       ]
     },
-    "structopt": {
-      "crateName": "structopt",
-      "version": "0.3.26",
-      "edition": "2018",
-      "sha256": "043sg3qxllann6q9i71d05qp3q13scmcvhxhd950ka2v8ij5qsqc",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "clap",
-          "packageId": "clap 2.34.0"
-        },
-        {
-          "name": "lazy_static",
-          "packageId": "lazy_static"
-        },
-        {
-          "name": "structopt-derive",
-          "packageId": "structopt-derive"
-        }
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Guillaume Pinot <texitoi@texitoi.eu>",
-        "others"
-      ]
-    },
-    "structopt-derive": {
-      "crateName": "structopt-derive",
-      "version": "0.4.18",
-      "edition": "2018",
-      "sha256": "1q5gcigmvw0cinjxzpyrkflliq5r1ivljmrvfrl3phcwgwraxdfw",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "heck",
-          "packageId": "heck"
-        },
-        {
-          "name": "proc-macro-error",
-          "packageId": "proc-macro-error"
-        },
-        {
-          "name": "proc-macro2",
-          "packageId": "proc-macro2"
-        },
-        {
-          "name": "quote",
-          "packageId": "quote"
-        },
-        {
-          "name": "syn",
-          "packageId": "syn 1.0.109"
-        }
-      ],
-      "procMacro": true,
-      "authors": [
-        "Guillaume Pinot <texitoi@texitoi.eu>"
-      ]
-    },
-    "syn 1.0.109": {
-      "crateName": "syn",
-      "version": "1.0.109",
-      "edition": "2018",
-      "sha256": "0ds2if4600bd59wsv7jjgfkayfzy3hnazs394kz6zdkmna8l3dkj",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "proc-macro2",
-          "packageId": "proc-macro2"
-        },
-        {
-          "name": "quote",
-          "packageId": "quote"
-        },
-        {
-          "name": "unicode-ident",
-          "packageId": "unicode-ident"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "clone-impls",
-        "default",
-        "derive",
-        "full",
-        "parsing",
-        "printing",
-        "proc-macro",
-        "quote"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "David Tolnay <dtolnay@gmail.com>"
-      ]
-    },
     "syn 2.0.87": {
       "crateName": "syn",
       "version": "2.0.87",
@@ -2612,6 +2450,7 @@
         "clone-impls",
         "default",
         "derive",
+        "full",
         "parsing",
         "printing",
         "proc-macro"
@@ -2685,7 +2524,7 @@
         },
         {
           "name": "windows-sys",
-          "packageId": "windows-sys",
+          "packageId": "windows-sys 0.52.0",
           "target": "cfg(windows)"
         }
       ],
@@ -2752,25 +2591,31 @@
         "Vincent Prouillet <hello@prouilletvincent.com>"
       ]
     },
-    "textwrap": {
-      "crateName": "textwrap",
-      "version": "0.11.0",
-      "edition": "2015",
-      "sha256": "0q5hky03ik3y50s9sz25r438bc4nwhqc6dqwynv4wylc807n29nk",
+    "terminal_size": {
+      "crateName": "terminal_size",
+      "version": "0.4.4",
+      "edition": "2021",
+      "sha256": "0x4839vhhpzacc42rqj2wjhivlhlggzz3890b0c5pmyb3j11n2i3",
       "source": {
         "type": "crates-io"
       },
       "dependencies": [
         {
-          "name": "unicode-width",
-          "packageId": "unicode-width"
+          "name": "rustix",
+          "packageId": "rustix",
+          "target": "cfg(unix)"
+        },
+        {
+          "name": "windows-sys",
+          "packageId": "windows-sys 0.61.2",
+          "target": "cfg(windows)"
         }
       ],
       "libCrateTypes": [
         "lib"
       ],
       "authors": [
-        "Martin Geisler <martin@geisler.net>"
+        "Andrew Chin <achin@eminence32.net>"
       ]
     },
     "thiserror 1.0.61": {
@@ -3185,41 +3030,6 @@
         "David Tolnay <dtolnay@gmail.com>"
       ]
     },
-    "unicode-segmentation": {
-      "crateName": "unicode-segmentation",
-      "version": "1.11.0",
-      "edition": "2018",
-      "sha256": "00kjpwp1g8fqm45drmwivlacn3y9jx73bvs09n6s3x73nqi7vj6l",
-      "source": {
-        "type": "crates-io"
-      },
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "kwantam <kwantam@gmail.com>",
-        "Manish Goregaokar <manishsmail@gmail.com>"
-      ]
-    },
-    "unicode-width": {
-      "crateName": "unicode-width",
-      "version": "0.1.13",
-      "edition": "2021",
-      "sha256": "0p92vl8n7qc8mxz45xn6qbgi0259z96n32a158l6vj5bywwdadh3",
-      "source": {
-        "type": "crates-io"
-      },
-      "resolvedDefaultFeatures": [
-        "default"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "kwantam <kwantam@gmail.com>",
-        "Manish Goregaokar <manishsmail@gmail.com>"
-      ]
-    },
     "url": {
       "crateName": "url",
       "version": "2.5.9",
@@ -3399,7 +3209,7 @@
       "dependencies": [
         {
           "name": "windows-sys",
-          "packageId": "windows-sys",
+          "packageId": "windows-sys 0.52.0",
           "target": "cfg(windows)"
         }
       ],
@@ -3425,7 +3235,19 @@
         "Peter Atashian <retep998@gmail.com>"
       ]
     },
-    "windows-sys": {
+    "windows-link": {
+      "crateName": "windows-link",
+      "version": "0.2.1",
+      "edition": "2021",
+      "sha256": "1rag186yfr3xx7piv5rg8b6im2dwcf8zldiflvb22xbzwli5507h",
+      "source": {
+        "type": "crates-io"
+      },
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
+    "windows-sys 0.52.0": {
       "crateName": "windows-sys",
       "version": "0.52.0",
       "edition": "2021",
@@ -3458,6 +3280,31 @@
       ],
       "authors": [
         "Microsoft"
+      ]
+    },
+    "windows-sys 0.61.2": {
+      "crateName": "windows-sys",
+      "version": "0.61.2",
+      "edition": "2021",
+      "sha256": "1z7k3y9b6b5h52kid57lvmvm05362zv1v8w0gc7xyv5xphlp44xf",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "windows-link",
+          "packageId": "windows-link"
+        }
+      ],
+      "resolvedDefaultFeatures": [
+        "Win32",
+        "Win32_Foundation",
+        "Win32_System",
+        "Win32_System_Console",
+        "default"
+      ],
+      "libCrateTypes": [
+        "lib"
       ]
     },
     "windows-targets": {

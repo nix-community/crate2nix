@@ -21,10 +21,9 @@ itertools = "0.12"
 lazy_static = "1"
 nix-base32 = "0.2"
 pathdiff = "0.2"
-structopt = { version = "0.3", default-features = false }
-# clap 2 (via structopt) without its "color" feature, which pulls in the
-# unmaintained atty crate (RUSTSEC-2021-0145). Keep "did you mean" hints.
-clap = { version = "4.6", default-features = false, features = ["suggestions"] }
+# Without the default "color" feature to keep help output plain, as before.
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "wrap_help"] }
+clap_complete = "4.6"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1.0.107", features = ["derive"] }
 serde_json = { version = "1.0.59", features = ["unbounded_depth"] }
