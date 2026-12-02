@@ -793,12 +793,12 @@ in
           mkdir -p $out
 
           echo === VERIFYING test binary exists
-          test -x ${testDrv}/tests/integration_test
+          test -x ${testDrv}/tests/cli
           echo "test binary compiled successfully with dev-dependencies"
 
           echo === VERIFYING test binary lists expected tests
           # --list prints test names without running them
-          ${testDrv}/tests/integration_test --list 2>&1 | tee $out/test-list.log
+          ${testDrv}/tests/cli --list 2>&1 | tee $out/test-list.log
           grep 'read_source_file' $out/test-list.log
           grep 'write_output_file' $out/test-list.log
         '';

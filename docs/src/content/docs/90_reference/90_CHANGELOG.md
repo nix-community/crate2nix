@@ -26,6 +26,12 @@ description: A list of all major changes per version.
   and `dylib` crates get their store path as install name, so binaries linked
   against them find them at runtime
   ([#116](https://github.com/nix-community/crate2nix/issues/116)).
+* [#530](https://github.com/nix-community/crate2nix/pull/530): `runTests` now
+  fails with an explanation when a binary target and an integration test have
+  the same name, e.g. `src/main.rs` of crate `foo` and `tests/foo.rs`.
+  buildRustCrate writes the test executables of both to the same file, so with
+  current nixpkgs the integration test silently did not run. Rename the
+  integration test to fix it.
 
 ## 0.15.0 (2026-01-28)
 
