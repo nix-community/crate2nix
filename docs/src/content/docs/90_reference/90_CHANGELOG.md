@@ -58,6 +58,18 @@ description: A list of all major changes per version.
   recursing infinitely. The docs now recommend
   `featureUnification = "workspace"` for workspaces that are built as a whole.
 
+* [#543](https://github.com/nix-community/crate2nix/pull/543) (based on
+  [#495](https://github.com/nix-community/crate2nix/pull/495) by kkovalchick):
+  Features are resolved like cargo's feature resolver "2" when the project
+  uses it, which edition 2021 and later imply: build dependencies,
+  proc-macros and the crates they depend on get their own features, so that
+  features only needed at build time no longer leak into the target build.
+  `crate2nix generate` reads the resolver from `Cargo.toml` and renders it as
+  the default of the new `Cargo.nix` argument `resolverVersion`. Regenerating
+  the `Cargo.nix` of such a project changes the derivations of the crates
+  used in both roles. See
+  [Feature resolver](/crate2nix/30_building/20_choosing_features/#feature-resolver).
+
 ### Fixes
 
 * [#539](https://github.com/nix-community/crate2nix/pull/539): Optional

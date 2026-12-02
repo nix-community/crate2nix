@@ -20,6 +20,11 @@
   #   build of each dependency (and their test builds another one), like
   #   cargo's `resolver.feature-unification = "workspace"`.
 , featureUnification ? "package"
+  # Cargo's feature resolver version: "1", "2" or "3", read from Cargo.toml
+  # (`resolver`, else implied by the edition). "2" and "3" resolve the features
+  # of build dependencies, proc-macros and their dependencies separately from
+  # those of the crates built for the target, "1" merges them.
+, resolverVersion ? "1"
   # If true, throw errors instead of issueing deprecation warnings.
 , strictDeprecation ? false
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -197,6 +202,16 @@ rec {
     #
 # crate2nix/default.nix (excerpt start)
 #
+
+  /*
+    Whether features are resolved separately for crates built for the build
+    platform (build dependencies, proc-macros and everything they depend on),
+    as cargo's feature resolver "2" and later do. With resolver "1", every
+    crate has one feature set for all its uses.
+  */
+  splitHostFeatures =
+    assert (builtins.isString resolverVersion);
+    resolverVersion != "1";
 
   /*
     Target (platform) data for conditional dependencies.
@@ -531,18 +546,20 @@ rec {
         target = makeTarget stdenv.hostPlatform // {
           test = runTests;
         };
+        hostTarget = makeTarget stdenv.buildPlatform;
       in
       if featureUnification == "package" then
-        mergePackageFeatures (args // { rootPackageId = packageId; inherit target; })
+        mergePackageFeaturesByKind (args // { rootPackageId = packageId; inherit target hostTarget; })
       else if usesWorkspaceMergedFeatures args then
         if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
       else
-        mergeWorkspaceFeatures {
+        mergeWorkspaceFeaturesByKind {
           inherit
             crateConfigs
             packageId
             features
             target
+            hostTarget
             runTests
             ;
         };
@@ -601,7 +618,6 @@ rec {
             ${packageId} = buildCrateInGraph {
               graph = shared;
               inherit packageId buildRustCrateForPkgsFunc pkgs;
-              mergedFeatures = workspaceMergedFeatures.test;
               withDevDependencies = true;
             };
           };
@@ -646,10 +662,12 @@ rec {
 
   /*
     The memoized derivations of all `crateConfigs` with the resolved features
-    `mergedFeatures`, built for `pkgs`: `{ crates; target; build; }`, where
-    `build` is the same for the build platform (proc-macros and build
-    dependencies). `withDevDependencies packageId` tells whether that crate
-    gets its dev-dependencies.
+    `mergedFeatures` (`{ target; host; }`, see `mergePackageFeaturesByKind`),
+    built for `pkgs`: `{ crates; target; features; build; }`, where `build` is
+    the same for the crates built for the build platform (proc-macros, build
+    dependencies and their dependencies), with the `host` features.
+    `withDevDependencies packageId` tells whether that crate gets its
+    dev-dependencies (only in the graph for the target).
   */
   builtRustCratesGraph =
     { crateConfigs
@@ -660,7 +678,7 @@ rec {
     }:
     let
       mkBuiltByPackageIdByPkgs =
-        pkgs:
+        pkgs: forHost:
         let
           self = {
             crates = lib.mapAttrs
@@ -668,39 +686,57 @@ rec {
                 packageId: _value:
                   buildCrateInGraph {
                     graph = self;
-                    inherit crateConfigs buildRustCrateForPkgsFunc mergedFeatures pkgs packageId;
-                    withDevDependencies = withDevDependencies packageId;
+                    inherit crateConfigs buildRustCrateForPkgsFunc pkgs packageId;
+                    withDevDependencies = !forHost && withDevDependencies packageId;
                   }
               )
               crateConfigs;
             target = makeTarget pkgs.stdenv.hostPlatform;
-            # Build-time dependency graph (for proc-macros and build
-            # dependencies). When not cross-compiling it equals the host
-            # graph, so reuse `self`; otherwise build it for
-            # `pkgs.buildPackages`.
-            build =
-              if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
-                self
-              else
-                mkBuiltByPackageIdByPkgs pkgs.buildPackages;
+            features = if forHost then mergedFeatures.host else mergedFeatures.target;
+            build = buildTimeGraph {
+              inherit pkgs forHost self;
+              mkGraph = _toBuildPackages: mkBuiltByPackageIdByPkgs;
+            };
           };
         in
         self;
     in
-    mkBuiltByPackageIdByPkgs pkgs;
+    mkBuiltByPackageIdByPkgs pkgs false;
+
+  /*
+    The build-time crate graph (for proc-macros and build dependencies) of
+    the crate graph `self` for `pkgs`; `forHost` tells whether `self` is
+    already such a graph. When not cross-compiling, it builds for the same
+    `pkgs`: it is `self` unless the build-time crates get features of their
+    own (`splitHostFeatures`) and `self` is the graph for the target.
+    Otherwise it is built for `pkgs.buildPackages`.
+    `mkGraph toBuildPackages pkgs forHost` builds a graph, where
+    `toBuildPackages` tells whether `pkgs` is the `buildPackages` of the
+    `pkgs` of `self`.
+  */
+  buildTimeGraph =
+    { pkgs, forHost, self, mkGraph }:
+    let
+      isNative = pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config;
+    in
+    if isNative && (forHost || !splitHostFeatures) then
+      self
+    else if isNative then
+      mkGraph false pkgs true
+    else
+      mkGraph true pkgs.buildPackages true;
 
   # The derivation of `packageId` in `graph` (see `builtRustCratesGraph`).
   buildCrateInGraph =
     { graph
     , crateConfigs ? crates
     , buildRustCrateForPkgsFunc
-    , mergedFeatures
     , pkgs
     , packageId
     , withDevDependencies
     }:
     let
-      features = mergedFeatures."${packageId}" or [ ];
+      features = graph.features."${packageId}" or [ ];
     in
     buildCrateDerivation {
       inherit
@@ -780,18 +816,18 @@ rec {
               builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
             );
             mkKeyedGraph =
-              depth: pkgs:
+              depth: pkgs: forHost:
               let
                 self = {
                   inherit pkgs rootPackageId;
                   target = makeTarget pkgs.stdenv.hostPlatform;
-                  build =
-                    if pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config then
-                      self
-                    else
-                      mkKeyedGraph (depth + 1) pkgs.buildPackages;
-                  features = packageId: mergedFeatures.${packageId} or [ ];
-                  withDevDependencies = packageId: runTests && packageId == rootPackageId;
+                  build = buildTimeGraph {
+                    inherit pkgs forHost self;
+                    mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
+                  };
+                  features =
+                    packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
+                  withDevDependencies = packageId: !forHost && runTests && packageId == rootPackageId;
                   enabled = lib.mapAttrs
                     (
                       packageId: _:
@@ -847,7 +883,7 @@ rec {
               in
               self;
           in
-          mkKeyedGraph 0 pkgs;
+          mkKeyedGraph 0 pkgs false;
 
         graphs = map keyedGraphForRoot packageIds;
 
@@ -925,7 +961,6 @@ rec {
       dependencies = filterEnabledDependencies {
         inherit features;
         inherit (graph) target;
-        featureMap = crateConfig.features or { };
         dependencies =
           (crateConfig.dependencies or [ ])
           ++ lib.optionals withDevDependencies (crateConfig.devDependencies or [ ]);
@@ -933,7 +968,6 @@ rec {
       buildDependencies = filterEnabledDependencies {
         inherit features;
         inherit (graph.build) target;
-        featureMap = crateConfig.features or { };
         dependencies = crateConfig.buildDependencies or [ ];
       };
     };
@@ -1095,6 +1129,7 @@ rec {
   debugCrate =
     { packageId
     , target ? makeDefaultTarget stdenv.hostPlatform
+    , hostTarget ? makeDefaultTarget stdenv.buildPlatform
     ,
     }:
       assert (builtins.isString packageId);
@@ -1116,11 +1151,11 @@ rec {
           });
           mergedPackageFeatures =
             if featureUnification == "workspace" then
-              mergeWorkspaceFeatures { inherit packageId target; }
+              mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
             else
-              mergePackageFeatures {
+              mergePackageFeaturesByKind {
                 features = rootFeatures;
-                inherit packageId target;
+                inherit packageId target hostTarget;
               };
           diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
             inherit packageId target;
@@ -1181,7 +1216,35 @@ rec {
     corresponding feature sets are merged. Features in rust are additive.
   */
   mergePackageFeatures =
-    args: builtins.mapAttrs (_packageId: builtins.attrNames) (mergePackageFeaturesImpl args);
+    args: (mergePackageFeaturesByKind (args // { splitHost = false; })).target;
+
+  /*
+    Like `mergePackageFeatures`, but returns `{ target; host; }`: with
+    `splitHost` (`splitHostFeatures` by default), the crates built for the
+    build platform (build dependencies, proc-macros and everything they
+    depend on) get their features resolved into `host`, separately from
+    `target`, as cargo's feature resolver "2" does. Without, `host` is
+    `target`.
+
+    `hostTarget` is the platform the `host` crates are built for (by default
+    `target`).
+  */
+  mergePackageFeaturesByKind =
+    { splitHost ? splitHostFeatures, ... }@args:
+    featuresByKind splitHost (mergePackageFeaturesImpl (args // { inherit splitHost; }));
+
+  # The `{ target; host; }` feature lists of the feature sets that
+  # `mergePackageFeaturesImpl` resolved.
+  featuresByKind =
+    splitHost: featureSets:
+    let
+      toLists = builtins.mapAttrs (_packageId: builtins.attrNames);
+      target = toLists featureSets.target;
+    in
+    {
+      inherit target;
+      host = if splitHost then toLists featureSets.host else target;
+    };
 
   /*
     Returns an attrset mapping packageId to the list of enabled features, like
@@ -1194,10 +1257,17 @@ rec {
     workspace root does.
   */
   mergeWorkspaceFeatures =
+    args: (mergeWorkspaceFeaturesByKind (args // { splitHost = false; })).target;
+
+  # Like `mergeWorkspaceFeatures`, but returns `{ target; host; }`, see
+  # `mergePackageFeaturesByKind`.
+  mergeWorkspaceFeaturesByKind =
     { crateConfigs ? crates
     , packageId ? null
     , features ? rootFeatures
     , target
+    , hostTarget ? target
+    , splitHost ? splitHostFeatures
     , runTests ? false
     , memberIds ? workspaceMemberIds
     ,
@@ -1213,26 +1283,31 @@ rec {
               featuresByPackageId
               rootPackageId
               target
+              hostTarget
+              splitHost
               runTests
               ;
             packageId = rootPackageId;
             features = if rootPackageId == packageId then features else rootFeatures;
           };
       in
-      builtins.mapAttrs (_packageId: builtins.attrNames) (lib.foldl' mergeRoot { } rootPackageIds);
+      featuresByKind splitHost (
+        lib.foldl' mergeRoot { target = { }; host = { }; } rootPackageIds
+      );
 
-  # mergeWorkspaceFeatures for the workspace members with rootFeatures on the
-  # host platform, for normal builds and for test builds. Shared by the builds
-  # of all workspace members with featureUnification = "workspace".
+  # mergeWorkspaceFeaturesByKind for the workspace members with rootFeatures
+  # on the host platform, for normal builds and for test builds. Shared by the
+  # builds of all workspace members with featureUnification = "workspace".
   workspaceMergedFeatures =
     let
       mergeFor =
         runTests:
-        mergeWorkspaceFeatures {
+        mergeWorkspaceFeaturesByKind {
           inherit runTests;
           target = makeDefaultTarget stdenv.hostPlatform // {
             test = runTests;
           };
+          hostTarget = makeDefaultTarget stdenv.buildPlatform;
         };
     in
     {
@@ -1242,11 +1317,15 @@ rec {
 
   /*
     Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
-    maps each packageId to a feature *set* (an attrset `feature -> 1`) rather
-    than a sorted list, so the fold merges with `//` and detects convergence
-    with attrset equality instead of re-concatenating and re-sorting the
-    accumulated feature list on every step. `mergePackageFeatures` projects the
-    result back to canonical sorted lists.
+    maps each kind (`target`, `host`) and packageId to a feature *set* (an
+    attrset `feature -> 1`) rather than a sorted list, so the fold merges with
+    `//` and detects convergence with attrset equality instead of
+    re-concatenating and re-sorting the accumulated feature list on every step.
+    `featuresByKind` projects the result back to canonical sorted lists.
+
+    With `splitHost`, build dependencies, proc-macros and everything they
+    depend on are resolved into `host` (with `forHost`), for the platform
+    `hostTarget`; otherwise everything goes into `target`.
   */
   mergePackageFeaturesImpl =
     { crateConfigs ? crates
@@ -1254,8 +1333,12 @@ rec {
     , rootPackageId ? packageId
     , features ? rootFeatures
     , dependencyPath ? [ crates.${packageId}.crateName ]
-    , featuresByPackageId ? { }
+    , featuresByPackageId ? { target = { }; host = { }; }
     , target
+    , hostTarget ? target
+    , splitHost ? false
+    , # Whether this crate is resolved into `host`.
+      forHost ? false
     , # Adds devDependencies to the crate with rootPackageId.
       runTests ? false
     , ...
@@ -1267,198 +1350,120 @@ rec {
       assert (builtins.isList dependencyPath);
       assert (builtins.isAttrs featuresByPackageId);
       assert (builtins.isAttrs target);
+      assert (builtins.isAttrs hostTarget);
+      assert (builtins.isBool splitHost);
+      assert (builtins.isBool forHost);
       assert (builtins.isBool runTests);
       let
+        kind = if forHost then "host" else "target";
         crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
-        enabledFeatures = expandAndEnableFeatures
-          (crateConfig.features or { })
-          ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
-          features;
-        depWithResolvedFeatures =
-          dependency:
-          let
-            inherit (dependency) packageId;
-            features = dependencyFeatures enabledFeatures dependency;
-          in
-          {
-            inherit packageId features;
-          };
+        expandedFeatures = expandFeatures (crateConfig.features or { }) features;
+        enabledFeatures = enableFeatures (crateConfig.dependencies or [ ]) expandedFeatures;
+        # Whether `dependency` of this crate is resolved into `host`.
+        isHostDependency =
+          dependency: forHost || (splitHost && isProcMacroDependency crateConfigs dependency);
+        # Resolver "1" filters build dependencies for `target`, as it always
+        # did.
+        buildDependencyTarget = if splitHost then hostTarget else target;
         resolveDependencies =
-          cache: path: dependencies:
+          cache: dependencyTarget: isHost: dependencies:
             assert (builtins.isAttrs cache);
             assert (builtins.isList dependencies);
             let
               enabledDependencies = filterEnabledDependencies {
-                inherit dependencies target;
-                featureMap = crateConfig.features or { };
+                inherit dependencies;
+                target = dependencyTarget;
                 features = enabledFeatures;
               };
-              directDependencies = map depWithResolvedFeatures enabledDependencies;
-              foldOverCache = op: lib.foldl op cache directDependencies;
             in
-            foldOverCache (
-              cache:
-              { packageId, features }:
-              let
-                cacheFeatures = cache.${packageId} or { };
-                # `features` is the (small) incoming list; merge it into the set.
-                combinedFeatures = cacheFeatures // listToSet features;
-              in
-              if cache ? ${packageId} && cacheFeatures == combinedFeatures then
-                cache
-              else
-                mergePackageFeaturesImpl {
-                  features = builtins.attrNames combinedFeatures;
-                  featuresByPackageId = cache;
-                  inherit
-                    crateConfigs
-                    packageId
-                    target
-                    runTests
-                    rootPackageId
-                    ;
-                }
-            );
+            lib.foldl
+              (
+                cache: dependency:
+                let
+                  inherit (dependency) packageId;
+                  forHost = isHost dependency;
+                  dependencyKind = if forHost then "host" else "target";
+                  cacheFeatures = cache.${dependencyKind}.${packageId} or { };
+                  # The incoming feature list is small; merge it into the set.
+                  combinedFeatures = cacheFeatures // listToSet (dependencyFeatures enabledFeatures dependency);
+                in
+                if cache.${dependencyKind} ? ${packageId} && cacheFeatures == combinedFeatures then
+                  cache
+                else
+                  mergePackageFeaturesImpl {
+                    features = builtins.attrNames combinedFeatures;
+                    featuresByPackageId = cache;
+                    inherit
+                      crateConfigs
+                      packageId
+                      target
+                      hostTarget
+                      splitHost
+                      forHost
+                      runTests
+                      rootPackageId
+                      ;
+                  }
+              )
+              cache
+              enabledDependencies;
         cacheWithSelf =
           let
-            cacheFeatures = featuresByPackageId.${packageId} or { };
+            cacheFeatures = featuresByPackageId.${kind}.${packageId} or { };
             combinedFeatures = cacheFeatures // listToSet enabledFeatures;
           in
           featuresByPackageId
           // {
-            "${packageId}" = combinedFeatures;
+            ${kind} = featuresByPackageId.${kind} // {
+              "${packageId}" = combinedFeatures;
+            };
           };
-        cacheWithDependencies = resolveDependencies cacheWithSelf "dep" (
+        cacheWithDependencies = resolveDependencies cacheWithSelf (if forHost then hostTarget else target) isHostDependency (
           crateConfig.dependencies or [ ]
-          ++ lib.optionals (runTests && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
+          ++ lib.optionals (runTests && !forHost && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
         );
-        cacheWithAll = resolveDependencies cacheWithDependencies "build" (
+        cacheWithAll = resolveDependencies cacheWithDependencies (if forHost then hostTarget else buildDependencyTarget) (_: splitHost || forHost) (
           crateConfig.buildDependencies or [ ]
         );
       in
       cacheWithAll;
 
-  /*
-    Returns the enabled dependencies given the enabled (expanded) features.
-
-    featureMap is the crate's feature map. It tells which optional
-    dependencies have no implicit feature of their own name (see
-    `depsWithoutImplicitFeature`).
-  */
+  # Returns the enabled dependencies given the enabled features.
   filterEnabledDependencies =
     { dependencies
     , features
     , target
-    , featureMap ? { }
     ,
     }:
       assert (builtins.isList dependencies);
       assert (builtins.isList features);
       assert (builtins.isAttrs target);
-      assert (builtins.isAttrs featureMap);
 
       let
         # Identical for every dep in this call; build the predicate arg once.
         targetArgs = { inherit features target; };
-        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
       in
       lib.filter
         (
           dep:
           (dep.target or (features: true)) targetArgs
-          && (
-            !(dep.optional or false)
-            || builtins.any (doesFeatureEnableDependency withoutImplicitFeature dep) features
-          )
+          && (!(dep.optional or false) || builtins.any (doesFeatureEnableDependency dep) features)
         )
         dependencies;
 
-  /*
-    Returns the names (renames, if renamed) of the dependencies that have no
-    implicit feature of their own name, as an attrset `name -> 1`.
-
-    Cargo defines an implicit feature `<name> = [ "dep:<name>" ]` for an
-    optional dependency only if no feature refers to it as `dep:<name>` and
-    the crate has no feature `<name>` of its own. `cargo metadata` lists that
-    implicit feature in the feature map, so an entry that is exactly
-    `<name> = [ "dep:<name>" ]` counts as implicit here; so does an empty one,
-    as before (feature maps without `dep:` entries).
-    https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
-  */
-  depsWithoutImplicitFeature =
-    featureMap:
-      assert (builtins.isAttrs featureMap);
-      listToSet (
-        lib.concatMap
-          (
-            feature:
-            let
-              entries = featureMap.${feature};
-              isImplicit = entries == [ "dep:${feature}" ] || entries == [ ];
-            in
-            lib.optional (!isImplicit) feature
-            ++ lib.concatMap
-              (
-                entry:
-                let
-                  depName = lib.removePrefix "dep:" entry;
-                in
-                lib.optional (lib.hasPrefix "dep:" entry && depName != feature) depName
-              )
-              entries
-          )
-          (builtins.attrNames featureMap)
-      );
-
-  /*
-    Returns whether the given (expanded) feature enables the given optional
-    dependency: `dep:<name>` and `<name>/<feature>` do, and so does the
-    implicit feature `<name>` where Cargo defines one. Where it does not
-    (`withoutImplicitFeature ? <name>`), a feature named `<name>` is the
-    crate's own feature: it enables the dependency only through a
-    `dep:<name>` it expands to.
-  */
+  # Returns whether the given feature should enable the given dependency.
   doesFeatureEnableDependency =
-    withoutImplicitFeature: dependency:
+    dependency:
     # Callers partially apply this once per dependency, then test every feature,
     # so hoist the dep-invariant strings out of the per-feature comparison.
     let
       name = dependency.rename or dependency.name;
-      hasImplicitFeature = !(withoutImplicitFeature ? ${name});
       depName = "dep:" + name;
       prefix = "${name}/";
       len = builtins.stringLength prefix;
     in
     feature:
-    (hasImplicitFeature && feature == name)
-    || feature == depName
-    || builtins.substring 0 len feature == prefix;
-
-  /*
-    Expands inputFeatures with featureMap and adds the features of enabled
-    optional dependencies (`enableFeatures`), until the crate's own features
-    that `enableFeatures` adds (see there) are expanded too, e.g.
-    `serde = [ "dep:serde" "tinystr/serde" ]` enabled by `serde/derive`.
-    Implicit features (`<name> = [ "dep:<name>" ]`) add nothing new and are
-    not expanded again.
-  */
-  expandAndEnableFeatures =
-    featureMap: dependencies: inputFeatures:
-    let
-      expanded = expandFeatures featureMap inputFeatures;
-      enabled = enableFeatures featureMap dependencies expanded;
-      isImplicitFeature = feature: featureMap.${feature} == [ "dep:${feature}" ];
-      addedOwnFeatures = builtins.filter
-        (feature:
-          featureMap ? ${feature}
-          && !(isImplicitFeature feature)
-          && !(builtins.elem feature expanded))
-        enabled;
-    in
-    if addedOwnFeatures == [ ] then
-      enabled
-    else
-      expandAndEnableFeatures featureMap dependencies enabled;
+    feature == name || feature == depName || builtins.substring 0 len feature == prefix;
 
   /*
     Returns the expanded features for the given inputFeatures by applying the
@@ -1496,45 +1501,23 @@ rec {
     indirectly by dependency features. This function mimics Cargo's behavior
     described in a note at:
     https://doc.rust-lang.org/nightly/cargo/reference/features.html#dependency-features
-
-    Like Cargo, it adds the feature `<name>` of an enabled optional dependency
-    only where the crate has such a feature:
-    - the implicit feature, which Cargo defines only if no feature of
-      featureMap names the dependency as `dep:<name>`: it is added however
-      the dependency is enabled;
-    - otherwise, a feature `<name>` the crate defines itself (e.g. reqwest's
-      `rustls`, which enables more than the `rustls` dependency): it is added
-      only by `<name>/<feature>` (not `<name>?/<feature>`, not `dep:<name>`).
-    https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies
-
-    The added features are not expanded: see `expandAndEnableFeatures`.
   */
   enableFeatures =
-    featureMap: dependencies: features:
-      assert (builtins.isAttrs featureMap);
+    dependencies: features:
       assert (builtins.isList features);
       assert (builtins.isList dependencies);
       let
-        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
         additionalFeatures = lib.concatMap
           (
             dependency:
               assert (builtins.isAttrs dependency);
               let
-                name = dependency.rename or dependency.name;
-                hasImplicitFeature = !(withoutImplicitFeature ? ${name});
-                enabled = builtins.any (doesFeatureEnableDependency withoutImplicitFeature dependency) features;
-                enabledByDependencyFeature = builtins.any (lib.hasPrefix "${name}/") features;
+                enabled = builtins.any (doesFeatureEnableDependency dependency) features;
               in
-              lib.optional
-                (
-                  (dependency.optional or false)
-                  && (
-                    (hasImplicitFeature && enabled)
-                    || (enabledByDependencyFeature && featureMap ? ${name})
-                  )
-                )
-                name
+              if (dependency.optional or false) && enabled then
+                [ (dependency.rename or dependency.name) ]
+              else
+                [ ]
           )
           dependencies;
       in
