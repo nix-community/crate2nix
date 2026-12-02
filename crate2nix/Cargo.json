@@ -997,20 +997,14 @@
     },
     "hashbrown": {
       "crateName": "hashbrown",
-      "version": "0.14.5",
-      "edition": "2021",
-      "sha256": "1wa1vy1xs3mp11bn3z9dv0jricgr6a2j0zkf1g19yz3vw4il89z5",
+      "version": "0.17.2",
+      "edition": "2024",
+      "sha256": "1g1194xfmdlc8wl098vwg4cqxfh51jwsxyk28glb5zx5lqhslpkk",
       "source": {
         "type": "crates-io"
       },
-      "resolvedDefaultFeatures": [
-        "raw"
-      ],
       "libCrateTypes": [
         "lib"
-      ],
-      "authors": [
-        "Amanieu d'Antras <amanieu@gmail.com>"
       ]
     },
     "heck": {
@@ -1407,9 +1401,9 @@
     },
     "indexmap": {
       "crateName": "indexmap",
-      "version": "2.2.6",
-      "edition": "2021",
-      "sha256": "09hgwi2ig0wyj5rjziia76zmhgfj95k0jb4ic3iiawm4vlavg3qn",
+      "version": "2.14.2",
+      "edition": "2024",
+      "sha256": "0mf86hbjkkcd82cpq683bblbs0zwa8ndla96ci8p1ji6bl7ijknc",
       "source": {
         "type": "crates-io"
       },
@@ -1424,7 +1418,6 @@
         }
       ],
       "resolvedDefaultFeatures": [
-        "default",
         "std"
       ],
       "libCrateTypes": [
@@ -2349,20 +2342,22 @@
     },
     "serde_spanned": {
       "crateName": "serde_spanned",
-      "version": "0.6.6",
-      "edition": "2021",
-      "sha256": "1839b6m5p9ijjmcwamiya2r612ks2vg6w2pp95yg76lr3zh79rkr",
+      "version": "1.1.3",
+      "edition": "2024",
+      "sha256": "10mpm2i41lx4jnp530fjk942myplsibbm302mx8cawcl6q57w64w",
       "source": {
         "type": "crates-io"
       },
       "dependencies": [
         {
-          "name": "serde",
-          "packageId": "serde"
+          "name": "serde_core",
+          "packageId": "serde_core"
         }
       ],
       "resolvedDefaultFeatures": [
-        "serde"
+        "alloc",
+        "serde",
+        "std"
       ],
       "libCrateTypes": [
         "lib"
@@ -2908,16 +2903,16 @@
     },
     "toml": {
       "crateName": "toml",
-      "version": "0.8.14",
-      "edition": "2021",
-      "sha256": "0dgk8bacrza09npifba1xsx7wyjjvhz3igxpdnyjcbqxn8mfnjbg",
+      "version": "1.2.3+spec-1.1.0",
+      "edition": "2024",
+      "sha256": "0wyhhdmlk1ynnja8azr2pd92x7pvyglpdzl9xr1zmhc5jipg5c96",
       "source": {
         "type": "crates-io"
       },
       "dependencies": [
         {
-          "name": "serde",
-          "packageId": "serde"
+          "name": "serde_core",
+          "packageId": "serde_core"
         },
         {
           "name": "serde_spanned",
@@ -2928,70 +2923,12 @@
           "packageId": "toml_datetime"
         },
         {
-          "name": "toml_edit",
-          "packageId": "toml_edit"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "default",
-        "display",
-        "parse"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    "toml_datetime": {
-      "crateName": "toml_datetime",
-      "version": "0.6.6",
-      "edition": "2021",
-      "sha256": "1grcrr3gh7id3cy3j700kczwwfbn04p5ncrrj369prjaj9bgvbab",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "serde",
-          "packageId": "serde"
-        }
-      ],
-      "resolvedDefaultFeatures": [
-        "serde"
-      ],
-      "libCrateTypes": [
-        "lib"
-      ],
-      "authors": [
-        "Alex Crichton <alex@alexcrichton.com>"
-      ]
-    },
-    "toml_edit": {
-      "crateName": "toml_edit",
-      "version": "0.22.14",
-      "edition": "2021",
-      "sha256": "0f2fw0viqvisjhqwjavgypz5mgbldh53przrsjlrrggijyppl77j",
-      "source": {
-        "type": "crates-io"
-      },
-      "dependencies": [
-        {
-          "name": "indexmap",
-          "packageId": "indexmap"
+          "name": "toml_parser",
+          "packageId": "toml_parser"
         },
         {
-          "name": "serde",
-          "packageId": "serde"
-        },
-        {
-          "name": "serde_spanned",
-          "packageId": "serde_spanned"
-        },
-        {
-          "name": "toml_datetime",
-          "packageId": "toml_datetime"
+          "name": "toml_writer",
+          "packageId": "toml_writer"
         },
         {
           "name": "winnow",
@@ -2999,16 +2936,75 @@
         }
       ],
       "resolvedDefaultFeatures": [
+        "default",
         "display",
         "parse",
-        "serde"
+        "serde",
+        "std"
       ],
       "libCrateTypes": [
         "lib"
+      ]
+    },
+    "toml_datetime": {
+      "crateName": "toml_datetime",
+      "version": "1.1.3+spec-1.1.0",
+      "edition": "2024",
+      "sha256": "0jbfdgsl0vw6f394cifqm62d8q0aiiima891v2i7c8fdhg42agqp",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "serde_core",
+          "packageId": "serde_core"
+        }
       ],
-      "authors": [
-        "Andronik Ordian <write@reusable.software>",
-        "Ed Page <eopage@gmail.com>"
+      "resolvedDefaultFeatures": [
+        "alloc",
+        "serde",
+        "std"
+      ],
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
+    "toml_parser": {
+      "crateName": "toml_parser",
+      "version": "1.1.7+spec-1.1.0",
+      "edition": "2024",
+      "sha256": "06j3yfigg3h1jyxhcyf8vqrb3xbrc5p35a4ipp1nd5ws0ip8vchb",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "winnow",
+          "packageId": "winnow"
+        }
+      ],
+      "resolvedDefaultFeatures": [
+        "alloc",
+        "std"
+      ],
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
+    "toml_writer": {
+      "crateName": "toml_writer",
+      "version": "1.2.0+spec-1.1.0",
+      "edition": "2024",
+      "sha256": "0fp14qh313y31pqddn2bhk01l7ygx70f9fxfhgpma77i01vvp780",
+      "source": {
+        "type": "crates-io"
+      },
+      "resolvedDefaultFeatures": [
+        "alloc",
+        "std"
+      ],
+      "libCrateTypes": [
+        "lib"
       ]
     },
     "typenum": {
@@ -3643,17 +3639,12 @@
     },
     "winnow": {
       "crateName": "winnow",
-      "version": "0.6.13",
+      "version": "1.0.5",
       "edition": "2021",
-      "sha256": "189b0mrr9lkckdyr0177hwj1c59igxc2lsl71f4wg8wrqbvfbdar",
+      "sha256": "1vvs4zmisyxxp1igpjpi87z26d6wl3q98shcvx68gazhklcr6fwc",
       "source": {
         "type": "crates-io"
       },
-      "resolvedDefaultFeatures": [
-        "alloc",
-        "default",
-        "std"
-      ],
       "libCrateTypes": [
         "lib"
       ]
