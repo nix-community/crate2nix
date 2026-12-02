@@ -53,10 +53,9 @@ writeShellApplication {
         exit 0
       fi
       rm -f "$link"
-      if command -v nix-store >/dev/null; then
-        nix-store --add-root "$link" --indirect --realise "${configFile}" >/dev/null
-      else
-        ln -s "${configFile}" "$link"
+      if ! command -v nix-store >/dev/null \
+        || ! nix-store --add-root "$link" --indirect --realise "${configFile}" >/dev/null; then
+        ln -sfn "${configFile}" "$link"
       fi
     fi
 
@@ -67,7 +66,10 @@ writeShellApplication {
 
     # The hook, shared by all worktrees.
     cd "$root"
-    common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+    if ! common_dir=$(git rev-parse --path-format=absolute --git-common-dir); then
+      warn "git cannot use $root/.git; not installing hooks"
+      exit 0
+    fi
     hooks_dir="$common_dir/hooks"
 
     if hooks_path=$(git config --local --get core.hooksPath); then
