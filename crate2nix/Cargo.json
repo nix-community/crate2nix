@@ -55,6 +55,22 @@
         "Josh Triplett <josh@joshtriplett.org>"
       ]
     },
+    "anstyle": {
+      "crateName": "anstyle",
+      "version": "1.0.14",
+      "edition": "2021",
+      "sha256": "0030szmgj51fxkic1hpakxxgappxzwm6m154a3gfml83lq63l2wl",
+      "source": {
+        "type": "crates-io"
+      },
+      "resolvedDefaultFeatures": [
+        "default",
+        "std"
+      ],
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
     "anyhow": {
       "crateName": "anyhow",
       "version": "1.0.105",
@@ -265,7 +281,7 @@
         "Alex Crichton <alex@alexcrichton.com>"
       ]
     },
-    "clap": {
+    "clap 2.34.0": {
       "crateName": "clap",
       "version": "2.34.0",
       "edition": "2018",
@@ -279,10 +295,6 @@
           "packageId": "bitflags 1.3.2"
         },
         {
-          "name": "strsim",
-          "packageId": "strsim"
-        },
-        {
           "name": "textwrap",
           "packageId": "textwrap"
         },
@@ -291,15 +303,74 @@
           "packageId": "unicode-width"
         }
       ],
-      "resolvedDefaultFeatures": [
-        "strsim",
-        "suggestions"
-      ],
       "libCrateTypes": [
         "lib"
       ],
       "authors": [
         "Kevin K. <kbknapp@gmail.com>"
+      ]
+    },
+    "clap 4.6.10": {
+      "crateName": "clap",
+      "version": "4.6.10",
+      "edition": "2024",
+      "sha256": "1cq4kgcrk7rxk74fknr0ys7llhhr5xsn2lz1gsashg41cslnq1jh",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "clap_builder",
+          "packageId": "clap_builder"
+        }
+      ],
+      "resolvedDefaultFeatures": [
+        "suggestions"
+      ],
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
+    "clap_builder": {
+      "crateName": "clap_builder",
+      "version": "4.6.10",
+      "edition": "2024",
+      "sha256": "141m6d4mgr6rn7bkiv146b6ffqs4vy4a77z0hk6b7vzldv4rgvd0",
+      "source": {
+        "type": "crates-io"
+      },
+      "dependencies": [
+        {
+          "name": "anstyle",
+          "packageId": "anstyle"
+        },
+        {
+          "name": "clap_lex",
+          "packageId": "clap_lex"
+        },
+        {
+          "name": "strsim",
+          "packageId": "strsim"
+        }
+      ],
+      "resolvedDefaultFeatures": [
+        "error-context",
+        "suggestions"
+      ],
+      "libCrateTypes": [
+        "lib"
+      ]
+    },
+    "clap_lex": {
+      "crateName": "clap_lex",
+      "version": "1.1.2",
+      "edition": "2024",
+      "sha256": "0y9asv286gc92n02i11f5h15h91ljizjx4cz3j5dz8dkfqw1p4p0",
+      "source": {
+        "type": "crates-io"
+      },
+      "libCrateTypes": [
+        "lib"
       ]
     },
     "colored-diff": {
@@ -388,7 +459,7 @@
         },
         {
           "name": "clap",
-          "packageId": "clap"
+          "packageId": "clap 4.6.10"
         },
         {
           "name": "hex",
@@ -1529,9 +1600,9 @@
     },
     "nix-base32": {
       "crateName": "nix-base32",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "edition": "2018",
-      "sha256": "04jnq6arig0amz0scadavbzn9bg9k4zphmrm1562n6ygfj1dnj45",
+      "sha256": "0dnmv3jzkxzf4q30f8m9v25s6g7nis571qv28bp76ql3xm9qjqnj",
       "source": {
         "type": "crates-io"
       },
@@ -1565,9 +1636,9 @@
     },
     "pathdiff": {
       "crateName": "pathdiff",
-      "version": "0.2.1",
+      "version": "0.2.3",
       "edition": "2018",
-      "sha256": "1pa4dcmb7lwir4himg1mnl97a05b2z0svczg62l8940pbim12dc8",
+      "sha256": "1lrqp4ip05df8dzldq6gb2c1sq2gs54gly8lcnv3rhav1qhwx56z",
       "source": {
         "type": "crates-io"
       },
@@ -2362,9 +2433,9 @@
     },
     "strsim": {
       "crateName": "strsim",
-      "version": "0.8.0",
+      "version": "0.11.1",
       "edition": "2015",
-      "sha256": "0sjsm7hrvjdifz661pjxq5w4hf190hx53fra8dfvamacvff139cf",
+      "sha256": "0kzvqlw8hxqb7y598w1s0hxlnmi84sg5vsipp3yg5na5d1rvba3x",
       "source": {
         "type": "crates-io"
       },
@@ -2372,7 +2443,8 @@
         "lib"
       ],
       "authors": [
-        "Danny Guo <dannyguo91@gmail.com>"
+        "Danny Guo <danny@dannyguo.com>",
+        "maxbachmann <oss@maxbachmann.de>"
       ]
     },
     "structopt": {
@@ -2386,7 +2458,7 @@
       "dependencies": [
         {
           "name": "clap",
-          "packageId": "clap"
+          "packageId": "clap 2.34.0"
         },
         {
           "name": "lazy_static",
