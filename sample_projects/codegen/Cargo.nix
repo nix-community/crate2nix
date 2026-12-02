@@ -40,8 +40,10 @@
 , release ? true
   # Additional `buildRustCrate` arguments for every crate, e.g.
   # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
-  # `buildRustCrate` arguments of a crate to such an attribute set. Lists are
-  # appended to the crate's lists, other values replace them. Applied before
+  # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
+  # inputs (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
+  # `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`) are appended
+  # to the crate's, other values replace them. Applied before
   # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
   # next to this file if it exists, called with `pkgs.callPackage` if it is a
   # function. See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
@@ -1449,14 +1451,25 @@ rec {
   isProcMacroDependency =
     crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
 
+  # The `buildRustCrate` arguments whose lists `crateConfig` appends to
+  # instead of replacing them: additional flags and inputs.
+  crateConfigAppendedAttrs = [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+  ];
+
   /*
     Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
     `buildRustCrate` arguments of one crate.
 
     `crateConfig` is an attribute set of `buildRustCrate` arguments for every
-    crate, or a function from `attrs` to such a set. Lists in it are appended
-    to the lists in `attrs` (e.g. `extraRustcOpts`), other values replace the
-    ones in `attrs`.
+    crate, or a function from `attrs` to such a set. The flag and input lists
+    named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
+    all other values replace the ones in `attrs`, like with `//`.
 
     `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
     loads `crate-config.nix`, adds them to the attribute set it returns.
@@ -1476,7 +1489,7 @@ rec {
     // lib.mapAttrs
       (
         name: value:
-        if builtins.isList value && builtins.isList (attrs.${name} or null) then
+        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
           attrs.${name} ++ value
         else
           value
