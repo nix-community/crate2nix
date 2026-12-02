@@ -1,6 +1,6 @@
-# Regenerates the checked-in crate2nix/Cargo.nix on Dependabot cargo PRs and
-# pushes the result back to the PR branch, so that the "Checking for
-# uncomitted changes" step of run_tests.sh passes.
+# Regenerates the checked-in crate2nix/Cargo.nix and crate2nix/Cargo.json on
+# Dependabot cargo PRs and pushes the result back to the PR branch, so that
+# the "Checking for uncomitted changes" step of run_tests.sh passes.
 #
 # Security model:
 # - Runs only on `pull_request` (never `pull_request_target`) for PRs opened
@@ -10,13 +10,14 @@
 #   token and without persisted git credentials. It hands over its result
 #   as a patch artifact.
 # - The `push` job has write permissions but executes nothing from the PR:
-#   it applies the patch, verifies that it only modifies
-#   crate2nix/Cargo.nix, then commits and pushes.
+#   it applies the patch, verifies that it only modifies the two generated
+#   files, then commits and pushes.
 #
-# Pushes made with GITHUB_TOKEN do not trigger `push`/`pull_request` workflow
-# runs, so the `push` job dispatches the test workflows on the PR branch
-# (`workflow_dispatch` is the documented exception). This also means the
-# job's own push cannot retrigger this workflow.
+# Pushes made with GITHUB_TOKEN do not start `push` runs, and their
+# `pull_request` runs wait for manual approval (approved runs of this
+# workflow skip all jobs, because the actor is github-actions[bot]). So the
+# `push` job dispatches the test workflows on the PR branch instead
+# (`workflow_dispatch` is exempt from that restriction).
 name: "dependabot-regenerate-cargo-nix"
 
 on:
@@ -29,9 +30,16 @@ on:
 permissions:
   contents: read
 
+# Keyed on the actor so that runs by others (whose jobs are all skipped)
+# cannot cancel an in-progress Dependabot run.
 concurrency:
-  group: dependabot-regenerate-cargo-nix-${{ github.event.pull_request.number }}
+  group: dependabot-regenerate-cargo-nix-${{ github.event.pull_request.number }}-${{ github.actor }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    # Explicit `bash` enables `-eo pipefail`.
+    shell: bash
 
 jobs:
   regenerate:
@@ -49,6 +57,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - uses: wimpysworld/nothing-but-nix@main
       - uses: cachix/install-nix-action@v32
         with:
           install_url: "https://releases.nixos.org/nix/nix-2.33.0/install"
@@ -58,29 +67,35 @@ jobs:
       - uses: cachix/cachix-action@v17
         with:
           name: eigenvalue
-      - name: Build crate2nix
-        # Uses the checked-in (possibly stale) Cargo.nix, i.e. the old
-        # dependency versions, exactly like run_tests.sh --no-cargo-build.
-        run: nix-build --extra-experimental-features flakes --arg release false --out-link "$RUNNER_TEMP/crate2nix"
-      - name: Regenerate crate2nix/Cargo.nix
+      - name: Regenerate crate2nix/Cargo.{nix,json}
+        # Same environment and commands as regenerate_cargo_nix.sh
+        # --no-cargo-build: crate2nix is built from the checked-in (possibly
+        # stale) Cargo.nix, i.e. with the old dependency versions.
         run: |
-          "$RUNNER_TEMP/crate2nix/bin/crate2nix" generate \
-            -n ../nix/nixpkgs.nix \
-            -f ./crate2nix/Cargo.toml \
-            -o ./crate2nix/Cargo.nix
+          # shellcheck disable=SC2016 # expanded inside nix-shell
+          nix-shell --extra-experimental-features flakes --pure shell.nix --run '
+            set -euo pipefail
+            crate2nix="$(nix-build --extra-experimental-features flakes --arg release false --no-out-link)/bin/crate2nix"
+            "$crate2nix" generate -n ../nix/nixpkgs.nix \
+              -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.nix
+            "$crate2nix" generate --format json \
+              -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.json
+          '
       - name: Create patch
         id: diff
         run: |
-          git status --porcelain
-          if [ -n "$(git status --porcelain -- . ':!crate2nix/Cargo.nix')" ]; then
-            echo "::error::Regeneration changed files other than crate2nix/Cargo.nix"
+          status="$(git status --porcelain --untracked-files=all)"
+          echo "$status"
+          other="$(grep -v -x -F -e ' M crate2nix/Cargo.nix' -e ' M crate2nix/Cargo.json' <<<"$status" || true)"
+          if [ -n "$other" ]; then
+            echo "::error::Regeneration changed files other than crate2nix/Cargo.{nix,json}"
             exit 1
           fi
-          if git diff --quiet -- crate2nix/Cargo.nix; then
-            echo "::notice::crate2nix/Cargo.nix is up to date, nothing to do."
+          if [ -z "$status" ]; then
+            echo "::notice::crate2nix/Cargo.{nix,json} are up to date, nothing to do."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
-            git diff -- crate2nix/Cargo.nix | tee "$RUNNER_TEMP/cargo-nix.patch"
+            git diff | tee "$RUNNER_TEMP/cargo-nix.patch"
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.diff.outputs.changed == 'true'
@@ -96,7 +111,7 @@ jobs:
     if: needs.regenerate.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # push the regenerated Cargo.nix
+      contents: write # push the regenerated files
       actions: write # dispatch the test workflows on the new commit
     env:
       HEAD_REF: ${{ github.event.pull_request.head.ref }}
@@ -115,23 +130,28 @@ jobs:
           git apply --index "$RUNNER_TEMP/patch/cargo-nix.patch"
           status="$(git status --porcelain --untracked-files=all)"
           echo "$status"
-          # Exactly one staged content modification of crate2nix/Cargo.nix:
+          # Only staged content modifications of the two generated files:
           # no other paths, no mode changes, no new/deleted files.
-          if [ "$status" != "M  crate2nix/Cargo.nix" ] \
+          other="$(grep -v -x -F -e 'M  crate2nix/Cargo.nix' -e 'M  crate2nix/Cargo.json' <<<"$status" || true)"
+          if [ -z "$status" ] || [ -n "$other" ] \
             || [ -n "$(git diff --cached --summary)" ]; then
-            echo "::error::Patch must only modify crate2nix/Cargo.nix"
+            echo "::error::Patch must only modify crate2nix/Cargo.nix and crate2nix/Cargo.json"
             exit 1
           fi
       - name: Commit and push
         run: |
-          remote_sha="$(git ls-remote origin "refs/heads/$HEAD_REF" | cut -f1)"
+          remote_sha="$(git ls-remote --exit-code origin "refs/heads/$HEAD_REF" | cut -f1)"
+          if [ -z "$remote_sha" ]; then
+            echo "::error::Could not determine the head of $HEAD_REF"
+            exit 1
+          fi
           if [ "$remote_sha" != "$HEAD_SHA" ]; then
             echo "::notice::$HEAD_REF moved to $remote_sha (expected $HEAD_SHA), not pushing."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Regenerate crate2nix/Cargo.nix" \
+          git commit -m "Regenerate crate2nix/Cargo.nix and Cargo.json" \
             -m "Automatically regenerated by the dependabot-regenerate-cargo-nix workflow."
           git push origin "HEAD:refs/heads/$HEAD_REF"
           echo "PUSHED=1" >> "$GITHUB_ENV"
@@ -139,5 +159,8 @@ jobs:
         if: env.PUSHED == '1'
         run: |
           for workflow in tests-nix-linux.yml tests-nix-macos.yml; do
-            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF"
+            # Fails for branches whose test workflows predate the
+            # workflow_dispatch trigger; the push itself succeeded then.
+            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" \
+              || echo "::warning::Could not dispatch $workflow on $HEAD_REF. Recreate the PR with '@dependabot recreate' or push to it manually to run the tests."
           done

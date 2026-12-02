@@ -5,6 +5,8 @@ on:
   # Dispatched by dependabot-regenerate-cargo-nix.yml after it pushed a commit
   # (pushes with GITHUB_TOKEN do not trigger push/pull_request runs).
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   tests:
     strategy:
@@ -14,6 +16,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - uses: cachix/install-nix-action@v32
       with:
         install_url: "https://releases.nixos.org/nix/nix-2.33.0/install"
@@ -21,9 +25,10 @@ jobs:
     - uses: cachix/cachix-action@v17
       with:
         name: eigenvalue
-        # No cache pushes from dispatched runs: they may build unreviewed
-        # Dependabot branches with repository secrets available.
-        signingKey: ${{ github.event_name != 'workflow_dispatch' && secrets.CACHIX_SIGNING_KEY || '' }}
+        # No cache pushes from runs dispatched or pushed by
+        # dependabot-regenerate-cargo-nix.yml: they build unreviewed
+        # Dependabot branches but get repository secrets.
+        signingKey: ${{ github.event_name != 'workflow_dispatch' && github.actor != 'github-actions[bot]' && secrets.CACHIX_SIGNING_KEY || '' }}
     - run: "./run_tests.sh --no-cargo-build"
     - run: "nix --version"
     - run: "nix flake check -L"
