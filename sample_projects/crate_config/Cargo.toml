@@ -1,0 +1,9 @@
+# Built with a crate-config.nix that passes `--cfg` flags to rustc, see
+# tests.nix ("crate_config").
+[package]
+name = "crate_config"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+crate_config_lib = { path = "lib" }

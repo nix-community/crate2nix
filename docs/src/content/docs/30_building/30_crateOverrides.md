@@ -47,6 +47,9 @@ let
 in generatedBuild.rootCrate.build
 ```
 
+To change the arguments of all crates, e.g. to pass extra options to `rustc`,
+use [`crateConfig`](/crate2nix/30_building/35_crate_config/) instead.
+
 `crateOverrides` are not restricted to buildInputs however. You should also be
 able to add patches and the like! (I didn't try that, though.)
 
