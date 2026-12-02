@@ -489,6 +489,15 @@ mod tests {
     fn feature_missing_from_map_falls_back_to_implicit() {
         // Metadata without implicit features: the enabled feature `foo` has no rule.
         assert_eq!(activated_by(&[], &["foo"], &["foo"]), ["foo"]);
+        assert_eq!(activated_by(&[], &["foo-bar"], &["foo-bar"]), ["foo_bar"]);
+    }
+
+    #[test]
+    fn dep_feature_with_implicit_feature_as_cargo_metadata_reports_it() {
+        // `sub = ["imp/x"]` also enables the implicit feature `imp`; `cargo metadata`
+        // lists both features as enabled.
+        let features: &[(&str, &[&str])] = &[("sub", &["imp/x"]), ("imp", &["dep:imp"])];
+        assert_eq!(activated_by(features, &["imp"], &["imp", "sub"]), ["imp"]);
     }
 
     #[test]
