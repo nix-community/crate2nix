@@ -105,7 +105,6 @@ rec {
         version = "0.12.1";
         edition = "2015";
         sha256 = "1ljmkbilxgmhavxvxqa7qvm6f3fjggi7q2l3a72q9x0cxjvrnanm";
-        license = "MIT";
         authors = [
           "ogham@bsago.me"
           "Ryan Scheel (Havvy) <ryan.havvy@gmail.com>"
@@ -129,7 +128,6 @@ rec {
         version = "1.0.14";
         edition = "2021";
         sha256 = "0030szmgj51fxkic1hpakxxgappxzwm6m154a3gfml83lq63l2wl";
-        license = "MIT OR Apache-2.0";
         features = {
           "default" = [ "std" ];
         };
@@ -140,7 +138,6 @@ rec {
         version = "1.0.105";
         edition = "2021";
         sha256 = "00nrrzik3z7jyc4x4ga1mkhp31j19lfx9yjwkbb86mmqi70k3f9c";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -154,7 +151,6 @@ rec {
         version = "2.6.0";
         edition = "2021";
         sha256 = "1pkidwzn3hnxlsl8zizh0bncgbjnw7c41cx7bby26ncbzmiznj5h";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The Rust Project Developers"
         ];
@@ -173,7 +169,6 @@ rec {
         version = "1.2.6";
         edition = "2021";
         sha256 = "14g55g2pn08yb29rqq8nqdbp4cial62x1bn87jga652c9c7d7fmv";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Without Boats <saoirse@without.boats>"
           "Ashley Williams <ashley666ashley@gmail.com>"
@@ -199,7 +194,6 @@ rec {
         edition = "2024";
         sha256 = "1fm418dzcc5rm8qm8a5vlrql7vamflwic3m05vhzl5crfgd6206x";
         libName = "cargo_platform";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "serde";
@@ -218,7 +212,6 @@ rec {
         version = "0.23.1";
         edition = "2021";
         sha256 = "1sddycfscjy47av3ykzykqgz8zjds0i00gcxs76vw4x1n0bpv67g";
-        license = "MIT";
         authors = [
           "Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>"
         ];
@@ -264,7 +257,6 @@ rec {
         edition = "2018";
         sha256 = "1za0vb97n4brpzpv8lsbnzmq5r8f2b0cpqqr0sy8h5bn751xxwds";
         libName = "cfg_if";
-        license = "MIT/Apache-2.0";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
         ];
@@ -280,7 +272,6 @@ rec {
         edition = "2024";
         crateBin = [];
         sha256 = "1cq4kgcrk7rxk74fknr0ys7llhhr5xsn2lz1gsashg41cslnq1jh";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "clap_builder";
@@ -322,7 +313,6 @@ rec {
         version = "4.6.10";
         edition = "2024";
         sha256 = "141m6d4mgr6rn7bkiv146b6ffqs4vy4a77z0hk6b7vzldv4rgvd0";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "anstyle";
@@ -362,7 +352,6 @@ rec {
         version = "4.6.12";
         edition = "2024";
         sha256 = "0j3q33q3kalkglzi94j4aiznjz3jq4cspl8l3ka1h07jhc1j0dba";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "clap";
@@ -393,7 +382,6 @@ rec {
         edition = "2024";
         sha256 = "1mqc10w212v411pm03kmaiabv71b51g95005qsl9r6wl3zqp9hdl";
         procMacro = true;
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "heck";
@@ -425,7 +413,6 @@ rec {
         version = "1.1.2";
         edition = "2024";
         sha256 = "0y9asv286gc92n02i11f5h15h91ljizjx4cz3j5dz8dkfqw1p4p0";
-        license = "MIT OR Apache-2.0";
 
       };
       "colored-diff" = rec {
@@ -434,7 +421,6 @@ rec {
         edition = "2015";
         sha256 = "1dfwjxd13f8l8bdzm76kkp6cp4sr1pyc8lavp52avwy313mhh0j1";
         libName = "colored_diff";
-        license = "MIT OR Unlicense";
         dependencies = [
           {
             name = "ansi_term";
@@ -464,7 +450,6 @@ rec {
           }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
-        license = "Apache-2.0";
         authors = [
           "Peter Kolloch <info@eigenvalue.net>"
         ];
@@ -564,7 +549,6 @@ rec {
         edition = "2021";
         sha256 = "1a42mwpgpwcqq2qqgkcc630wvsc2p2dkmgacjnclginwfz9js8y6";
         procMacro = true;
-        license = "MIT OR Apache-2.0";
         authors = [
           "Jane Lusby <jlusby@yaah.dev>"
         ];
@@ -591,7 +575,6 @@ rec {
         version = "1.0.9";
         edition = "2018";
         sha256 = "0bcn4s99ghigd3yadpd7i3gljv5z2hkr07ijvvxvsxmz3yfygy2r";
-        license = "Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -602,7 +585,6 @@ rec {
         version = "1.13.0";
         edition = "2018";
         sha256 = "1w2c1mybrd7vljyxk77y9f4w9dyjrmp3yp82mk7bcm8848fazcb0";
-        license = "MIT OR Apache-2.0";
         authors = [
           "bluss"
         ];
@@ -617,7 +599,6 @@ rec {
         version = "1.0.1";
         edition = "2015";
         sha256 = "1malmx5f4lkfvqasz319lq6gb3ddg19yzf9s8cykfsgzdmyq0hsl";
-        license = "Apache-2.0 OR MIT";
 
       };
       "errno" = rec {
@@ -625,7 +606,6 @@ rec {
         version = "0.3.15";
         edition = "2018";
         sha256 = "0xj7g0gdrgylxchyzxpfvvb5322j87zbhgal3pjr1fyfyiw6wpg3";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Chris Wong <lambda.fairy@gmail.com>"
           "Dan Gohman <dev@sunfishcode.online>"
@@ -667,7 +647,6 @@ rec {
         version = "2.5.0";
         edition = "2018";
         sha256 = "08q2r30y62winysimnlpbvw9kiwn0rmdlidqlmzd6z90mv764z6s";
-        license = "Apache-2.0 OR MIT";
         authors = [
           "Stjepan Glavina <stjepang@gmail.com>"
         ];
@@ -684,7 +663,6 @@ rec {
         version = "1.2.3";
         edition = "2018";
         sha256 = "0vph40jb1qvkvl52aigslr0hvbg1dhiwdwaxg48i5yxgkqcqk95g";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -707,7 +685,6 @@ rec {
         version = "1.3.0";
         edition = "2018";
         sha256 = "075i25z70j2mz9r7i9p9r521y8xdj81q7skslyb7zhqnnw33fw22";
-        license = "MIT";
         authors = [
           "Denis Kurilenko <webdesus@gmail.com>"
         ];
@@ -718,7 +695,6 @@ rec {
         version = "0.4.3";
         edition = "2024";
         sha256 = "16b0202fkdwz3p2cyll82dv24ljbn0wiyy829v4lwbkbflyqh3ih";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The Rand Project Developers"
         ];
@@ -792,7 +768,6 @@ rec {
         version = "0.17.2";
         edition = "2024";
         sha256 = "1g1194xfmdlc8wl098vwg4cqxfh51jwsxyk28glb5zx5lqhslpkk";
-        license = "MIT OR Apache-2.0";
         features = {
           "alloc" = [ "dep:alloc" ];
           "allocator-api2" = [ "dep:allocator-api2" ];
@@ -811,7 +786,6 @@ rec {
         version = "0.5.0";
         edition = "2021";
         sha256 = "1sjmpsdl8czyh9ywl3qcsfsq9a307dg4ni2vnlwgnzzqhc4y0113";
-        license = "MIT OR Apache-2.0";
 
       };
       "hex" = rec {
@@ -819,7 +793,6 @@ rec {
         version = "0.4.3";
         edition = "2018";
         sha256 = "0w1a4davm1lgzpamwnba907aysmlrnygbqmfis2mqjx5m552a93z";
-        license = "MIT OR Apache-2.0";
         authors = [
           "KokaKiwi <kokakiwi@kokakiwi.net>"
         ];
@@ -835,7 +808,6 @@ rec {
         version = "2.1.1";
         edition = "2021";
         sha256 = "0hsblchsdl64q21qwrs4hvc2672jrf466zivbj1bwyv606bn8ssc";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -881,7 +853,6 @@ rec {
         version = "2.1.1";
         edition = "2021";
         sha256 = "1djvdc2f5ylmp1ymzv4gcnmq1s4hqfim9nxlcm173lsd01hpifpd";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -926,7 +897,6 @@ rec {
         version = "2.1.1";
         edition = "2021";
         sha256 = "16dmn5596la2qm0r3vih0bzjfi0vx9a20yqjha6r1y3vnql8hv2z";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -980,7 +950,6 @@ rec {
         version = "2.1.1";
         edition = "2021";
         sha256 = "02jnzizg6q75m41l6c13xc7nkc5q8yr1b728dcgfhpzw076wrvbs";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -991,7 +960,6 @@ rec {
         version = "2.1.2";
         edition = "2021";
         sha256 = "1v3lbmhhi7i6jgw51ikjb1p50qh5rb67grlkdnkc63l7zq1gq2q2";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -1046,7 +1014,6 @@ rec {
         version = "2.1.2";
         edition = "2021";
         sha256 = "1bvpkh939rgzrjfdb7hz47v4wijngk0snmcgrnpwc9fpz162jv31";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -1057,7 +1024,6 @@ rec {
         version = "2.1.1";
         edition = "2021";
         sha256 = "0576b7dizgyhpfa74kacv86y4g1p7v5ffd6c56kf1q82rvq2r5l5";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -1121,7 +1087,6 @@ rec {
         version = "1.1.0";
         edition = "2018";
         sha256 = "1pp4n7hppm480zcx411dsv9wfibai00wbpgnjj4qj0xa7kr7a21v";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -1152,7 +1117,6 @@ rec {
         version = "1.2.1";
         edition = "2021";
         sha256 = "0i0339pxig6mv786nkqcxnwqa87v4m94b2653f6k3aj0jmhfkjis";
-        license = "Apache-2.0 OR MIT";
         authors = [
           "The rust-url developers"
         ];
@@ -1178,7 +1142,6 @@ rec {
         version = "2.14.2";
         edition = "2024";
         sha256 = "0mf86hbjkkcd82cpq683bblbs0zwa8ndla96ci8p1ji6bl7ijknc";
-        license = "Apache-2.0 OR MIT";
         dependencies = [
           {
             name = "equivalent";
@@ -1207,7 +1170,6 @@ rec {
         version = "0.10.5";
         edition = "2018";
         sha256 = "0ww45h7nxx5kj6z2y6chlskxd1igvs4j507anr6dzg99x1h25zdh";
-        license = "MIT/Apache-2.0";
         authors = [
           "bluss"
         ];
@@ -1228,7 +1190,6 @@ rec {
         version = "0.12.1";
         edition = "2018";
         sha256 = "0s95jbb3ndj1lvfxyq5wanc0fm0r6hg6q4ngb92qlfdxvci10ads";
-        license = "MIT OR Apache-2.0";
         authors = [
           "bluss"
         ];
@@ -1250,7 +1211,6 @@ rec {
         version = "1.0.11";
         edition = "2018";
         sha256 = "0nv9cqjwzr3q58qz84dcz63ggc54yhf1yqar1m858m1kfd4g3wa9";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1263,7 +1223,6 @@ rec {
         version = "1.5.1";
         edition = "2015";
         sha256 = "1yqaqmp510xw2ldpw88mx9b5s5qj8flb4rw0wd9ks1zpk9j0z1r0";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Marvin Löbel <loebel.marvin@gmail.com>"
         ];
@@ -1277,7 +1236,6 @@ rec {
         version = "0.2.191";
         edition = "2021";
         sha256 = "02i4j7pjh129y92rijaia4576131fa2xjsii1dc3c1fnlv4qgkb5";
-        license = "MIT OR Apache-2.0";
         features = {
           "default" = [ "std" ];
           "rustc-dep-of-std" = [ "align" "rustc-std-workspace-core" ];
@@ -1292,7 +1250,6 @@ rec {
         edition = "2021";
         sha256 = "0lwasljrqxjjfk9l2j8lyib1babh2qjlnhylqzl01nihw14nk9ij";
         libName = "linux_raw_sys";
-        license = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT";
         authors = [
           "Dan Gohman <dev@sunfishcode.online>"
         ];
@@ -1308,7 +1265,6 @@ rec {
         version = "0.8.3";
         edition = "2021";
         sha256 = "1bpgpj87560hmckh3875fbahpmfxbk4g8pzns84h3ykf3nfx3na7";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -1325,7 +1281,6 @@ rec {
         version = "2.7.4";
         edition = "2021";
         sha256 = "18z32bhxrax0fnjikv475z7ii718hq457qwmaryixfxsl2qrmjkq";
-        license = "Unlicense OR MIT";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
           "bluss"
@@ -1347,7 +1302,6 @@ rec {
         edition = "2018";
         sha256 = "0dnmv3jzkxzf4q30f8m9v25s6g7nis571qv28bp76ql3xm9qjqnj";
         libName = "nix_base32";
-        license = "Apache-2.0";
         authors = [
           "Peter Kolloch <info@eigenvalue.net>"
         ];
@@ -1358,7 +1312,6 @@ rec {
         version = "1.19.0";
         edition = "2021";
         sha256 = "14kvw7px5z96dk4dwdm1r9cqhhy2cyj1l5n5b29mynbb8yr15nrz";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Aleksey Kladov <aleksey.kladov@gmail.com>"
         ];
@@ -1378,7 +1331,6 @@ rec {
         version = "0.2.3";
         edition = "2018";
         sha256 = "1lrqp4ip05df8dzldq6gb2c1sq2gs54gly8lcnv3rhav1qhwx56z";
-        license = "MIT/Apache-2.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
@@ -1392,7 +1344,6 @@ rec {
         edition = "2018";
         sha256 = "083jv1ai930azvawz2khv7w73xh8mnylk7i578cifndjn5y64kwv";
         libName = "percent_encoding";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -1407,7 +1358,6 @@ rec {
         version = "0.1.4";
         edition = "2021";
         sha256 = "0xxg0pkfpq299wvwln409z4fk80rbv55phh3f1jhjajy5x1ljfdp";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -1435,7 +1385,6 @@ rec {
         edition = "2021";
         sha256 = "1nb6ly8kp65f724kj73ippc7lvydss24sm2vagk6qpklpg4pwplq";
         libName = "proc_macro2";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -1456,7 +1405,6 @@ rec {
         version = "1.0.47";
         edition = "2021";
         sha256 = "00ch0yyzvv6s671ik0kcsbw8nigdaj2g3fr61kcahwx48aqlvgqz";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1479,7 +1427,6 @@ rec {
         edition = "2018";
         sha256 = "1gyrl2k5fyzj9k7kchg2n296z5881lg7070msabid09asp3wkp7q";
         libName = "r_efi";
-        license = "MIT OR Apache-2.0 OR LGPL-2.1-or-later";
         features = {
           "core" = [ "dep:core" ];
           "rustc-dep-of-std" = [ "core" ];
@@ -1490,7 +1437,6 @@ rec {
         version = "1.1.5";
         edition = "2021";
         sha256 = "17b2srw7rcqmrs1shj89g8i3r1447lihv7qrbxvp11j1psxgl7l9";
-        license = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT";
         authors = [
           "Dan Gohman <dev@sunfishcode.online>"
           "Jakub Konka <kubkon@jakubkonka.com>"
@@ -1598,7 +1544,6 @@ rec {
         version = "1.0.28";
         edition = "2021";
         sha256 = "1kaimrpy876bcgi8bfj0qqfxk77zm9iz2zhn1hp9hj685z854y4a";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1629,7 +1574,6 @@ rec {
         version = "1.0.229";
         edition = "2021";
         sha256 = "1fp04fq4a79bpm61xz1zy0pbz4kpc7d771zii1k3inmszq55jj21";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
           "David Tolnay <dtolnay@gmail.com>"
@@ -1663,7 +1607,6 @@ rec {
         version = "1.0.229";
         edition = "2021";
         sha256 = "0j1ajiha76h3nmd976il9li6975k121xa7jb39ws8n0yqp4s5p37";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
           "David Tolnay <dtolnay@gmail.com>"
@@ -1692,7 +1635,6 @@ rec {
         edition = "2021";
         sha256 = "0j4k63i7h1bikxwz2c89ig0hrwbnl9mz1czn85xx99x5cc9dg9g7";
         procMacro = true;
-        license = "MIT OR Apache-2.0";
         authors = [
           "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
           "David Tolnay <dtolnay@gmail.com>"
@@ -1726,7 +1668,6 @@ rec {
         version = "1.0.154";
         edition = "2021";
         sha256 = "1mjby21g8fxhrsfp73yz8wg6n2f4h23ah0nczds409l53f5wrsg7";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "itoa";
@@ -1774,7 +1715,6 @@ rec {
         version = "1.1.3";
         edition = "2024";
         sha256 = "10mpm2i41lx4jnp530fjk942myplsibbm302mx8cawcl6q57w64w";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "serde_core";
@@ -1796,7 +1736,6 @@ rec {
         version = "1.16.6";
         edition = "2018";
         sha256 = "0nbvgy2346gisl3kj8hh2dxvplhgzysx2mgcj2frbpnm6ljm8i1j";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The Servo Project Developers"
         ];
@@ -1817,7 +1756,6 @@ rec {
         version = "1.2.1";
         edition = "2015";
         sha256 = "15h5h73ppqyhdhx6ywxfj88azmrpml9gl6zp3pwy2malqa6vxqkc";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Robert Grosse <n210241048576@gmail.com>"
         ];
@@ -1831,7 +1769,6 @@ rec {
         version = "0.11.1";
         edition = "2015";
         sha256 = "0kzvqlw8hxqb7y598w1s0hxlnmi84sg5vsipp3yg5na5d1rvba3x";
-        license = "MIT";
         authors = [
           "Danny Guo <danny@dannyguo.com>"
           "maxbachmann <oss@maxbachmann.de>"
@@ -1843,7 +1780,6 @@ rec {
         version = "2.0.87";
         edition = "2021";
         sha256 = "0bd3mfcswvn4jkrp7ich5kk58kmpph8412yxd36nsfnh8vilrai5";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1877,7 +1813,6 @@ rec {
         version = "3.0.10";
         edition = "2021";
         sha256 = "0ygaz8ccgap0vb0faifk1xv1p2sayg490r038fab1c57lfzcrsaa";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -1911,7 +1846,6 @@ rec {
         version = "0.13.2";
         edition = "2018";
         sha256 = "1lh9lx3r3jb18f8sbj29am5hm9jymvbwh6jb1izsnnxgvgrp12kj";
-        license = "MIT";
         authors = [
           "Nika Layzell <nika@thelayzells.com>"
         ];
@@ -1944,7 +1878,6 @@ rec {
         version = "3.27.0";
         edition = "2021";
         sha256 = "1gblhnyfjsbg9wjg194n89wrzah7jy3yzgnyzhp56f3v9jd7wj9j";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Steven Allen <steven@stebalien.com>"
           "The Rust Project Developers"
@@ -1993,7 +1926,6 @@ rec {
         version = "2.4.0";
         edition = "2024";
         sha256 = "02aq2yr45iv7q48mbhicahzjks4wfrcmsff5nj060hjlxggcmq31";
-        license = "MIT";
         dependencies = [
           {
             name = "indexmap";
@@ -2028,7 +1960,6 @@ rec {
         version = "0.4.4";
         edition = "2021";
         sha256 = "0x4839vhhpzacc42rqj2wjhivlhlggzz3890b0c5pmyb3j11n2i3";
-        license = "MIT OR Apache-2.0";
         authors = [
           "Andrew Chin <achin@eminence32.net>"
         ];
@@ -2053,7 +1984,6 @@ rec {
         version = "2.0.21";
         edition = "2021";
         sha256 = "17hq1lh5dyr3bkc7zzjrbrp4qgkvhc48kgq1n5fdxkindaw2rr89";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2075,7 +2005,6 @@ rec {
         sha256 = "0945n8agp7kg6n6b35yyjb4g5xv2q22vrw15h6jj1nw76a99flgy";
         procMacro = true;
         libName = "thiserror_impl";
-        license = "MIT OR Apache-2.0";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2100,7 +2029,6 @@ rec {
         version = "0.8.2";
         edition = "2021";
         sha256 = "0sa8z88axdsf088hgw5p4xcyi6g3w3sgbb6qdp81bph9bk2fkls2";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -2131,7 +2059,6 @@ rec {
         version = "1.2.3+spec-1.1.0";
         edition = "2024";
         sha256 = "0wyhhdmlk1ynnja8azr2pd92x7pvyglpdzl9xr1zmhc5jipg5c96";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "indexmap";
@@ -2196,7 +2123,6 @@ rec {
         version = "1.1.3+spec-1.1.0";
         edition = "2024";
         sha256 = "0jbfdgsl0vw6f394cifqm62d8q0aiiima891v2i7c8fdhg42agqp";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "serde_core";
@@ -2218,7 +2144,6 @@ rec {
         version = "1.1.7+spec-1.1.0";
         edition = "2024";
         sha256 = "06j3yfigg3h1jyxhcyf8vqrb3xbrc5p35a4ipp1nd5ws0ip8vchb";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "winnow";
@@ -2239,7 +2164,6 @@ rec {
         version = "1.2.0+spec-1.1.0";
         edition = "2024";
         sha256 = "0fp14qh313y31pqddn2bhk01l7ygx70f9fxfhgpma77i01vvp780";
-        license = "MIT OR Apache-2.0";
         features = {
           "default" = [ "std" ];
           "std" = [ "alloc" ];
@@ -2252,7 +2176,6 @@ rec {
         edition = "2018";
         sha256 = "0jzf1znfpb2gx8nr8mvmyqs1crnv79l57nxnbiszc7xf7ynbjm1k";
         libName = "unicode_ident";
-        license = "(MIT OR Apache-2.0) AND Unicode-DFS-2016";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2263,7 +2186,6 @@ rec {
         version = "2.5.9";
         edition = "2018";
         sha256 = "06ivkcv3ljdrp34vlr8n2byyzk7m43q4r3g8ggqhwb5lgd0d437h";
-        license = "MIT OR Apache-2.0";
         authors = [
           "The rust-url developers"
         ];
@@ -2321,7 +2243,6 @@ rec {
         version = "1.1.0";
         edition = "2021";
         sha256 = "1w7d0f7xc46qfmb7m6zy5y6in1mblmzbhcyhx766zhkiwp9xjfxg";
-        license = "Apache-2.0 OR MIT";
         authors = [
           "Henri Sivonen <hsivonen@hsivonen.fi>"
         ];
@@ -2338,7 +2259,6 @@ rec {
         version = "1.0.0";
         edition = "2021";
         sha256 = "1dhbsnxfxxbg9a13anjfax5i7jyd51nkngs5g1r3c2lqhr944frs";
-        license = "Apache-2.0 OR MIT";
         authors = [
           "Henri Sivonen <hsivonen@hsivonen.fi>"
         ];
@@ -2349,7 +2269,6 @@ rec {
         version = "0.3.9";
         edition = "2015";
         sha256 = "06gl025x418lchw1wxj64ycr7gha83m44cjr5sarhynd9xkrm0sw";
-        license = "MIT/Apache-2.0";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
         ];
@@ -2376,7 +2295,6 @@ rec {
         edition = "2015";
         sha256 = "1dmpa6mvcvzz16zg6d5vrfy4bxgg541wxrcip7cnshi06v38ffxc";
         libName = "winapi_i686_pc_windows_gnu";
-        license = "MIT/Apache-2.0";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
         ];
@@ -2388,7 +2306,6 @@ rec {
         edition = "2015";
         sha256 = "0gqq64czqb64kskjryj8isp62m2sgvx25yyj3kpc2myh85w24bki";
         libName = "winapi_x86_64_pc_windows_gnu";
-        license = "MIT/Apache-2.0";
         authors = [
           "Peter Atashian <retep998@gmail.com>"
         ];
@@ -2400,7 +2317,6 @@ rec {
         edition = "2021";
         sha256 = "1rag186yfr3xx7piv5rg8b6im2dwcf8zldiflvb22xbzwli5507h";
         libName = "windows_link";
-        license = "MIT OR Apache-2.0";
 
       };
       "windows-sys" = rec {
@@ -2409,7 +2325,6 @@ rec {
         edition = "2021";
         sha256 = "1z7k3y9b6b5h52kid57lvmvm05362zv1v8w0gc7xyv5xphlp44xf";
         libName = "windows_sys";
-        license = "MIT OR Apache-2.0";
         dependencies = [
           {
             name = "windows-link";
@@ -2671,7 +2586,6 @@ rec {
         version = "1.0.5";
         edition = "2021";
         sha256 = "1vvs4zmisyxxp1igpjpi87z26d6wl3q98shcvx68gazhklcr6fwc";
-        license = "MIT";
         features = {
           "ascii" = [ "parser" ];
           "binary" = [ "parser" ];
@@ -2688,7 +2602,6 @@ rec {
         version = "0.6.4";
         edition = "2021";
         sha256 = "1p3r4s4wbf3dksfpj3xyrn7id5p0f7r74mj6qx6ngjfd6cm2vn1s";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -2702,7 +2615,6 @@ rec {
         version = "0.8.1";
         edition = "2021";
         sha256 = "0m29dm0bf5iakxgma0bj6dbmc3b8qi9b1vaw9sa76kdqmz3fbmkj";
-        license = "Unicode-3.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
@@ -2740,7 +2652,6 @@ rec {
         sha256 = "0pbyja133jnng4mrhimzdq4a0y26421g734ybgz8wsgbfhl0andn";
         procMacro = true;
         libName = "yoke_derive";
-        license = "Unicode-3.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
@@ -2770,7 +2681,6 @@ rec {
         version = "0.1.8";
         edition = "2021";
         sha256 = "0wjjdj7gdmd0iq91gzkxl7dlv0nhkk80l4bmdpzh3a1yh48mmh0f";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -2795,7 +2705,6 @@ rec {
         sha256 = "00l5niw7c1b0lf1vhvajpjmcnbdp2vn96jg4nmkhq2db0rp5s7np";
         procMacro = true;
         libName = "zerofrom_derive";
-        license = "Unicode-3.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
@@ -2825,7 +2734,6 @@ rec {
         version = "0.2.3";
         edition = "2021";
         sha256 = "0lbqznlqazmrwwzslw0ci7p3pqxykrbfhq29npj0gmb2amxc2n9a";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -2864,7 +2772,6 @@ rec {
         version = "0.11.5";
         edition = "2021";
         sha256 = "00m0p47k2g9mkv505hky5xh3r6ps7v8qc0dy4pspg542jj972a3c";
-        license = "Unicode-3.0";
         authors = [
           "The ICU4X Project Developers"
         ];
@@ -2904,7 +2811,6 @@ rec {
         sha256 = "1wsig4h5j7a1scd5hrlnragnazjny9qjc44hancb6p6a76ay7p7a";
         procMacro = true;
         libName = "zerovec_derive";
-        license = "Unicode-3.0";
         authors = [
           "Manish Goregaokar <manishsmail@gmail.com>"
         ];
@@ -2930,7 +2836,6 @@ rec {
         version = "1.0.23";
         edition = "2021";
         sha256 = "06zwri21nnrl34rwinmvbciap8yk1mrl8qfg9pff7lgspc56sri9";
-        license = "MIT";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];

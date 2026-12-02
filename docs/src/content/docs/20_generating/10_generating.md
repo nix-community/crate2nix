@@ -39,6 +39,31 @@ crate2nix generate \
     -o /some/project/dir/Cargo.nix
 ```
 
+## Including license and repository information
+
+By default, `Cargo.nix` contains only what is needed to build. If you want to
+use it as a source for license reports or SBOM generators, ask `crate2nix` to
+also forward each crate's `license`, `repository` and `homepage` from its
+`Cargo.toml`, either on the command line:
+
+```bash
+crate2nix generate --crate-metadata
+```
+
+or once for the project, in the `crate2nix.json` next to `Cargo.nix`:
+
+```json
+{
+  "crateMetadata": true
+}
+```
+
+The values then show up in the crate attribute sets, e.g.
+`(import ./Cargo.nix { }).internal.crates.serde.license`. With
+[`generatedCargoNix`](../20_auto_generating/), pass
+`additionalCargoNixArgs = [ "--crate-metadata" ];` or put a `crate2nix.json`
+into the source directory.
+
 Use `crate2nix help` to show all commands and options.
 
 Look at the

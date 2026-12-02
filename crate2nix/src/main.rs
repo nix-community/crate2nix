@@ -123,6 +123,14 @@ pub enum Opt {
         dont_read_crate_hashes: bool,
 
         #[arg(
+            long = "crate-metadata",
+            help = "Forward package metadata that is not needed for building \
+                    (license, repository, homepage) into the output, e.g. for SBOM generators. \
+                    Can also be enabled with \"crateMetadata\": true in crate2nix.json."
+        )]
+        crate_metadata: bool,
+
+        #[arg(
             long = "format",
             help = "Output format: 'nix' (default, generates Cargo.nix) or 'json' \
                     (pre-resolved JSON with platform conditions preserved as strings).",
@@ -408,6 +416,7 @@ fn main() -> anyhow::Result<()> {
             features,
             no_cargo_lock_checksums,
             dont_read_crate_hashes,
+            crate_metadata,
             format,
             help: _,
         } => {
@@ -502,6 +511,7 @@ fn main() -> anyhow::Result<()> {
                 other_metadata_options: feature_metadata_options()?,
                 use_cargo_lock_checksums: !no_cargo_lock_checksums,
                 read_crate_hashes: !dont_read_crate_hashes,
+                crate_metadata: crate_metadata || config.crate_metadata,
             };
             let build_info = crate2nix::BuildInfo::for_config(&generate_info, &generate_config)?;
 
