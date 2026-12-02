@@ -105,7 +105,7 @@ As always, you can have a look at all available options and commands by using
 
 `crate2nix source list` shows already configured sources.
 
-`crate2nix source remove ripgrep` removes the source named `ripgrep`.
+`crate2nix source remove --name ripgrep` removes the source named `ripgrep`.
 
 ## crate2nix generate
 
