@@ -126,7 +126,7 @@ description: A list of all major changes per version.
   `"p1"` or `""`. crate2nix takes `target_env` from nixpkgs'
   `rust.platform.env` and, with older nixpkgs that lack it, derives it from the
   platform's ABI.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): JSON mode
+* [#549](https://github.com/nix-community/crate2nix/pull/549): JSON mode
   (`crate2nix generate --format json` with `lib/build-from-json.nix`) builds
   git dependencies that live in a subdirectory of their repository (fixes
   [#492](https://github.com/nix-community/crate2nix/issues/492)). The JSON
