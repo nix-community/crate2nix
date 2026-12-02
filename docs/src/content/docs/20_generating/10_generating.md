@@ -50,7 +50,8 @@ also forward each crate's `license`, `repository` and `homepage` from its
 crate2nix generate --crate-metadata
 ```
 
-or once for the project, in the `crate2nix.json` next to `Cargo.nix`:
+or once for the project, in its `crate2nix.json` (`crate2nix generate` reads
+`./crate2nix.json` from the directory it runs in, or the file given with `-c`):
 
 ```json
 {
@@ -58,8 +59,9 @@ or once for the project, in the `crate2nix.json` next to `Cargo.nix`:
 }
 ```
 
-The values then show up in the crate attribute sets, e.g.
-`(import ./Cargo.nix { }).internal.crates.serde.license`. With
+The values then show up in the crate attribute sets in
+`(import ./Cargo.nix { }).internal.crates`, e.g. `license = "MIT OR Apache-2.0";`,
+and in the output of `crate2nix generate --format json`. With
 [`generatedCargoNix`](../20_auto_generating/), pass
 `additionalCargoNixArgs = [ "--crate-metadata" ];` or put a `crate2nix.json`
 into the source directory.

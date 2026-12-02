@@ -80,6 +80,15 @@ pub struct ResolvedCrate {
     /// Crate authors.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub authors: Vec<String>,
+    /// SPDX license expression, only with `--crate-metadata`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    /// Source repository URL, only with `--crate-metadata`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// Homepage URL, only with `--crate-metadata`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
 }
 
 /// A resolved dependency reference.
@@ -352,6 +361,9 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                 lib_crate_types: crate_deriv.lib_crate_types.clone(),
                 links: crate_deriv.links.clone(),
                 authors: crate_deriv.authors.clone(),
+                license: crate_deriv.license.clone(),
+                repository: crate_deriv.repository.clone(),
+                homepage: crate_deriv.homepage.clone(),
             },
         );
     }
