@@ -802,14 +802,25 @@ rec {
   isProcMacroDependency =
     crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
 
+  # The `buildRustCrate` arguments whose lists `crateConfig` appends to
+  # instead of replacing them: additional flags and inputs.
+  crateConfigAppendedAttrs = [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+  ];
+
   /*
     Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
     `buildRustCrate` arguments of one crate.
 
     `crateConfig` is an attribute set of `buildRustCrate` arguments for every
-    crate, or a function from `attrs` to such a set. Lists in it are appended
-    to the lists in `attrs` (e.g. `extraRustcOpts`), other values replace the
-    ones in `attrs`.
+    crate, or a function from `attrs` to such a set. The flag and input lists
+    named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
+    all other values replace the ones in `attrs`, like with `//`.
 
     `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
     loads `crate-config.nix`, adds them to the attribute set it returns.
@@ -829,7 +840,7 @@ rec {
     // lib.mapAttrs
       (
         name: value:
-        if builtins.isList value && builtins.isList (attrs.${name} or null) then
+        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
           attrs.${name} ++ value
         else
           value

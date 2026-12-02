@@ -76,7 +76,8 @@ description: A list of all major changes per version.
   `crateConfig` argument of `Cargo.nix`, which was accepted but ignored, now
   adds `buildRustCrate` arguments to every crate, e.g.
   `crateConfig = { extraRustcOpts = [ "-C" "debuginfo=1" ]; codegenUnits = 16; }`.
-  Lists are appended to the crate's lists. It can also be a function of a
+  Flags and inputs such as `extraRustcOpts` and `buildInputs` are appended to
+  the crate's, other values replace them. It can also be a function of a
   crate's `buildRustCrate` arguments, for settings per crate. Without the
   argument, a `crate-config.nix` next to `Cargo.nix` is used if it exists. See
   [Settings for all crates](/crate2nix/30_building/35_crate_config/).

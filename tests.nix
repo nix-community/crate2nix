@@ -362,6 +362,14 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
     }
 
+    # crate-config.nix may also contain a plain attribute set.
+    {
+      name = "crate_config_attrset";
+      src = ./sample_projects/crate_config;
+      customBuild = "sample_projects/crate_config/test-attrset.nix";
+      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
+    }
+
     {
       name = "bin_with_git_submodule_dep";
       src = ./sample_projects/bin_with_git_submodule_dep;

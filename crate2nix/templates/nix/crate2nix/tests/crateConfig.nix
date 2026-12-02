@@ -86,6 +86,51 @@ in
     expected = [ "-C target-feature=+fma" "-C" "debuginfo=1" ];
   };
 
+  # Lists that are not additional flags or inputs replace the ones crate2nix
+  # sets, like other values.
+  testOtherListsReplace = {
+    expr = (builtWith { crateConfig = { features = [ "extra" ]; }; }).root.features;
+    expected = [ "extra" ];
+  };
+
+  # Only additional flags and inputs are appended; other lists replace.
+  testWhichListsAreAppended = {
+    expr = (crate2nixWith {
+      crateConfig = {
+        extraRustcOpts = [ "new" ];
+        extraRustcOptsForBuildRs = [ "new" ];
+        extraLinkFlags = [ "new" ];
+        buildInputs = [ "new" ];
+        nativeBuildInputs = [ "new" ];
+        propagatedBuildInputs = [ "new" ];
+        features = [ "new" ];
+        crateBin = [ "new" ];
+        type = [ "new" ];
+      };
+    }).applyCrateConfig {
+      extraRustcOpts = [ "old" ];
+      extraRustcOptsForBuildRs = [ "old" ];
+      extraLinkFlags = [ "old" ];
+      buildInputs = [ "old" ];
+      nativeBuildInputs = [ "old" ];
+      propagatedBuildInputs = [ "old" ];
+      features = [ "old" ];
+      crateBin = [ "old" ];
+      type = [ "old" ];
+    };
+    expected = {
+      extraRustcOpts = [ "old" "new" ];
+      extraRustcOptsForBuildRs = [ "old" "new" ];
+      extraLinkFlags = [ "old" "new" ];
+      buildInputs = [ "old" "new" ];
+      nativeBuildInputs = [ "old" "new" ];
+      propagatedBuildInputs = [ "old" "new" ];
+      features = [ "new" ];
+      crateBin = [ "new" ];
+      type = [ "new" ];
+    };
+  };
+
   # Other values replace the ones crate2nix sets.
   testOtherValuesReplace = {
     expr = lib.getAttrs [ "edition" "release" ]

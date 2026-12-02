@@ -21,17 +21,21 @@ let
 in cargoNix.rootCrate.build
 ```
 
-## Lists are appended
+## Flags and inputs are appended
 
-Lists in `crateConfig`, such as `extraRustcOpts`, `buildInputs` or
-`nativeBuildInputs`, are appended to the lists that crate2nix passes to
+These lists in `crateConfig` are appended to the ones that crate2nix passes to
 `buildRustCrate` (e.g. the `-C target-feature=...` option for the
-`targetFeatures` argument). Any other value replaces the one crate2nix passes.
+`targetFeatures` argument):
 
-This also applies to lists that describe the crate rather than how to build
-it, such as `type`, `crateBin`, `features` or `dependencies`: don't set those
-in `crateConfig`. Features and dependencies are resolved before `crateConfig`
-is applied, so changing them here does not do what you want.
+* `extraRustcOpts`
+* `extraRustcOptsForBuildRs`
+* `extraLinkFlags`
+* `buildInputs`
+* `nativeBuildInputs`
+* `propagatedBuildInputs`
+
+Any other value, including other lists such as `features` or `crateBin`,
+replaces the one crate2nix passes, like with `//`.
 
 ## Crates built for the build platform
 
@@ -92,7 +96,7 @@ arguments of `buildRustCrate`, but:
   `crateConfig` applies to all crates; use a function to pick crates.
 * The attributes a crate override returns replace the crate's attributes, so
   an override that sets `extraRustcOpts` has to append to
-  `attrs.extraRustcOpts` itself. `crateConfig` appends lists.
+  `attrs.extraRustcOpts` itself. `crateConfig` appends flags and inputs.
 * Crate overrides are applied by `buildRustCrate`, after `crateConfig`: they
   see, and can still change, the attributes that `crateConfig` set.
 * `crateConfig` is an argument of `Cargo.nix`. Crate overrides are configured
@@ -105,3 +109,7 @@ arguments of `buildRustCrate`, but:
 dependencies or features, which crate2nix resolves before calling
 `buildRustCrate`. Cargo profiles and `.cargo/config.toml` settings such as
 `rustflags` are not read, but you can translate them into `crateConfig`.
+
+The function form gets the same arguments for crates built for the build
+platform as for those built for the host platform, so it cannot give them
+different settings yet.
