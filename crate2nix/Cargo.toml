@@ -28,7 +28,7 @@ clap = { version = "2.34", default-features = false, features = ["suggestions"] 
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1.0.107", features = ["derive"] }
 serde_json = { version = "1.0.59", features = ["unbounded_depth"] }
-tera = { version = "1", default-features = false }
+tera = { version = "2", default-features = false }
 toml = "1.2"
 url = { version = "2", features = ["serde"] }
 
