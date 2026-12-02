@@ -335,6 +335,24 @@ rec {
               testRoot=target/debug
               mkdir -p $testRoot
 
+              # buildRustCrate writes the test executable of a binary target and
+              # that of an integration test with the same name to the same file,
+              # so one of them would silently not run. Fail with an explanation.
+              for i in ${crate}/bin/*; do
+                [ -e "$i" ] || continue
+                bin=$(basename "$i")
+                for t in "tests/$bin.rs" "tests/$bin/main.rs"; do
+                  if [ -e "$t" ]; then
+                    echo "crate2nix: cannot run the tests of ${crate.crateName}:" >&2
+                    echo "  the binary '$bin' and the integration test '$t' have the same name." >&2
+                    echo "  buildRustCrate writes the test executables of both to the same file," >&2
+                    echo "  so one of them would silently not run." >&2
+                    echo "  Rename the integration test, e.g. to 'tests/''${bin}_test.rs'." >&2
+                    exit 1
+                  fi
+                done
+              done
+
               # executables of the crate
               # we copy to prevent std::env::current_exe() to resolve to a store location
               for i in ${crate}/bin/*; do
@@ -585,8 +603,30 @@ rec {
                   };
               in
               lib.mapAttrs (name: builtins.map versionAndRename) grouped;
+            # On Darwin, rustc gives dynamic libraries a relative install
+            # name (target/lib/lib<name>-<hash>.dylib) and buildRustCrate does
+            # not fix it, so binaries linked against them fail to load them.
+            # fixDarwinDylibNames rewrites the install name to the store path.
+            # It is passed as buildRustCrate's nativeBuildInputs argument, not
+            # as a crate attribute, so that crate overrides which set
+            # nativeBuildInputs cannot drop it.
+            # https://github.com/nix-community/crate2nix/issues/116
+            buildsDynamicLibrary = lib.any
+              (crateType: crateType == "cdylib" || crateType == "dylib")
+              (crateConfig.type or [ ]);
+            fixDarwinDylibNames =
+              drv:
+              if pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary && drv ? override then
+                drv.override
+                  (args: {
+                    nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [
+                      pkgs.buildPackages.fixDarwinDylibNames
+                    ];
+                  })
+              else
+                drv;
           in
-          buildRustCrateForPkgsFunc pkgs (
+          fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (
             crateConfig
             // {
               src =
@@ -610,7 +650,7 @@ rec {
                 release
                 ;
             }
-          );
+          ));
       in
       builtByPackageIdByPkgs;
 

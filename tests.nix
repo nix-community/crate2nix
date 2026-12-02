@@ -382,8 +382,6 @@ let
       src = ./sample_projects/cdylib;
       customBuild = "sample_projects/cdylib/test.nix";
       expectedOutput = "cdylib test";
-      # Disable this on Mac OS. FIXME: https://github.com/kolloch/crate2nix/issues/116
-      skip = stdenv.hostPlatform.isDarwin;
     }
 
     {
@@ -548,8 +546,6 @@ let
       src = ./sample_projects/with_problematic_crates;
       expectedOutput = "Hello, with_problematic_crates!";
       customBuild = "sample_projects/with_problematic_crates/default.nix";
-      # Disable this on Mac OS. FIXME: https://github.com/kolloch/crate2nix/issues/116
-      skip = stdenv.hostPlatform.isDarwin;
     }
 
     {
@@ -811,12 +807,12 @@ in
           mkdir -p $out
 
           echo === VERIFYING test binary exists
-          test -x ${testDrv}/tests/integration_test
+          test -x ${testDrv}/tests/cli
           echo "test binary compiled successfully with dev-dependencies"
 
           echo === VERIFYING test binary lists expected tests
           # --list prints test names without running them
-          ${testDrv}/tests/integration_test --list 2>&1 | tee $out/test-list.log
+          ${testDrv}/tests/cli --list 2>&1 | tee $out/test-list.log
           grep 'read_source_file' $out/test-list.log
           grep 'write_output_file' $out/test-list.log
         '';

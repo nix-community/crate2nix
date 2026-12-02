@@ -13,25 +13,25 @@
       # ];
 
       config.devshells.default = {
+        # devshell's language/c.nix sets LIBRARY_PATH to "-L$DEVSHELL_DIR/lib",
+        # which is not a search path, so linking against libiconv fails on
+        # macOS. language/rust.nix already sets LIBRARY_PATH correctly, so we
+        # add the C compiler and libiconv ourselves instead.
         imports = [
-          "${inputs.devshell}/extra/language/c.nix"
           "${inputs.devshell}/extra/language/rust.nix"
         ];
 
         packages = with pkgs; [
+          clang
           rust-analyzer
           clippy
           rustc
           rustfmt
-        ];
+        ] ++ lib.optional pkgs.stdenv.isDarwin (lib.getLib pkgs.libiconv);
 
         commands = with pkgs; [
           { package = cargo; category = "rust"; }
         ];
-
-        language.c = {
-          libraries = lib.optional pkgs.stdenv.isDarwin pkgs.libiconv;
-        };
       };
 
       config.pre-commit = {
