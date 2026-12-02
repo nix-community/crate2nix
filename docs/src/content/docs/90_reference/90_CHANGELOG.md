@@ -39,6 +39,15 @@ description: A list of all major changes per version.
   `"crateMetadata": true` in `crate2nix.json`; see
   [Generate Cargo.nix manually](/crate2nix/20_generating/10_generating/).
   Thank you, @charludo and @ksil!
+* [#538](https://github.com/nix-community/crate2nix/pull/538) (based on
+  [#497](https://github.com/nix-community/crate2nix/pull/497) by Varun Shah):
+  `allWorkspaceMembers` evaluates all members over one shared table of crate
+  derivations, instead of instantiating the crates they share once per member,
+  which makes evaluating large workspaces much faster. The new
+  `allWorkspaceMembers.members.<name>` gives the derivation of each member,
+  identical to `workspaceMembers.<name>.build`, for flakes that expose members
+  separately. See
+  [Building all or many workspace members](/crate2nix/30_building/10_building_binaries/#building-all-or-many-workspace-members).
 
 ### Fixes
 

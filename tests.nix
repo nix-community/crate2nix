@@ -795,6 +795,106 @@ in
       crate2nixTools = tools;
     };
 
+    # `allWorkspaceMembers` / `internal.builtRustCratesForRoots` evaluate all
+    # workspace members over one shared crate derivation table. Check that
+    # this yields exactly the derivations of the per-member path, for every
+    # multi-member sample workspace, natively and cross-compiled, with both
+    # values of `featureUnification`, with and without tests. Only drvPaths
+    # are compared; nothing is built.
+    sharedCrateTable =
+      let
+        workspaces = {
+          sample_workspace = ./sample_workspace;
+          workspace_with_nondefault_lib = ./sample_projects/workspace_with_nondefault_lib;
+          workspace_feature_unification = ./sample_projects/workspace_feature_unification;
+          many_members = pkgs.callPackage ./sample_projects/many_members { };
+        };
+        pkgsVariants = {
+          native = buildTestPkgs;
+          cross-aarch64 = buildTestPkgs.pkgsCross.aarch64-multiplatform;
+        };
+        featureUnifications = [ "package" "workspace" ];
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # symlinkJoin keeps its `paths` as output paths (strings).
+        outPath = drv: builtins.unsafeDiscardStringContext "${drv}";
+        compare =
+          wsName: src: pkgsName: testPkgs: featureUnification:
+          let
+            generated = tools.generatedCargoNix {
+              name = "shared_crate_table_${wsName}";
+              inherit src;
+            };
+            cargoNix = testPkgs.callPackage generated { inherit featureUnification; };
+            inherit (cargoNix) internal workspaceMembers allWorkspaceMembers;
+            packageIds = lib.mapAttrsToList (_: m: m.packageId) workspaceMembers;
+            buildRustCrateForPkgsFunc =
+              internal.buildRustCrateForPkgsWithOverrides testPkgs.defaultCrateOverrides;
+            withTests = internal.builtRustCratesForRoots {
+              inherit packageIds buildRustCrateForPkgsFunc;
+              features = [ "default" ];
+              runTests = true;
+            };
+            perMemberWithTests =
+              packageId:
+              (internal.builtRustCratesWithFeatures {
+                inherit packageId buildRustCrateForPkgsFunc;
+                features = [ "default" ];
+                runTests = true;
+              }).crates.${packageId};
+            line =
+              member: kind: drv:
+              "${wsName} ${pkgsName} ${featureUnification} ${member} ${kind} ${drvPath drv}";
+          in
+          assert lib.assertMsg (builtins.length packageIds > 1) "${wsName}: expected several members";
+          {
+            expected = lib.concatLists
+              (
+                lib.mapAttrsToList
+                  (name: m: [
+                    (line name "build" m.build)
+                    (line name "tests" (perMemberWithTests m.packageId))
+                  ])
+                  workspaceMembers
+              ) ++ [
+              "${wsName} ${pkgsName} ${featureUnification} paths ${
+                toString (map (m: outPath m.build) (builtins.attrValues workspaceMembers))
+              }"
+            ];
+            actual = lib.concatLists
+              (
+                lib.mapAttrsToList
+                  (name: m: [
+                    (line name "build" allWorkspaceMembers.members.${name})
+                    (line name "tests" withTests.${m.packageId})
+                  ])
+                  workspaceMembers
+              ) ++ [
+              "${wsName} ${pkgsName} ${featureUnification} paths ${
+                toString (map outPath allWorkspaceMembers.paths)
+              }"
+            ];
+          };
+        results = lib.concatLists (
+          lib.mapAttrsToList
+            (wsName: src: lib.concatLists (
+              lib.mapAttrsToList
+                (pkgsName: testPkgs: map (compare wsName src pkgsName testPkgs) featureUnifications)
+                pkgsVariants
+            ))
+            workspaces
+        );
+        listFile =
+          name: lines: pkgs.writeText name (lib.concatMapStrings (l: l + "\n") lines);
+      in
+      pkgs.runCommand "shared_crate_table"
+        {
+          expected = listFile "expected" (lib.concatMap (r: r.expected) results);
+          actual = listFile "actual" (lib.concatMap (r: r.actual) results);
+        } ''
+        diff -u $expected $actual
+        cp $actual $out
+      '';
+
     # PR #453: verify JSON-mode buildTests wires dev-dependencies.
     # Without the fix, rustc fails with "unresolved import cli_test_dir".
     json_build_tests =
@@ -805,7 +905,12 @@ in
           resolvedJson = ./sample_projects/integration_test/Cargo.json;
         };
         testDrv = cargoNix.rootCrate.buildTests;
+        # allWorkspaceMembers.members is the same as in the generated Cargo.nix.
+        membersMatch = lib.mapAttrsToList
+          (name: m: m.build.drvPath == cargoNix.allWorkspaceMembers.members.${name}.drvPath)
+          cargoNix.workspaceMembers;
       in
+      assert lib.assertMsg (membersMatch == [ true ]) "JSON allWorkspaceMembers.members differ from workspaceMembers";
       pkgs.stdenv.mkDerivation {
         name = "json_build_tests";
         phases = [ "buildPhase" ];

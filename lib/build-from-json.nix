@@ -313,14 +313,16 @@ in
     else
       null;
 
-  allWorkspaceMembers = pkgs.symlinkJoin {
-    name = "all-workspace-members";
-    paths = lib.mapAttrsToList
-      (
-        _name: packageId: builtCrates.crates.${packageId}
-      )
-      resolved.workspaceMembers;
-  };
+  allWorkspaceMembers =
+    let
+      # As in the generated Cargo.nix: the members' derivations by name.
+      members = lib.mapAttrs (_name: packageId: builtCrates.crates.${packageId}) resolved.workspaceMembers;
+    in
+    pkgs.symlinkJoin {
+      name = "all-workspace-members";
+      paths = builtins.attrValues members;
+      passthru = { inherit members; };
+    };
 
   inherit resolved;
   inherit builtCrates;
