@@ -1,0 +1,8 @@
+[package]
+name = "build_rs_reads_readme"
+version = "0.1.0"
+edition = "2021"
+# Not Cargo's default README.md: only the manifest field points here.
+readme = "DESCRIPTION.md"
+
+[dependencies]

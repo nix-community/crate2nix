@@ -125,6 +125,9 @@ rec {
         {%- if crate.links is string %}
         links = {{crate.links}};
         {%- endif %}
+        {%- if crate.readme is string %}
+        readme = {{crate.readme}};
+        {%- endif %}
 
         {%- if crate.binaries|length > 0 and not crate.is_root_or_workspace_member %}
         crateBin = [];

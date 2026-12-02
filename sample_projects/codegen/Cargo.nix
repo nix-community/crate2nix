@@ -104,6 +104,7 @@ rec {
         crateName = "ansi_term";
         version = "0.12.1";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1ljmkbilxgmhavxvxqa7qvm6f3fjggi7q2l3a72q9x0cxjvrnanm";
         license = "MIT";
         authors = [
@@ -128,6 +129,7 @@ rec {
         crateName = "atty";
         version = "0.2.14";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1s7yslcs6a28c5vz7jwj63lkfgyx8mx99fdirlhi9lbhhzhrpcyr";
         license = "MIT";
         authors = [
@@ -158,6 +160,7 @@ rec {
         crateName = "bitflags";
         version = "1.3.2";
         edition = "2018";
+        readme = "README.md";
         sha256 = "12ki6w8gn1ldq7yz9y680llwk5gmrhrzszaa17g1sbrw2r2qvwxy";
         license = "MIT/Apache-2.0";
         authors = [
@@ -174,6 +177,7 @@ rec {
         crateName = "clap";
         version = "2.34.0";
         edition = "2018";
+        readme = "README.md";
         sha256 = "071q5d8jfwbazi6zhik9xwpacx5i6kb2vkzy060vhf0c3120aqd0";
         license = "MIT";
         authors = [
@@ -264,6 +268,7 @@ rec {
         crateName = "dbus";
         version = "0.9.7";
         edition = "2018";
+        readme = "../README.md";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/diwic/dbus-rs.git";
@@ -302,6 +307,7 @@ rec {
         crateName = "dbus-codegen";
         version = "0.10.0";
         edition = "2018";
+        readme = "README.md";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
@@ -341,6 +347,7 @@ rec {
         crateName = "hermit-abi";
         version = "0.1.19";
         edition = "2018";
+        readme = "README.md";
         sha256 = "0cxcm8093nf5fyn114w8vxbrbcyvv91d4015rdnlgfll7cs6gd32";
         libName = "hermit_abi";
         license = "MIT/Apache-2.0";
@@ -365,6 +372,7 @@ rec {
         crateName = "libc";
         version = "0.2.152";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1rsnma7hnw22w7jh9yqg43slddvfbnfzrvm3s7s4kinbj1jvzqqk";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -383,6 +391,7 @@ rec {
         version = "0.2.5";
         edition = "2015";
         links = "dbus";
+        readme = "README.md";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/diwic/dbus-rs.git";
@@ -413,6 +422,7 @@ rec {
         crateName = "pkg-config";
         version = "0.3.28";
         edition = "2015";
+        readme = "README.md";
         sha256 = "16kgffwncx5hsppsdf54z6jnjkhwywqy601cxk3rqncyi9zmilv9";
         libName = "pkg_config";
         license = "MIT OR Apache-2.0";
@@ -425,6 +435,7 @@ rec {
         crateName = "strsim";
         version = "0.8.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0sjsm7hrvjdifz661pjxq5w4hf190hx53fra8dfvamacvff139cf";
         license = "MIT";
         authors = [
@@ -436,6 +447,7 @@ rec {
         crateName = "textwrap";
         version = "0.11.0";
         edition = "2015";
+        readme = "README.md";
         sha256 = "0q5hky03ik3y50s9sz25r438bc4nwhqc6dqwynv4wylc807n29nk";
         license = "MIT";
         authors = [
@@ -456,6 +468,7 @@ rec {
         crateName = "unicode-width";
         version = "0.1.11";
         edition = "2015";
+        readme = "README.md";
         sha256 = "11ds4ydhg8g7l06rlmh712q41qsrd0j0h00n1jm74kww3kqk65z5";
         libName = "unicode_width";
         license = "MIT/Apache-2.0";
@@ -475,6 +488,7 @@ rec {
         crateName = "vec_map";
         version = "0.8.2";
         edition = "2015";
+        readme = "README.md";
         sha256 = "1481w9g1dw9rxp3l6snkdqihzyrd2f8vispzqmwjwsdyhw8xzggi";
         license = "MIT/Apache-2.0";
         authors = [
@@ -514,6 +528,7 @@ rec {
         crateName = "winapi";
         version = "0.3.9";
         edition = "2015";
+        readme = "README.md";
         sha256 = "06gl025x418lchw1wxj64ycr7gha83m44cjr5sarhynd9xkrm0sw";
         license = "MIT/Apache-2.0";
         authors = [
@@ -564,6 +579,7 @@ rec {
         crateName = "xml-rs";
         version = "0.8.19";
         edition = "2021";
+        readme = "README.md";
         crateBin = [];
         sha256 = "0nnpvk3fv32hgh7vs9gbg2swmzxx5yz73f4b7rak7q39q2x9rjqg";
         libName = "xml";
