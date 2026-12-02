@@ -6,3 +6,4 @@ edition = "2021"
 readme = "DESCRIPTION.md"
 
 [dependencies]
+default_readme = { path = "default_readme" }

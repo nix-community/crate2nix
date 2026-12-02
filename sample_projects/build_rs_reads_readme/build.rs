@@ -9,5 +9,6 @@ fn main() {
     let text = fs::read_to_string(Path::new(&manifest_dir).join(&readme))
         .unwrap_or_else(|e| panic!("cannot read readme {readme:?}: {e}"));
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("readme.txt");
-    fs::write(out, text.trim()).unwrap();
+    // The readme is a one-line Markdown heading.
+    fs::write(out, text.trim().trim_start_matches("# ")).unwrap();
 }

@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "build_rs_reads_readme"
 version = "0.1.0"
+dependencies = [
+ "default_readme",
+]
+
+[[package]]
+name = "default_readme"
+version = "0.1.0"

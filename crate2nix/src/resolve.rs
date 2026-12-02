@@ -36,7 +36,7 @@ pub struct CrateDerivation {
     pub version: Version,
     /// The name of a native library the package is linking to.
     pub links: Option<String>,
-    /// The `readme` field, relative to the crate root.
+    /// The `readme` field as `cargo metadata` reports it (usually relative to the crate root).
     pub readme: Option<String>,
     pub source: ResolvedSource,
     /// The crate types of the lib targets of this crate, e.g. "lib", "dylib", "rlib", ...

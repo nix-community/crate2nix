@@ -231,7 +231,7 @@ let
     {
       name = "build_rs_reads_readme";
       src = ./sample_projects/build_rs_reads_readme;
-      expectedOutput = "Hello from the readme of build_rs_reads_readme!";
+      expectedOutput = "Hello from the readme of build_rs_reads_readme and from the default README.md of default_readme";
     }
 
     {

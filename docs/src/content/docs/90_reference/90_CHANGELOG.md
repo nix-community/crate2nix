@@ -36,7 +36,8 @@ description: A list of all major changes per version.
 * [#541](https://github.com/nix-community/crate2nix/pull/541): Forward the
   manifest's `readme` field, so `buildRustCrate` sets `CARGO_PKG_README` and
   build scripts that read it (e.g. rusqlite_migration's) work (fixes
-  [#440](https://github.com/nix-community/crate2nix/issues/440)).
+  [#440](https://github.com/nix-community/crate2nix/issues/440)). Most crates'
+  derivations change, so expect a one-time rebuild.
 * [#515](https://github.com/nix-community/crate2nix/pull/515): The dev shell of
   the `flake-binary` template now sets `LIBRARY_PATH`, so it can link Rust
   binaries on macOS. It no longer fails with
