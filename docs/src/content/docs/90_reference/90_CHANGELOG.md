@@ -75,7 +75,7 @@ description: A list of all major changes per version.
 
 ### Fixes
 
-* [#PR](https://github.com/nix-community/crate2nix/pull/PR): The debugging
+* [#547](https://github.com/nix-community/crate2nix/pull/547): The debugging
   helper `debug.internal.diffedDefaultPackageFeatures` (from
   `diffDefaultPackageFeatures`) works again. It read attributes that did not
   exist and so always reported no feature differences. It now compares
