@@ -1105,6 +1105,37 @@ in
       assert lib.all (check viaJson) expected;
       pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
 
+    # #494: in JSON mode, a dev-dependency that depends back on the tested
+    # member gets the member's normal build, as with cargo, not its test
+    # build (with real derivations, that recursed infinitely).
+    json_test_build_dev_dep_cycle =
+      let
+        resolved = lib.importJSON ./sample_projects/integration_test/Cargo.json;
+        # cli_test_dir, the member's dev-dependency, depends back on it.
+        withCycle = lib.recursiveUpdate resolved {
+          crates.cli_test_dir.dependencies = [
+            { name = "integration_test"; packageId = "integration_test"; }
+          ];
+        };
+        cargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs;
+          src = ./sample_projects/integration_test;
+          resolvedJson = pkgs.writeText "Cargo-with-cycle.json" (builtins.toJSON withCycle);
+          # The arguments of buildRustCrate instead of derivations.
+          buildRustCrateForPkgs = _: lib.id;
+        };
+        tests = cargoNix.rootCrate.buildTests;
+        devDep = lib.findFirst (d: d.crateName == "cli_test_dir") null tests.dependencies;
+        checks = {
+          builds_tests = tests.buildTests or false;
+          dev_dep_shared = devDep == cargoNix.builtCrates.crates.cli_test_dir;
+          cycle_gets_normal_build = map (d: d.buildTests or false) devDep.dependencies == [ false ];
+        };
+        failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+      in
+      assert lib.assertMsg (failed == [ ]) "JSON test build checks failed: ${toString failed}";
+      pkgs.runCommand "json_test_build_dev_dep_cycle" { } "touch $out";
+
     # #469: `cfg(target_has_atomic = "...")` matches the platform's atomic
     # widths in JSON mode, too.
     json_target_has_atomic =

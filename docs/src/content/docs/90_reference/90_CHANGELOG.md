@@ -230,6 +230,14 @@ description: A list of all major changes per version.
   buildRustCrate writes the test executables of both to the same file, so with
   current nixpkgs the integration test silently did not run. Rename the
   integration test to fix it.
+* [#494](https://github.com/nix-community/crate2nix/pull/494): JSON mode
+  (`lib/build-from-json.nix`): the `buildTests` of a workspace member takes
+  its dependencies from the crate graph shared with the normal builds,
+  instead of evaluating a graph of its own for every member, which makes
+  evaluating the test builds of many members faster. The derivations are
+  unchanged, except that a dev-dependency that depends back on the tested
+  member now gets the member's normal build, as with cargo, and no longer its
+  test build, which recursed infinitely. Thank you, @emmakloe!
 
 ### Internal
 
