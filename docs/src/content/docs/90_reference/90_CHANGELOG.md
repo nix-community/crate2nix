@@ -105,7 +105,17 @@ description: A list of all major changes per version.
   crate2nix's resolved features with cargo's `resolvedDefaultFeatures`, uses
   `rootFeatures` (or the new `features` argument) instead of always
   `[ "default" ]`, and lists both sides in `differentFeatures`.
-
+* [#430](https://github.com/nix-community/crate2nix/pull/430) by Domen Kožar:
+  `generatedCargoNix` (and the other IFD helpers of `tools.nix`) can now handle
+  git dependencies whose crate uses workspace inheritance
+  (`version.workspace = true`, `serde = { workspace = true, features = [...] }`,
+  `lints.workspace = true`, ...), fixing
+  [#311](https://github.com/nix-community/crate2nix/issues/311). Git crates are
+  vendored without their workspace root, so, like `cargo vendor`, the vendored
+  crate now gets a standalone `Cargo.toml` with the inherited values filled in
+  from the closest workspace root (or `package.workspace`). Features are added
+  to those of the workspace, `optional` comes from the member, and relative
+  paths are rebased onto the crate directory.
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
   Crates that declare no `default` feature no longer get

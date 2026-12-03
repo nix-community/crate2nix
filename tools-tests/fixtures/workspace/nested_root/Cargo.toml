@@ -1,0 +1,8 @@
+[package]
+name = "nested_root"
+version.workspace = true
+
+[workspace]
+
+[workspace.package]
+version = "0.1.0"

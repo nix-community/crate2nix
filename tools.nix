@@ -141,6 +141,170 @@ rec {
       appliedCargoNix;
 
   internal = rec {
+    # Whether any value in a (parsed TOML) structure has `workspace = true`,
+    # i.e. whether a Cargo.toml inherits anything from its workspace.
+    hasWorkspaceTrue = value:
+      if builtins.isAttrs value then
+        ((value.workspace or false) == true)
+        || lib.any hasWorkspaceTrue (builtins.attrValues value)
+      else if builtins.isList value then
+        lib.any hasWorkspaceTrue value
+      else
+        false;
+
+    # Joins a relative path prefix and a path. Absolute paths are kept.
+    rebasePath = prefix: path:
+      if prefix == "" || lib.hasPrefix "/" path then path else "${prefix}/${path}";
+
+    # Resolve a single dependency that may use workspace inheritance
+    # (`dep = { workspace = true, ... }`) like cargo does, see
+    # https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#inheriting-a-dependency-from-a-workspace
+    #
+    # * Everything is inherited from `workspace.dependencies.<name>`.
+    #   A `path` there is relative to the workspace root, so it is rebased
+    #   with `pathToWorkspaceRoot` (relative path from the member to the root).
+    # * `features` are additive: the member's features are added to the
+    #   workspace ones.
+    # * `optional` (and other keys) come from the member.
+    # * `default-features = true` in the member re-enables default features
+    #   which the workspace disabled. `default-features = false` in the
+    #   member cannot disable default features that the workspace enables.
+    resolveDependencyWith = { pathToWorkspaceRoot ? "" }: workspaceDeps: name: dep:
+      if builtins.isAttrs dep && (dep.workspace or false) == true then
+        let
+          baseDep = workspaceDeps.${name}
+            or (throw "Workspace dependency ${name} not found in workspace.dependencies");
+          baseDepAttrs =
+            if builtins.isString baseDep then { version = baseDep; } else baseDep;
+          defaultFeatures = attrs: attrs.default-features or attrs.default_features or null;
+          baseDefaultFeatures = defaultFeatures baseDepAttrs;
+          memberDefaultFeatures = defaultFeatures dep;
+          features = (baseDepAttrs.features or [ ]) ++ (dep.features or [ ]);
+          # Besides `features` and `default-features`, a member may only set
+          # these keys; cargo ignores (and warns about) any others.
+          memberOverrides = lib.filterAttrs (n: _: builtins.elem n [ "optional" "public" ]) dep;
+        in
+        builtins.removeAttrs baseDepAttrs [ "default-features" "default_features" ]
+        // lib.optionalAttrs (baseDepAttrs ? path) {
+          path = rebasePath pathToWorkspaceRoot baseDepAttrs.path;
+        }
+        // lib.optionalAttrs (features != [ ]) { inherit features; }
+        // lib.optionalAttrs (baseDefaultFeatures != null) {
+          default-features = baseDefaultFeatures || memberDefaultFeatures == true;
+        }
+        // memberOverrides
+      else
+        dep;
+
+    resolveDependency = resolveDependencyWith { };
+
+    # Resolve workspace inheritance in a parsed Cargo.toml (`cargoToml`)
+    # given the parsed Cargo.toml of its workspace root
+    # (`workspaceCargoToml`). Mirrors what `cargo package`/`cargo vendor` do
+    # when they normalize a manifest so that it can be used standalone.
+    #
+    # `pathToWorkspaceRoot` is the relative path from the crate directory to
+    # the workspace root directory, e.g. "../.." for a crate in "crates/foo".
+    # It is used to rebase inherited paths (`path` dependencies, `readme`,
+    # `license-file`).
+    resolveWorkspaceInheritanceWith = { pathToWorkspaceRoot ? "" }: cargoToml: workspaceCargoToml:
+      let
+        workspaceDeps = workspaceCargoToml.workspace.dependencies or { };
+        workspacePackage = workspaceCargoToml.workspace.package or { };
+
+        resolveDeps = deps:
+          lib.mapAttrs (resolveDependencyWith { inherit pathToWorkspaceRoot; } workspaceDeps) deps;
+
+        isInherited = value: builtins.isAttrs value && (value.workspace or false) == true;
+
+        resolvePackageField = field: value:
+          if isInherited value then
+            let
+              inherited = workspacePackage.${field}
+                or (throw "Workspace package.${field} not found in workspace.package");
+            in
+            if builtins.elem field [ "readme" "license-file" ] && builtins.isString inherited
+            then rebasePath pathToWorkspaceRoot inherited
+            else inherited
+          else
+            value;
+
+        resolveDepTables = cfg:
+          lib.mapAttrs
+            (key: value:
+              if builtins.elem key [ "dependencies" "dev-dependencies" "dev_dependencies" "build-dependencies" "build_dependencies" ]
+              then resolveDeps value
+              else value)
+            cfg;
+      in
+      # The manifest is standalone after the resolution: like `cargo package`,
+        # drop the workspace table (if the crate is the workspace root) and
+        # the pointer to the workspace root.
+      (resolveDepTables (builtins.removeAttrs cargoToml [ "workspace" ]))
+      // {
+        package = lib.mapAttrs resolvePackageField
+          (builtins.removeAttrs (cargoToml.package or { }) [ "workspace" ]);
+      }
+      // lib.optionalAttrs (cargoToml ? lints && isInherited cargoToml.lints) {
+        lints = workspaceCargoToml.workspace.lints
+          or (throw "Workspace lints not found in workspace.lints");
+      }
+      // lib.optionalAttrs (cargoToml ? target) {
+        target = lib.mapAttrs (_: resolveDepTables) cargoToml.target;
+      };
+
+    resolveWorkspaceInheritance = resolveWorkspaceInheritanceWith { };
+
+    # Normalizes a relative path by resolving "." and ".." segments, e.g.
+    # "a/b/../c/." -> "a/c". Returns null if the path escapes its root.
+    normalizeRelativePath = path:
+      let
+        segments = lib.filter (s: s != "" && s != ".") (lib.splitString "/" path);
+        step = acc: segment:
+          if acc == null then null
+          else if segment == ".." then
+            (if acc == [ ] then null else lib.init acc)
+          else acc ++ [ segment ];
+        result = builtins.foldl' step [ ] segments;
+      in
+      if result == null then null else lib.concatStringsSep "/" result;
+
+    # Finds the workspace root of the crate in directory `crateDir` (relative
+    # to `src`, "" for the root of `src`), like cargo does: either the
+    # explicit `package.workspace` path or the closest directory, starting
+    # with the crate directory itself, whose Cargo.toml has a `[workspace]`
+    # table. Only directories within `src` are considered.
+    #
+    # Returns `{ dir; pathToWorkspaceRoot; cargoToml; }` or null.
+    findWorkspaceRoot = src: crateDir: crateCargoToml:
+      let
+        crateSegments = lib.filter (s: s != "") (lib.splitString "/" crateDir);
+        readCargoToml = dir:
+          let path = if dir == "" then "${src}/Cargo.toml" else "${src}/${dir}/Cargo.toml";
+          in if builtins.pathExists path then builtins.fromTOML (builtins.readFile path) else null;
+        mkRoot = dir: pathToWorkspaceRoot:
+          let cargoToml = if dir == null then null else readCargoToml dir;
+          in
+          if cargoToml != null && cargoToml ? workspace
+          then { inherit dir pathToWorkspaceRoot cargoToml; }
+          else null;
+        explicitRoot = crateCargoToml.package.workspace or null;
+        # Candidate directories, from the crate directory up to `src`.
+        candidates = builtins.genList
+          (i: {
+            dir = lib.concatStringsSep "/" (lib.take (lib.length crateSegments - i) crateSegments);
+            pathToWorkspaceRoot = lib.concatStringsSep "/" (builtins.genList (_: "..") i);
+          })
+          (lib.length crateSegments + 1);
+        found = lib.findFirst (c: mkRoot c.dir c.pathToWorkspaceRoot != null) null candidates;
+      in
+      if builtins.isString explicitRoot then
+        mkRoot (normalizeRelativePath "${crateDir}/${explicitRoot}") explicitRoot
+      else if found != null then
+        mkRoot found.dir found.pathToWorkspaceRoot
+      else
+        null;
+
     # Unpack sources and add a .cargo-checksum.json file to make cargo happy.
     unpacked = { sha256, src }:
       assert builtins.isString sha256;
@@ -460,11 +624,32 @@ rec {
                     allCargoTomls);
 
               pathToExtract = lib.removeSuffix "Cargo.toml" packageCargoToml;
+
+              # Git dependencies may inherit package fields and dependencies
+              # from their workspace (`version.workspace = true`, ...). The
+              # vendored crate is copied without its workspace root, so,
+              # like `cargo vendor`, we write a standalone Cargo.toml with all
+              # inherited values resolved.
+              crateCargoTomlParsed = builtins.fromTOML (builtins.readFile packageCargoToml);
+              crateDir = lib.removeSuffix "/" (lib.removePrefix "${src}/" pathToExtract);
+              workspaceRoot = findWorkspaceRoot src crateDir crateCargoTomlParsed;
+              usesWorkspaceInheritance =
+                hasWorkspaceTrue crateCargoTomlParsed && workspaceRoot != null;
+              resolvedCargoTomlFile =
+                (pkgs.formats.toml { }).generate "${name}-Cargo.toml"
+                  (resolveWorkspaceInheritanceWith
+                    { inherit (workspaceRoot) pathToWorkspaceRoot; }
+                    crateCargoTomlParsed
+                    workspaceRoot.cargoToml);
             in
             pkgs.runCommand (lib.removeSuffix ".tar.gz" src.name) { }
               ''
                 mkdir -p $out
                 cp -apR ${pathToExtract}/* $out
+                ${lib.optionalString usesWorkspaceInheritance ''
+                  mv $out/Cargo.toml $out/Cargo.toml.orig
+                  cp ${resolvedCargoTomlFile} $out/Cargo.toml
+                ''}
                 echo '{"package":null,"files":{}}' > $out/.cargo-checksum.json
               '';
 
