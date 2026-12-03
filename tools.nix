@@ -24,6 +24,11 @@ rec {
     crate/workspace root directory
     cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by
     default.
+    cargoLock: Optional path to a Cargo.lock file to use instead of the one in
+    src, if any. It is copied next to `cargoToml` before generating, so
+    `cargoToml` should be the workspace root. Useful for libraries without a
+    checked-in Cargo.lock, or to test against several lock files, e.g. with
+    minimal and latest dependency versions.
   */
   generatedCargoNix =
     { name
@@ -33,12 +38,21 @@ rec {
     , additionalCrateHashes ? internal.parseOptHashesFile
         (src + "/crate-hashes.json")
     , cargo ? pkgs.cargo
+    , cargoLock ? null
     }:
     let
       crateDir = dirOf (src + "/${cargoToml}");
       vendor = internal.vendorSupport rec {
         inherit crateDir;
-        lockFiles = internal.gatherLockFiles crateDir;
+        lockFiles =
+          let
+            gathered = internal.gatherLockFiles crateDir;
+            fromCrateDir = crateDir + "/Cargo.lock";
+          in
+          if cargoLock == null
+          then gathered
+          # Replace the Cargo.lock from src, keep those of crate2nix-sources.
+          else [ cargoLock ] ++ lib.remove fromCrateDir gathered;
         hashes = internal.gatherHashes (lockFiles) // additionalCrateHashes;
       };
     in
@@ -60,6 +74,10 @@ rec {
         export HOME="$out"
 
         cp ${vendor.cargoConfig} $out/cargo/config
+      '' + lib.optionalString (cargoLock != null) ''
+
+        install -m 644 ${cargoLock} ${lib.escapeShellArg (dirOf cargoToml)}/Cargo.lock
+      '' + ''
 
         crate_hashes="$out/crate-hashes.json"
         echo -n '${builtins.toJSON vendor.extendedHashes}' | jq > "$crate_hashes"
@@ -110,7 +128,8 @@ rec {
         }
         { set +x; } 2>/dev/null
 
-        if test -r "./crate-hashes.json" ; then
+        # A crate-hashes.json in src matches the Cargo.lock in src, not cargoLock.
+        if ${lib.boolToString (cargoLock == null)} && test -r "./crate-hashes.json" ; then
           set -x
           diff -u "./crate-hashes.json" $crate_hashes
          { set +x; } 2>/dev/null
