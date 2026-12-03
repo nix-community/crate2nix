@@ -1,9 +1,9 @@
 let
   flakeInput = import ../flakeInput.nix;
-  src = builtins.fetchTree (flakeInput "nix-test-runner");
 in
 { pkgs
 , crate2nixTools
+, src ? builtins.fetchTree (flakeInput "nix-test-runner")
 }:
 let
   nixTestRunner = crate2nixTools.appliedCargoNix {

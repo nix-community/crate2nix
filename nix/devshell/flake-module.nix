@@ -31,7 +31,10 @@
           { package = nix; category = "nix"; }
           { package = nix-prefetch-git; category = "nix"; }
           {
-            inherit (callPackage ../nix-test-runner { }) package;
+            inherit (callPackage ../nix-test-runner {
+              inherit (inputs) crate2nix_stable nixpkgs_stable;
+              nixTestRunnerSrc = inputs.nix-test-runner;
+            }) package;
             name = "nix-test";
             category = "nix";
             help = "nix test runner for unit tests.";

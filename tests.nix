@@ -5,6 +5,7 @@
   # and not for building crate2nix etc itself.
 , buildTestNixpkgs ? nixpkgs
 , buildTestPkgs ? import buildTestNixpkgs { system = pkgs.stdenv.hostPlatform.system; config = { }; }
+, nixTestRunnerSrc ? builtins.fetchTree (import ./nix/flakeInput.nix "nix-test-runner")
 , lib ? pkgs.lib
 , stdenv ? pkgs.stdenv
 }:
@@ -903,6 +904,7 @@ in
 
     buildNixTestWithLatestCrate2nix = pkgs.callPackage ./nix/nix-test-runner/package.nix {
       crate2nixTools = tools;
+      src = nixTestRunnerSrc;
     };
 
     # `allWorkspaceMembers` / `internal.builtRustCratesForRoots` evaluate all

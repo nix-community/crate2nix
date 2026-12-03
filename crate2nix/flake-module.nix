@@ -46,10 +46,18 @@
       config.packages.default = pkgs.callPackage ./default.nix { };
       config.packages.crate2nix-from-json = pkgs.callPackage ./default-json.nix { };
       config.checks =
+        # The checks get their sources from the flake's inputs rather than from
+        # `builtins.fetchTree` of flake.lock (the defaults of tests.nix and
+        # nix/nix-test-runner): fetchTree downloads a GitHub input again even
+        # when its store path is valid already.
         let
-          # Note: This uses the build of the nix-test binary using the stable nixpkgs/crate2nix.
-          #       The "unstable" build is tested in the tests.nix checks.
-          nixTestRunner = import "${self}/nix/nix-test-runner" { inherit system; };
+          # The nix-test binary that runs the unit tests is built with the stable
+          # nixpkgs/crate2nix. The "unstable" build is tested in the tests.nix checks.
+          nixTestRunner = import "${self}/nix/nix-test-runner" {
+            inherit system;
+            inherit (inputs) crate2nix_stable nixpkgs_stable;
+            nixTestRunnerSrc = inputs.nix-test-runner;
+          };
         in
         {
           unit-tests = pkgs.callPackage ./templates/nix/crate2nix/tests/run.nix {
@@ -58,6 +66,9 @@
           tools-unit-tests = pkgs.callPackage ../tools-tests/run.nix {
             inherit nixTestRunner;
           };
-        } // (pkgs.callPackage ../tests.nix { }).checks;
+        } // (pkgs.callPackage ../tests.nix {
+          inherit (inputs) nixpkgs;
+          nixTestRunnerSrc = inputs.nix-test-runner;
+        }).checks;
     };
 }
