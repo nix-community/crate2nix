@@ -95,6 +95,13 @@ description: A list of all major changes per version.
   crate's `buildRustCrate` arguments, for settings per crate. Without the
   argument, a `crate-config.nix` next to `Cargo.nix` is used if it exists. See
   [Settings for all crates](/crate2nix/30_building/35_crate_config/).
+* [#479](https://github.com/nix-community/crate2nix/pull/479): JSON mode
+  (`lib/build-from-json.nix`) takes a `crateConfig` argument, too. In both modes,
+  a `crateConfig` can drop the dependencies of a
+  [cargo-hakari](https://docs.rs/cargo-hakari) workspace-hack crate, so that
+  members no longer depend on crates they do not use: see
+  [Workspace-hack crates](/crate2nix/30_building/35_crate_config/#workspace-hack-crates).
+  Thank you, @lovesegfault, for the idea!
 * [#287](https://github.com/nix-community/crate2nix/issues/287) (based on
   [#405](https://github.com/nix-community/crate2nix/pull/405) by @giodamelio
   and [#406](https://github.com/nix-community/crate2nix/pull/406) by

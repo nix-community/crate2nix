@@ -1,0 +1,9 @@
+[package]
+name = "workspace-hack"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lib1 = { path = "../lib1", features = ["extra"] }
+broken = { path = "../broken" }
+[build-dependencies]
+broken = { path = "../broken" }

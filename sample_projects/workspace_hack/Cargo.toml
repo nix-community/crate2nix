@@ -1,0 +1,6 @@
+# A workspace with a cargo-hakari style workspace-hack crate, built with a
+# `crateConfig` that drops the workspace-hack's dependencies, see tests.nix
+# ("workspace_hack", "json_workspace_hack").
+[workspace]
+members = ["app", "lib1", "broken", "workspace-hack"]
+resolver = "2"

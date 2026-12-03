@@ -61,6 +61,16 @@ pkgs.callPackage ./Cargo.nix {
 }
 ```
 
+## JSON mode
+
+`lib/build-from-json.nix`, which builds the output of
+`crate2nix generate --format json`, takes a `crateConfig` argument, too, an
+attribute set or a function, merged in the same way. It does not read a
+`crate-config.nix`. The function form gets the `buildRustCrate` arguments
+that JSON mode passes, which lack some that `Cargo.nix` passes, e.g.
+`release` and `extraRustcOpts`: use `crate.release or true` and
+`crate.extraRustcOpts or [ ]` in a function for both modes.
+
 ## crate-config.nix
 
 If you do not pass `crateConfig`, the generated `Cargo.nix` uses the contents
@@ -87,6 +97,36 @@ With [`generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/) from
 `crate-config.nix` there (next to `Cargo.toml`, unless you pass a `cargoToml`
 in a subdirectory).
 
+## Workspace-hack crates
+
+[cargo-hakari](https://docs.rs/cargo-hakari) adds a "workspace-hack" crate to
+a workspace. It has no code of its own, only dependencies on many crates of
+the workspace's dependency graph, with the features that any member enables,
+and all members depend on it. For cargo, that makes every member build its
+dependencies with the same features.
+
+crate2nix has already resolved the features of every crate when it calls
+`buildRustCrate`, taking the workspace-hack's dependencies into account. The
+workspace-hack's own dependencies add nothing to that, but through them every
+member depends on all crates that the workspace-hack depends on, also those
+that the member does not use, so building one member builds all of them.
+Drop them with `crateConfig`:
+
+```nix
+pkgs.callPackage ./Cargo.nix {
+  crateConfig = crate: lib.optionalAttrs (crate.crateName == "workspace-hack") {
+    dependencies = [ ];
+    buildDependencies = [ ];
+  };
+}
+```
+
+Use the name of your workspace-hack crate. The features of the other crates
+stay the ones resolved with the workspace-hack's dependencies.
+
+To build each dependency only once for all members, also consider
+[`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/).
+
 ## crateConfig and crate overrides
 
 [Crate overrides](/crate2nix/30_building/30_crateoverrides/) and `crateConfig` both change the
@@ -105,10 +145,12 @@ arguments of `buildRustCrate`, but:
 
 ## Limitations
 
-`crateConfig` changes how crates are built, not which: it cannot change
-dependencies or features, which crate2nix resolves before calling
-`buildRustCrate`. Cargo profiles and `.cargo/config.toml` settings such as
-`rustflags` are not read, but you can translate them into `crateConfig`.
+crate2nix resolves dependencies and features before it calls
+`buildRustCrate`, so `crateConfig` cannot change the features of crates.
+Setting `dependencies` or `features` replaces what is passed to that one
+crate's `buildRustCrate`; all other crates keep the features resolved for
+them. Cargo profiles and `.cargo/config.toml` settings such as `rustflags` are
+not read, but you can translate them into `crateConfig`.
 
 The function form gets the same arguments for crates built for the build
 platform as for those built for the host platform, so it cannot give them

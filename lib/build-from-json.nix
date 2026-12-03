@@ -24,6 +24,13 @@
   buildRustCrateForPkgs ? pkgs: pkgs.buildRustCrate
 , # Optional: default crate overrides
   defaultCrateOverrides ? pkgs.defaultCrateOverrides
+, # Optional: additional buildRustCrate arguments for every crate, as the
+  # `crateConfig` argument of the generated Cargo.nix: an attribute set, or a
+  # function from the buildRustCrate arguments of a crate to one. Flags and
+  # inputs (`extraRustcOpts`, `buildInputs`, ...) are appended to the
+  # crate's, other values replace them. Applied before defaultCrateOverrides.
+  # See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
+  crateConfig ? { }
 ,
 }:
 
@@ -267,6 +274,44 @@ let
     )
     deps;
 
+  # The buildRustCrate arguments whose lists `crateConfig` appends to instead
+  # of replacing them. Keep in sync with `crateConfigAppendedAttrs` in
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  crateConfigAppendedAttrs = [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+  ];
+
+  # Merges `crateConfig` into `attrs`, the buildRustCrate arguments of one
+  # crate. Keep in sync with `applyCrateConfig` in
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  applyCrateConfig =
+    attrs:
+    let
+      config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+      # Added by pkgs.callPackage, e.g. when loading a crate-config.nix.
+      extra = builtins.removeAttrs config [
+        "override"
+        "overrideDerivation"
+      ];
+    in
+    assert lib.assertMsg (builtins.isAttrs config)
+      "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
+    attrs
+    // lib.mapAttrs
+      (
+        name: value:
+        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
+          attrs.${name} ++ value
+        else
+          value
+      )
+      extra;
+
   # buildRustCrate for the given package set, with defaultCrateOverrides.
   buildRustCrateFor =
     cratePkgs:
@@ -373,7 +418,7 @@ let
         else
           drv;
     in
-    addCargoEnvHook (buildRustCrate (
+    addCargoEnvHook (buildRustCrate (applyCrateConfig (
       {
         # Environment variables that cargo sets but buildRustCrate does not.
         # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
@@ -428,7 +473,7 @@ let
       // lib.optionalAttrs (crateInfo.libCrateTypes or [ ] != [ ]) {
         type = crateInfo.libCrateTypes;
       }
-    ));
+    )));
 
   builtCrates = mkBuiltByPackageIdByPkgs pkgs;
 
