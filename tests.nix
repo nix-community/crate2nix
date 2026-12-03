@@ -416,6 +416,38 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
     }
 
+    # The `[profile.*]` sections of Cargo.toml: `package."*"` and
+    # `build-override` in the release profile.
+    {
+      name = "cargo_profiles";
+      src = ./sample_projects/cargo_profiles;
+      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+    }
+
+    # A custom profile with `panic = "abort"` and LTO: the crate needed by the
+    # binary and by the build script is built twice; tests unwind.
+    {
+      name = "cargo_profiles_release_abort";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-release-abort.nix";
+      expectedOutput = "main: debug_assertions=true panic=abort; shared: debug_assertions=false panic=abort; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedTestOutputs = [ "test tests::unwinds - should panic ... ok" ];
+    }
+
+    {
+      name = "cargo_profiles_dev";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-dev.nix";
+      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug";
+    }
+
+    {
+      name = "cargo_profiles_from_nix";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-cargo-profiles.nix";
+      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=release";
+    }
+
     # An explicit `crateConfig` argument takes the place of crate-config.nix.
     {
       name = "crate_config_argument";

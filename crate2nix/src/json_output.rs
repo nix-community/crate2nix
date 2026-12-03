@@ -25,6 +25,10 @@ pub struct ResolvedWorkspace {
     pub workspace_members: BTreeMap<String, String>,
     /// Package ID → resolved crate info.
     pub crates: BTreeMap<String, ResolvedCrate>,
+    /// Profile name → effective settings of the cargo profile, keyed like in
+    /// `Cargo.toml` (see `crate2nix::profiles`).
+    #[serde(default)]
+    pub profiles: crate::profiles::Profiles,
 }
 
 /// A single crate with pre-resolved dependencies.
@@ -414,6 +418,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
         root,
         workspace_members,
         crates,
+        profiles: build_info.profiles.clone(),
     }
 }
 

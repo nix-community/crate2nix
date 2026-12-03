@@ -161,7 +161,8 @@ called with the same arguments, so nothing is built twice.
 * Only the tests of the selected crate itself are built, not those of its
   dependencies, as with `cargo test -p <name>`.
 * The test build uses the same settings as the test build of `runTests`, e.g.
-  the `release` argument.
+  the [cargo profile](/crate2nix/30_building/60_profiles/): `test` instead of
+  `dev`, and tests always unwind.
 * With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
   `buildTests` shares the test feature set and the dependency builds of all
   members, exactly like `runTests`.

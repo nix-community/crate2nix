@@ -36,6 +36,7 @@ mod lock;
 mod metadata;
 pub mod nix_build;
 mod prefetch;
+pub mod profiles;
 pub mod render;
 mod resolve;
 pub mod sources;
@@ -64,6 +65,9 @@ pub struct BuildInfo {
     pub workspace_root: Option<String>,
     /// Cargo's feature resolver version of the workspace ("1", "2", ...).
     pub resolver_version: String,
+    /// The resolved cargo profiles of the workspace, by name.
+    #[serde(default)]
+    pub profiles: profiles::Profiles,
 }
 
 impl BuildInfo {
@@ -167,10 +171,31 @@ impl BuildInfo {
                 Some(workspace_root) => resolver_version(Path::new(workspace_root))?,
                 None => "1".to_string(),
             },
+            profiles: workspace_profiles(&metadata)?,
             indexed_metadata: metadata,
             info: info.clone(),
             config: config.clone(),
         })
+    }
+}
+
+/// Returns the resolved profiles of the workspace of `metadata`, and warns
+/// about profiles in other manifests, which are ignored.
+fn workspace_profiles(metadata: &IndexedMetadata) -> Result<profiles::Profiles, Error> {
+    match &metadata.workspace_root {
+        Some(workspace_root) => {
+            let workspace_root = Path::new(workspace_root);
+            profiles::warn_about_ignored_profiles(
+                workspace_root,
+                metadata
+                    .workspace_members
+                    .iter()
+                    .filter_map(|pkg_id| metadata.pkgs_by_id.get(pkg_id))
+                    .map(|pkg| pkg.manifest_path.as_std_path()),
+            );
+            profiles::read_profiles(workspace_root)
+        }
+        None => profiles::resolve_profiles(&toml::Table::new()),
     }
 }
 

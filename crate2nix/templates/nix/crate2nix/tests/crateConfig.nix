@@ -26,6 +26,9 @@ let
     inherit crates;
     rootFeatures = [ "default" ];
     workspaceMemberIds = [ "pkg_root" ];
+    # A profile that adds no flags to these crates (there is no final
+    # artifact to apply LTO to), so that only the crate config's flags show.
+    profilesFromCargoToml.release = { lto = true; strip = "none"; };
   } // args);
   # Returns the config passed to `buildRustCrate` instead of a derivation.
   buildRustCrateForPkgsFunc = _: crateConfig: crateConfig;

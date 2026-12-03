@@ -69,5 +69,45 @@
         "Peter Kolloch <info@eigenvalue.net>"
       ]
     }
+  },
+  "profiles": {
+    "bench": {
+      "debug": false,
+      "debug-assertions": false,
+      "inherits": "release",
+      "lto": false,
+      "opt-level": 3,
+      "overflow-checks": false,
+      "panic": "unwind",
+      "rpath": false
+    },
+    "dev": {
+      "debug": true,
+      "debug-assertions": true,
+      "lto": false,
+      "opt-level": 0,
+      "overflow-checks": true,
+      "panic": "unwind",
+      "rpath": false
+    },
+    "release": {
+      "debug": false,
+      "debug-assertions": false,
+      "lto": false,
+      "opt-level": 3,
+      "overflow-checks": false,
+      "panic": "unwind",
+      "rpath": false
+    },
+    "test": {
+      "debug": true,
+      "debug-assertions": true,
+      "inherits": "dev",
+      "lto": false,
+      "opt-level": 0,
+      "overflow-checks": true,
+      "panic": "unwind",
+      "rpath": false
+    }
   }
 }
