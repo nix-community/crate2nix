@@ -267,49 +267,43 @@ let
     )
     deps;
 
-  # Build a crate graph. When testRootPackageId is non-null, the crate with
-  # that ID gets its devDependencies merged into dependencies and buildTests
-  # set so buildRustCrate compiles test targets instead of lib/bin.
-  mkBuiltByPackageIdByPkgs =
-    { testRootPackageId ? null }:
+  # buildRustCrate for the given package set, with defaultCrateOverrides.
+  buildRustCrateFor =
+    cratePkgs:
     let
-      go =
-        cratePkgs:
-        let
-          buildRustCrate =
-            let
-              base = buildRustCrateForPkgs cratePkgs;
-            in
-            if base ? override && defaultCrateOverrides != pkgs.defaultCrateOverrides then
-              base.override { defaultCrateOverrides = defaultCrateOverrides; }
-            else
-              base;
-
-          self =
-            if testRootPackageId != null then {
-              crates = builtCrates.crates // {
-                ${testRootPackageId} = buildCrate self cratePkgs buildRustCrate testRootPackageId testRootPackageId;
-              };
-              build = builtCrates.build;
-            } else {
-              crates = lib.mapAttrs
-                (
-                  packageId: _: buildCrate self cratePkgs buildRustCrate testRootPackageId packageId
-                )
-                resolved.crates;
-              build = go cratePkgs.buildPackages;
-            };
-        in
-        self;
+      base = buildRustCrateForPkgs cratePkgs;
     in
-    go pkgs;
+    if base ? override && defaultCrateOverrides != pkgs.defaultCrateOverrides then
+      base.override { defaultCrateOverrides = defaultCrateOverrides; }
+    else
+      base;
 
+  # The crate graph for a package set: `crates` are built for its host
+  # platform, `build` is the graph for its build platform (proc-macros and
+  # build dependencies).
+  mkBuiltByPackageIdByPkgs =
+    cratePkgs:
+    let
+      buildRustCrate = buildRustCrateFor cratePkgs;
+      self = {
+        crates = lib.mapAttrs
+          (
+            packageId: _: buildCrate self cratePkgs buildRustCrate false packageId
+          )
+          resolved.crates;
+        build = mkBuiltByPackageIdByPkgs cratePkgs.buildPackages;
+      };
+    in
+    self;
+
+  # Builds one crate, taking its dependencies from the graph `self`. With
+  # isTestRoot, it builds the crate's tests instead of its lib/bin, with its
+  # devDependencies merged into its dependencies.
   buildCrate =
-    self: cratePkgs: buildRustCrate: testRootPackageId: packageId:
+    self: cratePkgs: buildRustCrate: isTestRoot: packageId:
     let
       crateInfo = resolved.crates.${packageId};
       targetPlatform = cratePkgs.stdenv.hostPlatform;
-      isTestRoot = testRootPackageId != null && packageId == testRootPackageId;
 
       # Resolve a regular dependency. Proc-macro crates must be built for
       # the build platform since they execute as compiler plugins.
@@ -436,13 +430,17 @@ let
       }
     ));
 
-  builtCrates = mkBuiltByPackageIdByPkgs { };
+  builtCrates = mkBuiltByPackageIdByPkgs pkgs;
 
-  # Builds the test binaries for a single workspace member, merging its
-  # devDependencies into the dependency set. Transitive deps are shared
-  # with the normal build graph since only the root crate differs.
+  # Builds the tests of one workspace member. Only the member itself is
+  # built differently from the normal build, so all its dependencies, dev
+  # dependencies included, come from the shared graph `builtCrates`: they
+  # are evaluated once for all members. Each crate has one feature set for
+  # the whole workspace, so a dependency of a test build would be the same
+  # derivation in a graph of its own. A dev dependency that depends back on
+  # the member gets the member's normal build, as with cargo.
   buildTestsFor = packageId:
-    (mkBuiltByPackageIdByPkgs { testRootPackageId = packageId; }).crates.${packageId};
+    buildCrate builtCrates pkgs (buildRustCrateFor pkgs) true packageId;
 
 in
 {
