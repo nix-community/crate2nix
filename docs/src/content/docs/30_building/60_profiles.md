@@ -107,7 +107,7 @@ Profiles are fully resolved at generation time: `inherits` chains are
 followed, so `Cargo.nix` contains the effective settings of every profile.
 After changing a profile, regenerate `Cargo.nix`.
 
-With [`cargoConfig = true`](/crate2nix/30_building/65_cargo_config/),
+With [`dotCargoConfig = true`](/crate2nix/30_building/65_cargo_config/),
 `[profile.*]` sections from `.cargo/config.toml` are merged over these when
 evaluating, like [`cargoProfiles`](#changing-profiles-from-nix).
 
