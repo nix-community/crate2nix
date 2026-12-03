@@ -6,6 +6,7 @@ let
   testFiles = [
     "builtRustCratesForRoots"
     "crateConfig"
+    "defaultCrateOverrides"
     "dependencyDerivations"
     "dependencyFeatures"
     "diffDefaultPackageFeatures"

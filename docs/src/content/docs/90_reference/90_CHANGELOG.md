@@ -138,6 +138,20 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#563](https://github.com/nix-community/crate2nix/pull/563) (based on
+  [#266](https://github.com/nix-community/crate2nix/pull/266) by Ben
+  Wolsieffer): Crate overrides
+  set with `buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
+  defaultCrateOverrides = ...; }` are now applied when cross-compiling with
+  nixpkgs 25.05 or older. When cross-compiling, these nixpkgs releases pass
+  `Cargo.nix` a copy of `pkgs.defaultCrateOverrides` (it is "spliced" by
+  `callPackage`). `Cargo.nix` took the copy for custom overrides and passed
+  it to `buildRustCrate`, in place of the user's overrides. Without custom
+  overrides, crates for the build platform (build dependencies, proc-macros
+  and their dependencies) now also get the crate overrides of
+  `pkgs.buildPackages` instead of those of `pkgs`. The same applies to
+  `lib/build-from-json.nix`. Thank you,
+  @lopsided98, for finding this and the first fix!
 * [#547](https://github.com/nix-community/crate2nix/pull/547): The debugging
   helper `debug.internal.diffedDefaultPackageFeatures` (from
   `diffDefaultPackageFeatures`) works again. It read attributes that did not

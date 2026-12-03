@@ -312,13 +312,26 @@ let
       )
       extra;
 
-  # buildRustCrate for the given package set, with defaultCrateOverrides.
+  # Whether defaultCrateOverrides are nixpkgs' own, also as `callPackage`
+  # passes them when cross-compiling with nixpkgs 25.05 or older: "spliced",
+  # a copy whose functions no longer compare equal to the originals (#266).
+  # Wrapped, so that `==` compares the sets by identity.
+  hasNixpkgsDefaultCrateOverrides =
+    { o = defaultCrateOverrides; } == { o = pkgs.defaultCrateOverrides; }
+    || (
+      pkgs ? __splicedPackages.defaultCrateOverrides
+      && { o = defaultCrateOverrides; } == { o = pkgs.__splicedPackages.defaultCrateOverrides; }
+    );
+
+  # buildRustCrate for the given package set, with defaultCrateOverrides
+  # unless they are nixpkgs' own: the crate overrides of
+  # buildRustCrateForPkgs apply then.
   buildRustCrateFor =
     cratePkgs:
     let
       base = buildRustCrateForPkgs cratePkgs;
     in
-    if base ? override && defaultCrateOverrides != pkgs.defaultCrateOverrides then
+    if base ? override && !hasNixpkgsDefaultCrateOverrides then
       base.override { defaultCrateOverrides = defaultCrateOverrides; }
     else
       base;
