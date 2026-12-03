@@ -489,6 +489,15 @@ let
       customBuild = "sample_projects/cross_compile_build_dependencies/default.nix";
     }
 
+    # Each dependency compiles only for its `target_env` (#402), so this
+    # checks crate2nix's selection against rustc's on the build machine.
+    # cfg_target_env_dependencies checks other platforms.
+    {
+      name = "cfg_target_env";
+      src = ./sample_projects/cfg_target_env;
+      expectedOutput = "Hello, cfg_target_env!";
+    }
+
     #
     # Prefetch tests
     #
@@ -1000,6 +1009,49 @@ in
       assert lib.assertMsg same "no_default is built twice";
       assert lib.assertMsg different "empty_default is built once, with and without its declared `default`";
       pkgs.runCommand "undeclared_default_feature_built_once" { } "touch $out";
+
+    # #402: dependencies under `cfg(target_env = ...)` are selected for the
+    # target's `target_env`, as with `cargo tree --target ...`, in Cargo.nix and
+    # JSON mode. Only evaluates the dependencies, nothing is cross compiled.
+    cfg_target_env_dependencies =
+      let
+        src = ./sample_projects/cfg_target_env;
+        generated = args: tools.generatedCargoNix ({
+          name = "cfg_target_env";
+          inherit src;
+        } // args);
+        cargoNix = generated { };
+        cargoJson = generated { additionalCargoNixArgs = [ "--format" "json" ]; };
+        # The names of the root crate's dependencies when built for crossPkgs.
+        dependencies = build: lib.sort (a: b: a < b) (map (d: d.crateName) build.dependencies);
+        viaCargoNix = crossPkgs: dependencies
+          (crossPkgs.callPackage cargoNix { buildRustCrateForPkgs = _: lib.id; }).rootCrate.build;
+        viaJson = crossPkgs: dependencies
+          (import ./lib/build-from-json.nix {
+            pkgs = crossPkgs;
+            inherit src;
+            resolvedJson = "${cargoJson}/crate/Cargo-generated.nix";
+            buildRustCrateForPkgs = _: lib.id;
+          }).rootCrate.build;
+        # From `cargo tree --target <rustc target>`.
+        expected = with pkgs.pkgsCross; [
+          { crossPkgs = gnu64; deps = [ "env_gnu" ]; }
+          { crossPkgs = armv7l-hf-multiplatform; deps = [ "env_gnu" ]; }
+          { crossPkgs = mingwW64; deps = [ "env_gnu" ]; }
+          { crossPkgs = musl64; deps = [ "env_musl" "not_gnu" ]; }
+          { crossPkgs = wasi32; deps = [ "env_p1" "not_gnu" ]; }
+          { crossPkgs = aarch64-darwin; deps = [ "env_none" "not_gnu" ]; }
+        ];
+        check = via: { crossPkgs, deps }:
+          let
+            actual = via crossPkgs;
+          in
+          lib.assertMsg (actual == deps)
+            "${crossPkgs.stdenv.hostPlatform.rust.rustcTarget}: expected ${toString deps}, got ${toString actual}";
+      in
+      assert lib.all (check viaCargoNix) expected;
+      assert lib.all (check viaJson) expected;
+      pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
 
     # PR #453: verify JSON-mode buildTests wires dev-dependencies.
     # Without the fix, rustc fails with "unresolved import cli_test_dir".

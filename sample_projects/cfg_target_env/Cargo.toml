@@ -1,0 +1,22 @@
+[package]
+name = "cfg_target_env"
+version = "0.1.0"
+edition = "2021"
+
+# Each dependency only compiles for the `target_env` it is selected for (#402),
+# so this builds only if crate2nix selects the same dependencies as cargo.
+
+[target.'cfg(target_env = "gnu")'.dependencies]
+env_gnu = { path = "env_gnu" }
+
+[target.'cfg(target_env = "musl")'.dependencies]
+env_musl = { path = "env_musl" }
+
+[target.'cfg(target_env = "p1")'.dependencies]
+env_p1 = { path = "env_p1" }
+
+[target.'cfg(target_env = "")'.dependencies]
+env_none = { path = "env_none" }
+
+[target.'cfg(not(target_env = "gnu"))'.dependencies]
+not_gnu = { path = "not_gnu" }

@@ -123,9 +123,7 @@ let
     else if key == "target_vendor" then
       (p.parsed.vendor.name or p.vendor or "") == val
     else if key == "target_env" then
-      (p.parsed.abi.name or "") == val
-      || (val == "gnu" && p.isGnu or false)
-      || (val == "musl" && p.isMusl or false)
+      rustTargetEnv p == val
     else if key == "target_family" then
       (val == "unix" && p.isUnix or false)
       || (val == "windows" && p.isWindows or false)
@@ -137,6 +135,39 @@ let
       || (val == "32" && p.is32bit or false)
     else
       false;
+
+  # rustc's `target_env` for a nixpkgs platform, e.g. "gnu" for
+  # x86_64-unknown-linux-gnu, "musl" for x86_64-unknown-linux-musl, "p1" for
+  # wasm32-wasip1 and "" for aarch64-apple-darwin.
+  #
+  # nixpkgs provides it as `rust.platform.env` since
+  # https://github.com/NixOS/nixpkgs/pull/531986. For older nixpkgs, derive it
+  # from the parsed ABI. That covers the common targets but not every entry of
+  # rustc's table (e.g. Apple "sim"/"macabi" targets give ""), and for triples
+  # that are not rustc targets it may differ from newer nixpkgs, which gives
+  # "" for anything not in rustc's table.
+  #
+  # Keep in sync with `rustTargetEnv` in
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  rustTargetEnv =
+    p:
+      p.rust.platform.env or (
+        let
+          wasiVersion = builtins.match ".*-wasi(p[0-9]+)(-.*)?" (p.rust.rustcTarget or "");
+        in
+        if p.isGnu or false then
+          "gnu"
+        else if p.isMusl or false then
+          "musl"
+        else if p.isUClibc or false then
+          "uclibc"
+        else if (p.parsed.abi.name or "") == "msvc" then
+          "msvc"
+        else if wasiVersion != null then
+          builtins.head wasiVersion
+        else
+          ""
+      );
 
   # Split comma-separated cfg arguments, respecting parentheses nesting.
   splitCfgArgs =
@@ -326,4 +357,7 @@ in
 
   inherit resolved;
   inherit builtCrates;
+
+  # Exposed for tests.
+  inherit rustTargetEnv;
 }

@@ -686,6 +686,33 @@ rec {
     resolverVersion != "1";
 
   /*
+    rustc's `target_env` for a nixpkgs platform, e.g. "gnu" for
+    x86_64-unknown-linux-gnu, "musl" for x86_64-unknown-linux-musl, "p1" for
+    wasm32-wasip1 and "" for aarch64-apple-darwin.
+
+    nixpkgs provides it as `rust.platform.env` since
+    https://github.com/NixOS/nixpkgs/pull/531986. For older nixpkgs, derive it
+    from the parsed ABI. That covers the common targets but not every entry of
+    rustc's table (e.g. Apple "sim"/"macabi" targets give ""), and for triples
+    that are not rustc targets it may differ from newer nixpkgs, which gives
+    "" for anything not in rustc's table.
+
+    Keep in sync with `rustTargetEnv` in lib/build-from-json.nix.
+  */
+  rustTargetEnv = platform:
+    platform.rust.platform.env or (
+      let
+        wasiVersion = builtins.match ".*-wasi(p[0-9]+)(-.*)?" (platform.rust.rustcTarget or "");
+      in
+      if platform.isGnu then "gnu"
+      else if platform.isMusl then "musl"
+      else if platform.isUClibc then "uclibc"
+      else if platform.parsed.abi.name == "msvc" then "msvc"
+      else if wasiVersion != null then builtins.head wasiVersion
+      else ""
+    );
+
+  /*
     Target (platform) data for conditional dependencies.
     This corresponds roughly to what buildRustCrate is setting.
   */
@@ -703,7 +730,7 @@ rec {
       vendor
       ;
     family = platform.rust.platform.target-family;
-    env = "gnu";
+    env = rustTargetEnv platform;
     endian = if platform.parsed.cpu.significantByte.name == "littleEndian" then "little" else "big";
     pointer_width = toString platform.parsed.cpu.bits;
     debug_assertions = false;

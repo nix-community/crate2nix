@@ -116,6 +116,17 @@ description: A list of all major changes per version.
   from the closest workspace root (or `package.workspace`). Features are added
   to those of the workspace, `optional` comes from the member, and relative
   paths are rebased onto the crate directory.
+
+* [#403](https://github.com/nix-community/crate2nix/pull/403) by Sam Pointon:
+  Dependencies under `cfg(target_env = "...")` are selected for the target's
+  actual `target_env`, as in Cargo (fixes
+  [#402](https://github.com/nix-community/crate2nix/issues/402)). Before,
+  `Cargo.nix` assumed `target_env = "gnu"` on every platform, e.g. also for
+  musl, macOS (`""`) and WASI (`"p1"`), and `--format json` did not match
+  `"p1"` or `""`. crate2nix takes `target_env` from nixpkgs'
+  `rust.platform.env` and, with older nixpkgs that lack it, derives it from the
+  platform's ABI.
+
 * [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
   [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
   Crates that declare no `default` feature no longer get
