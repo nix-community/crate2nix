@@ -1271,6 +1271,44 @@ in
       assert lib.assertMsg (failed == [ ]) "JSON test build checks failed: ${toString failed}";
       pkgs.runCommand "json_test_build_dev_dep_cycle" { } "touch $out";
 
+    # #266: in JSON mode, crate overrides of `buildRustCrateForPkgs` apply
+    # also when `defaultCrateOverrides` is a spliced copy of nixpkgs' own, as
+    # `callPackage` passes it when cross-compiling with nixpkgs 25.05 or older.
+    # crate2nix/templates/nix/crate2nix/tests/defaultCrateOverrides.nix checks
+    # the same for Cargo.nix.
+    json_default_crate_overrides_spliced =
+      let
+        # A stand-in for buildRustCrate that returns which crate override
+        # applied to a crate instead of a derivation.
+        fakeBuildRustCrate = testPkgs: lib.makeOverridable
+          ({ defaultCrateOverrides }: crateConfig: {
+            appliedOverride = ((defaultCrateOverrides.${crateConfig.crateName} or (_: { })) crateConfig).marker or "none";
+          })
+          { inherit (testPkgs) defaultCrateOverrides; };
+        userOverrides = { integration_test = _: { marker = "user"; }; };
+        appliedOverride =
+          testPkgs:
+          let
+            spliced = lib.mapAttrs (_: override: override) testPkgs.defaultCrateOverrides;
+            cargoNix = import ./lib/build-from-json.nix {
+              pkgs = testPkgs // {
+                __splicedPackages = (testPkgs.__splicedPackages or { }) // { defaultCrateOverrides = spliced; };
+              };
+              src = ./sample_projects/integration_test;
+              resolvedJson = ./sample_projects/integration_test/Cargo.json;
+              defaultCrateOverrides = spliced;
+              buildRustCrateForPkgs = p: (fakeBuildRustCrate p).override {
+                defaultCrateOverrides = p.defaultCrateOverrides // userOverrides;
+              };
+            };
+          in
+          cargoNix.rootCrate.build.appliedOverride;
+        actual = map appliedOverride [ buildTestPkgs buildTestPkgs.pkgsCross.aarch64-multiplatform ];
+      in
+      assert lib.assertMsg (actual == [ "user" "user" ])
+        "JSON spliced defaultCrateOverrides: expected [ user user ], got ${toString actual}";
+      pkgs.runCommand "json_default_crate_overrides_spliced" { } "touch $out";
+
     # #469: `cfg(target_has_atomic = "...")` matches the platform's atomic
     # widths in JSON mode, too.
     json_target_has_atomic =

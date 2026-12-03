@@ -2179,11 +2179,35 @@ rec {
           ''
         );
 
+  /*
+    Whether `crateOverrides` are nixpkgs' `defaultCrateOverrides`, as
+    `callPackage` passes them for the `defaultCrateOverrides` argument of
+    Cargo.nix.
+
+    When cross-compiling, nixpkgs releases up to 25.05 "splice" the attribute
+    sets that `callPackage` passes: `defaultCrateOverrides` is then a copy of
+    `pkgs.defaultCrateOverrides`, with copies of its functions, which no longer
+    compare equal to the original. It is the value of
+    `pkgs.__splicedPackages`, though.
+
+    Wrapped, so that `==` compares the sets by identity first instead of
+    forcing every override.
+  */
+  isNixpkgsDefaultCrateOverrides =
+    crateOverrides:
+    { o = crateOverrides; } == { o = pkgs.defaultCrateOverrides; }
+    || (
+      pkgs ? __splicedPackages.defaultCrateOverrides
+      && { o = crateOverrides; } == { o = pkgs.__splicedPackages.defaultCrateOverrides; }
+    );
+
   # `buildRustCrateForPkgs`, with `crateOverrides` in place of the default
-  # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`.
+  # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`:
+  # the crate overrides of `buildRustCrateForPkgs` apply otherwise, e.g. ones
+  # set with `pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`.
   buildRustCrateForPkgsWithOverrides =
     crateOverrides:
-    if { o = crateOverrides; } == { o = pkgs.defaultCrateOverrides; } then
+    if isNixpkgsDefaultCrateOverrides crateOverrides then
       buildRustCrateForPkgs
     else
       pkgs:

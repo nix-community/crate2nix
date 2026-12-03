@@ -47,6 +47,13 @@ let
 in generatedBuild.rootCrate.build
 ```
 
+When cross-compiling, `buildRustCrateForPkgs` is called with the package set
+of each platform that crates are built for: with `pkgs.buildPackages` for
+build dependencies, proc-macros and their dependencies, and with `pkgs` for
+the others. So take the inputs of an override from the `pkgs` argument of
+`buildRustCrateForPkgs`, as above, so that each crate gets them for its own
+platform.
+
 To change the arguments of all crates, e.g. to pass extra options to `rustc`,
 use [`crateConfig`](/crate2nix/30_building/35_crate_config/) instead.
 
