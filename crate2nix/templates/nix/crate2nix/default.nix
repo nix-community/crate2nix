@@ -875,6 +875,69 @@ rec {
       extra;
 
   /*
+    Environment variables that cargo sets when compiling a crate but
+    `buildRustCrate` does not, as crate attributes. `buildRustCrate` hands
+    them on to the derivation as environment variables, and the crate config
+    (and crate overrides) can override them.
+
+    - `CARGO_CRATE_NAME`: the name of the crate being compiled, with `-`
+      replaced by `_`. cargo sets it per target (the library, each binary,
+      each test, `build_script_build` for the build script), but
+      `buildRustCrate` compiles all targets of a package in one derivation
+      and gives us no way to set it per `rustc` call. So it is the library's
+      name for all targets: right for the library, its tests and binaries
+      named like the library (the default binary of a package), wrong for
+      other binaries, integration tests and the build script.
+
+    `CARGO` is set by `cargoEnvHook` instead.
+  */
+  cargoEnvVars =
+    crateConfig: {
+      CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
+    };
+
+  /*
+    A setup hook that sets `CARGO`, the path of the cargo binary, which build
+    scripts and proc-macros such as sqlx's and proc-macro-crate's run, before
+    the crate is configured.
+
+    It takes the `cargo` that `buildRustCrate` puts on the `PATH`: its `cargo`
+    argument (e.g. from a Rust toolchain overlay), or the crate's `cargo`
+    attribute. A `CARGO` that is already set, e.g. by a crate override, wins.
+  */
+  cargoEnvHook =
+    pkgs:
+    pkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-env-hook"; }
+      (pkgs.buildPackages.writeText "crate2nix-cargo-env-hook.sh" ''
+        crate2nixSetCargo() {
+          if [ -z "''${CARGO:-}" ]; then
+            CARGO="$(command -v cargo || true)"
+            export CARGO
+          fi
+        }
+        preConfigureHooks+=(crate2nixSetCargo)
+      '');
+
+  /*
+    The package metadata of `crateConfig` (only there with
+    `crate2nix generate --crate-metadata`), escaped for `buildRustCrate`.
+
+    `buildRustCrate` pastes these values into its configure script as
+    `export CARGO_PKG_DESCRIPTION="<value>"` etc. without escaping them, so
+    e.g. backticks in a description would run a command. Escaping the
+    characters that are special in double quotes makes the variables hold the
+    values from `Cargo.toml`. The crate configs keep the unescaped values,
+    but crate overrides get (and must set) escaped ones.
+  */
+  escapedPackageMetadata =
+    crateConfig:
+    lib.mapAttrs
+      (_name: lib.escape [ "\\" "\"" "$" "`" ])
+      (lib.filterAttrs
+        (name: _value: builtins.elem name [ "description" "license" "repository" "homepage" ])
+        crateConfig);
+
+  /*
     Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
 
     This is the one place that turns a crate config into a `buildRustCrate`
@@ -947,23 +1010,28 @@ rec {
       # as a crate attribute, so that crate overrides which set
       # nativeBuildInputs cannot drop it.
       # https://github.com/nix-community/crate2nix/issues/116
+      # cargoEnvHook is passed the same way.
       buildsDynamicLibrary = lib.any
         (crateType: crateType == "cdylib" || crateType == "dylib")
         (crateConfig.type or [ ]);
-      fixDarwinDylibNames =
+      extraNativeBuildInputs =
+        [ (cargoEnvHook pkgs) ]
+        ++ lib.optional (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
+          pkgs.buildPackages.fixDarwinDylibNames;
+      addNativeBuildInputs =
         drv:
-        if pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary && drv ? override then
+        if drv ? override then
           drv.override
             (args: {
-              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [
-                pkgs.buildPackages.fixDarwinDylibNames
-              ];
+              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ extraNativeBuildInputs;
             })
         else
           drv;
     in
-    fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
-      crateConfig
+    addNativeBuildInputs (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
+      cargoEnvVars crateConfig
+      // crateConfig
+      // escapedPackageMetadata crateConfig
       // {
         src =
           crateConfig.src or (fetchurl rec {

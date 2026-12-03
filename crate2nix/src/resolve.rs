@@ -32,6 +32,8 @@ pub struct CrateDerivation {
     pub crate_name: String,
     pub edition: String,
     pub authors: Vec<String>,
+    /// The description of the crate, as declared in its `Cargo.toml`.
+    pub description: Option<String>,
     /// The SPDX license expression of the crate, as declared in its `Cargo.toml`.
     pub license: Option<String>,
     /// The URL of the crate's source repository, as declared in its `Cargo.toml`.
@@ -77,8 +79,8 @@ impl CrateDerivation {
     ) -> Result<CrateDerivation, Error> {
         let resolved_dependencies = ResolvedDependencies::new(metadata, package)?;
 
-        // Package metadata that is not needed for building (license, repository, homepage)
-        // is only forwarded to the output when requested.
+        // Package metadata that is not needed for building (description, license,
+        // repository, homepage) is only forwarded to the output when requested.
         let crate_metadata = |value: &Option<String>| {
             if config.crate_metadata {
                 value.clone()
@@ -196,6 +198,7 @@ impl CrateDerivation {
             crate_name: package.name.to_string(),
             edition: package.edition.to_string(),
             authors: package.authors.clone(),
+            description: crate_metadata(&package.description),
             license: crate_metadata(&package.license),
             repository: crate_metadata(&package.repository),
             homepage: crate_metadata(&package.homepage),
@@ -447,6 +450,7 @@ pub fn crate_metadata_is_only_forwarded_when_requested() {
     let mut main = env.add_package_and_node("main");
     main.make_root();
     main.update_package(|p| {
+        p.description = Some("The main crate".to_string());
         p.license = Some("MIT OR Apache-2.0".to_string());
         p.repository = Some("https://example.com/main.git".to_string());
         p.homepage = Some("https://example.com/main".to_string());
@@ -469,11 +473,13 @@ pub fn crate_metadata_is_only_forwarded_when_requested() {
     };
 
     let without = resolve(false);
+    assert_eq!(without.description, None);
     assert_eq!(without.license, None);
     assert_eq!(without.repository, None);
     assert_eq!(without.homepage, None);
 
     let with = resolve(true);
+    assert_eq!(with.description.as_deref(), Some("The main crate"));
     assert_eq!(with.license.as_deref(), Some("MIT OR Apache-2.0"));
     assert_eq!(
         with.repository.as_deref(),

@@ -235,6 +235,14 @@ let
     }
 
     {
+      # CARGO_CRATE_NAME (#158), CARGO_PKG_DESCRIPTION with crateMetadata
+      # (#356) and CARGO for the build script and a proc-macro (#409).
+      name = "cargo_env_vars";
+      src = ./sample_projects/cargo_env_vars;
+      expectedOutput = "all cargo env vars are set";
+    }
+
+    {
       name = "sub_dir_crates";
       src = ./sample_projects/sub_dir_crates;
       expectedOutput = "main with lib1 lib2";
@@ -1135,6 +1143,49 @@ in
       expectedPaths = [ "." ];
       expectedOutput = "Hello world from bin_with_lib_git_dep!";
     };
+  }
+  // {
+    # The cargo_env_vars sample in JSON mode: CARGO_CRATE_NAME (#158),
+    # CARGO_PKG_DESCRIPTION with crateMetadata (#356), CARGO (#409).
+    json_cargo_env_vars =
+      let
+        src = ./sample_projects/cargo_env_vars;
+        generated = tools.generatedCargoNix {
+          name = "json_cargo_env_vars";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        cargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs src;
+          # generatedCargoNix writes the output to Cargo-generated.nix
+          # whatever the format.
+          resolvedJson = "${generated}/crate/Cargo-generated.nix";
+        };
+      in
+      pkgs.runCommand "json_cargo_env_vars" { } ''
+        ${cargoNix.rootCrate.build}/bin/cargo-env-vars | tee $out
+        grep 'all cargo env vars are set' $out
+      '';
+
+    # CARGO is the cargo that buildRustCrate uses, e.g. one from a Rust
+    # toolchain overlay, not the default one.
+    cargo_env_vars_custom_cargo =
+      let
+        fakeCargo = pkgs.buildPackages.writeShellScriptBin "cargo" ''
+          echo "cargo 0.0.0-crate2nix-custom-cargo"
+        '';
+        generated = tools.generatedCargoNix {
+          name = "cargo_env_vars_custom_cargo";
+          src = ./sample_projects/cargo_env_vars;
+        };
+        cargoNix = pkgs.callPackage "${generated}/default.nix" {
+          buildRustCrateForPkgs = cratePkgs: cratePkgs.buildRustCrate.override { cargo = fakeCargo; };
+        };
+      in
+      pkgs.runCommand "cargo_env_vars_custom_cargo" { } ''
+        ${cargoNix.rootCrate.build}/bin/cargo-env-vars | tee $out
+        grep 'cargo version: cargo 0.0.0-crate2nix-custom-cargo' $out
+      '';
   }
   // rec {
     #

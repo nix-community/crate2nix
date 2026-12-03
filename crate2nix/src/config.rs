@@ -41,7 +41,7 @@ pub struct Config {
     #[serde(default)]
     pub sources: BTreeMap<String, Source>,
     /// Whether `crate2nix generate` forwards package metadata that is not needed for
-    /// building (`license`, `repository`, `homepage`) into `Cargo.nix`, as if
+    /// building (`description`, `license`, `repository`, `homepage`) into `Cargo.nix`, as if
     /// `--crate-metadata` was given.
     #[serde(
         default,

@@ -26,6 +26,14 @@ gives me a feeling of what is worth working on.
   target platform*. Again, it should be quite easy to support more platforms. To
   do so completely and at build time (vs build generation time) might be more
   involved.~~
+* `CARGO_CRATE_NAME` is the name of the library (with `-` replaced by `_`)
+  for all targets of a package. cargo sets it per target: e.g.
+  `build_script_build` for the build script and the binary's name for a
+  binary. `buildRustCrate` compiles all targets of a package in one derivation
+  and has no way to set environment variables per `rustc` call, so it is only
+  right for the library and for binaries named like the package (the default
+  binary). Setting it per target belongs in `buildRustCrate` in nixpkgs. See
+  [#158](https://github.com/nix-community/crate2nix/issues/158).
 
 Former restrictions, now supported:
 

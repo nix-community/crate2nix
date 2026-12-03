@@ -1,0 +1,8 @@
+[package]
+name = "cargo-env-vars"
+version = "0.1.0"
+edition = "2021"
+description = "Checks the \"env vars\" that `cargo` sets, like $CARGO"
+
+[dependencies]
+cargo_path_macro = { path = "cargo_path_macro" }

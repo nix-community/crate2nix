@@ -281,9 +281,38 @@ let
       crateSrc = resolveSrc crateInfo;
       source = crateInfo.source or null;
       isGit = source != null && (source.type or null) == "git";
+
+      # Sets CARGO to the cargo that buildRustCrate puts on the PATH, as
+      # `cargoEnvHook` in the generated Cargo.nix. Passed as buildRustCrate's
+      # nativeBuildInputs argument, so that crate overrides cannot drop it.
+      cargoEnvHook =
+        cratePkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-env-hook"; }
+          (cratePkgs.buildPackages.writeText "crate2nix-cargo-env-hook.sh" ''
+            crate2nixSetCargo() {
+              if [ -z "''${CARGO:-}" ]; then
+                CARGO="$(command -v cargo || true)"
+                export CARGO
+              fi
+            }
+            preConfigureHooks+=(crate2nixSetCargo)
+          '');
+      addCargoEnvHook =
+        drv:
+        if drv ? override then
+          drv.override
+            (args: {
+              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [ cargoEnvHook ];
+            })
+        else
+          drv;
     in
-    buildRustCrate (
+    addCargoEnvHook (buildRustCrate (
       {
+        # Environment variables that cargo sets but buildRustCrate does not.
+        # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
+        # name for all targets of the package, since buildRustCrate builds
+        # them in one derivation.
+        CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateInfo.libName or crateInfo.crateName);
         crateName = crateInfo.crateName;
         version = crateInfo.version;
         edition = crateInfo.edition or "2021";
@@ -319,10 +348,20 @@ let
       // lib.optionalAttrs ((crateInfo.readme or null) != null) {
         readme = crateInfo.readme;
       }
+      # Only in the JSON with --crate-metadata; buildRustCrate sets
+      # CARGO_PKG_DESCRIPTION, CARGO_PKG_LICENSE, ... from them. It pastes
+      # them into `export VAR="<value>"` without escaping, so escape the
+      # characters that are special in double quotes.
+      // lib.mapAttrs (_name: lib.escape [ "\\" "\"" "$" "`" ]) (lib.filterAttrs (_name: value: value != null) {
+        description = crateInfo.description or null;
+        license = crateInfo.license or null;
+        repository = crateInfo.repository or null;
+        homepage = crateInfo.homepage or null;
+      })
       // lib.optionalAttrs (crateInfo.libCrateTypes or [ ] != [ ]) {
         type = crateInfo.libCrateTypes;
       }
-    );
+    ));
 
   builtCrates = mkBuiltByPackageIdByPkgs { };
 

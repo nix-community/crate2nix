@@ -255,6 +255,9 @@ rec {
         {%- endif -%}
         {%- endif -%}
 
+        {%- if crate.description is string %}
+        description = {{ crate.description }};
+        {%- endif %}
         {%- if crate.license is string %}
         license = {{ crate.license }};
         {%- endif %}

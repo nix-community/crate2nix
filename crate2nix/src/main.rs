@@ -125,7 +125,7 @@ pub enum Opt {
         #[arg(
             long = "crate-metadata",
             help = "Forward package metadata that is not needed for building \
-                    (license, repository, homepage) into the output, e.g. for SBOM generators. \
+                    (description, license, repository, homepage) into the output, e.g. for SBOM generators. \
                     Can also be enabled with \"crateMetadata\": true in crate2nix.json."
         )]
         crate_metadata: bool,
