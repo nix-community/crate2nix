@@ -150,6 +150,7 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "1ljmkbilxgmhavxvxqa7qvm6f3fjggi7q2l3a72q9x0cxjvrnanm";
+        description = "Library for ANSI terminal colours and styles (bold, underline)";
         license = "MIT";
         repository = "https://github.com/ogham/rust-ansi-term";
         homepage = "https://github.com/ogham/rust-ansi-term";
@@ -177,6 +178,7 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "1s7yslcs6a28c5vz7jwj63lkfgyx8mx99fdirlhi9lbhhzhrpcyr";
+        description = "A simple interface for querying atty";
         license = "MIT";
         repository = "https://github.com/softprops/atty";
         homepage = "https://github.com/softprops/atty";
@@ -210,6 +212,8 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "12ki6w8gn1ldq7yz9y680llwk5gmrhrzszaa17g1sbrw2r2qvwxy";
+        description = "A macro to generate structures which behave like bitflags.
+";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/bitflags/bitflags";
         homepage = "https://github.com/bitflags/bitflags";
@@ -230,6 +234,8 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "071q5d8jfwbazi6zhik9xwpacx5i6kb2vkzy060vhf0c3120aqd0";
+        description = "A simple to use, efficient, and full-featured Command Line Argument Parser
+";
         license = "MIT";
         repository = "https://github.com/clap-rs/clap";
         homepage = "https://clap.rs/";
@@ -328,6 +334,7 @@ rec {
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
           sha256 = "0gvhz2knd1k799l7ssh4rdm5qw0vhazzr3bxpmlgq7fhy6hjazrs";
         };
+        description = "Bindings to D-Bus, which is a bus commonly used on Linux for inter-process communication.";
         license = "Apache-2.0/MIT";
         repository = "https://github.com/diwic/dbus-rs";
         authors = [
@@ -370,6 +377,7 @@ rec {
           sha256 = "0gvhz2knd1k799l7ssh4rdm5qw0vhazzr3bxpmlgq7fhy6hjazrs";
         };
         libName = "dbus_codegen";
+        description = "Binary crate to generate Rust code from XML introspection data";
         license = "Apache-2.0/MIT";
         repository = "https://github.com/diwic/dbus-rs";
         authors = [
@@ -405,6 +413,9 @@ rec {
         readme = "README.md";
         sha256 = "0cxcm8093nf5fyn114w8vxbrbcyvv91d4015rdnlgfll7cs6gd32";
         libName = "hermit_abi";
+        description = "hermit-abi is small interface to call functions from the unikernel RustyHermit.
+It is used to build the target `x86_64-unknown-hermit`.
+";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/hermitcore/libhermit-rs";
         authors = [
@@ -431,6 +442,8 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "1rsnma7hnw22w7jh9yqg43slddvfbnfzrvm3s7s4kinbj1jvzqqk";
+        description = "Raw FFI bindings to platform libraries like libc.
+";
         license = "MIT OR Apache-2.0";
         repository = "https://github.com/rust-lang/libc";
         homepage = "https://github.com/rust-lang/libc";
@@ -458,6 +471,7 @@ rec {
           sha256 = "0gvhz2knd1k799l7ssh4rdm5qw0vhazzr3bxpmlgq7fhy6hjazrs";
         };
         libName = "libdbus_sys";
+        description = "FFI bindings to libdbus.";
         license = "Apache-2.0/MIT";
         repository = "https://github.com/diwic/dbus-rs";
         authors = [
@@ -485,6 +499,9 @@ rec {
         readme = "README.md";
         sha256 = "16kgffwncx5hsppsdf54z6jnjkhwywqy601cxk3rqncyi9zmilv9";
         libName = "pkg_config";
+        description = "A library to run the pkg-config system tool at build time in order to be used in
+Cargo build scripts.
+";
         license = "MIT OR Apache-2.0";
         repository = "https://github.com/rust-lang/pkg-config-rs";
         authors = [
@@ -498,6 +515,9 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "0sjsm7hrvjdifz661pjxq5w4hf190hx53fra8dfvamacvff139cf";
+        description = "Implementations of string similarity metrics.
+Includes Hamming, Levenshtein, OSA, Damerau-Levenshtein, Jaro, and Jaro-Winkler.
+";
         license = "MIT";
         repository = "https://github.com/dguo/strsim-rs";
         homepage = "https://github.com/dguo/strsim-rs";
@@ -512,6 +532,13 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "0q5hky03ik3y50s9sz25r438bc4nwhqc6dqwynv4wylc807n29nk";
+        description = "Textwrap is a small library for word wrapping, indenting, and
+dedenting strings.
+
+You can use it to format strings (such as help and error messages) for
+display in commandline applications. It is designed to be efficient
+and handle Unicode characters correctly.
+";
         license = "MIT";
         repository = "https://github.com/mgeisler/textwrap";
         authors = [
@@ -535,6 +562,9 @@ rec {
         readme = "README.md";
         sha256 = "11ds4ydhg8g7l06rlmh712q41qsrd0j0h00n1jm74kww3kqk65z5";
         libName = "unicode_width";
+        description = "Determine displayed width of `char` and `str` types
+according to Unicode Standard Annex #11 rules.
+";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/unicode-rs/unicode-width";
         homepage = "https://github.com/unicode-rs/unicode-width";
@@ -557,6 +587,7 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "1481w9g1dw9rxp3l6snkdqihzyrd2f8vispzqmwjwsdyhw8xzggi";
+        description = "A simple map based on a vector for small integer keys";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/contain-rs/vec-map";
         homepage = "https://github.com/contain-rs/vec-map";
@@ -599,6 +630,7 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "06gl025x418lchw1wxj64ycr7gha83m44cjr5sarhynd9xkrm0sw";
+        description = "Raw FFI bindings for all of Windows API.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
         authors = [
@@ -627,6 +659,7 @@ rec {
         edition = "2015";
         sha256 = "1dmpa6mvcvzz16zg6d5vrfy4bxgg541wxrcip7cnshi06v38ffxc";
         libName = "winapi_i686_pc_windows_gnu";
+        description = "Import libraries for the i686-pc-windows-gnu target. Please don't use this crate directly, depend on winapi instead.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
         authors = [
@@ -640,6 +673,7 @@ rec {
         edition = "2015";
         sha256 = "0gqq64czqb64kskjryj8isp62m2sgvx25yyj3kpc2myh85w24bki";
         libName = "winapi_x86_64_pc_windows_gnu";
+        description = "Import libraries for the x86_64-pc-windows-gnu target. Please don't use this crate directly, depend on winapi instead.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
         authors = [
@@ -655,6 +689,7 @@ rec {
         crateBin = [];
         sha256 = "0nnpvk3fv32hgh7vs9gbg2swmzxx5yz73f4b7rak7q39q2x9rjqg";
         libName = "xml";
+        description = "An XML library in pure Rust";
         license = "MIT";
         repository = "https://github.com/kornelski/xml-rs";
         homepage = "https://lib.rs/crates/xml-rs";
@@ -1524,6 +1559,69 @@ rec {
       extra;
 
   /*
+    Environment variables that cargo sets when compiling a crate but
+    `buildRustCrate` does not, as crate attributes. `buildRustCrate` hands
+    them on to the derivation as environment variables, and the crate config
+    (and crate overrides) can override them.
+
+    - `CARGO_CRATE_NAME`: the name of the crate being compiled, with `-`
+      replaced by `_`. cargo sets it per target (the library, each binary,
+      each test, `build_script_build` for the build script), but
+      `buildRustCrate` compiles all targets of a package in one derivation
+      and gives us no way to set it per `rustc` call. So it is the library's
+      name for all targets: right for the library, its tests and binaries
+      named like the library (the default binary of a package), wrong for
+      other binaries, integration tests and the build script.
+
+    `CARGO` is set by `cargoEnvHook` instead.
+  */
+  cargoEnvVars =
+    crateConfig: {
+      CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
+    };
+
+  /*
+    A setup hook that sets `CARGO`, the path of the cargo binary, which build
+    scripts and proc-macros such as sqlx's and proc-macro-crate's run, before
+    the crate is configured.
+
+    It takes the `cargo` that `buildRustCrate` puts on the `PATH`: its `cargo`
+    argument (e.g. from a Rust toolchain overlay), or the crate's `cargo`
+    attribute. A `CARGO` that is already set, e.g. by a crate override, wins.
+  */
+  cargoEnvHook =
+    pkgs:
+    pkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-env-hook"; }
+      (pkgs.buildPackages.writeText "crate2nix-cargo-env-hook.sh" ''
+        crate2nixSetCargo() {
+          if [ -z "''${CARGO:-}" ]; then
+            CARGO="$(command -v cargo || true)"
+            export CARGO
+          fi
+        }
+        preConfigureHooks+=(crate2nixSetCargo)
+      '');
+
+  /*
+    The package metadata of `crateConfig` (only there with
+    `crate2nix generate --crate-metadata`), escaped for `buildRustCrate`.
+
+    `buildRustCrate` pastes these values into its configure script as
+    `export CARGO_PKG_DESCRIPTION="<value>"` etc. without escaping them, so
+    e.g. backticks in a description would run a command. Escaping the
+    characters that are special in double quotes makes the variables hold the
+    values from `Cargo.toml`. The crate configs keep the unescaped values,
+    but crate overrides get (and must set) escaped ones.
+  */
+  escapedPackageMetadata =
+    crateConfig:
+    lib.mapAttrs
+      (_name: lib.escape [ "\\" "\"" "$" "`" ])
+      (lib.filterAttrs
+        (name: _value: builtins.elem name [ "description" "license" "repository" "homepage" ])
+        crateConfig);
+
+  /*
     Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
 
     This is the one place that turns a crate config into a `buildRustCrate`
@@ -1596,23 +1694,28 @@ rec {
       # as a crate attribute, so that crate overrides which set
       # nativeBuildInputs cannot drop it.
       # https://github.com/nix-community/crate2nix/issues/116
+      # cargoEnvHook is passed the same way.
       buildsDynamicLibrary = lib.any
         (crateType: crateType == "cdylib" || crateType == "dylib")
         (crateConfig.type or [ ]);
-      fixDarwinDylibNames =
+      extraNativeBuildInputs =
+        [ (cargoEnvHook pkgs) ]
+        ++ lib.optional (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
+          pkgs.buildPackages.fixDarwinDylibNames;
+      addNativeBuildInputs =
         drv:
-        if pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary && drv ? override then
+        if drv ? override then
           drv.override
             (args: {
-              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [
-                pkgs.buildPackages.fixDarwinDylibNames
-              ];
+              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ extraNativeBuildInputs;
             })
         else
           drv;
     in
-    fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
-      crateConfig
+    addNativeBuildInputs (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
+      cargoEnvVars crateConfig
+      // crateConfig
+      // escapedPackageMetadata crateConfig
       // {
         src =
           crateConfig.src or (fetchurl rec {
