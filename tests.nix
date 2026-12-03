@@ -1117,6 +1117,32 @@ in
       assert lib.assertMsg (failed == [ ]) "JSON target_has_atomic checks failed: ${toString failed}";
       pkgs.runCommand "json_target_has_atomic" { } "touch $out";
 
+    # Issue #183: JSON mode evaluates cfg(target_arch = "...") like rustc.
+    json_target_arch =
+      let
+        cargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs;
+          src = ./sample_projects/integration_test;
+          resolvedJson = ./sample_projects/integration_test/Cargo.json;
+        };
+        matches = system: cfg: cargoNix.platformMatches cfg (lib.systems.elaborate system);
+        checks = {
+          i686_is_x86 = matches "i686-linux" ''cfg(target_arch = "x86")'';
+          i686_is_not_i686 = !(matches "i686-linux" ''cfg(target_arch = "i686")'');
+          x86_64 = matches "x86_64-linux" ''cfg(target_arch = "x86_64")'';
+          x86_64_is_not_x86 = !(matches "x86_64-linux" ''cfg(target_arch = "x86")'');
+          aarch64 = matches "aarch64-linux" ''cfg(target_arch = "aarch64")'';
+          armv7_is_arm = matches "armv7l-linux" ''cfg(target_arch = "arm")'';
+          mipsel_is_mips = matches "mipsel-linux" ''cfg(target_arch = "mips")'';
+          mips64el_is_mips64 = matches "mips64el-linux" ''cfg(target_arch = "mips64")'';
+          powerpc64le_is_powerpc64 = matches "powerpc64le-linux" ''cfg(target_arch = "powerpc64")'';
+          riscv64 = matches "riscv64-linux" ''cfg(target_arch = "riscv64")'';
+        };
+        failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+      in
+      assert lib.assertMsg (failed == [ ]) "JSON target_arch checks failed: ${toString failed}";
+      pkgs.runCommand "json_target_arch" { } "touch $out";
+
     # PR #453: verify JSON-mode buildTests wires dev-dependencies.
     # Without the fix, rustc fails with "unresolved import cli_test_dir".
     json_build_tests =

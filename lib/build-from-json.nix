@@ -113,6 +113,20 @@ let
     else
       false;
 
+  # Maps nixpkgs' `rust.platform.arch` to rustc's `target_arch`, e.g. "i686"
+  # to "x86". Keep in sync with `rustTargetArch` in
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  rustTargetArch =
+    arch:
+    if builtins.elem arch [ "i386" "i486" "i586" "i686" ] then
+      "x86"
+    else
+      {
+        aarch64_be = "aarch64";
+        mipsel = "mips";
+        powerpcle = "powerpc";
+      }.${arch} or arch;
+
   evalCfgKeyValue =
     key: val: p:
     if key == "target_os" then
@@ -121,7 +135,7 @@ let
       || (val == "linux" && p.isLinux or false)
       || (val == "windows" && p.isWindows or false)
     else if key == "target_arch" then
-      (p.parsed.cpu.name or "") == val
+      rustTargetArch (p.rust.platform.arch or p.parsed.cpu.name or "") == val
     else if key == "target_vendor" then
       (p.parsed.vendor.name or p.vendor or "") == val
     else if key == "target_env" then

@@ -15,6 +15,7 @@ let
     "makeDefaultTarget"
     "packageFeatures"
     "resolverVersion"
+    "targetArch"
     "workspaceBuiltRustCrates"
     "workspaceFeatures"
   ];
