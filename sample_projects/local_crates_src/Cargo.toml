@@ -1,0 +1,10 @@
+[package]
+name = "local_crates_src"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+greeting = { path = "crates/greeting", features = ["shout"] }
+
+[workspace]
+members = ["crates/greeting"]

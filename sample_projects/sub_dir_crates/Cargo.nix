@@ -55,6 +55,19 @@
       let config = import ./crate-config.nix;
       in if lib.isFunction config then pkgs.callPackage ./crate-config.nix {} else config
     else {}
+  # Where the sources of local crates (workspace members and path
+  # dependencies) come from: a function from the crate's directory relative to
+  # the directory of this file, e.g. "/crates/foo" ("" for this directory), to
+  # its source.
+  # See https://nix-community.github.io/crate2nix/30_building/32_source_filtering/
+, localCratesSrc ? path: ./. + path
+  # Which files of a local crate are part of its source: a function from an
+  # attribute set with information about the crate (`src`, the result of
+  # `localCratesSrc`, `relativePath`, `packageId`, `crateName`, `version`,
+  # `features`, ...) to a `lib.fileset`. `null` (the default) cleans the
+  # sources with `internal.sourceFilter` instead, which selects the same files
+  # as `defaultLocalCratesFileset` but also works for sources in the store.
+, localCratesFileset ? null
 }:
 
 rec {
@@ -130,6 +143,15 @@ rec {
       passthru = { inherit members; };
     };
 
+  # The files of a local crate that are part of its source by default, as a
+  # `lib.fileset`. Takes the same argument as `localCratesFileset`, e.g. to
+  # extend it:
+  #
+  #   localCratesFileset = crate: lib.fileset.difference
+  #     (cargoNix.defaultLocalCratesFileset crate)
+  #     (lib.fileset.fileFilter (file: file.hasExt "md") crate.src);
+  inherit (internal) defaultLocalCratesFileset;
+
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.
   #
@@ -187,7 +209,13 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
+        localCrate = {
+          relativePath = "";
+          src = localCratesSrc "";
+        };
+        # The source with the default filter. With `localCratesFileset`, the
+        # crate is built from `internal.filesetLocalCrateSrc` instead.
+        src = lib.cleanSourceWith { filter = sourceFilter; src = localCrate.src; };
         authors = [
           "Peter Kolloch <info@eigenvalue.net>"
         ];
@@ -389,8 +417,8 @@ rec {
     else
       "${dl}/${crate}/${version}/download";
 
-  # Filters common temp files and build files.
-  # TODO(pkolloch): Substitute with gitignore filter
+  # Filters common temp files and build files: the default filter for the
+  # sources of local crates.
   sourceFilter =
     name: type:
     let
@@ -431,6 +459,35 @@ rec {
         || lib.hasSuffix ".bak" baseName
         || baseName == "tests.nix"
       );
+
+  /*
+    The files of a local crate that are part of its source by default, as a
+    `lib.fileset`: all files in `src` except for those removed by
+    `sourceFilter` (version control, build results, editor files, ...).
+
+    Takes the same attribute set as the `localCratesFileset` argument of
+    Cargo.nix, but only uses `src`, which must be a path.
+  */
+  defaultLocalCratesFileset =
+    { src, ... }:
+    lib.fileset.fromSource (lib.cleanSourceWith { inherit src; filter = sourceFilter; });
+
+  /*
+    The source of the local crate with config `crateConfig` built with
+    `features`, as selected by `localCratesFileset`.
+  */
+  filesetLocalCrateSrc =
+    { crateConfig, packageId, features }:
+    let
+      crate = crateConfig.localCrate // {
+        inherit packageId features;
+        inherit (crateConfig) crateName version;
+      };
+    in
+    lib.fileset.toSource {
+      root = crate.src;
+      fileset = localCratesFileset crate;
+    };
 
   /*
     Returns a crate which depends on successful test execution
@@ -1228,6 +1285,7 @@ rec {
       crateConfig = builtins.removeAttrs crateConfig' [
         "resolvedDefaultFeatures"
         "devDependencies"
+        "localCrate"
       ];
       dependencies = map
         (
@@ -1297,15 +1355,18 @@ rec {
       // escapedPackageMetadata crateConfig
       // {
         src =
-          crateConfig.src or (fetchurl rec {
-            name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
-            # https://www.pietroalbini.org/blog/downloading-crates-io/
-            # Not rate-limited, CDN URL.
-            url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
-            sha256 =
-              assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
-              crateConfig.sha256;
-          });
+          if localCratesFileset != null && crateConfig' ? localCrate then
+            filesetLocalCrateSrc { crateConfig = crateConfig'; inherit packageId features; }
+          else
+            crateConfig.src or (fetchurl rec {
+              name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
+              # https://www.pietroalbini.org/blog/downloading-crates-io/
+              # Not rate-limited, CDN URL.
+              url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
+              sha256 =
+                assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
+                crateConfig.sha256;
+            });
         extraRustcOpts =
           lib.lists.optional (targetFeatures != [ ])
             "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";

@@ -95,6 +95,17 @@ description: A list of all major changes per version.
   crate's `buildRustCrate` arguments, for settings per crate. Without the
   argument, a `crate-config.nix` next to `Cargo.nix` is used if it exists. See
   [Settings for all crates](/crate2nix/30_building/35_crate_config/).
+* [#287](https://github.com/nix-community/crate2nix/issues/287) (based on
+  [#405](https://github.com/nix-community/crate2nix/pull/405) by @giodamelio
+  and [#406](https://github.com/nix-community/crate2nix/pull/406) by
+  @lelongg): New `Cargo.nix` arguments for the sources of local crates:
+  `localCratesFileset` chooses the files of each local crate as a
+  `lib.fileset`, given the crate's directory, name, version and enabled
+  features. The default is exported as `defaultLocalCratesFileset` by
+  `Cargo.nix` and `tools.nix`. `localCratesSrc` chooses the directory that
+  local crates come from, e.g. `localCratesSrc = path: mySrc + path`. See
+  [Filtering local sources](/crate2nix/30_building/32_source_filtering/).
+  Thank you, @giodamelio and @lelongg!
 
 ### Fixes
 
