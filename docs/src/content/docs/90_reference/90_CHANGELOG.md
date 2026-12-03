@@ -120,6 +120,21 @@ description: A list of all major changes per version.
   local crates come from, e.g. `localCratesSrc = path: mySrc + path`. See
   [Filtering local sources](/crate2nix/30_building/32_source_filtering/).
   Thank you, @giodamelio and @lelongg!
+* [#347](https://github.com/nix-community/crate2nix/issues/347): Faster
+  `generatedCargoNix`/`appliedCargoNix`: they clean `src` with the default
+  filter for local crates, and with the new `manifestsOnly = true`, the input
+  of `crate2nix generate` only contains the manifests, lock files, crate2nix
+  configuration and empty placeholders for target roots and other files that
+  `cargo metadata` reads. Editing a source file then doesn't generate
+  `Cargo.nix` again, and the local crates are built from the original `src`
+  via `localCratesSrc`. `manifestsOnly` is off by default and planned to
+  become the default in a future release. They also take `localCratesFileset`,
+  which `appliedCargoNix` passes on to `Cargo.nix`. See
+  [Faster IFD](/crate2nix/20_generating/20_auto_generating/#faster-ifd-manifestsonly).
+  The cleaning removes the same files from the input of `crate2nix generate`
+  as from the sources of local crates, e.g. also directories named `target`
+  at any depth, so `crate2nix generate` doesn't find crates in such
+  directories anymore.
 
 ### Fixes
 

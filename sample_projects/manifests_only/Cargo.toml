@@ -1,0 +1,22 @@
+# Targets and files at unconventional locations, for generatedCargoNix with
+# manifestsOnly = true, which only knows them from this file.
+[package]
+name = "manifests_only"
+version = "0.1.0"
+edition = "2021"
+build = "tools/build_script.rs"
+readme = "docs/README.md"
+license-file = "LICENSE.txt"
+
+[lib]
+path = "lib/lib.rs"
+
+[[bin]]
+name = "manifests_only"
+path = "bin/main.rs"
+
+[dependencies]
+greeter = { path = "crates/greeter" }
+
+[workspace]
+members = ["crates/*"]

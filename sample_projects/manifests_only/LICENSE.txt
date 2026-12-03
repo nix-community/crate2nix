@@ -1,0 +1,1 @@
+Only here to be declared as `license-file` in Cargo.toml.
