@@ -120,12 +120,14 @@ in {
 }
 ```
 
-The consumer accepts two optional arguments for customisation:
+The consumer accepts three optional arguments for customisation:
 
 - `buildRustCrateForPkgs` — override the `buildRustCrate` used (e.g. for a
   custom toolchain)
 - `defaultCrateOverrides` — per-crate build fixups, same as the existing
   `Cargo.nix` workflow
+- `crateConfig` — `buildRustCrate` arguments for every crate, same as the
+  [`crateConfig` argument of `Cargo.nix`](https://nix-community.github.io/crate2nix/30_building/35_crate_config/)
 
 ## Documentation
 

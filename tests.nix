@@ -396,6 +396,16 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
     }
 
+    # #479: `crateConfig` can drop the dependencies of a cargo-hakari
+    # workspace-hack crate, the features it enables stay.
+    {
+      name = "workspace_hack";
+      src = ./sample_projects/workspace_hack;
+      customBuild = "sample_projects/workspace_hack/test.nix";
+      expectedOutput = "extra enabled";
+      derivationAttrPath = [ "workspaceMembers" "app" ];
+    }
+
     {
       name = "bin_with_git_submodule_dep";
       src = ./sample_projects/bin_with_git_submodule_dep;
@@ -1258,6 +1268,58 @@ in
       pkgs.runCommand "json_cargo_env_vars" { } ''
         ${cargoNix.rootCrate.build}/bin/cargo-env-vars | tee $out
         grep 'all cargo env vars are set' $out
+      '';
+
+    # build-from-json.nix takes the same `crateConfig` as Cargo.nix, e.g. to
+    # drop the dependencies of a cargo-hakari workspace-hack crate (#479).
+    json_workspace_hack =
+      let
+        src = ./sample_projects/workspace_hack;
+        generated = tools.generatedCargoNix {
+          name = "json_workspace_hack";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        build = args: import ./lib/build-from-json.nix ({
+          inherit pkgs src;
+          resolvedJson = "${generated}/crate/Cargo-generated.nix";
+        } // args);
+        cargoNix = build {
+          crateConfig = crate: lib.optionalAttrs (crate.crateName == "workspace-hack") {
+            dependencies = [ ];
+            buildDependencies = [ ];
+          };
+        };
+        # The arguments of buildRustCrate instead of derivations, to check
+        # how a crateConfig merges into them.
+        argsOf = crateConfig: build {
+          inherit crateConfig;
+          buildRustCrateForPkgs = _: lib.id;
+        };
+        withSet = (argsOf {
+          extraRustcOpts = [ "--cfg" "crate_config_all" ];
+          crateBin = [ ];
+        }).builtCrates.crates;
+        # The function form gets the crate's arguments, in all graphs.
+        withFunction = argsOf (crate: {
+          extraRustcOpts = [ "--cfg" "for_${crate.crateName}" ];
+        });
+        checks = {
+          sets_flags = withSet.lib1.extraRustcOpts == [ "--cfg" "crate_config_all" ];
+          replaces_others = withSet.app.crateBin == [ ];
+          function_gets_crate = withFunction.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "for_lib1" ];
+          build_platform_graph = withFunction.builtCrates.build.crates.lib1.extraRustcOpts == [ "--cfg" "for_lib1" ];
+          test_root = withFunction.workspaceMembers.app.buildTests.extraRustcOpts == [ "--cfg" "for_app" ];
+          stub_keeps_features = (argsOf {
+            dependencies = [ ];
+          }).builtCrates.crates.lib1.features == [ "extra" ];
+        };
+        failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+      in
+      assert lib.assertMsg (failed == [ ]) "JSON crateConfig checks failed: ${toString failed}";
+      pkgs.runCommand "json_workspace_hack" { } ''
+        ${cargoNix.workspaceMembers.app.build}/bin/app | tee $out
+        grep 'extra enabled' $out
       '';
 
     # CARGO is the cargo that buildRustCrate uses, e.g. one from a Rust
