@@ -63,11 +63,11 @@ build-std-features = ["compiler-builtins-mem"]
 
 ## Arguments
 
-| `Cargo.nix` argument | Default                                  | Meaning                                                                                                    |
-| :------------------- | :--------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| `buildStd`           | from generation, usually `[ ]`           | Standard library crates to build, like `-Z build-std=…`. `[ ]` uses the toolchain's prebuilt library.     |
-| `buildStdFeatures`   | from generation                          | Features of the standard library, like `-Z build-std-features=…`.                                         |
-| `rustSrc`            | `rust-src` of the toolchain              | Path to the Rust sources (the directory that contains `library/`).                                       |
+| `Cargo.nix` argument | Default                        | Meaning                                                                                               |
+| :------------------- | :----------------------------- | :---------------------------------------------------------------------------------------------------- |
+| `buildStd`           | from generation, usually `[ ]` | Standard library crates to build, like `-Z build-std=…`. `[ ]` uses the toolchain's prebuilt library. |
+| `buildStdFeatures`   | from generation                | Features of the standard library, like `-Z build-std-features=…`.                                     |
+| `rustSrc`            | `rust-src` of the toolchain    | Path to the Rust sources (the directory that contains `library/`).                                    |
 
 `buildStd` can only select crates that were included at generation time
 (`--build-std`): `crate2nix generate` has to resolve their dependencies and

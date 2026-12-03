@@ -55,12 +55,12 @@ that build.
 
 Which profile is used for which kind of build follows cargo:
 
-| Build                                        | Profile                                                                 |
-| :------------------------------------------- | :---------------------------------------------------------------------- |
-| `build`                                      | the selected profile `P`                                                |
-| `runTests`, `buildTests`, doctests           | `test` if `P` is `dev`, otherwise `P`                                   |
-| `buildBenches`                               | `bench` if `P` is `dev` or `release`, otherwise `P`                     |
-| build scripts and proc-macros                | `P` with its `build-override` section applied                           |
+| Build                              | Profile                                             |
+| :--------------------------------- | :-------------------------------------------------- |
+| `build`                            | the selected profile `P`                            |
+| `runTests`, `buildTests`, doctests | `test` if `P` is `dev`, otherwise `P`               |
+| `buildBenches`                     | `bench` if `P` is `dev` or `release`, otherwise `P` |
+| build scripts and proc-macros      | `P` with its `build-override` section applied       |
 
 ## Example
 
@@ -112,21 +112,21 @@ After changing a profile, regenerate `Cargo.nix`.
 
 ## Settings
 
-| Cargo setting      | crate2nix                                                                                                                                                                                       |
-| :----------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opt-level`        | `-C opt-level=…`                                                                                                                                                                                |
-| `debug`            | `-C debuginfo=…`; accepts `true`, `false`, `0`, `1`, `2`, `"none"`, `"line-directives-only"`, `"line-tables-only"`, `"limited"`, `"full"`                                                       |
-| `split-debuginfo`  | `-C split-debuginfo=…`                                                                                                                                                                          |
-| `strip`            | `-C strip=…`; like cargo, `strip` defaults to `"debuginfo"` if `debug` is off for all crates. Note that nixpkgs' stdenv also strips binaries unless `dontStrip = true`.                         |
-| `debug-assertions` | `-C debug-assertions=…`                                                                                                                                                                         |
-| `overflow-checks`  | `-C overflow-checks=…`                                                                                                                                                                          |
-| `lto`              | `-C lto=…` for final artifacts (binaries, `cdylib`, `staticlib`, test and bench executables). Libraries in the graph are built with `-C embed-bitcode=yes` only when LTO is on (see below).   |
-| `panic`            | `-C panic=…`; see below                                                                                                                                                                         |
-| `codegen-units`    | `codegenUnits` of `buildRustCrate`                                                                                                                                                              |
-| `rpath`            | `-C rpath`                                                                                                                                                                                      |
-| `incremental`      | ignored: Nix builds are never incremental                                                                                                                                                      |
-| `build-override`   | applied to build scripts, proc-macros and their dependencies                                                                                                                                    |
-| `package.<name>`   | applied to the crate `<name>`; `package."*"` to all non-workspace crates                                                                                                                        |
+| Cargo setting      | crate2nix                                                                                                                                                                                   |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `opt-level`        | `-C opt-level=…`                                                                                                                                                                            |
+| `debug`            | `-C debuginfo=…`; accepts `true`, `false`, `0`, `1`, `2`, `"none"`, `"line-directives-only"`, `"line-tables-only"`, `"limited"`, `"full"`                                                   |
+| `split-debuginfo`  | `-C split-debuginfo=…`                                                                                                                                                                      |
+| `strip`            | `-C strip=…`; like cargo, `strip` defaults to `"debuginfo"` if `debug` is off for all crates. Note that nixpkgs' stdenv also strips binaries unless `dontStrip = true`.                     |
+| `debug-assertions` | `-C debug-assertions=…`                                                                                                                                                                     |
+| `overflow-checks`  | `-C overflow-checks=…`                                                                                                                                                                      |
+| `lto`              | `-C lto=…` for final artifacts (binaries, `cdylib`, `staticlib`, test and bench executables). Libraries in the graph are built with `-C embed-bitcode=yes` only when LTO is on (see below). |
+| `panic`            | `-C panic=…`; see below                                                                                                                                                                     |
+| `codegen-units`    | `codegenUnits` of `buildRustCrate`                                                                                                                                                          |
+| `rpath`            | `-C rpath`                                                                                                                                                                                  |
+| `incremental`      | ignored: Nix builds are never incremental                                                                                                                                                   |
+| `build-override`   | applied to build scripts, proc-macros and their dependencies                                                                                                                                |
+| `package.<name>`   | applied to the crate `<name>`; `package."*"` to all non-workspace crates                                                                                                                    |
 
 The profile also sets the environment variables cargo sets for build scripts:
 `PROFILE` (`release` or `debug`, depending on whether the profile inherits from

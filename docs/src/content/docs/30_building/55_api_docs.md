@@ -13,10 +13,10 @@ on the issue.
 `rootCrate` and every entry of `workspaceMembers` have two attributes that
 build HTML API documentation with `rustdoc`:
 
-| Attribute                | Cargo equivalent        | Content                                               |
-| :----------------------- | :---------------------- | :---------------------------------------------------- |
-| `doc`                    | `cargo doc --no-deps`   | the docs of the crate only                            |
-| `docWithDependencies`    | `cargo doc`             | the docs of the crate and all its normal dependencies |
+| Attribute             | Cargo equivalent      | Content                                               |
+| :-------------------- | :-------------------- | :---------------------------------------------------- |
+| `doc`                 | `cargo doc --no-deps` | the docs of the crate only                            |
+| `docWithDependencies` | `cargo doc`           | the docs of the crate and all its normal dependencies |
 
 ```bash
 nix build -f Cargo.nix rootCrate.docWithDependencies
@@ -46,7 +46,7 @@ The output looks like cargo's `target/doc`: one directory per crate, plus
 the shared static files, `search-index.js` and the source pages, under
 `share/doc`:
 
-```
+```text
 result/share/doc/
 ├── index.html          -> redirect to my_crate/index.html
 ├── my_crate/

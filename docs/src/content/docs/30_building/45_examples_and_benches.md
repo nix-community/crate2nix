@@ -17,12 +17,12 @@ By default, crate2nix builds the library and the binaries of a crate, like
 [`buildTests`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them),
 `rootCrate` and every entry of `workspaceMembers` have attributes for them:
 
-| Attribute       | Cargo equivalent                 | Output                                   |
-| :-------------- | :------------------------------- | :--------------------------------------- |
-| `build`         | `cargo build`                    | `bin/`, library in the `lib` output      |
-| `buildTests`    | `cargo test --no-run`            | `tests/`, `bin/`                         |
-| `buildExamples` | `cargo build --examples`         | `examples/`                              |
-| `buildBenches`  | `cargo bench --no-run`           | `benches/`                               |
+| Attribute       | Cargo equivalent         | Output                              |
+| :-------------- | :----------------------- | :---------------------------------- |
+| `build`         | `cargo build`            | `bin/`, library in the `lib` output |
+| `buildTests`    | `cargo test --no-run`    | `tests/`, `bin/`                    |
+| `buildExamples` | `cargo build --examples` | `examples/`                         |
+| `buildBenches`  | `cargo bench --no-run`   | `benches/`                          |
 
 All of them are overridable with the same arguments as `build`
 (`features`, `crateOverrides`, ...).
