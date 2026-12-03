@@ -59,6 +59,16 @@ description: A list of all major changes per version.
   test runner to the test build. The test builds of tested crates change, so
   expect them to be rebuilt once. See
   [Choosing which tests run](/crate2nix/30_building/40_tests/#choosing-which-tests-run).
+* [#482](https://github.com/nix-community/crate2nix/pull/482),
+  [#244](https://github.com/nix-community/crate2nix/issues/244),
+  [#196](https://github.com/nix-community/crate2nix/issues/196): `rootCrate`
+  and every entry of `workspaceMembers` have a `buildTests` attribute that
+  builds the crate's test executables with its `dev-dependencies` without
+  running them, e.g. to run integration tests in a NixOS VM test. It is
+  overridable like `build`, and `build.override { buildTests = true; }` gives
+  the same derivation. The `test` derivation of a build with `runTests` exposes
+  the same test executables as `test.testCrate`. Thank you, @emanueljg! See
+  [Building the test binaries without running them](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are

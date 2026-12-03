@@ -84,6 +84,14 @@ rec {
       inherit packageId;
     };
 
+    # The test executables of your root crate, built with its dev-dependencies
+    # but not run, in tests/, and tests.json with their targets.
+    # Overridable like `build`.
+    buildTests = internal.buildRustCrateWithFeatures {
+      inherit packageId;
+      buildTests = true;
+    };
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -96,6 +104,11 @@ rec {
       packageId = "codegen";
       build = internal.buildRustCrateWithFeatures {
         packageId = "codegen";
+      };
+      # The test executables, not run. Overridable like `build`.
+      buildTests = internal.buildRustCrateWithFeatures {
+        packageId = "codegen";
+        buildTests = true;
       };
 
       # Debug support which might change between releases.
@@ -1217,6 +1230,11 @@ according to Unicode Standard Annex #11 rules.
 
             buildInputs = testInputs;
 
+            passthru = {
+              # The test executables, as `buildTests` builds them.
+              testCrate = drv;
+            };
+
             buildPhase = ''
               set -e
               export RUST_BACKTRACE=1
@@ -1309,6 +1327,9 @@ according to Unicode Standard Annex #11 rules.
     , features ? rootFeatures
     , crateOverrides ? defaultCrateOverrides
     , buildRustCrateForPkgsFunc ? null
+    , # Build the test executables without running them (`crateTestBuild`).
+      # `runTests` takes precedence.
+      buildTests ? false
     , runTests ? false
     , testCrateFlags ? [ ]
     , testInputs ? [ ]
@@ -1322,6 +1343,7 @@ according to Unicode Standard Annex #11 rules.
       (
         { features
         , crateOverrides
+        , buildTests
         , runTests
         , testCrateFlags
         , testInputs
@@ -1353,20 +1375,27 @@ according to Unicode Standard Annex #11 rules.
           drv = builtRustCrates.crates.${packageId};
           testDrv = builtTestRustCrates.crates.${packageId};
           testKinds = selectedTestKinds runTests;
+          crateConfig = crates.${packageId} or { };
           derivation =
             if testKinds != [ ] then
               crateWithTest
                 {
                   crate = drv;
                   testCrate = testDrv;
-                  crateConfig = crates.${packageId} or { };
                   inherit
+                    crateConfig
                     testKinds
                     testCrateFlags
                     testInputs
                     testPreRun
                     testPostRun
                     ;
+                }
+            else if buildTests then
+              crateTestBuild
+                {
+                  testCrate = testDrv;
+                  inherit crateConfig;
                 }
             else
               drv;
@@ -1377,6 +1406,7 @@ according to Unicode Standard Annex #11 rules.
         inherit
           features
           crateOverrides
+          buildTests
           runTests
           testCrateFlags
           testInputs

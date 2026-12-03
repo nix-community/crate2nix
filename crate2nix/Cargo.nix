@@ -84,6 +84,14 @@ rec {
       inherit packageId;
     };
 
+    # The test executables of your root crate, built with its dev-dependencies
+    # but not run, in tests/, and tests.json with their targets.
+    # Overridable like `build`.
+    buildTests = internal.buildRustCrateWithFeatures {
+      inherit packageId;
+      buildTests = true;
+    };
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -96,6 +104,11 @@ rec {
       packageId = "crate2nix";
       build = internal.buildRustCrateWithFeatures {
         packageId = "crate2nix";
+      };
+      # The test executables, not run. Overridable like `build`.
+      buildTests = internal.buildRustCrateWithFeatures {
+        packageId = "crate2nix";
+        buildTests = true;
       };
 
       # Debug support which might change between releases.
@@ -3502,6 +3515,11 @@ rec {
 
             buildInputs = testInputs;
 
+            passthru = {
+              # The test executables, as `buildTests` builds them.
+              testCrate = drv;
+            };
+
             buildPhase = ''
               set -e
               export RUST_BACKTRACE=1
@@ -3594,6 +3612,9 @@ rec {
     , features ? rootFeatures
     , crateOverrides ? defaultCrateOverrides
     , buildRustCrateForPkgsFunc ? null
+    , # Build the test executables without running them (`crateTestBuild`).
+      # `runTests` takes precedence.
+      buildTests ? false
     , runTests ? false
     , testCrateFlags ? [ ]
     , testInputs ? [ ]
@@ -3607,6 +3628,7 @@ rec {
       (
         { features
         , crateOverrides
+        , buildTests
         , runTests
         , testCrateFlags
         , testInputs
@@ -3638,20 +3660,27 @@ rec {
           drv = builtRustCrates.crates.${packageId};
           testDrv = builtTestRustCrates.crates.${packageId};
           testKinds = selectedTestKinds runTests;
+          crateConfig = crates.${packageId} or { };
           derivation =
             if testKinds != [ ] then
               crateWithTest
                 {
                   crate = drv;
                   testCrate = testDrv;
-                  crateConfig = crates.${packageId} or { };
                   inherit
+                    crateConfig
                     testKinds
                     testCrateFlags
                     testInputs
                     testPreRun
                     testPostRun
                     ;
+                }
+            else if buildTests then
+              crateTestBuild
+                {
+                  testCrate = testDrv;
+                  inherit crateConfig;
                 }
             else
               drv;
@@ -3662,6 +3691,7 @@ rec {
         inherit
           features
           crateOverrides
+          buildTests
           runTests
           testCrateFlags
           testInputs

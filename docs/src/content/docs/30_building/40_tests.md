@@ -47,6 +47,135 @@ the actual test command, and in the same shell. Some example use-cases include:
   derivation build even if a test fails. This is quite useful if your tests are
   not flaky and you want to cache failures.
 
+## Building the test binaries without running them
+
+Sometimes you want the test executables themselves, not their results: to run
+integration tests in a NixOS VM test or against a database service, to run
+them on another machine, or to get the equivalent of `cargo build --tests` or
+`cargo test --no-run`.
+
+### `buildTests` on workspace members and the root crate
+
+Next to `build`, `rootCrate` and every entry of `workspaceMembers` have a
+`buildTests` attribute. It builds the crate's test targets with its
+`dev-dependencies` but doesn't run them:
+
+```bash
+nix build -f Cargo.nix workspaceMembers.my_server.buildTests
+ls result/tests
+# my_server-1f0c9a2e5d  my-cli-7b3d1e0412  api-c2a95f1123  (one executable per test target)
+```
+
+```nix
+let
+  cargoNix = pkgs.callPackage ./Cargo.nix { };
+in
+cargoNix.workspaceMembers.my_server.buildTests
+```
+
+The output contains:
+
+| Path         | Content                                                                                                                                                                                 |
+| :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/`     | One libtest executable per test target: the unit tests of the library and of each binary, and each integration test in `tests/`. These are the executables that `runTests = true` runs. |
+| `bin/`       | The crate's normal binaries, so that integration tests can find them through `CARGO_BIN_EXE_<name>`, as with cargo (with a recent nixpkgs).                                             |
+| `tests.json` | The target name and kind of each executable in `tests/`, see [below](#the-test-targets-file-testsjson).                                                                                 |
+
+The JSON output (`lib/build-from-json.nix`) also has a `buildTests` attribute,
+but without `tests.json`, and its executables keep the names that
+`buildRustCrate` gives them.
+
+`buildTests` is overridable like `build`, with the same arguments:
+
+```nix
+cargoNix.workspaceMembers.my_server.buildTests.override {
+  features = [ "default" "postgres" ];
+  crateOverrides = pkgs.defaultCrateOverrides // {
+    my_server = attrs: { buildInputs = [ pkgs.openssl ]; };
+  };
+}
+```
+
+`workspaceMembers.<name>.build.override { buildTests = true; }` returns the same
+derivation. If you set both `buildTests = true` and `runTests`, `runTests`
+wins and you get the usual tested build; its test binaries are available as its
+`test.testCrate` attribute (see below).
+
+To get the equivalent of `cargo build --bins --lib --tests`
+([#196](https://github.com/nix-community/crate2nix/issues/196)), build both:
+
+```nix
+{
+  packages.my_server = cargoNix.workspaceMembers.my_server.build;
+  packages.my_server-tests = cargoNix.workspaceMembers.my_server.buildTests;
+}
+```
+
+### Example: running integration tests in a NixOS VM test
+
+```nix
+let
+  tests = cargoNix.rootCrate.buildTests;
+in
+pkgs.testers.runNixOSTest {
+  name = "my-server-integration";
+  nodes.machine = {
+    services.postgresql.enable = true;
+  };
+  testScript = ''
+    machine.wait_for_unit("postgresql.service")
+    # The file name has a hash suffix, as with cargo; tests.json has the target name.
+    api = machine.succeed(
+        "${pkgs.jq}/bin/jq -r 'to_entries[] | select(.value.name == \"api\") | .key' ${tests}/tests.json"
+    ).strip()
+    machine.succeed(f"${tests}/tests/{api} --test-threads=1")
+  '';
+}
+```
+
+### The test binaries of a tested build
+
+When you build with `runTests`, the derivation that runs the tests is
+available as the `test` attribute of the result. That derivation in turn
+exposes the test binaries it ran as `testCrate`
+([#482](https://github.com/nix-community/crate2nix/pull/482)):
+
+```nix
+let
+  tested = cargoNix.rootCrate.build.override { runTests = true; };
+in
+{
+  checks.unit = tested;                          # builds and runs the tests
+  packages.testBinaries = tested.test.testCrate; # only the test executables
+}
+```
+
+`tested.test.testCrate` and `rootCrate.buildTests` are the same derivation when
+called with the same arguments, so nothing is built twice.
+
+### Semantics
+
+* The test executables are built like `cargo test --no-run` builds them:
+  `rustc --test` for the library, every binary and every integration test,
+  with the features you pass and the crate's `dev-dependencies` linked in.
+* Only the tests of the selected crate itself are built, not those of its
+  dependencies, as with `cargo test -p <name>`.
+* The test build uses the same settings as the test build of `runTests`, e.g.
+  the `release` argument.
+* With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
+  `buildTests` shares the test feature set and the dependency builds of all
+  members, exactly like `runTests`.
+* Cross-compilation: the executables are built for the host platform, even when
+  the build platform can't execute them, e.g. to copy them to a device or into
+  a VM. `runTests` only runs the tests if the build platform can execute them.
+* Like cargo, the executables in `tests/` are named `<name>-<hash>`, so scripts
+  work the same with cargo and crate2nix. The hash is stable for a given crate,
+  target and kind, but isn't the same as cargo's.
+  [`tests.json`](#the-test-targets-file-testsjson) maps the file names to the
+  targets. When `runTests` runs them, crate2nix copies them to
+  `target/debug/`, so `std::env::current_exe()` doesn't point into the store.
+* There is no counterpart for `allWorkspaceMembers`.
+
 ## Choosing which tests run
 
 `runTests` also takes a list of the kinds of tests to run. The kinds are named
@@ -108,9 +237,31 @@ executables in `tests.json`:
 The keys are the file names in `tests/`, `name` is the name of the target and
 `kind` its kind, as cargo calls them (`lib`, `bin`, `test`). The hash is stable
 for a given build of the crate, target and kind, but isn't the same as cargo's.
-`runTests` uses `tests.json` to pick the executables to run. The test build is
-not exposed as an attribute of `Cargo.nix` yet, so for now `tests.json` is
-mainly of interest when you look at the build in the Nix store.
+On platforms whose executables have an extension, e.g. `.exe`, it stays at the
+end of the file name. With older nixpkgs, `buildRustCrate` names the
+integration test `tests/<dir>/main.rs` `<dir>_main` instead of `<dir>`.
+`runTests` uses `tests.json` to pick the executables to run, and you can use it
+in your own scripts, e.g. to run only the integration tests of
+[`buildTests`](#buildtests-on-workspace-members-and-the-root-crate) in a VM:
+
+```nix
+let
+  tests = cargoNix.rootCrate.buildTests;
+in
+pkgs.testers.runNixOSTest {
+  name = "my-server-integration";
+  nodes.machine = { services.postgresql.enable = true; };
+  testScript = ''
+    machine.wait_for_unit("postgresql.service")
+    machine.succeed("""
+      cd ${tests}/tests
+      for t in $(${pkgs.jq}/bin/jq -r 'to_entries[] | select(.value.kind == "test") | .key' ../tests.json); do
+        ./$t --test-threads=1
+      done
+    """)
+  '';
+}
+```
 
 crate2nix knows the library and binary targets from `Cargo.toml` and the
 build; every other executable is an integration test. If an integration test

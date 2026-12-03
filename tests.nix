@@ -1422,8 +1422,7 @@ in
           src = ./sample_projects/test_kinds;
         })
         { };
-      inherit (cargoNix.rootCrate) packageId;
-      build = cargoNix.rootCrate.build;
+      inherit (cargoNix.rootCrate) build buildTests;
       testLog =
         runTests: allowed:
         (build.override {
@@ -1431,17 +1430,8 @@ in
           testPreRun = "export TEST_KINDS_ALLOWED=${lib.escapeShellArg allowed}";
         }).test;
       # The test build with these crate overrides.
-      testBuild =
-        crateOverrides:
-        cargoNix.internal.crateTestBuild {
-          testCrate = (cargoNix.internal.builtRustCratesWithFeatures {
-            inherit packageId;
-            features = [ "default" ];
-            runTests = true;
-            buildRustCrateForPkgsFunc = cargoNix.internal.buildRustCrateForPkgsWithOverrides crateOverrides;
-          }).crates.${packageId};
-          crateConfig = cargoNix.internal.crates.${packageId};
-        };
+      testBuild = crateOverrides: buildTests.override { inherit crateOverrides; };
+      drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
       # Fails unless the log of `runTests` contains exactly these tests.
       checkLog =
         name: runTests: allowed: tests:
@@ -1467,6 +1457,18 @@ in
         order_does_not_matter =
           (build.override { runTests = [ "tests" "lib" "tests" ]; }).drvPath
             == (build.override { runTests = [ "lib" "tests" ]; }).drvPath;
+        # buildTests is the test build that runTests runs, with the same
+        # arguments.
+        build_tests_is_tested_test_crate =
+          drvPath buildTests == drvPath (build.override { runTests = true; }).test.testCrate;
+        build_tests_with_features =
+          drvPath (buildTests.override { features = [ "extra" ]; })
+            == drvPath (build.override { runTests = [ "lib" ]; features = [ "extra" ]; }).test.testCrate;
+        build_tests_override = drvPath (build.override { buildTests = true; }) == drvPath buildTests;
+        build_tests_without_run_tests = drvPath buildTests != drvPath build;
+        run_tests_wins =
+          drvPath (buildTests.override { runTests = true; }) == drvPath (build.override { runTests = true; });
+        workspace_member_build_tests = drvPath cargoNix.workspaceMembers.test_kinds.buildTests == drvPath buildTests;
       };
       failedEvalChecks = builtins.attrNames (lib.filterAttrs (_: ok: !ok) evalChecks);
     in
@@ -1524,8 +1526,48 @@ in
             { "name": "nested", "kind": "test" }
           ]' $testBuild/tests.json
         diff <(ls $testBuild/tests) <(jq -r 'keys[]' $testBuild/tests.json | sort)
+        # The binaries for CARGO_BIN_EXE_<name>.
+        test -x $testBuild/bin/my-tool
         cp $testBuild/tests.json $out
       '';
+
+      # The same tests.json without the binaries that buildRustCrate builds
+      # for CARGO_BIN_EXE_<name> (as in older nixpkgs), from crateBin. A
+      # crate override's postInstall still runs, also without a final
+      # newline.
+      test_kinds_tests_json_from_crate_bin = pkgs.runCommand "test_kinds_tests_json_from_crate_bin"
+        {
+          expected = testBuild pkgs.defaultCrateOverrides;
+          actual = testBuild (pkgs.defaultCrateOverrides // {
+            test_kinds = _: {
+              postBuild = "rm -rf target/cargo-bin-exe";
+              postInstall = "touch $out/marker";
+            };
+          });
+          nativeBuildInputs = [ pkgs.jq ];
+        } ''
+        test -e $actual/marker
+        test ! -e $actual/bin
+        diff <(jq -S '[.[]] | sort' $expected/tests.json) <(jq -S '[.[]] | sort' $actual/tests.json)
+        touch $out
+      '';
+
+      # `[ "lib" ]` on a crate without a library runs nothing.
+      test_kinds_no_lib =
+        let
+          binCargoNix = pkgs.callPackage
+            (tools.generatedCargoNix {
+              name = "bin";
+              src = ./sample_projects/bin;
+            })
+            { };
+          tested = binCargoNix.rootCrate.build.override { runTests = [ "lib" ]; };
+        in
+        pkgs.runCommand "test_kinds_no_lib" { } ''
+          test ! -s ${tested.test}
+          ${tested}/bin/hello_world_bin
+          touch $out
+        '';
 
       # An integration test with the name of a binary fails the test build,
       # also if they only differ in `-` and `_`.
