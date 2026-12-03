@@ -13,7 +13,10 @@ if [ -z "${IN_CRATE2NIX_SHELL:-}" ] || [ "${IN_NIX_SHELL:-}" = "impure" ]; then
   export CACHIX
   CACHIX="$(which cachix 2>/dev/null || echo "")"
   echo -e "\e[1m=== Entering $top/shell.nix\e[0m" >&2
-  exec nix-shell --keep CACHIX --pure "$top/shell.nix" --run "$(printf "%q " "$0" "$@")"
+  # NIX_USER_CONF_FILES: cachix-action registers its post-build-hook there,
+  # so CI pushes what is built here to the cache.
+  exec nix-shell --keep CACHIX --keep NIX_USER_CONF_FILES \
+    --pure "$top/shell.nix" --run "$(printf "%q " "$0" "$@")"
 fi
 
 echo -e "\e[1m=== Parsing opts for $top/run_tests.sh\e[0m" >&2

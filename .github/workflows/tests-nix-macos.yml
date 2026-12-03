@@ -39,7 +39,7 @@ jobs:
         # dependabot-regenerate-cargo-nix.yml: they build unreviewed
         # Dependabot branches but get repository secrets.
         signingKey: ${{ github.event_name != 'workflow_dispatch' && github.actor != 'github-actions[bot]' && secrets.CACHIX_SIGNING_KEY || '' }}
+    # Includes `nix flake check`.
     - run: "./run_tests.sh --no-cargo-build"
     - run: "nix --version"
-    - run: "nix flake check -L"
     - run: "nix run . -- --help"
