@@ -16,7 +16,7 @@
 # Pushes made with GITHUB_TOKEN do not start `push` runs, and their
 # `pull_request` runs wait for manual approval (approved runs of this
 # workflow skip all jobs, because the actor is github-actions[bot]). So the
-# `push` job dispatches the test workflows on the PR branch instead
+# `push` job dispatches the Linux test workflow on the PR branch instead
 # (`workflow_dispatch` is exempt from that restriction).
 name: "dependabot-regenerate-cargo-nix"
 
@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the regenerated files
-      actions: write # dispatch the test workflows on the new commit
+      actions: write # dispatch the Linux test workflow on the new commit
     env:
       HEAD_REF: ${{ github.event.pull_request.head.ref }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -157,9 +157,9 @@ jobs:
       - name: Run tests on the new commit
         if: env.PUSHED == '1'
         run: |
-          for workflow in tests-nix-linux.yml tests-nix-macos.yml; do
-            # Fails for branches whose test workflows predate the
-            # workflow_dispatch trigger; the push itself succeeded then.
-            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" \
-              || echo "::warning::Could not dispatch $workflow on $HEAD_REF. Recreate the PR with '@dependabot recreate' or push to it manually to run the tests."
-          done
+          # Linux only: macOS tests run on master only (tests-nix-macos.yml).
+          workflow=tests-nix-linux.yml
+          # Fails for branches whose test workflows predate the
+          # workflow_dispatch trigger; the push itself succeeded then.
+          gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" \
+            || echo "::warning::Could not dispatch $workflow on $HEAD_REF. Recreate the PR with '@dependabot recreate' or push to it manually to run the tests."

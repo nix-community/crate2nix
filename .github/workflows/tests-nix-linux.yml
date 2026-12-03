@@ -1,13 +1,21 @@
 name: "tests-nix-linux"
+# To save the nix-community Actions quota, every PR is tested once (via
+# pull_request) instead of twice (pull_request and push). Pushes to other
+# branches run only when started by hand from the Actions tab.
 on:
   pull_request:
   push:
-  # Dispatched by dependabot-regenerate-cargo-nix.yml after it pushed a commit
-  # (GITHUB_TOKEN pushes start no push runs and their pull_request runs
-  # wait for approval).
+    branches: [master]
+  # Manual runs on any branch. Also dispatched by
+  # dependabot-regenerate-cargo-nix.yml after it pushed a commit (GITHUB_TOKEN
+  # pushes start no push runs and their pull_request runs wait for approval).
   workflow_dispatch:
 permissions:
   contents: read
+# A new push to a PR cancels the PR's run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
     strategy:

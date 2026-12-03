@@ -1,10 +1,10 @@
 name: "tests-nix-macos"
+# macOS runners are expensive for the nix-community Actions quota, so this
+# runs only on master. PRs and other branches are tested on Linux; start
+# a macOS run on any branch by hand from the Actions tab if needed.
 on:
-  pull_request:
   push:
-  # Dispatched by dependabot-regenerate-cargo-nix.yml after it pushed a commit
-  # (GITHUB_TOKEN pushes start no push runs and their pull_request runs
-  # wait for approval).
+    branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
