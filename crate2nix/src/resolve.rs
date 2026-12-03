@@ -587,7 +587,33 @@ pub struct GitSource {
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, Hash)]
 pub struct LocalDirectorySource {
+    /// The directory relative to the directory of the generated file, e.g.
+    /// `./.`, `./crates/foo` or `../foo`.
     path: PathBuf,
+    /// The same directory as an argument for `localCratesSrc` in `Cargo.nix`:
+    /// "" for the directory of the generated file, otherwise the relative
+    /// path with a leading "/", e.g. "/crates/foo" or "/../foo".
+    /// `None` if `path` is absolute.
+    local_crates_src_path: Option<String>,
+}
+
+impl LocalDirectorySource {
+    fn new(path: PathBuf) -> LocalDirectorySource {
+        let local_crates_src_path = if path.is_absolute() {
+            None
+        } else {
+            Some(
+                path.components()
+                    .filter(|c| *c != std::path::Component::CurDir)
+                    .map(|c| format!("/{}", c.as_os_str().to_string_lossy()))
+                    .collect(),
+            )
+        };
+        LocalDirectorySource {
+            path,
+            local_crates_src_path,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -630,10 +656,9 @@ impl ResolvedSource {
             Some(source) => {
                 ResolvedSource::git_or_local_directory(config, package, &package_path, source)
             }
-            None => Ok(ResolvedSource::LocalDirectory(LocalDirectorySource {
-                path: PathBuf::from("/")
-                    .join(ResolvedSource::relative_directory(config, package_path)?),
-            })),
+            None => Ok(ResolvedSource::LocalDirectory(LocalDirectorySource::new(
+                ResolvedSource::relative_directory(config, package_path)?,
+            ))),
         }
     }
 
@@ -697,9 +722,9 @@ impl ResolvedSource {
                 .unwrap_or_else(|| "N/A".to_string()),
             &path.to_string_lossy()
         );
-        Ok(ResolvedSource::LocalDirectory(LocalDirectorySource {
+        Ok(ResolvedSource::LocalDirectory(LocalDirectorySource::new(
             path,
-        }))
+        )))
     }
 
     fn relative_directory(
@@ -1152,4 +1177,19 @@ pub struct ResolvedDependency {
     pub uses_default_features: bool,
     /// Extra-enabled features.
     pub features: Vec<String>,
+}
+
+#[test]
+pub fn local_crates_src_path() {
+    let local_crates_src_path =
+        |path: &str| LocalDirectorySource::new(PathBuf::from(path)).local_crates_src_path;
+    assert_eq!(local_crates_src_path("./."), Some("".to_string()));
+    assert_eq!(local_crates_src_path("./foo"), Some("/foo".to_string()));
+    assert_eq!(
+        local_crates_src_path("./crates/foo"),
+        Some("/crates/foo".to_string())
+    );
+    assert_eq!(local_crates_src_path("../foo"), Some("/../foo".to_string()));
+    assert_eq!(local_crates_src_path("../."), Some("/..".to_string()));
+    assert_eq!(local_crates_src_path("/abs/foo"), None);
 }

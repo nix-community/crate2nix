@@ -35,6 +35,14 @@
               '';
               type = lib.types.functionTo lib.types.attrs;
             };
+            options.defaultLocalCratesFileset = lib.mkOption {
+              description = ''
+                The files of a local crate that are part of its source by
+                default, as a `lib.fileset`. Takes the same attribute set as
+                the `localCratesFileset` argument of `Cargo.nix`.
+              '';
+              type = lib.types.functionTo lib.types.raw;
+            };
           }
         ];
       };
@@ -43,7 +51,7 @@
     config.tools =
       let tools = pkgs.callPackage ../../tools.nix { };
       in {
-        inherit (tools) generatedCargoNix appliedCargoNix;
+        inherit (tools) generatedCargoNix appliedCargoNix defaultLocalCratesFileset;
       };
 
     config.checks = {

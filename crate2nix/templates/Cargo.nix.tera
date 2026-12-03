@@ -57,7 +57,19 @@
       let config = import ./crate-config.nix;
       in if lib.isFunction config then pkgs.callPackage ./crate-config.nix {} else config
     else {}
-, localCratesSrc ? src: ./. + src
+  # Where the sources of local crates (workspace members and path
+  # dependencies) come from: a function from the crate's directory relative to
+  # the directory of this file, e.g. "/crates/foo" ("" for this directory), to
+  # its source.
+  # See https://nix-community.github.io/crate2nix/30_building/32_source_filtering/
+, localCratesSrc ? path: ./. + path
+  # Which files of a local crate are part of its source: a function from an
+  # attribute set with information about the crate (`src`, the result of
+  # `localCratesSrc`, `relativePath`, `packageId`, `crateName`, `version`,
+  # `features`, ...) to a `lib.fileset`. `null` (the default) cleans the
+  # sources with `internal.sourceFilter` instead, which selects the same files
+  # as `defaultLocalCratesFileset` but also works for sources in the store.
+, localCratesFileset ? null
 }:
 
 rec {
@@ -148,6 +160,15 @@ rec {
       passthru = { inherit members; };
     };
 
+  # The files of a local crate that are part of its source by default, as a
+  # `lib.fileset`. Takes the same argument as `localCratesFileset`, e.g. to
+  # extend it:
+  #
+  #   localCratesFileset = crate: lib.fileset.difference
+  #     (cargoNix.defaultLocalCratesFileset crate)
+  #     (lib.fileset.fileFilter (file: file.hasExt "md") crate.src);
+  inherit (internal) defaultLocalCratesFileset;
+
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.
   #
@@ -215,7 +236,20 @@ rec {
         {%- elif crate.source.Nix?.file?.package is string %}
         src = pkgs.callPackage {{crate.source.Nix.file.package | safe}} {};
         {%- elif crate.source.LocalDirectory?.path is string %}
-        src = lib.cleanSourceWith { filter = sourceFilter; src = localCratesSrc "{{crate.source.LocalDirectory.path | safe}}"; };
+        {%- if crate.source.LocalDirectory.local_crates_src_path is string %}
+        localCrate = {
+          relativePath = {{crate.source.LocalDirectory.local_crates_src_path}};
+          src = localCratesSrc {{crate.source.LocalDirectory.local_crates_src_path}};
+        };
+        {%- else %}
+        localCrate = {
+          relativePath = null;
+          src = {{crate.source.LocalDirectory.path | safe}};
+        };
+        {%- endif %}
+        # The source with the default filter. With `localCratesFileset`, the
+        # crate is built from `internal.filesetLocalCrateSrc` instead.
+        src = lib.cleanSourceWith { filter = sourceFilter; src = localCrate.src; };
         {%- elif crate.source.Git %}
         workspace_member = null;
         src = pkgs.fetchgit {

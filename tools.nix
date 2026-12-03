@@ -131,6 +131,12 @@ rec {
   appliedCargoNix = { cargoToml ? "Cargo.toml", ... } @ args:
     pkgs.callPackage (generatedCargoNix args) { };
 
+  /* The files of a local crate that are part of its source by default, as a
+    `lib.fileset`. Takes the same attribute set as the `localCratesFileset`
+    argument of `Cargo.nix`, but only uses `src`, e.g. `{ src = ./crates/foo; }`.
+  */
+  inherit (cargoNix) defaultLocalCratesFileset;
+
   generate =
     cargoNix.internal.deprecationWarning
       "crate2nix/tools.nix: generate deprecated since 0.7. Use generatedCargoNix instead."

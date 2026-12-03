@@ -460,6 +460,16 @@ let
       expectedOutput = "cdylib test";
     }
 
+    # The `localCratesSrc` and `localCratesFileset` arguments of Cargo.nix.
+    {
+      name = "local_crates_src";
+      src = ./sample_projects/local_crates_src;
+      pregeneratedBuild = "sample_projects/local_crates_src/Cargo.nix";
+      derivationAttrPath = [ "workspaceMembers" "local_crates_src" ];
+      customBuild = "sample_projects/local_crates_src/test.nix";
+      expectedOutput = "Hello from the alternative source, shouting!";
+    }
+
     {
       name = "numtest_new_cargo_lock";
       src = ./sample_projects/numtest_new_cargo_lock;
