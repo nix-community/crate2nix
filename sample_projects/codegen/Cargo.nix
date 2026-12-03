@@ -38,10 +38,20 @@
 , extraTargetFlags ? {}
   # Whether to perform release builds: longer compile times, faster binaries.
 , release ? true
-  # Additional crate2nix configuration if it exists.
+  # Additional `buildRustCrate` arguments for every crate, e.g.
+  # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
+  # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
+  # inputs (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
+  # `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`) are appended
+  # to the crate's, other values replace them. Applied before
+  # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
+  # next to this file if it exists, called with `pkgs.callPackage` if it is a
+  # function. See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
 , crateConfig
   ? if builtins.pathExists ./crate-config.nix
-    then pkgs.callPackage ./crate-config.nix {}
+    then
+      let config = import ./crate-config.nix;
+      in if lib.isFunction config then pkgs.callPackage ./crate-config.nix {} else config
     else {}
 }:
 
@@ -1441,6 +1451,51 @@ rec {
   isProcMacroDependency =
     crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
 
+  # The `buildRustCrate` arguments whose lists `crateConfig` appends to
+  # instead of replacing them: additional flags and inputs.
+  crateConfigAppendedAttrs = [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+  ];
+
+  /*
+    Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
+    `buildRustCrate` arguments of one crate.
+
+    `crateConfig` is an attribute set of `buildRustCrate` arguments for every
+    crate, or a function from `attrs` to such a set. The flag and input lists
+    named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
+    all other values replace the ones in `attrs`, like with `//`.
+
+    `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
+    loads `crate-config.nix`, adds them to the attribute set it returns.
+  */
+  applyCrateConfig =
+    attrs:
+    let
+      config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+      extra = builtins.removeAttrs config [
+        "override"
+        "overrideDerivation"
+      ];
+    in
+    assert lib.assertMsg (builtins.isAttrs config)
+      "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
+    attrs
+    // lib.mapAttrs
+      (
+        name: value:
+        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
+          attrs.${name} ++ value
+        else
+          value
+      )
+      extra;
+
   /*
     Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
 
@@ -1529,7 +1584,7 @@ rec {
         else
           drv;
     in
-    fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (
+    fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
       crateConfig
       // {
         src =
@@ -1553,7 +1608,7 @@ rec {
           release
           ;
       }
-    ));
+    )));
 
   # Returns the actual derivations for the given dependencies.
   dependencyDerivations =

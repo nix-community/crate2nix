@@ -40,10 +40,20 @@
 , extraTargetFlags ? {}
   # Whether to perform release builds: longer compile times, faster binaries.
 , release ? true
-  # Additional crate2nix configuration if it exists.
+  # Additional `buildRustCrate` arguments for every crate, e.g.
+  # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
+  # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
+  # inputs (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
+  # `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`) are appended
+  # to the crate's, other values replace them. Applied before
+  # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
+  # next to this file if it exists, called with `pkgs.callPackage` if it is a
+  # function. See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
 , crateConfig
   ? if builtins.pathExists ./crate-config.nix
-    then pkgs.callPackage ./crate-config.nix {}
+    then
+      let config = import ./crate-config.nix;
+      in if lib.isFunction config then pkgs.callPackage ./crate-config.nix {} else config
     else {}
 }:
 

@@ -20,6 +20,7 @@
 , extraTargetFlags ? { }
 , release ? true
 , resolverVersion ? "1"
+, crateConfig ? { }
 ,
 }:
 rec {
@@ -801,6 +802,51 @@ rec {
   isProcMacroDependency =
     crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
 
+  # The `buildRustCrate` arguments whose lists `crateConfig` appends to
+  # instead of replacing them: additional flags and inputs.
+  crateConfigAppendedAttrs = [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+  ];
+
+  /*
+    Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
+    `buildRustCrate` arguments of one crate.
+
+    `crateConfig` is an attribute set of `buildRustCrate` arguments for every
+    crate, or a function from `attrs` to such a set. The flag and input lists
+    named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
+    all other values replace the ones in `attrs`, like with `//`.
+
+    `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
+    loads `crate-config.nix`, adds them to the attribute set it returns.
+  */
+  applyCrateConfig =
+    attrs:
+    let
+      config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+      extra = builtins.removeAttrs config [
+        "override"
+        "overrideDerivation"
+      ];
+    in
+    assert lib.assertMsg (builtins.isAttrs config)
+      "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
+    attrs
+    // lib.mapAttrs
+      (
+        name: value:
+        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
+          attrs.${name} ++ value
+        else
+          value
+      )
+      extra;
+
   /*
     Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
 
@@ -889,7 +935,7 @@ rec {
         else
           drv;
     in
-    fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (
+    fixDarwinDylibNames (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
       crateConfig
       // {
         src =
@@ -913,7 +959,7 @@ rec {
           release
           ;
       }
-    ));
+    )));
 
   # Returns the actual derivations for the given dependencies.
   dependencyDerivations =
