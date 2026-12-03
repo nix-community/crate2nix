@@ -36,6 +36,13 @@ description: A list of all major changes per version.
 
 ### New features
 
+* [#561](https://github.com/nix-community/crate2nix/pull/561) (based on
+  [#276](https://github.com/nix-community/crate2nix/pull/276) by Andrew
+  Poelstra): `generatedCargoNix` and `appliedCargoNix` take an optional
+  `cargoLock` argument, a `Cargo.lock` to use instead of the one in `src`. This
+  works for libraries without a checked-in `Cargo.lock` and for testing one
+  source against several lock files. See
+  [Using another Cargo.lock](/crate2nix/20_generating/20_auto_generating/#using-another-cargolock).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are

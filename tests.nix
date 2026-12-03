@@ -1322,6 +1322,44 @@ in
         grep 'extra enabled' $out
       '';
 
+    # generatedCargoNix with cargoLock: the sample has no Cargo.lock and each
+    # lock file pins another version of nix-base32.
+    override_cargo_lock =
+      let
+        src = ./sample_projects/override_cargo_lock;
+        # The sample with its own Cargo.lock (pinning the latest version) and
+        # a crate-hashes.json, both of which cargoLock replaces.
+        srcWithLock = pkgs.runCommand "override_cargo_lock_src" { } ''
+          cp -r ${src} $out
+          chmod -R u+w $out
+          cp ${src}/locks/latest/Cargo.lock $out/Cargo.lock
+          echo '{ "unrelated 1.0.0 (git+https://example.com/unrelated)": "0000000000000000000000000000000000000000000000000000" }' \
+            > $out/crate-hashes.json
+        '';
+        check = { name, src, lockName, version }:
+          let
+            generated = tools.generatedCargoNix {
+              name = "override_cargo_lock_${name}";
+              inherit src;
+              cargoLock = ./sample_projects/override_cargo_lock/locks + "/${lockName}/Cargo.lock";
+            };
+            cargoNix = pkgs.callPackage "${generated}/default.nix" { };
+          in
+          ''
+            grep -F 'crateName = "nix-base32";' -A1 ${generated}/crate/Cargo-generated.nix \
+              | grep -F 'version = "${version}";'
+            ${cargoNix.rootCrate.build}/bin/override_cargo_lock \
+              | grep -F 'Hello from override_cargo_lock: '
+          '';
+      in
+      assert !builtins.pathExists (src + "/Cargo.lock");
+      pkgs.runCommand "override_cargo_lock" { } ''
+        ${check { name = "old"; inherit src; lockName = "old"; version = "0.1.1"; }}
+        ${check { name = "latest"; inherit src; lockName = "latest"; version = "0.2.0"; }}
+        ${check { name = "replaced"; src = srcWithLock; lockName = "old"; version = "0.1.1"; }}
+        touch $out
+      '';
+
     # CARGO is the cargo that buildRustCrate uses, e.g. one from a Rust
     # toolchain overlay, not the default one.
     cargo_env_vars_custom_cargo =

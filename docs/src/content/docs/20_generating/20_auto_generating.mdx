@@ -18,6 +18,9 @@ There are two commands in the `tools.nix` file:
   * `cargoToml`: optional. The name and path relative to the `src` root of the
     `Cargo.toml` to use. Default to `Cargo.toml`.
   * `additionalCargoNixArgs`: optional, additional argument for `crate2nix`, in a list
+  * `cargoLock`: optional. A `Cargo.lock` file to use instead of the one in `src`,
+    if any. It is put next to `cargoToml`, which should therefore be the
+    workspace root. See [Using another Cargo.lock](#using-another-cargolock).
 * `appliedCargoNix` take the same argument that `generatedCargoNix`, but also call the
   generated file with the `pkgs` provided when calling `tools.nix`
 
@@ -90,6 +93,38 @@ let
 in
   called.rootCrate.build
 ```
+
+## Using another Cargo.lock
+
+`generatedCargoNix` needs a `Cargo.lock`: it vendors the crates listed in it,
+since `cargo metadata` cannot download anything in the Nix sandbox. Libraries
+often do not check one in, and you may want to build the same source with
+several lock files, e.g. one with the minimal and one with the latest versions
+of all dependencies. Pass the lock file as `cargoLock`:
+
+```nix
+let
+  buildWith = lockFile: (crate2nix-tools.appliedCargoNix {
+    name = "mylib";
+    src = ./.;
+    cargoLock = lockFile;
+  }).rootCrate.build;
+in
+{
+  minimal = buildWith ./locks/minimal/Cargo.lock;
+  latest = buildWith ./locks/latest/Cargo.lock;
+}
+```
+
+`cargoLock` must be a Nix path (`./Cargo.lock`, not a string) or a derivation,
+so that the build can read it. It replaces the `Cargo.lock` in `src`; a
+`crate-hashes.json` next to `cargoLock` is used like one in `src`.
+
+The lock file must match the `Cargo.toml` files, as crate2nix runs
+`cargo metadata --locked`: after changing a dependency or the version of a
+workspace member, update the lock file too. As long as it matches, building
+many commits of the same source with the same lock file reuses the
+dependency builds and only rebuilds your own crates.
 
 <LinkCard
     title="Learn" icon="rocket" 
