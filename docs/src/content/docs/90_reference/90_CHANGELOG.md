@@ -120,6 +120,19 @@ description: A list of all major changes per version.
   profiles from Nix. The `release` argument is deprecated in favour of
   `cargoProfile`, but keeps working. See
   [Cargo profiles](/crate2nix/30_building/60_profiles/).
+* [#338](https://github.com/nix-community/crate2nix/issues/338): Opt-in
+  support for `.cargo/config.toml`: with the new `Cargo.nix` argument
+  `dotCargoConfig = true`, the rustflags (`build.rustflags`,
+  `target.<triple>.rustflags`, `target.'cfg(…)'.rustflags`), `[env]` and
+  `[profile.*]` (merged into the cargo profiles) of the
+  `.cargo/config.toml` files in the workspace root and its parent directories
+  are applied, read when evaluating. `dotCargoConfig` also takes the settings
+  as an attribute set. `lib/build-from-json.nix` takes the same argument. By
+  default nothing changes, but evaluating prints a warning if a
+  `.cargo/config.toml` has settings that `dotCargoConfig = true` would apply:
+  a future release may apply them by default, as cargo does. Pass
+  `dotCargoConfig = false` to silence it. See
+  [.cargo/config.toml](/crate2nix/30_building/65_cargo_config/).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are

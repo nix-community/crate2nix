@@ -31,6 +31,10 @@
 , resolverVersion ? "1"
 , crateConfig ? { }
 , localCratesFileset ? null
+, dotCargoConfig ? null
+  # The directories to read `.cargo/config.toml` from, innermost first.
+, dotCargoConfigDirs ? [ ]
+, dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; }
 ,
 }:
 rec {
@@ -606,7 +610,14 @@ rec {
     `builtins.fromTOML`. Profiles from cargo configuration files belong before
     `cargoProfiles`.
   */
-  cargoProfileOverlays = [ cargoProfiles ];
+  cargoProfileOverlays = [
+    # The profiles of .cargo/config.toml with `cargoProfiles` merged over
+    # them, as one overlay: a profile that only the config defines then
+    # starts with the settings of its parent including `cargoProfiles`.
+    (dotCargoConfigLib.mergeSettings
+      (dotCargoConfigLib.tableOf "profile" dotCargoConfigResolved.settings)
+      cargoProfiles)
+  ];
 
   /*
     The effective settings of all cargo profiles by name: the profiles from
@@ -1458,6 +1469,74 @@ rec {
       extra;
 
   /*
+    The `dotCargoConfig` argument of Cargo.nix, resolved: the settings of
+    `.cargo/config.toml` that apply, see `dotCargoConfigLib.resolve`. Its
+    warnings are printed when a crate is built or the profiles are resolved.
+  */
+  dotCargoConfigResolved =
+    let
+      resolved = dotCargoConfigLib.resolve {
+        inherit dotCargoConfig;
+        dirs = dotCargoConfigDirs;
+        appliesProfiles = true;
+      };
+    in
+    dotCargoConfigLib.withWarnings resolved.warnings resolved;
+
+  /*
+    The rustflags from `.cargo/config.toml` for crates built for the host
+    platform, escaped for `buildRustCrate`. `cfg(...)` keys are evaluated
+    for `makeDefaultTarget stdenv.hostPlatform`, like the `cfg(...)` of
+    dependencies.
+  */
+  dotCargoConfigRustflags =
+    let
+      target = makeDefaultTarget stdenv.hostPlatform;
+    in
+    map dotCargoConfigLib.escapeRustflag (dotCargoConfigLib.rustflags {
+      inherit (dotCargoConfigResolved) settings;
+      triple = target.name;
+      matchesCfg = key: dotCargoConfigLib.evalCfg { inherit target targetFeatures; } (dotCargoConfigLib.parseCfg key);
+    });
+
+  /*
+    The `buildRustCrate` attributes from `.cargo/config.toml` for a crate
+    built with `cratePkgs`.
+
+    Like cargo with `--target`, the rustflags only apply to the crates built
+    for the host platform when cross-compiling, not to build scripts and the
+    crates built for the build platform (proc-macros, build dependencies).
+    Without cross-compilation, they apply to all of them, as with a plain
+    `cargo build`.
+  */
+  dotCargoConfigCrateAttrs =
+    cratePkgs:
+    let
+      isNative = stdenv.buildPlatform.config == stdenv.hostPlatform.config;
+      forHostPlatform = cratePkgs.stdenv.hostPlatform.config == stdenv.hostPlatform.config;
+    in
+    {
+      extraRustcOpts = lib.optionals forHostPlatform dotCargoConfigRustflags;
+      extraRustcOptsForBuildRs = lib.optionals isNative dotCargoConfigRustflags;
+    };
+
+  /*
+    A setup hook that sets the variables of the `[env]` table of
+    `.cargo/config.toml` before the crate is configured (and its build
+    script runs), as a list for `nativeBuildInputs`: empty without
+    variables.
+  */
+  dotCargoConfigEnvHooks =
+    cratePkgs:
+    let
+      inherit (dotCargoConfigResolved.env) vars;
+    in
+    lib.optional (vars != { })
+      (cratePkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-config-env-hook"; }
+        (cratePkgs.buildPackages.writeText "crate2nix-cargo-config-env-hook.sh"
+          (dotCargoConfigLib.envHookScript vars)));
+
+  /*
     Environment variables that cargo sets when compiling a crate but
     `buildRustCrate` does not, as crate attributes. `buildRustCrate` hands
     them on to the derivation as environment variables, and the crate config
@@ -1605,6 +1684,7 @@ rec {
         (crateConfig.type or [ ]);
       extraNativeBuildInputs =
         [ (cargoEnvHook pkgs) ]
+        ++ dotCargoConfigEnvHooks pkgs
         ++ lib.optional (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
           pkgs.buildPackages.fixDarwinDylibNames;
       profileAttrs = crateCargoProfileAttrs {
@@ -1619,6 +1699,7 @@ rec {
             })
         else
           drv;
+      fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
     in
     addNativeBuildInputs (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
       cargoEnvVars crateConfig
@@ -1638,13 +1719,17 @@ rec {
                 assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
                 crateConfig.sha256;
             });
-        # The profile's flags come first, so that flags of the crate config
-        # and of crate overrides that append to them win.
+        # The profile's flags come first, then the rustflags from
+        # .cargo/config.toml (as cargo passes them after the profile's), so
+        # that flags of the crate config and of crate overrides that append
+        # to them win.
         extraRustcOpts =
           profileAttrs.extraRustcOpts
+          ++ fromCargoConfig.extraRustcOpts
           ++ lib.lists.optional (targetFeatures != [ ])
             "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-        inherit (profileAttrs) release codegenUnits extraRustcOptsForBuildRs;
+        inherit (profileAttrs) release codegenUnits;
+        extraRustcOptsForBuildRs = profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
         inherit
           features
           dependencies

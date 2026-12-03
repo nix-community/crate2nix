@@ -1,0 +1,6 @@
+[build]
+rustflags = ["--cfg", "outer"]
+
+[env]
+OUTER = "outer"
+SHARED = "from-outer"

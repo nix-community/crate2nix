@@ -727,7 +727,7 @@ impl ResolvedSource {
         )))
     }
 
-    fn relative_directory(
+    pub(crate) fn relative_directory(
         config: &GenerateConfig,
         package_path: impl AsRef<Path>,
     ) -> Result<PathBuf, Error> {

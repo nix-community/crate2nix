@@ -31,11 +31,66 @@
   # crate's, other values replace them. Applied before defaultCrateOverrides.
   # See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
   crateConfig ? { }
+, # Optional: whether to apply the settings of `.cargo/config.toml` (rustflags,
+  # [env]), as for the generated Cargo.nix: `true` reads
+  # `<src>/.cargo/config.toml`, an attribute set gives the settings instead,
+  # `false` does not apply them, `null` does not either but warns if they
+  # exist. See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
+  dotCargoConfig ? null
 ,
 }:
 
 let
   resolved = builtins.fromJSON (builtins.readFile resolvedJson);
+
+  # Shared with the generated Cargo.nix, which includes it.
+  dotCargoConfigLib = import ../crate2nix/templates/nix/crate2nix/cargo-config.nix { inherit lib; };
+
+  # The settings of .cargo/config.toml that apply, with their warnings
+  # printed when a crate is built.
+  dotCargoConfigResolved =
+    let
+      resolved = dotCargoConfigLib.resolve {
+        inherit dotCargoConfig;
+        dirs = [ src ];
+      };
+    in
+    dotCargoConfigLib.withWarnings resolved.warnings resolved;
+
+  # The rustflags from .cargo/config.toml for crates built for the host
+  # platform; `cfg(...)` keys are evaluated like the `target` of
+  # dependencies.
+  dotCargoConfigRustflags = map dotCargoConfigLib.escapeRustflag (dotCargoConfigLib.rustflags {
+    inherit (dotCargoConfigResolved) settings;
+    triple = stdenv.hostPlatform.rust.rustcTarget;
+    matchesCfg = key: platformMatches key stdenv.hostPlatform;
+  });
+
+  # As `dotCargoConfigCrateAttrs` in the generated Cargo.nix: when
+  # cross-compiling, the rustflags only apply to the crates built for the
+  # host platform, not to build scripts and crates built for the build
+  # platform.
+  dotCargoConfigCrateAttrs =
+    cratePkgs:
+    let
+      isNative = stdenv.buildPlatform.config == stdenv.hostPlatform.config;
+      forHostPlatform = cratePkgs.stdenv.hostPlatform.config == stdenv.hostPlatform.config;
+      extraRustcOpts = lib.optionals forHostPlatform dotCargoConfigRustflags;
+      extraRustcOptsForBuildRs = lib.optionals isNative dotCargoConfigRustflags;
+    in
+    lib.optionalAttrs (extraRustcOpts != [ ]) { inherit extraRustcOpts; }
+    // lib.optionalAttrs (extraRustcOptsForBuildRs != [ ]) { inherit extraRustcOptsForBuildRs; };
+
+  # The setup hook that sets the variables of the [env] table, as a list.
+  dotCargoConfigEnvHooks =
+    cratePkgs:
+    let
+      inherit (dotCargoConfigResolved.env) vars;
+    in
+    lib.optional (vars != { })
+      (cratePkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-config-env-hook"; }
+        (cratePkgs.buildPackages.writeText "crate2nix-cargo-config-env-hook.sh"
+          (dotCargoConfigLib.envHookScript vars)));
 
   # Source resolution: given a crate's source info, produce a src path.
   # Local paths in the JSON are relative to workspace root.
@@ -426,7 +481,7 @@ let
         if drv ? override then
           drv.override
             (args: {
-              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [ cargoEnvHook ];
+              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [ cargoEnvHook ] ++ dotCargoConfigEnvHooks cratePkgs;
             })
         else
           drv;
@@ -486,6 +541,8 @@ let
       // lib.optionalAttrs (crateInfo.libCrateTypes or [ ] != [ ]) {
         type = crateInfo.libCrateTypes;
       }
+      # The rustflags from .cargo/config.toml; crate overrides append to them.
+      // dotCargoConfigCrateAttrs cratePkgs
     )));
 
   builtCrates = mkBuiltByPackageIdByPkgs pkgs;

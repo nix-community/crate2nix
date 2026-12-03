@@ -51,7 +51,7 @@ fn self_up_to_date() {
         }
     );
 
-    if rerendered_default_nix.contains(" /home/") || rerendered_default_nix.contains(".cargo") {
+    if contains_forbidden_strings(&rerendered_default_nix) {
         dump_with_lines("./Cargo.nix").unwrap();
         panic!("Build file contains forbidden strings.");
     }
@@ -139,10 +139,20 @@ fn assert_up_to_date(project_dir: &Path) {
         }
     );
 
-    if rerendered_default_nix.contains(" /home/") || rerendered_default_nix.contains(".cargo") {
+    if contains_forbidden_strings(&rerendered_default_nix) {
         dump_with_lines("./Cargo.nix").unwrap();
         panic!("Build file contains forbidden strings.");
     }
+}
+
+/// Whether a generated `Cargo.nix` contains paths of the machine that
+/// generated it: a home directory or sources in `$CARGO_HOME`. (`.cargo`
+/// alone is fine: `Cargo.nix` reads `.cargo/config.toml` with
+/// `dotCargoConfig = true`.)
+fn contains_forbidden_strings(cargo_nix: &str) -> bool {
+    cargo_nix.contains(" /home/")
+        || cargo_nix.contains(".cargo/registry")
+        || cargo_nix.contains(".cargo/git")
 }
 
 #[derive(Debug, Serialize, Deserialize)]
