@@ -1,5 +1,5 @@
 ---
-title: Checks (clippy, rustfmt, nextest)
+title: Checks (clippy, rustfmt)
 sidebar:
   badge: { text: 'Proposal', variant: 'caution' }
 ---
@@ -7,9 +7,8 @@ sidebar:
 :::caution[Proposal]
 Not implemented yet. This page documents the APIs of the open PRs
 [#445](https://github.com/nix-community/crate2nix/pull/445) (clippy, for
-[#195](https://github.com/nix-community/crate2nix/issues/195)) and
-[#462](https://github.com/nix-community/crate2nix/pull/462) (cargo-nextest),
-and a proposed API for
+[#195](https://github.com/nix-community/crate2nix/issues/195)) and a
+proposed API for
 [#449](https://github.com/nix-community/crate2nix/issues/449) (rustfmt).
 Feedback welcome on the issues and PRs.
 :::
@@ -111,35 +110,6 @@ checks.fmt = pkgs.runCommand "cargo-fmt-check" {
 '';
 ```
 
-## Running tests with cargo-nextest
-
-```nix
-cargoNix.rootCrate.build.override {
-  runTests = true;
-  useNextest = true;
-  testCrateFlags = [ "--no-fail-fast" ];
-}
-```
-
-* With `useNextest = true`, crate2nix runs the test binaries that
-  [`buildTests`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them)
-  produces with [cargo-nextest](https://nexte.st/) instead of running them
-  one after the other.
-* crate2nix writes the cargo metadata and the binaries metadata that nextest
-  expects, and calls
-  `cargo nextest run --binaries-metadata … --cargo-metadata … --workspace-remap .`
-  so no cargo build happens inside the derivation.
-* `testCrateFlags` are passed to `cargo nextest run`, not to the test binaries,
-  so use nextest's syntax (`-E 'test(foo)'`, `--no-fail-fast`, ...).
-* `.config/nextest.toml` in the workspace root is used if it is part of the
-  source.
-* `cargo-nextest` defaults to `pkgs.cargo-nextest`; override it with
-  `cargoNextest = ...;`.
-* `testInputs`, `testPreRun` and `testPostRun` work as with plain `runTests`.
-* Doctests aren't supported by nextest; with `"doc"` in
-  [`runTests`](/crate2nix/30_building/40_tests/#choosing-which-tests-run)
-  crate2nix runs them separately with `rustdoc --test`.
-
 ## Open questions / alternatives
 
 * Implementation of clippy: PR #445 wraps the toolchain's `rustc` with
@@ -155,3 +125,9 @@ cargoNix.rootCrate.build.override {
   checks without overriding?
 * `runRustfmt` per crate vs a single workspace-wide check: is the per-crate
   variant worth having at all?
+* cargo-nextest ([#462](https://github.com/nix-community/crate2nix/pull/462))
+  is deferred: it would couple crate2nix to nextest's metadata formats for
+  little gain inside Nix, where crates are already tested in parallel.
+  With [`buildTests`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them)
+  and `tests.json`, running nextest on the test executables can be a recipe
+  outside of `Cargo.nix`.

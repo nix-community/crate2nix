@@ -59,7 +59,7 @@ Which profile is used for which kind of build follows cargo:
 | :--------------------------------- | :-------------------------------------------------- |
 | `build`                            | the selected profile `P`                            |
 | `runTests`, `buildTests`, doctests | `test` if `P` is `dev`, otherwise `P`               |
-| `buildBenches`                     | `bench` if `P` is `dev` or `release`, otherwise `P` |
+| `buildTargets` with `"benches"`    | `bench` if `P` is `dev` or `release`, otherwise `P` |
 | build scripts and proc-macros      | `P` with its `build-override` section applied       |
 
 ## Example
