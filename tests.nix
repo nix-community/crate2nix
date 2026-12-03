@@ -1410,6 +1410,144 @@ in
       expectedOutput = "Hello world from bin_with_lib_git_dep!";
     };
   }
+  // (
+    # #144: `runTests` takes a list of the kinds of tests to run, which the
+    # test runner picks from the test build's `tests.json`. Each test of the
+    # test_kinds sample fails unless its kind is in TEST_KINDS_ALLOWED, so
+    # a successful run shows that no other kind ran.
+    let
+      cargoNix = pkgs.callPackage
+        (tools.generatedCargoNix {
+          name = "test_kinds";
+          src = ./sample_projects/test_kinds;
+        })
+        { };
+      inherit (cargoNix.rootCrate) packageId;
+      build = cargoNix.rootCrate.build;
+      testLog =
+        runTests: allowed:
+        (build.override {
+          inherit runTests;
+          testPreRun = "export TEST_KINDS_ALLOWED=${lib.escapeShellArg allowed}";
+        }).test;
+      # The test build with these crate overrides.
+      testBuild =
+        crateOverrides:
+        cargoNix.internal.crateTestBuild {
+          testCrate = (cargoNix.internal.builtRustCratesWithFeatures {
+            inherit packageId;
+            features = [ "default" ];
+            runTests = true;
+            buildRustCrateForPkgsFunc = cargoNix.internal.buildRustCrateForPkgsWithOverrides crateOverrides;
+          }).crates.${packageId};
+          crateConfig = cargoNix.internal.crates.${packageId};
+        };
+      # Fails unless the log of `runTests` contains exactly these tests.
+      checkLog =
+        name: runTests: allowed: tests:
+        pkgs.runCommand "test_kinds_${name}" { log = testLog runTests allowed; } ''
+          cat $log
+          grep -o 'test [a-z_:]* \.\.\. ok' $log | sed 's/tests:://' | sort > ran
+          printf 'test %s ... ok\n' ${lib.escapeShellArgs tests} | sort > expected
+          diff -u expected ran
+          cp $log $out
+        '';
+      fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+      evalChecks = {
+        # `[ ]` and `false` run no tests.
+        empty_list_runs_nothing = !((build.override { runTests = [ ]; }) ? test);
+        false_runs_nothing = !((build.override { runTests = false; }) ? test);
+        unknown_kind_fails = fails (build.override { runTests = [ "lib" "unit" ]; }).drvPath;
+        non_string_kind_fails = fails (build.override { runTests = [ 1 ]; }).drvPath;
+        doc_not_supported_yet = fails (build.override { runTests = [ "doc" ]; }).drvPath;
+        wrong_type_fails = fails (build.override { runTests = "lib"; }).drvPath;
+        true_is_lib_bins_tests =
+          (build.override { runTests = true; }).drvPath
+            == (build.override { runTests = [ "lib" "bins" "tests" ]; }).drvPath;
+        order_does_not_matter =
+          (build.override { runTests = [ "tests" "lib" "tests" ]; }).drvPath
+            == (build.override { runTests = [ "lib" "tests" ]; }).drvPath;
+      };
+      failedEvalChecks = builtins.attrNames (lib.filterAttrs (_: ok: !ok) evalChecks);
+    in
+    {
+      test_kinds_all = checkLog "all" true "lib bin test" [
+        "lib_unit_test"
+        "bin_unit_test"
+        "other_bin_unit_test"
+        "my_tool_unit_test"
+        "integration_test"
+        "nested_integration_test"
+        "needs_feature_integration_test"
+      ];
+      test_kinds_unit = checkLog "unit" [ "lib" "bins" ] "lib bin" [
+        "lib_unit_test"
+        "bin_unit_test"
+        "other_bin_unit_test"
+        "my_tool_unit_test"
+      ];
+      test_kinds_integration = checkLog "integration" [ "tests" ] "test" [
+        "integration_test"
+        "nested_integration_test"
+        "needs_feature_integration_test"
+      ];
+      test_kinds_lib = checkLog "lib" [ "lib" ] "lib" [ "lib_unit_test" ];
+      test_kinds_bins = checkLog "bins" [ "bins" ] "bin" [
+        "bin_unit_test"
+        "other_bin_unit_test"
+        "my_tool_unit_test"
+      ];
+
+      test_kinds_eval =
+        assert lib.assertMsg (failedEvalChecks == [ ]) "runTests checks failed: ${toString failedEvalChecks}";
+        pkgs.runCommand "test_kinds_eval" { } "touch $out";
+
+      # tests.json names every test executable in tests/ with its kind. The
+      # binary needs-feature isn't built, so tests/needs-feature.rs is an
+      # integration test of that name, not a collision.
+      test_kinds_tests_json = pkgs.runCommand "test_kinds_tests_json"
+        {
+          testBuild = testBuild pkgs.defaultCrateOverrides;
+          nativeBuildInputs = [ pkgs.jq ];
+        } ''
+        cat $testBuild/tests.json
+        # The executables are named <target name>-<hash>.
+        jq -e 'to_entries | all(.key | test("^.+-[0-9a-f]{10}$"))' $testBuild/tests.json
+        jq -e 'to_entries | all(.value.name as $name | .key | startswith("\($name)-"))' $testBuild/tests.json
+        jq -e '[.[]] | sort_by(.kind, .name) == [
+            { "name": "my-tool", "kind": "bin" },
+            { "name": "other", "kind": "bin" },
+            { "name": "test_kinds", "kind": "bin" },
+            { "name": "test_kinds", "kind": "lib" },
+            { "name": "integration", "kind": "test" },
+            { "name": "needs-feature", "kind": "test" },
+            { "name": "nested", "kind": "test" }
+          ]' $testBuild/tests.json
+        diff <(ls $testBuild/tests) <(jq -r 'keys[]' $testBuild/tests.json | sort)
+        cp $testBuild/tests.json $out
+      '';
+
+      # An integration test with the name of a binary fails the test build,
+      # also if they only differ in `-` and `_`.
+      test_kinds_collision =
+        let
+          failure = file: pkgs.testers.testBuildFailure (testBuild (pkgs.defaultCrateOverrides // {
+            test_kinds = _: {
+              postPatch = "cp tests/integration.rs tests/${file}";
+            };
+          }));
+        in
+        pkgs.runCommand "test_kinds_collision" { } ''
+          cat ${failure "other.rs"}/testBuildFailure.log
+          grep "the integration test 'tests/other.rs' and the binary 'other' have the same name" \
+            ${failure "other.rs"}/testBuildFailure.log
+          cat ${failure "my_tool.rs"}/testBuildFailure.log
+          grep "the integration test 'tests/my_tool.rs' and the binary 'my-tool' have the same name" \
+            ${failure "my_tool.rs"}/testBuildFailure.log
+          touch $out
+        '';
+    }
+  )
   // {
     # The cargo_env_vars sample in JSON mode: CARGO_CRATE_NAME (#158),
     # CARGO_PKG_DESCRIPTION with crateMetadata (#356), CARGO (#409).

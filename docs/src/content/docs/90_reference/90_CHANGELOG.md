@@ -43,6 +43,22 @@ description: A list of all major changes per version.
   works for libraries without a checked-in `Cargo.lock` and for testing one
   source against several lock files. See
   [Using another Cargo.lock](/crate2nix/20_generating/20_auto_generating/#using-another-cargolock).
+* [#144](https://github.com/nix-community/crate2nix/issues/144) (in part):
+  `runTests` also takes a list of the kinds of tests to run, named after
+  cargo's target selection flags: `"lib"` (`--lib`), `"bins"` (`--bins`) and
+  `"tests"` (`--test '*'`), e.g. `runTests = [ "lib" "bins" ]` to run only the
+  unit tests. `runTests = true` stays `[ "lib" "bins" "tests" ]`,
+  `runTests = [ ]` runs no tests and unknown kinds are an evaluation error.
+  Doctests (`"doc"`) are not supported yet. The test executables in the test
+  build's `tests/` are now named `<target name>-<hash>` like cargo names them,
+  and the test build writes `tests.json`, which records the target name and
+  kind (`lib`, `bin` or `test`) of each of them; the test runner picks the
+  executables to run from it.
+  The check that an integration test doesn't have the name of a binary
+  ([#530](https://github.com/nix-community/crate2nix/pull/530)) moved from the
+  test runner to the test build. The test builds of tested crates change, so
+  expect them to be rebuilt once. See
+  [Choosing which tests run](/crate2nix/30_building/40_tests/#choosing-which-tests-run).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are

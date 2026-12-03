@@ -1752,21 +1752,200 @@ rec {
     };
 
   /*
+    The kinds of tests that `runTests` selects, as the kinds in `tests.json`
+    ("lib", "bin", "test").
+
+    `runTests` is `true` (the same as `[ "lib" "bins" "tests" ]`), `false`
+    or a list of the kinds "lib", "bins" and "tests", named after cargo's
+    `--lib`, `--bins` and `--test '*'`.
+  */
+  selectedTestKinds =
+    runTests:
+    let
+      kinds = {
+        lib = "lib";
+        bins = "bin";
+        tests = "test";
+      };
+      expected = ''"lib", "bins" or "tests"'';
+      describe = kind: if builtins.isString kind then ''"${kind}"'' else "a ${builtins.typeOf kind}";
+      kindOf =
+        kind:
+        if kind == "doc" then
+          throw ''crate2nix: runTests: doctests ("doc") are not supported yet, see https://github.com/nix-community/crate2nix/issues/144''
+        else if builtins.isString kind && kinds ? ${kind} then
+          kinds.${kind}
+        else
+          throw "crate2nix: runTests: unknown kind of tests ${describe kind}, expected ${expected}";
+    in
+    if runTests == true then
+      [ "lib" "bin" "test" ]
+    else if runTests == false then
+      [ ]
+    else if builtins.isList runTests then
+      let
+        # Checked with deepSeq below, so that unknown kinds fail also if the
+        # tests never run (when cross-compiling).
+        selected = map kindOf runTests;
+        # In a fixed order, so that the same kinds give the same list.
+        ordered = lib.filter (kind: lib.elem kind selected) [ "lib" "bin" "test" ];
+      in
+      builtins.deepSeq selected ordered
+    else
+      throw "crate2nix: runTests must be true, false or a list of ${expected}, not ${describe runTests}";
+
+  /*
+    The test build of a crate: `testCrate` built with `buildTests = true`,
+    which puts all its test executables into `tests/`, plus `tests.json`,
+    which records the target name and kind of each of them:
+
+      { "<file name in tests/>": { "name": "<target name>", "kind": "lib" | "bin" | "test" }, ... }
+
+    The executables are named `<target name>-<hash>`, like cargo names them;
+    the hash depends on the crate's build, the kind and the name. The
+    library's executable keeps the name that buildRustCrate gives it,
+    `<lib name>-<metadata hash>`. The binaries are those that buildRustCrate
+    built for `CARGO_BIN_EXE_<name>` (in nixpkgs that has it), otherwise
+    those of `crateConfig` (`crateBin`) or, without `crateBin`, those that
+    buildRustCrate detects. Everything else in `tests/` is an integration
+    test. An integration test with the name of a binary fails the build,
+    since buildRustCrate would write the test executables of both to the
+    same file.
+  */
+  crateTestBuild =
+    { testCrate
+    , crateConfig ? { }
+    ,
+    }:
+    (testCrate.override (_: {
+      buildTests = true;
+    })).overrideAttrs (old:
+    let
+      libCrateName = lib.replaceStrings [ "-" ] [ "_" ] (old.libName or old.crateName);
+      libTest = "${libCrateName}-${old.metadata}";
+      exe = stdenv.hostPlatform.extensions.executable or "";
+      crateFeatures = old.crateFeatures or [ ];
+      # As in buildRustCrate: binaries whose required features are not
+      # enabled are not built.
+      builtBins = lib.filter
+        (bin: !(bin ? name && bin.name == ",")
+          && lib.all (f: lib.elem f crateFeatures) (bin.requiredFeatures or [ ]))
+        crateConfig.crateBin;
+      configuredBins =
+        if crateConfig ? crateBin then
+          lib.concatMapStrings
+            (bin: "crate2nixAddBin ${lib.escapeShellArg (bin.name or old.crateName)}\n")
+            builtBins
+        else ''
+          if [ -e src/main.rs ]; then
+            crate2nixAddBin ${lib.escapeShellArg old.crateName}
+          fi
+          for i in src/bin/*.rs; do
+            [ -e "$i" ] || continue
+            crate2nixAddBin "$(basename "$i" .rs)"
+          done
+        '';
+    in
+    {
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.buildPackages.jq ];
+      # On a line of its own, also if the crate's postInstall doesn't end
+      # with a newline.
+      postInstall = (old.postInstall or "") + "\n" + ''
+        # crate2nix: record the kind of each test executable in tests.json.
+
+        # The binaries, by name and by their name with `_` for `-`, as
+        # rustc names the test executable before buildRustCrate renames it.
+        crate2nixExe=${lib.escapeShellArg exe}
+        declare -A crate2nixBins=() crate2nixBinsByCrateName=()
+        crate2nixAddBin() {
+          local bin=''${1%"$crate2nixExe"}
+          crate2nixBins[$bin]=1
+          crate2nixBinsByCrateName[''${bin//-/_}]=$bin
+        }
+        if [ -d target/cargo-bin-exe ]; then
+          # The binaries that buildRustCrate built, also with crate overrides.
+          for i in target/cargo-bin-exe/*; do
+            [ -x "$i" ] || continue
+            crate2nixAddBin "$(basename "$i")"
+          done
+        else
+          : # crateBin may be empty
+          ${configuredBins}
+        fi
+
+        # Integration tests are named after their file as in buildRustCrate:
+        # tests/<name>.rs and tests/<name>/main.rs.
+        for t in tests/*.rs tests/*/main.rs; do
+          [ -e "$t" ] || continue
+          case "$t" in
+            */main.rs)
+              name=$(basename "$(dirname "$t")")
+              # Older nixpkgs name it <name>_main.
+              [ ! -e "$out/tests/''${name}_main" ] || continue
+              ;;
+            *) name=$(basename "$t" .rs) ;;
+          esac
+          bin=''${crate2nixBinsByCrateName[''${name//-/_}]:-}
+          [ -n "$bin" ] || continue
+          echo "crate2nix: cannot build the tests of ${old.crateName}:" >&2
+          echo "  the integration test '$t' and the binary '$bin' have the same name." >&2
+          echo "  buildRustCrate writes the test executables of both to the same file," >&2
+          echo "  so one of them would silently not run." >&2
+          echo "  Rename the integration test, e.g. to 'tests/''${name}_test.rs'." >&2
+          exit 1
+        done
+
+        # Like cargo, name the test executables <target name>-<hash>, so
+        # that they don't collide with the binaries. The library's already
+        # has that form.
+        # The extension of executables, e.g. `.exe`, stays at the end.
+        crate2nixLibTest=${lib.escapeShellArg libTest}
+        for f in "$out"/tests/*; do
+          [ -e "$f" ] || continue
+          file=$(basename "$f")
+          base=''${file%"$crate2nixExe"}
+          if [ "$base" = "$crate2nixLibTest" ]; then
+            name=${lib.escapeShellArg libCrateName}
+            kind=lib
+          else
+            name=$base
+            if [ -n "''${crate2nixBins[$name]:-}" ]; then
+              kind=bin
+            else
+              kind=test
+            fi
+            hash=$(printf '%s' ${lib.escapeShellArg old.metadata}" $kind $name" | sha256sum | cut -c 1-10)
+            file="$name-$hash$crate2nixExe"
+            mv "$f" "$out/tests/$file"
+          fi
+          jq -n --arg file "$file" --arg name "$name" --arg kind "$kind" \
+            '{ ($file): { name: $name, kind: $kind } }'
+        done | jq -s 'add // { } | to_entries | sort_by(.key) | from_entries' > "$out/tests.json"
+      '';
+    });
+
+  /*
     Returns a crate which depends on successful test execution
     of crate given as the second argument.
 
+    testKinds: the kinds of test executables to run, as in tests.json
+      ("lib", "bin", "test"), see selectedTestKinds
+    crateConfig: the config of the crate, for its binary targets
     testCrateFlags: list of flags to pass to the test exectuable
     testInputs: list of packages that should be available during test execution
   */
   crateWithTest =
     { crate
     , testCrate
+    , crateConfig ? { }
+    , testKinds ? selectedTestKinds true
     , testCrateFlags
     , testInputs
     , testPreRun
     , testPostRun
     ,
     }:
+      assert builtins.typeOf testKinds == "list";
       assert builtins.typeOf testCrateFlags == "list";
       assert builtins.typeOf testInputs == "list";
       assert builtins.typeOf testPreRun == "string";
@@ -1778,9 +1957,7 @@ rec {
         # their log and the test executables to $out for later inspection.
         test =
           let
-            drv = testCrate.override (_: {
-              buildTests = true;
-            });
+            drv = crateTestBuild { inherit testCrate crateConfig; };
             # If the user hasn't set any pre/post commands, we don't want to
             # insert empty lines. This means that any existing users of crate2nix
             # don't get a spurious rebuild unless they set these explicitly.
@@ -1801,33 +1978,20 @@ rec {
 
             dontInstall = true;
 
+            nativeBuildInputs = [ pkgs.buildPackages.jq ];
+
             buildInputs = testInputs;
 
             buildPhase = ''
               set -e
               export RUST_BACKTRACE=1
 
+              # The log, also if no test is selected.
+              touch $out
+
               # build outputs
               testRoot=target/debug
               mkdir -p $testRoot
-
-              # buildRustCrate writes the test executable of a binary target and
-              # that of an integration test with the same name to the same file,
-              # so one of them would silently not run. Fail with an explanation.
-              for i in ${crate}/bin/*; do
-                [ -e "$i" ] || continue
-                bin=$(basename "$i")
-                for t in "tests/$bin.rs" "tests/$bin/main.rs"; do
-                  if [ -e "$t" ]; then
-                    echo "crate2nix: cannot run the tests of ${crate.crateName}:" >&2
-                    echo "  the binary '$bin' and the integration test '$t' have the same name." >&2
-                    echo "  buildRustCrate writes the test executables of both to the same file," >&2
-                    echo "  so one of them would silently not run." >&2
-                    echo "  Rename the integration test, e.g. to 'tests/''${bin}_test.rs'." >&2
-                    exit 1
-                  fi
-                done
-              done
 
               # executables of the crate
               # we copy to prevent std::env::current_exe() to resolve to a store location
@@ -1836,13 +2000,17 @@ rec {
               done
               chmod +w -R .
 
-              # test harness executables are suffixed with a hash, like cargo does
-              # this allows to prevent name collision with the main
-              # executables of the crate
-              hash=$(basename $out)
-              for file in ${drv}/tests/*; do
-                f=$testRoot/$(basename $file)-$hash
-                cp $file $f
+              # The test executables of the selected kinds, see tests.json.
+              selected=$(jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
+                'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | .key' \
+                ${drv}/tests.json)
+
+              # The test executables are named <name>-<hash>, like cargo
+              # names them, so they don't collide with the executables of
+              # the crate.
+              for file in $selected; do
+                f=$testRoot/$file
+                cp ${drv}/tests/$file $f
                 ${testCommand}
               done
             '';
@@ -1949,13 +2117,16 @@ rec {
           });
           drv = builtRustCrates.crates.${packageId};
           testDrv = builtTestRustCrates.crates.${packageId};
+          testKinds = selectedTestKinds runTests;
           derivation =
-            if runTests then
+            if testKinds != [ ] then
               crateWithTest
                 {
                   crate = drv;
                   testCrate = testDrv;
+                  crateConfig = crates.${packageId} or { };
                   inherit
+                    testKinds
                     testCrateFlags
                     testInputs
                     testPreRun
