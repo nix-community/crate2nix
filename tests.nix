@@ -26,6 +26,9 @@ let
     , derivationAttrPath ? [ "rootCrate" ]
     , # Generate Cargo.nix with generatedCargoNix's manifestsOnly.
       manifestsOnly ? false
+    , # The `buildRustCrateForPkgs` argument of the `Cargo.nix`, its default
+      # (`pkgs.buildRustCrate`) if null.
+      buildRustCrateForPkgs ? null
     , # Substitute nix-prefetch-url during generation.
       nixPrefetchUrl ? ''
         echo ./tests.nix: NO URL FETCH ALLOWED: "'$*'" >&2
@@ -63,7 +66,8 @@ let
           derivationAttrPath
           null
           (buildTestPkgs.callPackage generatedCargoNix ({ release = true; }
-            // lib.optionalAttrs manifestsOnly { localCratesSrc = path: src + path; }));
+            // lib.optionalAttrs manifestsOnly { localCratesSrc = path: src + path; }
+            // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }));
       derivation =
         if builtins.isNull customBuild
         then
@@ -72,7 +76,10 @@ let
               inherit features;
             }
         else
-          buildTestPkgs.callPackage (./. + "/${customBuild}") {
+          let
+            customBuildFn = import (./. + "/${customBuild}");
+          in
+          buildTestPkgs.callPackage customBuildFn ({
             generatedCargoNix =
               if manifestsOnly
               then
@@ -83,7 +90,11 @@ let
                   (args: cargoNix ({ localCratesSrc = path: src + path; } // args))
                   (lib.functionArgs cargoNix)
               else generatedCargoNix;
-          };
+          } // lib.optionalAttrs (buildRustCrateForPkgs != null) (
+            assert lib.assertMsg (lib.functionArgs customBuildFn ? buildRustCrateForPkgs)
+              "${customBuild} does not take a buildRustCrateForPkgs argument";
+            { inherit buildRustCrateForPkgs; }
+          ));
       debug = derivationAttr.debug.internal;
       # We could easily use a mapAttrs here but then the error
       # output is aweful if things go wrong :(
@@ -102,6 +113,11 @@ let
         buildPhase =
           # Need tests if there is expected test output
           assert lib.length expectedTestOutputs > 0 -> derivation ? test;
+          # Built with crate2nix's buildRustCrate if requested.
+          assert lib.assertMsg
+            (buildRustCrateForPkgs != null
+              -> (derivation.crate2nix.builder or null) == "crate2nix")
+            "${name}: not built with crate2nix's buildRustCrate";
           ''
                       echo === DEBUG INFO
                       echo ${debugFile "sanitizedBuildTree"}
@@ -775,6 +791,44 @@ let
           buildTestConfigs;
     in
     builtins.listToAttrs buildTestDerivations;
+
+  # Everything works with both nixpkgs' and crate2nix's buildRustCrate (see
+  # nix/build-rust-crate/README.md). The build tests above use the default of
+  # `Cargo.nix`, nixpkgs' `pkgs.buildRustCrate`. These build a selection of
+  # them again with crate2nix's buildRustCrate as `buildRustCrateForPkgs`.
+  crate2nixBuildRustCrateTestNames = [
+    "bin"
+    "lib_and_bin"
+    "bin_with_lib_dep"
+    "bin_with_NON_default_features"
+    "bin_with_dep_features"
+    "bin_with_lib_git_dep"
+    "sub_dir_crates"
+    "cfg_test-with-tests"
+    "renamed_build_deps"
+    "futures_compat_test"
+    "numtest"
+    "codegen"
+    "aliased_dependencies"
+  ];
+  crate2nixBuildRustCrateTests =
+    let
+      configs = lib.filter
+        (c: builtins.elem c.name crate2nixBuildRustCrateTestNames)
+        buildTestConfigs;
+    in
+    assert lib.assertMsg
+      (lib.length configs == lib.length crate2nixBuildRustCrateTestNames)
+      "crate2nixBuildRustCrateTestNames contains unknown test names";
+    builtins.listToAttrs (map
+      (c: {
+        name = "${c.name}_crate2nixBuildRustCrate";
+        value = buildTest (c // {
+          name = "${c.name}_crate2nixBuildRustCrate";
+          inherit (tools) buildRustCrateForPkgs;
+        });
+      })
+      configs);
 in
 {
   checks = {
@@ -1823,7 +1877,9 @@ in
       '';
     };
 
-  } // buildTestDerivationAttrSet;
+  } // buildTestDerivationAttrSet
+  // crate2nixBuildRustCrateTests
+  // (import ./nix/build-rust-crate/tests.nix { inherit pkgs nixpkgs; });
 
   inherit buildTestConfigs;
 }

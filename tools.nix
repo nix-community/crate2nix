@@ -190,21 +190,45 @@ rec {
     localCratesFileset: passed on to `Cargo.nix`, see there.
     manifestsOnly: see `generatedCargoNix`. The local crates are then built
     from `src` (with `localCratesSrc`).
+    buildRustCrateForPkgs: optional, passed on to `Cargo.nix`, which uses
+    `pkgs.buildRustCrate` by default. Pass `buildRustCrateForPkgs` (see below)
+    to opt in to crate2nix's buildRustCrate.
   */
   appliedCargoNix =
     { src
     , localCratesFileset ? null
     , manifestsOnly ? false
+    , buildRustCrateForPkgs ? null
     , ...
     } @ args:
-    pkgs.callPackage (generatedCargoNix args) (
+    pkgs.callPackage (generatedCargoNix (builtins.removeAttrs args [ "buildRustCrateForPkgs" ])) (
       lib.optionalAttrs (localCratesFileset != null) { inherit localCratesFileset; }
+      // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }
       // lib.optionalAttrs manifestsOnly {
         localCratesSrc =
           let cratesSrc = internal.localCratesSrcFor src;
           in path: cratesSrc + path;
       }
     );
+
+  # crate2nix's variant of nixpkgs' `buildRustCrate`, see
+  # ./nix/build-rust-crate/README.md.
+  #
+  # `buildRustCrateForPkgs pkgs` is a drop-in replacement for
+  # `pkgs.buildRustCrate` (and builds the same derivations as the
+  # `pkgs.buildRustCrate` of the nixpkgs revision that it is copied from).
+  # Opt-in for now: pass `buildRustCrateForPkgs` to a `Cargo.nix` (or to
+  # `appliedCargoNix`) to use it:
+  #
+  #     import ./Cargo.nix {
+  #       inherit pkgs;
+  #       inherit (crate2nixTools) buildRustCrateForPkgs;
+  #     }
+  inherit (buildRustCrateLib) buildRustCrateForPkgs;
+
+  # The helpers for crate2nix's buildRustCrate: `buildRustCrateForPkgs`,
+  # `isCrate2nixBuildRustCrate`, `supportsFeature` and `requireFeature`.
+  buildRustCrateLib = import ./nix/build-rust-crate { };
 
   /* The files of a local crate that are part of its source by default, as a
     `lib.fileset`. Takes the same attribute set as the `localCratesFileset`

@@ -50,6 +50,15 @@
               '';
               type = lib.types.functionTo lib.types.raw;
             };
+            options.buildRustCrateForPkgs = lib.mkOption {
+              description = ''
+                crate2nix's variant of nixpkgs' `buildRustCrate`:
+                `buildRustCrateForPkgs pkgs` is a drop-in replacement for
+                `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs` to a
+                `Cargo.nix` or to `appliedCargoNix` to opt in.
+              '';
+              type = lib.types.functionTo lib.types.raw;
+            };
           }
         ];
       };
@@ -58,7 +67,8 @@
     config.tools =
       let tools = pkgs.callPackage ../../tools.nix { };
       in {
-        inherit (tools) generatedCargoNix appliedCargoNix defaultLocalCratesFileset;
+        inherit (tools) generatedCargoNix appliedCargoNix defaultLocalCratesFileset
+          buildRustCrateForPkgs;
       };
 
     config.checks = {
@@ -69,9 +79,29 @@
         in
         cargoNix.rootCrate.build;
 
+      # appliedCargoNix uses nixpkgs' buildRustCrate by default.
       toolsAppliedCargoNix_crate2nix =
-        let cargoNix = config.tools.appliedCargoNix { name = "crate2nix"; src = ../../crate2nix; };
-        in cargoNix.rootCrate.build;
+        let
+          cargoNix = config.tools.appliedCargoNix { name = "crate2nix"; src = ../../crate2nix; };
+          build = cargoNix.rootCrate.build;
+        in
+        assert lib.assertMsg (!(build ? crate2nix))
+          "appliedCargoNix uses crate2nix's buildRustCrate by default";
+        build;
+
+      # Opting in to crate2nix's buildRustCrate.
+      toolsAppliedCargoNix_crate2nix_crate2nixBuildRustCrate =
+        let
+          cargoNix = config.tools.appliedCargoNix {
+            name = "crate2nix";
+            src = ../../crate2nix;
+            inherit (config.tools) buildRustCrateForPkgs;
+          };
+          build = cargoNix.rootCrate.build;
+        in
+        assert lib.assertMsg ((build.crate2nix.builder or null) == "crate2nix")
+          "appliedCargoNix ignores buildRustCrateForPkgs";
+        build;
     };
   };
 }

@@ -69,6 +69,20 @@ description: A list of all major changes per version.
   the same derivation. The `test` derivation of a build with `runTests` exposes
   the same test executables as `test.testCrate`. Thank you, @emanueljg! See
   [Building the test binaries without running them](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them).
+* crate2nix ships its own variant of nixpkgs' `buildRustCrate`: a copy of
+  nixpkgs' `pkgs/build-support/rust/build-rust-crate` from a pinned revision
+  (currently without changes), in `nix/build-rust-crate` with a script to
+  update it. It is a drop-in replacement for `pkgs.buildRustCrate` and the base
+  for upcoming features that need changes to `buildRustCrate`. It is opt-in for
+  now: pass `buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgs` (or
+  `crate2nix.tools.${system}.buildRustCrateForPkgs`, or `buildRustCrateForPkgs`
+  of `tools.nix`) to a `Cargo.nix` or to `appliedCargoNix` (which takes the new
+  argument `buildRustCrateForPkgs`). Both keep using `pkgs.buildRustCrate` by
+  default; `appliedCargoNix` will switch to crate2nix's `buildRustCrate` once it
+  has its first own change (e.g. doctests). Everything works with both, but
+  future features that need crate2nix's `buildRustCrate` will fail with a clear
+  error without it. See
+  [crate2nix's buildRustCrate](/crate2nix/30_building/50_build_rust_crate/).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are
