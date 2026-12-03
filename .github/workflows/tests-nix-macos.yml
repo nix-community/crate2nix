@@ -8,9 +8,18 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# The nix-community org has only five macOS runners in total (#556): at
+# most one run of this workflow at a time, across all branches and
+# triggers. A newer run cancels one that is still waiting; a started run is
+# never cancelled.
+concurrency:
+  group: tests-nix-macos
+  cancel-in-progress: false
 jobs:
   tests:
     strategy:
+      # Keeps the limit at one macOS job if the matrix grows.
+      max-parallel: 1
       matrix:
         platform:
           - macos-latest
@@ -30,7 +39,7 @@ jobs:
         # dependabot-regenerate-cargo-nix.yml: they build unreviewed
         # Dependabot branches but get repository secrets.
         signingKey: ${{ github.event_name != 'workflow_dispatch' && github.actor != 'github-actions[bot]' && secrets.CACHIX_SIGNING_KEY || '' }}
+    # Includes `nix flake check`.
     - run: "./run_tests.sh --no-cargo-build"
     - run: "nix --version"
-    - run: "nix flake check -L"
     - run: "nix run . -- --help"
