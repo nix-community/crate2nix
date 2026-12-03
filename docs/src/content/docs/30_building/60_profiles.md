@@ -5,12 +5,12 @@ sidebar:
 ---
 
 :::caution[Proposal]
-Not implemented yet. This page documents a proposed API for
+Approved, not implemented yet. This page documents the API for
 [#140](https://github.com/nix-community/crate2nix/issues/140),
 [#345](https://github.com/nix-community/crate2nix/issues/345),
 [#155](https://github.com/nix-community/crate2nix/issues/155) and
-[#130](https://github.com/nix-community/crate2nix/issues/130). Feedback welcome
-on the issues.
+[#130](https://github.com/nix-community/crate2nix/issues/130). The open questions were decided in the review, see
+[Decisions](#decisions).
 :::
 
 Today, crate2nix only knows a `release` switch: with `release = true` (the
@@ -23,31 +23,31 @@ strategy, per-package overrides and custom profiles.
 
 ## Choosing a profile
 
-`Cargo.nix` takes a `profile` argument, the name of the profile, like
+`Cargo.nix` takes a `cargoProfile` argument, the name of the profile, like
 `cargo build --profile`:
 
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
-    profile = "release-lto";
+    cargoProfile = "release-lto";
   };
 in
 cargoNix.rootCrate.build
 ```
 
 ```bash
-nix build -f Cargo.nix --argstr profile dev rootCrate.build
+nix build -f Cargo.nix --argstr cargoProfile dev rootCrate.build
 ```
 
 The default is `null`, which means: `"release"` if `release = true` (the
 default), `"dev"` if `release = false`. So existing setups get the `release`
 profile, now including the settings from your `Cargo.toml`. If both are set,
-`profile` wins.
+`cargoProfile` wins.
 
 You can also choose the profile per crate you build:
 
 ```nix
-cargoNix.rootCrate.build.override { profile = "dev"; }
+cargoNix.rootCrate.build.override { cargoProfile = "dev"; }
 ```
 
 Like `features`, this changes the profile of the whole dependency graph of
@@ -89,7 +89,7 @@ strip = true
 {
   packages.default = (pkgs.callPackage ./Cargo.nix { }).rootCrate.build;
   packages.small =
-    (pkgs.callPackage ./Cargo.nix { profile = "release-small"; }).rootCrate.build;
+    (pkgs.callPackage ./Cargo.nix { cargoProfile = "release-small"; }).rootCrate.build;
 }
 ```
 
@@ -101,14 +101,15 @@ strip = true
 * the `[profile.*]` sections of the workspace root's `Cargo.toml`
   (profiles in other members' manifests are ignored with a warning, as by
   cargo),
-* `[profile.*]` sections from
-  [`.cargo/config.toml`](/crate2nix/30_building/65_cargo_config/), which win
-  over `Cargo.toml`,
 * cargo's built-in defaults for `dev`, `release`, `test` and `bench`.
 
 Profiles are fully resolved at generation time: `inherits` chains are
 followed, so `Cargo.nix` contains the effective settings of every profile.
 After changing a profile, regenerate `Cargo.nix`.
+
+With [`cargoConfig = true`](/crate2nix/30_building/65_cargo_config/),
+`[profile.*]` sections from `.cargo/config.toml` are merged over these when
+evaluating, like [`cargoProfiles`](#changing-profiles-from-nix).
 
 ## Settings
 
@@ -157,10 +158,32 @@ once per strategy.
 
 ### Codegen units
 
-`buildRustCrate` builds crates with one codegen unit by default (cargo's
-default is 16 for non-incremental builds), which gives slightly faster code
-and slower compilation. If a profile sets `codegen-units`, crate2nix uses it;
-if not, the `buildRustCrate` default (`defaultCodegenUnits`) stays.
+If a profile doesn't set `codegen-units`, crate2nix uses cargo's default (16
+for non-incremental builds), not `buildRustCrate`'s default of one codegen
+unit. This compiles faster, but can make the code slightly slower than with
+earlier crate2nix versions; the release notes point this out. Set
+`codegen-units = 1` in your profile to keep the old behaviour.
+
+## Changing profiles from Nix
+
+When you can't change `Cargo.toml`, you can change the profiles from Nix with
+`cargoProfiles`. It is merged over the profiles from `Cargo.toml`, one setting
+at a time:
+
+```nix
+pkgs.callPackage ./Cargo.nix {
+  cargoProfiles = {
+    release.debug = 1;
+    release.package.image.opt-level = 3;
+  };
+}
+```
+
+The structure is that of the `[profile]` table of `Cargo.toml`, as parsed by
+`builtins.fromTOML`. Since `inherits` chains are resolved when `Cargo.nix` is
+generated, a change to `release` doesn't propagate to profiles that inherit
+from it. This is part of the first version only if it stays simple; otherwise
+it comes later.
 
 ## Interactions
 
@@ -177,11 +200,15 @@ if not, the `buildRustCrate` default (`defaultCodegenUnits`) stays.
 * Cross-compilation: `build-override` applies to everything built for the
   build platform (build scripts, proc-macros). The other settings apply to
   the crates built for the host platform.
-* `release`: still works and selects `release` or `dev`. It may be
-  deprecated in favour of `profile` in a later release.
+* `release`: deprecated in favour of `cargoProfile`, but fully functional: it
+  still selects `release` or `dev`.
 
 ## Limitations
 
+* Cargo's implicit `build-override` defaults (e.g. `opt-level = 0` for build
+  scripts in release builds unless they're also normal dependencies) aren't
+  applied in the first version: build scripts get the profile's settings plus
+  an explicit `build-override` section.
 * Profile settings that need cargo's unstable features (`-Z` flags,
   `trim-paths`, `profile-rustflags`) aren't supported yet.
 * Changing the profile rebuilds every crate, since the flags are part of each
@@ -190,15 +217,11 @@ if not, the `buildRustCrate` default (`defaultCodegenUnits`) stays.
   crate (e.g. `-C embed-bitcode=no`, `debug` from your profile), so the first
   build after upgrading rebuilds everything.
 
-## Open questions / alternatives
+## Decisions
 
-* Cargo applies some implicit `build-override` defaults (e.g. `opt-level = 0`
-  for build scripts in release unless they're also normal dependencies).
-  Should crate2nix copy that, which means building such crates twice?
-* Default for `codegen-units`: keep `buildRustCrate`'s `1` (fewer surprises
-  for existing users) or use cargo's defaults (16 / 256)?
-* Should it be possible to define or modify profiles from Nix (e.g.
-  `profiles.release.debug = 1;`) instead of only selecting one? That would
-  help when `Cargo.toml` can't be changed.
-* Should `release` be deprecated, and when?
-* Name of the argument: `profile` (like `cargo --profile`) or `cargoProfile`?
+* The argument is called `cargoProfile`.
+* `codegen-units` defaults to cargo's default, with a warning in the release
+  notes.
+* `release` is deprecated once profiles are implemented, but keeps working.
+* Changing profiles from Nix (`cargoProfiles`) is included if it's easy.
+* Cargo's implicit `build-override` defaults are skipped in the first version.

@@ -5,7 +5,7 @@ sidebar:
 ---
 
 :::caution[Proposal]
-Not implemented yet. This page documents a proposed API for
+Not implemented, and deferred for now. This page documents a proposed API for
 [#161](https://github.com/nix-community/crate2nix/issues/161). Feedback welcome
 on the issue.
 :::

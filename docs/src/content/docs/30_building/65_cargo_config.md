@@ -5,15 +5,17 @@ sidebar:
 ---
 
 :::caution[Proposal]
-Not implemented yet. This page documents a proposed API for
-[#338](https://github.com/nix-community/crate2nix/issues/338). Feedback welcome
-on the issue.
+Approved, not implemented yet. This page documents the API for
+[#338](https://github.com/nix-community/crate2nix/issues/338). The open
+questions were decided in the review, see [Decisions](#decisions).
 :::
 
 Cargo reads configuration from `.cargo/config.toml` files, e.g. `rustflags`
-for a target or environment variables for the build. crate2nix reads the
-project's configuration at generation time and applies the settings that
-affect how crates are built.
+for a target or environment variables for the build. crate2nix can apply the
+settings that affect how crates are built. It doesn't do so by default, since
+that would change the builds of existing projects, e.g. with `rustflags` meant
+only for local development such as `-C target-cpu=native`. Turn it on with
+`cargoConfig = true`:
 
 ```toml
 # .cargo/config.toml
@@ -27,20 +29,33 @@ rustflags = ["-C", "target-cpu=x86-64-v3"]
 OPENSSL_NO_VENDOR = "1"
 ```
 
-```bash
-crate2nix generate
-nix build -f Cargo.nix rootCrate.build
+```nix
+pkgs.callPackage ./Cargo.nix {
+  cargoConfig = true;
+}
 ```
+
+| `cargoConfig`    | Effect                                                                                   |
+| :--------------- | :--------------------------------------------------------------------------------------- |
+| `null` (default) | not applied; if a `.cargo/config.toml` with supported settings exists, a warning says so |
+| `true`           | read `.cargo/config.toml` from the source when evaluating, and apply it                  |
+| `false`          | not applied, without the warning                                                         |
+| an attribute set | apply these settings instead, with the structure of `.cargo/config.toml`                 |
+
+Applying `.cargo/config.toml` may become the default in a future release, as
+it is with cargo; the warning for `null` announces that. Set `true` or `false`
+to make your choice explicit.
 
 ## Which files are read
 
-`crate2nix generate` reads the `.cargo/config.toml` (and legacy
-`.cargo/config`) files in the directory of the workspace's `Cargo.toml` and
-its parent directories, and merges them like cargo does, the innermost file
-winning.
+With `cargoConfig = true`, crate2nix reads the `.cargo/config.toml` (and legacy
+`.cargo/config`) files in the workspace root and its parent directories, as far
+as they are part of the source that `Cargo.nix` builds from, and merges them
+like cargo does, the innermost file winning. They are read with
+`builtins.fromTOML` when evaluating, so changing them doesn't require
+regenerating `Cargo.nix`.
 
-Not read, because the build must not depend on the machine that generated
-`Cargo.nix`:
+Not read, because the build must not depend on the machine that builds it:
 
 * `$CARGO_HOME/config.toml`,
 * `CARGO_*` and `RUSTFLAGS` environment variables,
@@ -90,8 +105,8 @@ path to resolve the value against; such entries are skipped with a warning.
 
 ## Ignored settings
 
-These settings have no effect on crate2nix builds, `crate2nix generate` prints
-a warning if it finds them:
+These settings have no effect on crate2nix builds; with `cargoConfig = true`,
+evaluating prints a warning if it finds them:
 
 * `build.target`: use nixpkgs' cross-compilation (`crossSystem`,
   `pkgsCross`) instead.
@@ -102,16 +117,10 @@ a warning if it finds them:
 * `alias`, `build.jobs`, `build.target-dir`, `build.incremental`, `[term]`,
   `[http]`, `[install]`.
 
-## Turning it off or overriding it
+## Overriding it
 
-The settings end up in `Cargo.nix` as the default of the `cargoConfig`
-argument. To build without them, or with different ones:
-
-```nix
-pkgs.callPackage ./Cargo.nix {
-  cargoConfig = { };   # ignore .cargo/config.toml
-}
-```
+Instead of `true`, `cargoConfig` takes the settings themselves, with the
+structure of `.cargo/config.toml` as parsed by `builtins.fromTOML`:
 
 ```nix
 pkgs.callPackage ./Cargo.nix {
@@ -121,8 +130,15 @@ pkgs.callPackage ./Cargo.nix {
 }
 ```
 
-`cargoConfig` has the structure of `.cargo/config.toml`, as parsed by
-`builtins.fromTOML`, after merging the files.
+To change single settings of the project's configuration, merge them yourself:
+
+```nix
+pkgs.callPackage ./Cargo.nix {
+  cargoConfig = pkgs.lib.recursiveUpdate
+    (builtins.fromTOML (builtins.readFile ./.cargo/config.toml))
+    { env.OPENSSL_NO_VENDOR = "0"; };
+}
+```
 
 ## Interactions
 
@@ -132,18 +148,11 @@ pkgs.callPackage ./Cargo.nix {
 * `-C prefer-dynamic` and other flags that change how crates link work as
   long as `buildRustCrate` can handle the result; crate2nix doesn't check
   that.
-* JSON mode: the resolved settings are part of the JSON output.
+* JSON mode: `lib/build-from-json.nix` takes the same `cargoConfig` argument.
 
-## Open questions / alternatives
+## Decisions
 
-* Default: apply `.cargo/config.toml` by default (like cargo) or only with
-  `crate2nix generate --cargo-config`? Applying it by default changes the
-  build of existing projects that have rustflags meant only for local
-  development (e.g. `-C target-cpu=native`, which also makes builds impure in
-  effect).
-* Should `cargoConfig` be read at evaluation time from the source
-  (`builtins.fromTOML`) instead of being embedded at generation time? That
-  avoids regenerating after config changes but needs the file at evaluation
-  time.
-* Should `RUSTFLAGS` from the environment of `crate2nix generate` be recorded
-  (opt-in), for people who set flags in their dev shell?
+* `.cargo/config.toml` isn't applied by default. A warning says it may become
+  the default, and `cargoConfig = true`/`false` makes the choice explicit.
+* It is read at evaluation time, not embedded when generating.
+* `RUSTFLAGS` from the environment of `crate2nix generate` are not recorded.
