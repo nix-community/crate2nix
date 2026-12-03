@@ -563,6 +563,7 @@ mod tests {
             crate_name: name.to_string(),
             edition: "2021".to_string(),
             authors: vec![],
+            description: None,
             license: None,
             repository: None,
             homepage: None,
