@@ -135,6 +135,8 @@ let
     else if key == "target_pointer_width" then
       (val == "64" && p.is64bit or false)
       || (val == "32" && p.is32bit or false)
+    else if key == "target_has_atomic" then
+      builtins.elem val (targetHasAtomic p)
     else
       false;
 
@@ -170,6 +172,57 @@ let
         else
           ""
       );
+
+  # The values of `target_has_atomic` that rustc sets for the platform.
+  # Keep in sync with `targetHasAtomic` in
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  targetHasAtomic =
+    platform:
+    let
+      cpu = platform.parsed.cpu;
+      spec = platform.rust.platform or { };
+      # Only a custom target spec has these; nixpkgs' default
+      # `rust.platform` has just arch, env, os, target-family and vendor.
+      customSpec = spec ? "max-atomic-width" || spec ? "target-pointer-width";
+      bits =
+        if spec ? "target-pointer-width"
+        then lib.toInt (toString spec."target-pointer-width")
+        else cpu.bits;
+      rustcTarget = platform.rust.rustcTarget or "";
+      # The CPU part of the rust target, e.g. "thumbv7m" or "riscv32imc".
+      targetCpu = builtins.head (lib.splitString "-" rustcTarget);
+      armVersion =
+        let
+          m = builtins.match "(arm|thumb)v([0-9]+).*" targetCpu;
+        in
+        if m != null then lib.toInt (builtins.elemAt m 1)
+        else if cpu ? version then lib.toInt cpu.version
+        else 6;
+      bareMetal = platform.parsed.kernel.name == "none";
+      riscvExtensions = lib.removePrefix "riscv${toString bits}" targetCpu;
+      maxWidth =
+        if !(spec."atomic-cas" or true) then 0
+        # Like rustc, default to the pointer width.
+        else if customSpec then spec."max-atomic-width" or bits
+        else if cpu.family == "x86" then
+          (if bits == 64 && (platform.isDarwin || platform.isWindows) then 128 else 64)
+        else if cpu.family == "arm" then
+          (if bits == 64 then 128
+          else if lib.hasPrefix "thumbv6m" targetCpu then 0
+          else if lib.any (p: lib.hasPrefix p targetCpu) [ "thumbv7m" "thumbv7em" "thumbv8m" ] then 32
+          else if armVersion < 6 then (if bareMetal then 0 else 32)
+          else 64)
+        else if cpu.family == "riscv" then
+          (if riscvExtensions == "" || lib.hasPrefix "g" riscvExtensions || lib.hasInfix "a" riscvExtensions
+          then bits else 0)
+        else if cpu.family == "wasm" then 64
+        else if cpu.family == "s390" then (if bits == 64 then 128 else 32)
+        else if builtins.elem cpu.family [ "avr" "msp430" ] then 0
+        else bits;
+      minWidth = spec."min-atomic-width" or 8;
+      widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [ 8 16 32 64 128 ];
+    in
+    map toString widths ++ lib.optional (builtins.elem bits widths) "ptr";
 
   # Split comma-separated cfg arguments, respecting parentheses nesting.
   splitCfgArgs =
@@ -405,6 +458,9 @@ in
     };
 
   inherit resolved;
+  # Whether a dependency's `target` (a target triple or `cfg(...)`) matches the
+  # given platform, e.g. `stdenv.hostPlatform`. Exposed for tests.
+  inherit platformMatches;
   inherit builtCrates;
 
   # Exposed for tests.
