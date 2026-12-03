@@ -249,8 +249,9 @@ rec {
           "${name} ${version} (${source})";
 
         # New-format package ID matching cargo 1.78+, used as crate-hashes.json
-        # keys. Strips the commit fragment from the Cargo.lock source URL and
-        # replaces it with "name@version".
+        # keys for git dependencies pinned to a `rev`. Strips the commit
+        # fragment from the Cargo.lock source URL and replaces it with
+        # "name@version".
         toHashKey = { name, version, source, ... }:
           let sourceBase = builtins.head (lib.splitString "#" source);
           in "${sourceBase}#${name}@${version}";
@@ -267,7 +268,33 @@ rec {
           in
           lib.foldl merge { package = [ ]; metadata = { }; } allParsedFiles;
 
-        mkGitHash = { source, ... }@attrs:
+        # Whether a git dependency is pinned with `rev = "..."`. Only then
+        # does its cargo package ID contain the commit.
+        isPinnedGitSource = { source, ... }: (parseGitSource source) ? rev;
+
+        # The crate-hashes.json key for the hash of a git package, as computed
+        # by `git_cache_keys` in crate2nix/src/prefetch.rs: the legacy package
+        # ID format, which ends with the commit. Package IDs without the
+        # commit cannot be used for dependencies on a branch or tag because
+        # the hash changes when the branch or tag moves.
+        toGitHashKey = { name, version, source, ... }:
+          let
+            parsed = parseGitSource source;
+            sourceBase = builtins.head (lib.splitString "#" source);
+          in
+          "${name} ${version} (${sourceBase}#${parsed.rev or parsed.urlFragment})";
+
+        # All keys crate2nix might look up the hash of a git package under.
+        # The legacy package ID (`toPackageId`) ends with the full commit and
+        # differs from `toGitHashKey` if `rev` is a short commit hash. It is
+        # the key crate2nix uses with cargo < 1.77.
+        gitHashKeys = attrs:
+          lib.unique ([ (toGitHashKey attrs) (toPackageId attrs) ]
+            ++ lib.optional (isPinnedGitSource attrs) (toHashKey attrs));
+
+        # Returns a list of { name, value } with the hash of the git package
+        # under all keys from `gitHashKeys`.
+        mkGitHashes = { source, ... }@attrs:
           let
             parsed = parseGitSource source;
             src = builtins.fetchGit ({
@@ -284,18 +311,22 @@ rec {
             hash = pkgs.runCommand "hash-of-${attrs.name}" { nativeBuildInputs = [ pkgs.nix ]; } ''
               echo -n "$(nix-hash --type sha256 --base32 ${src})" > $out
             '';
-          in
-          rec {
-            name = toHashKey attrs;
+            keys = gitHashKeys attrs;
+            # All of these keys identify the locked commit.
+            knownKeys = builtins.filter (key: hashes ? ${key})
+              (keys ++ [ (toPackageId attrs) ]);
             # Fetching git submodules with builtins.fetchGit is only supported in nix > 2.3
-            value = hashes.${name} or hashes.${toPackageId attrs} or
-              (if lib.versionAtLeast builtins.nixVersion "2.4"
+            value =
+              if knownKeys != [ ]
+              then hashes.${builtins.head knownKeys}
+              else if lib.versionAtLeast builtins.nixVersion "2.4"
               then builtins.readFile hash
-              else builtins.throw "Checksum for ${name} not found in `hashes`");
-          };
+              else builtins.throw "Checksum for ${toGitHashKey attrs} not found in `hashes`";
+          in
+          map (name: { inherit name value; }) keys;
 
         extendedHashes = hashes
-          // builtins.listToAttrs (map mkGitHash (packagesByType.git or [ ]));
+          // builtins.listToAttrs (lib.concatMap mkGitHashes (packagesByType.git or [ ]));
 
         packages =
           let
@@ -398,8 +429,7 @@ rec {
           "git" = { name, version, source, ... } @ package:
             assert (sourceType package) == "git";
             let
-              hashKey = toHashKey package;
-              sha256 = extendedHashes.${hashKey} or extendedHashes.${toPackageId package};
+              sha256 = extendedHashes.${toGitHashKey package};
               parsed = parseGitSource source;
               src = pkgs.fetchgit {
                 name = "${name}-${version}";

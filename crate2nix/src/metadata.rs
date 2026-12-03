@@ -217,6 +217,15 @@ impl PackageIdShortener {
         }
     }
 
+    /// A shortener that leaves all package IDs unchanged.
+    #[cfg(test)]
+    pub fn identity() -> PackageIdShortener {
+        PackageIdShortener {
+            substitution: HashMap::new(),
+            reverse: HashMap::new(),
+        }
+    }
+
     pub fn lengthen_ref<'a>(&'a self, package_id: &'a PackageId) -> &'a PackageId {
         self.reverse.get(package_id).unwrap_or(package_id)
     }
