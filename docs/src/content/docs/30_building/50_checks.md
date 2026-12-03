@@ -136,8 +136,9 @@ cargoNix.rootCrate.build.override {
 * `cargo-nextest` defaults to `pkgs.cargo-nextest`; override it with
   `cargoNextest = ...;`.
 * `testInputs`, `testPreRun` and `testPostRun` work as with plain `runTests`.
-* Doctests aren't supported by nextest; with `runDoctests = true` crate2nix runs
-  them separately with `rustdoc --test`.
+* Doctests aren't supported by nextest; with `"doc"` in
+  [`runTests`](/crate2nix/30_building/40_tests/#choosing-which-tests-run)
+  crate2nix runs them separately with `rustdoc --test`.
 
 ## Open questions / alternatives
 
