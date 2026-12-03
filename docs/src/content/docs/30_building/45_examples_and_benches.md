@@ -5,10 +5,10 @@ sidebar:
 ---
 
 :::caution[Proposal]
-Not implemented yet. This page documents a proposed API for
+Approved, not implemented yet. This page documents the API for
 [#284](https://github.com/nix-community/crate2nix/issues/284) (see also the
 stale draft PR [#285](https://github.com/nix-community/crate2nix/pull/285)).
-Feedback welcome on the issue.
+The open questions at the end are still open.
 :::
 
 By default, crate2nix builds the library and the binaries of a crate, like

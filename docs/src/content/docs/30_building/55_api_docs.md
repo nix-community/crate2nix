@@ -5,9 +5,9 @@ sidebar:
 ---
 
 :::caution[Proposal]
-Not implemented yet. This page documents a proposed API for
-[#115](https://github.com/nix-community/crate2nix/issues/115). Feedback welcome
-on the issue.
+Approved, not implemented yet. This page documents the API for
+[#115](https://github.com/nix-community/crate2nix/issues/115). The open
+questions at the end are still open.
 :::
 
 `rootCrate` and every entry of `workspaceMembers` have two attributes that

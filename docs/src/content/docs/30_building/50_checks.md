@@ -5,15 +5,15 @@ sidebar:
 ---
 
 :::caution[Proposal]
-Not implemented yet. This page proposes one model for everything that checks
+Approved, not implemented yet. This page describes one model for everything that checks
 a crate without producing it: the test kinds of
 [`runTests`](/crate2nix/30_building/40_tests/#choosing-which-tests-run), clippy
 ([#195](https://github.com/nix-community/crate2nix/issues/195), PR
 [#445](https://github.com/nix-community/crate2nix/pull/445)), rustfmt
 ([#449](https://github.com/nix-community/crate2nix/issues/449)) and checks
 you define yourself, such as cargo-nextest
-([#462](https://github.com/nix-community/crate2nix/pull/462)). Feedback welcome
-on the issues.
+([#462](https://github.com/nix-community/crate2nix/pull/462)). The open
+questions at the end are still open.
 :::
 
 ## What checks have in common
