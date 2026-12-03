@@ -118,6 +118,11 @@ in the same directory as `Cargo.nix`. The default is `path: ./. + path`.
 crate2nix applies `localCratesFileset`, or the default filter, to the result
 of `localCratesSrc`.
 
+This is also what makes the
+[faster `generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/#faster-ifd-manifestsonly)
+possible: the generated `Cargo.nix` can live in a different store path than
+the sources.
+
 If `localCratesSrc` returns a derivation, e.g. a patched copy of the
 repository, the default filter needs it at evaluation time, i.e. it is
 [import from derivation](https://nix.dev/manual/nix/stable/language/import-from-derivation).

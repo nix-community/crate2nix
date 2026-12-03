@@ -22,6 +22,11 @@
                 crate/workspace root directory
                 cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by
                 default.
+                localCratesFileset: chooses the files of local crates, passed on
+                to `Cargo.nix` by appliedCargoNix.
+                manifestsOnly: generate `Cargo.nix` from the manifests only, so
+                that editing a source file doesn't generate it again. `Cargo.nix`
+                then needs `localCratesSrc = path: src + path`.
               '';
               type = lib.types.functionTo lib.types.package;
             };
@@ -32,6 +37,8 @@
                 name: will be part of the derivation name
                 src: the source that is needed to build the crate, usually the crate/workspace root directory
                 cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by default.
+                localCratesFileset: passed on to `Cargo.nix`.
+                manifestsOnly: see generatedCargoNix; passes `localCratesSrc`.
               '';
               type = lib.types.functionTo lib.types.attrs;
             };

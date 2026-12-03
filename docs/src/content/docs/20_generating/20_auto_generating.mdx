@@ -21,6 +21,11 @@ There are two commands in the `tools.nix` file:
   * `cargoLock`: optional. A `Cargo.lock` file to use instead of the one in `src`,
     if any. It is put next to `cargoToml`, which should therefore be the
     workspace root. See [Using another Cargo.lock](#using-another-cargolock).
+  * `localCratesFileset`: optional, chooses the files of the local crates, see
+    [Filtering local sources](/crate2nix/30_building/32_source_filtering/).
+    `appliedCargoNix` passes it on to `Cargo.nix`.
+  * `manifestsOnly`: optional, `false` by default. See
+    [Faster IFD](#faster-ifd-manifestsonly) below.
 * `appliedCargoNix` take the same argument that `generatedCargoNix`, but also call the
   generated file with the `pkgs` provided when calling `tools.nix`
 
@@ -125,6 +130,99 @@ The lock file must match the `Cargo.toml` files, as crate2nix runs
 workspace member, update the lock file too. As long as it matches, building
 many commits of the same source with the same lock file reuses the
 dependency builds and only rebuilds your own crates.
+## Faster IFD: `manifestsOnly`
+
+`generatedCargoNix` runs `crate2nix generate` in a derivation whose input is
+the whole `src`. Any change to any file, even a comment in a `.rs` file,
+changes that input, so Nix runs `cargo metadata` and `crate2nix generate`
+again before it can even start evaluating the build. Also, the whole source
+is copied into the output of that derivation.
+
+Two things make this faster:
+
+1. `generatedCargoNix` cleans `src` with the same
+   [default filter](/crate2nix/30_building/32_source_filtering/) that is used
+   for local crates (removing `.git`, `target`, editor files, ...), if `src` is
+   a path or a filtered source (`lib.cleanSourceWith`,
+   `lib.fileset.toSource`). A `localCratesFileset` that you pass is passed on
+   to `Cargo.nix` by `appliedCargoNix`, but not used for the input of
+   `crate2nix generate`, since it selects the files of each crate.
+2. With `manifestsOnly = true`, only the files that `crate2nix generate` needs
+   are part of the input:
+
+```nix
+cargoNix = crate2nix.tools.${system}.appliedCargoNix {
+  name = "my-project";
+  src = ./.;
+  manifestsOnly = true;
+};
+```
+
+`manifestsOnly` is off by default for now. It is planned to become the default
+in a future release, since copying the whole source is the main reason why
+`generatedCargoNix` feels slow.
+
+With `manifestsOnly = true`, the input contains:
+
+* every `Cargo.toml` and `Cargo.lock`, and the [`cargoLock`](#using-another-cargolock)
+  argument if given,
+* `crate2nix.json`, `crate-hashes.json`, `registry-hashes.json` and the
+  `crate2nix-sources` directory,
+* [`crate-config.nix`](/crate2nix/30_building/35_crate_config/) and the files
+  of `Nix` sources in `crate2nix.json` at the root of `src` (but not files
+  that they import),
+* `.cargo/config.toml` (and `.cargo/config`) files,
+* empty placeholder files for the target roots that `cargo metadata` needs to
+  discover targets: `src/lib.rs`, `src/main.rs`, `build.rs`, and the `.rs`
+  files in `src/bin`, `examples`, `tests` and `benches`,
+* empty placeholder files for the other files that `cargo metadata` may read:
+  the paths declared in `Cargo.toml` (`[lib]`, `[[bin]]`, `[[example]]`,
+  `[[test]]` and `[[bench]]` paths, `build`, `readme`, `license-file`, also
+  from `[workspace.package]`) and default readme files (`README.md`,
+  `README.txt`, `README`).
+
+The placeholders are determined when evaluating, from the file names and
+manifests only, so the content of other files doesn't matter. Editing a `.rs`
+file then doesn't rerun `crate2nix generate`; only the crate derivations that
+changed are rebuilt.
+
+The generated `Cargo.nix` then refers to the local crates via
+[`localCratesSrc`](/crate2nix/30_building/32_source_filtering/#choosing-the-source-directory-localcratessrc),
+pointing to the original `src`, not to the copy in the output.
+`appliedCargoNix` does that for you; with `generatedCargoNix`, pass it
+yourself:
+
+```nix
+let
+  generated = crate2nix-tools.generatedCargoNix {
+    name = "my-project";
+    src = ./.;
+    manifestsOnly = true;
+  };
+in
+pkgs.callPackage "${generated}/default.nix" {
+  localCratesSrc = path: ./. + path;
+}
+```
+
+Building a local crate without `localCratesSrc` fails with an error that says
+so.
+
+### Limitations
+
+* `src` must be a path or a filtered source of a path (`lib.cleanSourceWith`,
+  `lib.fileset.toSource`), since the input is built with `lib.fileset`. Then
+  `localCratesFileset` also needs `src` to be a path.
+* Every `Cargo.toml` in `src` is read when evaluating, also those that cargo
+  wouldn't read, e.g. test fixtures. An invalid one fails the evaluation;
+  exclude it from `src` with `lib.fileset`.
+* Vendored dependencies (`cargo vendor` with a `.cargo/config.toml` that
+  points to them) don't work, since their sources are placeholders too. Use
+  `manifestsOnly = false` for such projects.
+* Symlinks to target roots, crate directories or `Cargo.toml` files are not
+  followed.
+* Build scripts aren't run by `crate2nix generate`, so they don't need their
+  inputs here.
 
 <LinkCard
     title="Learn" icon="rocket" 

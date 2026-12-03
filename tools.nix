@@ -16,12 +16,14 @@ let
 in
 rec {
 
-  /* Returns a derivation containing the whole top-level function generated 
+  /* Returns a derivation containing the whole top-level function generated
     by crate2nix (`Cargo.nix`) which is typically called with `pkgs.callPackage`.
 
     name: will be part of the derivation name
     src: the source that is needed to build the crate, usually the
-    crate/workspace root directory
+    crate/workspace root directory. If it is a path or a filtered source
+    (`lib.cleanSourceWith`, `lib.fileset.toSource`), it is cleaned with the
+    default filter for local crates (see `defaultLocalCratesFileset`).
     cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by
     default.
     cargoLock: Optional path to a Cargo.lock file to use instead of the one in
@@ -29,6 +31,14 @@ rec {
     `cargoToml` should be the workspace root. Useful for libraries without a
     checked-in Cargo.lock, or to test against several lock files, e.g. with
     minimal and latest dependency versions.
+    localCratesFileset: passed on to `Cargo.nix` by `appliedCargoNix`.
+    manifestsOnly: if true, only the files that `crate2nix generate` needs
+    (manifests, lock files including `cargoLock`, crate2nix configuration and
+    empty placeholders for target roots and other files that cargo reads) are
+    the input of the derivation, so that editing a source file doesn't
+    generate `Cargo.nix` again. Then `Cargo.nix` must be called with
+    `localCratesSrc = path: src + path`, which `appliedCargoNix` does.
+    Requires `src` to be a path or a filtered source.
   */
   generatedCargoNix =
     { name
@@ -39,6 +49,9 @@ rec {
         (src + "/crate-hashes.json")
     , cargo ? pkgs.cargo
     , cargoLock ? null
+      # Only used by appliedCargoNix, see there.
+    , localCratesFileset ? null
+    , manifestsOnly ? false
     }:
     let
       crateDir = dirOf (src + "/${cargoToml}");
@@ -55,6 +68,15 @@ rec {
           else [ cargoLock ] ++ lib.remove fromCrateDir gathered;
         hashes = internal.gatherHashes (lockFiles) // additionalCrateHashes;
       };
+      cleanedSrc = internal.cleanGenerationSrc src;
+      manifests =
+        if manifestsOnly
+        then
+          assert lib.assertMsg (internal.isPathSource src)
+            "generatedCargoNix: manifestsOnly requires src to be a path or a filtered source of a path (lib.cleanSourceWith, lib.fileset.toSource)";
+          internal.manifestsOnlySrc { src = cleanedSrc; inherit cargoToml; }
+        else null;
+      inputSrc = if manifestsOnly then manifests.src else cleanedSrc;
     in
     stdenv.mkDerivation {
       name = "${name}-crate2nix";
@@ -62,11 +84,24 @@ rec {
       buildInputs = [ cargo crate2nix pkgs.jq ];
       preferLocalBuild = true;
 
-      inherit src;
+      src = inputSrc;
       phases = [ "unpackPhase" "buildPhase" ];
+
+      ${if manifestsOnly then "placeholders" else null} =
+        lib.concatMapStrings (path: path + "\n") manifests.placeholders;
+      ${if manifestsOnly then "passAsFile" else null} = [ "placeholders" ];
 
       buildPhase = ''
         set -e
+
+        ${lib.optionalString manifestsOnly ''
+          # Empty placeholders for the target roots and other files that
+          # cargo metadata reads.
+          while IFS= read -r placeholder; do
+            mkdir -p "$(dirname "$placeholder")"
+            [ -e "$placeholder" ] || touch "$placeholder"
+          done < "$placeholdersPath"
+        ''}
 
         mkdir -p "$out/cargo"
 
@@ -94,8 +129,8 @@ rec {
           crate2nix_options+=" -c $out/crate2nix.json"
         fi
 
-        if test -r "${src}/crate2nix-sources" ; then
-          ln -s "${src}/crate2nix-sources" "$out/crate2nix-sources"
+        if test -r "${inputSrc}/crate2nix-sources" ; then
+          ln -s "${inputSrc}/crate2nix-sources" "$out/crate2nix-sources"
         fi
 
         set -x
@@ -137,18 +172,39 @@ rec {
 
         cp -r . $out/crate
 
-        echo "import ./crate/Cargo-generated.nix" > $out/default.nix
+        ${if manifestsOnly then ''
+          cp ${internal.manifestsOnlyDefaultNix} $out/default.nix
+        '' else ''
+          echo "import ./crate/Cargo-generated.nix" > $out/default.nix
+        ''}
       '';
 
     };
 
-  # Applies the default arguments from pkgs to the generated `Cargo.nix` file.
-  #
-  # name: will be part of the derivation name
-  # src: the source that is needed to build the crate, usually the crate/workspace root directory
-  # cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by default.
-  appliedCargoNix = { cargoToml ? "Cargo.toml", ... } @ args:
-    pkgs.callPackage (generatedCargoNix args) { };
+  /* Applies the default arguments from pkgs to the generated `Cargo.nix` file.
+    Takes the same arguments as `generatedCargoNix`:
+
+    name: will be part of the derivation name
+    src: the source that is needed to build the crate, usually the crate/workspace root directory
+    cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by default.
+    localCratesFileset: passed on to `Cargo.nix`, see there.
+    manifestsOnly: see `generatedCargoNix`. The local crates are then built
+    from `src` (with `localCratesSrc`).
+  */
+  appliedCargoNix =
+    { src
+    , localCratesFileset ? null
+    , manifestsOnly ? false
+    , ...
+    } @ args:
+    pkgs.callPackage (generatedCargoNix args) (
+      lib.optionalAttrs (localCratesFileset != null) { inherit localCratesFileset; }
+      // lib.optionalAttrs manifestsOnly {
+        localCratesSrc =
+          let cratesSrc = internal.localCratesSrcFor src;
+          in path: cratesSrc + path;
+      }
+    );
 
   /* The files of a local crate that are part of its source by default, as a
     `lib.fileset`. Takes the same attribute set as the `localCratesFileset`
@@ -166,6 +222,183 @@ rec {
       appliedCargoNix;
 
   internal = rec {
+    # Whether `src` can be cleaned at evaluation time without building
+    # anything: a path or the result of `lib.cleanSourceWith` (e.g.
+    # `lib.fileset.toSource`) of a path.
+    isPathSource = src:
+      builtins.isPath src
+      || ((src._isLibCleanSourceWith or false) && builtins.isPath src.origSrc);
+
+    # The source that `generatedCargoNix` generates `Cargo.nix` from: `src`
+    # cleaned with the default filter for local crates. Other sources (e.g.
+    # derivations) are used as is, since filtering them would need them at
+    # evaluation time.
+    cleanGenerationSrc = src:
+      if isPathSource src
+      then lib.cleanSourceWith { inherit src; filter = cargoNix.internal.sourceFilter; }
+      else src;
+
+    # The `localCratesSrc` base for `appliedCargoNix` with `manifestsOnly`:
+    # the path itself, so that `localCratesFileset` works, or the cleaned
+    # source.
+    localCratesSrcFor = src:
+      if builtins.isPath src then src else cleanGenerationSrc src;
+
+    # `default.nix` of `generatedCargoNix` with `manifestsOnly`. The local
+    # crates in the output are only placeholders, so `localCratesSrc` must be
+    # passed. Keeps the function arguments of Cargo.nix for `callPackage`.
+    manifestsOnlyDefaultNix = pkgs.writeText "default.nix" ''
+      let
+        cargoNix = import ./crate/Cargo-generated.nix;
+      in
+      {
+        __functionArgs = builtins.functionArgs cargoNix;
+        __functor = _: args: cargoNix ({
+          localCratesSrc = path: throw (
+            "This Cargo.nix was generated by generatedCargoNix with manifestsOnly = true, "
+            + "so it doesn't contain the sources of the local crates. "
+            + "Pass localCratesSrc = path: src + path, or use appliedCargoNix."
+          );
+        } // args);
+      }
+    '';
+
+    # File names relevant for `crate2nix generate`, wherever they are.
+    generationInputNames = [
+      "Cargo.toml"
+      "Cargo.lock"
+      "crate2nix.json"
+      "crate-hashes.json"
+      "registry-hashes.json"
+    ];
+
+    # Splits a relative path ("./a/b", "a/b", ".") into its segments.
+    pathSegments = path: lib.filter (s: s != "" && s != ".") (lib.splitString "/" path);
+
+    # Whether `segments`, relative to a crate directory, are a target root
+    # that cargo discovers automatically (or a file next to it).
+    isConventionalTargetFile = segments:
+      segments == [ "build.rs" ]
+      || segments == [ "src" "lib.rs" ]
+      || segments == [ "src" "main.rs" ]
+      || (lib.length segments > 2 && lib.take 2 segments == [ "src" "bin" ])
+      || (lib.length segments > 1
+      && builtins.elem (builtins.head segments) [ "examples" "tests" "benches" ]);
+
+    /*
+      The input of `generatedCargoNix` with `manifestsOnly`, for `src`, a path
+      or a cleaned source of a path. Returns `{ src; placeholders; }`:
+
+      * `src`: a `lib.fileset.toSource` with every Cargo.toml and Cargo.lock,
+        crate2nix.json, crate-hashes.json and registry-hashes.json, the
+        crate2nix-sources directories, .cargo/config(.toml) files, and
+        crate-config.nix and the files of `Nix` sources in crate2nix.json at
+        the root,
+      * `placeholders`: the files, relative to `src`, to create as empty
+        files, so that `cargo metadata` finds the same targets and files:
+        the `.rs` files that cargo discovers as targets (src/lib.rs,
+        src/main.rs, build.rs, src/bin, examples, tests, benches), the
+        paths of targets, build scripts, readme and license-file declared in
+        Cargo.toml, and default readme files.
+
+      Only file names and manifests are read, so the result doesn't depend
+      on the contents of other files.
+    */
+    manifestsOnlySrc = { src, cargoToml ? "Cargo.toml" }:
+      let
+        root = if builtins.isPath src then src else src.origSrc;
+        all = lib.fileset.fromSource src;
+        filesNamed = names:
+          lib.fileset.intersection all (lib.fileset.fileFilter (file: builtins.elem file.name names) root);
+        relative = path:
+          let r = lib.path.removePrefix root path;
+          in if r == "./." then "" else lib.removePrefix "./" r;
+
+        cargoConfigs = lib.filter
+          (path: baseNameOf (dirOf path) == ".cargo")
+          (lib.fileset.toList (filesNamed [ "config" "config.toml" ]));
+        sourcesDirs = lib.unique [
+          (root + "/crate2nix-sources")
+          (dirOf (root + "/${cargoToml}") + "/crate2nix-sources")
+        ];
+        # Files next to the generated Cargo.nix that it reads: crate-config.nix
+        # and the files of `Nix` sources in crate2nix.json.
+        crate2nixJson = root + "/crate2nix.json";
+        nixSourceFiles = lib.optionals (builtins.pathExists crate2nixJson) (
+          lib.concatMap
+            (source: lib.optional (source.type or null == "Nix") (source.import or source.package or null))
+            (builtins.attrValues ((builtins.fromJSON (builtins.readFile crate2nixJson)).sources or { }))
+        );
+        generatedFileInputs =
+          map (path: root + "/${path}")
+            ([ "crate-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
+        fileset = lib.fileset.unions (
+          [ (filesNamed generationInputNames) ]
+          ++ cargoConfigs
+          ++ map (path: lib.fileset.intersection all (lib.fileset.maybeMissing path))
+            (sourcesDirs ++ generatedFileInputs)
+        );
+
+        # The directories (relative to root, "" for root) with a Cargo.toml.
+        cargoTomls = lib.fileset.toList (filesNamed [ "Cargo.toml" ]);
+        crateDirs = map (path: relative (dirOf path)) cargoTomls;
+        isCrateDir = lib.genAttrs crateDirs (_: true);
+
+        # .rs files that are conventional targets of a crate.
+        rsFiles = map relative
+          (lib.fileset.toList
+            (lib.fileset.intersection all (lib.fileset.fileFilter (file: file.hasExt "rs") root)));
+        isTargetFile = file:
+          let
+            segments = pathSegments file;
+          in
+          lib.any
+            (i: isCrateDir ? ${lib.concatStringsSep "/" (lib.take i segments)}
+              && isConventionalTargetFile (lib.drop i segments))
+            (lib.range 0 (lib.length segments - 1));
+
+        # Files declared in a Cargo.toml (relative to its directory `dir`).
+        declaredFiles = dir: manifest:
+          let
+            package = manifest.package or { };
+            workspacePackage = manifest.workspace.package or { };
+            targetPaths = kind: map (target: target.path or null) (manifest.${kind} or [ ]);
+            readme = value:
+              if value == true then "README.md"
+              else if builtins.isString value then value
+              else null;
+            build = value:
+              if builtins.isString value then [ value ]
+              else if builtins.isList value then value
+              else [ ];
+          in
+          map (path: if path == null then null else normalizeRelativePath "${dir}/${path}") (
+            [
+              (manifest.lib.path or null)
+              (readme (package.readme or null))
+              (package.license-file or null)
+              (readme (workspacePackage.readme or null))
+              (workspacePackage.license-file or null)
+            ]
+            ++ build (package.build or null)
+            ++ lib.concatMap targetPaths [ "bin" "example" "test" "bench" ]
+            ++ [ "README.md" "README.txt" "README" ]
+          );
+        manifestFiles = lib.concatMap
+          (path: declaredFiles (relative (dirOf path)) (builtins.fromTOML (builtins.readFile path)))
+          cargoTomls;
+        existing = path:
+          path != null && path != ""
+          && lib.fileset.toList (lib.fileset.intersection all (lib.fileset.maybeMissing (root + "/${path}"))) != [ ];
+      in
+      {
+        src = lib.fileset.toSource { inherit root fileset; };
+        placeholders = lib.unique (
+          lib.filter isTargetFile rsFiles
+          ++ lib.filter existing manifestFiles
+        );
+      };
+
     # Whether any value in a (parsed TOML) structure has `workspace = true`,
     # i.e. whether a Cargo.toml inherits anything from its workspace.
     hasWorkspaceTrue = value:
@@ -420,8 +653,10 @@ rec {
 
     gatherHashes = lockFiles:
       let
+        # Path concatenation, not string interpolation, which would copy the
+        # whole directory to the store.
         hashesFiles = builtins.map
-          (cargoLock: "${dirOf cargoLock}/crate-hashes.json")
+          (cargoLock: dirOf cargoLock + "/crate-hashes.json")
           lockFiles;
 
         parsedFiles = builtins.map parseOptHashesFile hashesFiles;
