@@ -129,6 +129,11 @@ pub enum SourceInfo {
         url: String,
         /// Git revision.
         rev: String,
+        /// Directory of the crate relative to the repository root (e.g.
+        /// `crates/foo`). Absent if unknown, in which case the consumer
+        /// has to search the repository for the crate's `Cargo.toml`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
     },
 }
 
@@ -250,7 +255,11 @@ fn resolve_deps(deps: &[ResolvedDependency], activated: &HashSet<String>) -> Vec
         .collect()
 }
 
-fn convert_source(source: &ResolvedSource, workspace_root: &str) -> Option<SourceInfo> {
+fn convert_source(
+    source: &ResolvedSource,
+    git_subdirectory: Option<&String>,
+    workspace_root: &str,
+) -> Option<SourceInfo> {
     match source {
         ResolvedSource::CratesIo(_) => Some(SourceInfo::CratesIo),
         ResolvedSource::Registry(_) => {
@@ -274,6 +283,7 @@ fn convert_source(source: &ResolvedSource, workspace_root: &str) -> Option<Sourc
         ResolvedSource::Git(git) => Some(SourceInfo::Git {
             url: git.url.to_string(),
             rev: git.rev.clone(),
+            path: git_subdirectory.cloned(),
         }),
         ResolvedSource::Nix(_) => None,
     }
@@ -328,7 +338,11 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                 version: crate_deriv.version.to_string(),
                 edition: crate_deriv.edition.clone(),
                 sha256: crate_deriv.source.sha256().cloned(),
-                source: convert_source(&crate_deriv.source, &workspace_root),
+                source: convert_source(
+                    &crate_deriv.source,
+                    crate_deriv.git_subdirectory.as_ref(),
+                    &workspace_root,
+                ),
                 dependencies,
                 build_dependencies,
                 dev_dependencies,
@@ -434,6 +448,24 @@ mod tests {
             .collect();
         activated.sort();
         activated
+    }
+
+    #[test]
+    fn git_source_records_subdirectory_if_known() {
+        let git = ResolvedSource::Git(crate::resolve::GitSource {
+            url: "https://github.com/kolloch/with_sub_crates.git"
+                .parse()
+                .unwrap(),
+            rev: "f8ad2b98ff0eb5fea4962f55e3ced5b0b5afe973".to_string(),
+            r#ref: None,
+            sha256: None,
+        });
+        let json = |subdir: Option<&str>| {
+            let subdir = subdir.map(str::to_string);
+            serde_json::to_value(convert_source(&git, subdir.as_ref(), "/ws")).unwrap()
+        };
+        assert_eq!(json(Some("lib1"))["path"], "lib1");
+        assert!(json(None).get("path").is_none());
     }
 
     #[test]

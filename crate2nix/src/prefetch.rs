@@ -570,6 +570,7 @@ mod tests {
             links: None,
             readme: None,
             source,
+            git_subdirectory: None,
             lib_crate_types: vec![],
             dependencies: vec![],
             build_dependencies: vec![],
