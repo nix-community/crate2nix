@@ -130,12 +130,14 @@ pkgs.runCommand "benches-smoke-test" { } ''
 ## Open questions / alternatives
 
 * Implementation: `buildRustCrate` in nixpkgs doesn't support examples or
-  benchmarks yet. [NixOS/nixpkgs#221440](https://github.com/NixOS/nixpkgs/pull/221440)
-  proposed a matching `buildKinds` argument (PR
-  [#285](https://github.com/nix-community/crate2nix/pull/285) passed it
-  through). Either it gets revived, or crate2nix builds examples and benchmarks
-  in its own derivation that calls `rustc` with the library from the normal
-  build.
+  benchmarks. crate2nix will ship its own, upstreamable variant of
+  `buildRustCrate` (used by default by
+  [`tools.nix`](/crate2nix/20_generating/20_auto_generating/)) that adds a
+  `buildTargets` argument, similar to `buildKinds` in
+  [NixOS/nixpkgs#221440](https://github.com/NixOS/nixpkgs/pull/221440).
+  `Cargo.nix` keeps working with nixpkgs' `buildRustCrate`; requesting
+  `"examples"` or `"benches"` with it is an evaluation error that explains how
+  to use crate2nix's.
 * `"tests"` is not a build kind, because `cargo build --tests` (test
   executables of the library, binaries and integration tests) differs from
   `"tests"` in `runTests` (integration tests only). `buildTests` covers it.
