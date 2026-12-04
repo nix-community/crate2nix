@@ -100,6 +100,10 @@ Core pipeline in `lib.rs` via `BuildInfo::for_config()`:
 - `tests.nix` - Integration test harness; defines `buildTest` function
   and runs all `sample_projects/`
 - `default.nix` - Package derivation for crate2nix itself
+- `nix/build-rust-crate/` - crate2nix's vendored copy of nixpkgs'
+  `buildRustCrate` (upstream + `patches/`, managed with `update.sh`; see
+  its README). Don't edit `vendored/` without recording a patch, and
+  don't format it
 
 ### Sample Projects (`sample_projects/`)
 

@@ -27,7 +27,9 @@ There are two commands in the `tools.nix` file:
   * `manifestsOnly`: optional, `false` by default. See
     [Faster IFD](#faster-ifd-manifestsonly) below.
 * `appliedCargoNix` take the same argument that `generatedCargoNix`, but also call the
-  generated file with the `pkgs` provided when calling `tools.nix`
+  generated file with the `pkgs` provided when calling `tools.nix`. It builds
+  with `pkgs.buildRustCrate` unless you pass a `buildRustCrateForPkgs`, e.g.
+  the one of [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/).
 
 In a flake with flake-parts:
 

@@ -82,6 +82,7 @@
 
       config.lib = {
         tools = import ./tools.nix;
+        inherit (import ./nix/build-rust-crate { }) buildRustCrateForPkgs;
       };
 
       options.lib = lib.mkOption {
@@ -103,6 +104,16 @@
                 '';
 
                 type = lib.types.functionTo lib.types.attrs;
+              };
+              options.buildRustCrateForPkgs = lib.mkOption {
+                description = ''
+                  crate2nix's variant of nixpkgs' `buildRustCrate`:
+                  `buildRustCrateForPkgs pkgs` is a drop-in replacement for
+                  `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs`
+                  to a `Cargo.nix`. Same as the perSystem
+                  `tools.buildRustCrateForPkgs`.
+                '';
+                type = lib.types.functionTo lib.types.raw;
               };
             }
           ];

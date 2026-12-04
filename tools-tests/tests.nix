@@ -7,7 +7,12 @@
 }:
 let
   tools = pkgs.callPackage ../tools.nix { };
-  inherit (tools) internal;
+  inherit (tools) internal buildRustCrateLib;
+  crate2nixBuildRustCrate = tools.buildRustCrateForPkgs pkgs;
+  # As if a later version supported "someFeature".
+  buildRustCrateWithSomeFeature = crate2nixBuildRustCrate // {
+    crate2nix = buildRustCrateLib.marker // { features = [ "someFeature" ]; };
+  };
 in
 {
   # hasWorkspaceTrue tests
@@ -571,5 +576,83 @@ in
       "foo"
       { workspace = true; version = "2"; path = "../foo"; optional = true; };
     expected = { version = "1"; optional = true; };
+  };
+
+  # crate2nix's buildRustCrate (nix/build-rust-crate)
+
+  testBuildRustCrate_isCrate2nix = {
+    expr = buildRustCrateLib.isCrate2nixBuildRustCrate crate2nixBuildRustCrate;
+    expected = true;
+  };
+
+  testBuildRustCrate_isCrate2nixAfterOverride = {
+    expr = buildRustCrateLib.isCrate2nixBuildRustCrate
+      (crate2nixBuildRustCrate.override { defaultCrateOverrides = { }; });
+    expected = true;
+  };
+
+  testBuildRustCrate_nixpkgsIsNotCrate2nix = {
+    expr = buildRustCrateLib.isCrate2nixBuildRustCrate pkgs.buildRustCrate;
+    expected = false;
+  };
+
+  testBuildRustCrate_lambdaIsNotCrate2nix = {
+    expr = buildRustCrateLib.isCrate2nixBuildRustCrate (crate: crate);
+    expected = false;
+  };
+
+  testBuildRustCrate_marksDerivations = {
+    expr = (crate2nixBuildRustCrate {
+      crateName = "foo";
+      version = "0.1.0";
+      src = ./fixtures/no_workspace;
+    }).crate2nix.builder;
+    expected = "crate2nix";
+  };
+
+  # `.override` passes its arguments on, e.g. a different rustc.
+  testBuildRustCrate_overrideRustc =
+    let
+      crate = { crateName = "foo"; version = "0.1.0"; src = ./fixtures/no_workspace; };
+      fakeRustc = pkgs.writeShellScriptBin "rustc" "exit 1";
+      overridden = crate2nixBuildRustCrate.override { rustc = fakeRustc; };
+    in
+    {
+      expr = {
+        changed = (overridden crate).drvPath != (crate2nixBuildRustCrate crate).drvPath;
+        usesRustc = lib.hasInfix (builtins.unsafeDiscardStringContext (toString fakeRustc))
+          (builtins.unsafeDiscardStringContext (builtins.toJSON (overridden crate).nativeBuildInputs));
+      };
+      expected = { changed = true; usesRustc = true; };
+    };
+
+  testBuildRustCrate_supportsFeature_unknown = {
+    expr = buildRustCrateLib.supportsFeature "doesNotExist" crate2nixBuildRustCrate;
+    expected = false;
+  };
+
+  testBuildRustCrate_supportsFeature_known = {
+    expr = buildRustCrateLib.supportsFeature "someFeature" buildRustCrateWithSomeFeature;
+    expected = true;
+  };
+
+  testBuildRustCrate_supportsFeature_nixpkgs = {
+    expr = buildRustCrateLib.supportsFeature "someFeature" pkgs.buildRustCrate;
+    expected = false;
+  };
+
+  testBuildRustCrate_requireFeature_supported = {
+    expr = (buildRustCrateLib.requireFeature "someFeature" buildRustCrateWithSomeFeature).crate2nix.features;
+    expected = [ "someFeature" ];
+  };
+
+  testBuildRustCrate_requireFeature_unsupported = {
+    expr = builtins.tryEval (buildRustCrateLib.requireFeature "doesNotExist" crate2nixBuildRustCrate);
+    expected = { success = false; value = false; };
+  };
+
+  testBuildRustCrate_requireFeature_nixpkgs = {
+    expr = builtins.tryEval (buildRustCrateLib.requireFeature "someFeature" pkgs.buildRustCrate);
+    expected = { success = false; value = false; };
   };
 }

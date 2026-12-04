@@ -1,0 +1,98 @@
+# Checks for crate2nix's vendored buildRustCrate, part of `nix flake check`
+# via ../../tests.nix.
+#
+# The tests that build sample projects with it are in ../../tests.nix
+# (`*_crate2nixBuildRustCrate`).
+{ pkgs
+, lib ? pkgs.lib
+  # The flake's nixpkgs input, if available. Used instead of fetching the
+  # vendored nixpkgs revision again if it is the same.
+, nixpkgs ? null
+}:
+let
+  buildRustCrateLib = import ./. { };
+  inherit (buildRustCrateLib) buildRustCrateForPkgs;
+
+  upstream = lib.importJSON ./upstream.json;
+  upstreamNixpkgs =
+    if builtins.isAttrs nixpkgs && (nixpkgs.narHash or null) == upstream.narHash
+    then nixpkgs
+    else
+      builtins.fetchTree {
+        type = "github";
+        owner = "NixOS";
+        repo = "nixpkgs";
+        inherit (upstream) rev narHash;
+      };
+  upstreamDir = "${upstreamNixpkgs}/pkgs/build-support/rust/build-rust-crate";
+
+  patches = lib.sort lib.lessThan (lib.filter (lib.hasSuffix ".patch")
+    (builtins.attrNames (builtins.readDir ./patches)));
+
+  # pkgs with crate2nix's buildRustCrate as `buildRustCrate`, so that code
+  # which uses `pkgs.buildRustCrate` (or that of `pkgsCross.*`,
+  # `buildPackages`, ...) uses it.
+  pkgsWithVendoredBuilder = pkgs.extend (final: prev: {
+    buildRustCrate = buildRustCrateForPkgs final;
+    buildRustCrateHelpers = final.callPackage ./vendored/helpers.nix { };
+  });
+in
+{
+  # ./vendored is exactly the upstream directory + ./patches, so that the
+  # patch series describes all changes (see ./update.sh).
+  buildRustCrate_vendoredIsUpstreamPlusPatches = pkgs.runCommand "build-rust-crate-vendored-is-upstream-plus-patches"
+    {
+      nativeBuildInputs = [ pkgs.buildPackages.patch ];
+    } ''
+    cp -r ${upstreamDir} expected
+    chmod -R u+w expected
+    ${lib.concatMapStringsSep "\n" (p: ''
+      echo "Applying ${p}"
+      patch --forward --no-backup-if-mismatch -p1 -d expected < ${./patches + "/${p}"}
+    '') patches}
+    diff -ruN expected ${./vendored}
+    diff -u ${upstreamNixpkgs}/COPYING ${./COPYING}
+    touch $out
+  '';
+
+  # The tests of nixpkgs (pkgs/build-support/rust/build-rust-crate/test), run
+  # against the vendored builder.
+  buildRustCrate_upstreamTests =
+    (pkgsWithVendoredBuilder.callPackage ./vendored/test { }).test;
+}
+  // lib.optionalAttrs (patches == [ ]) {
+  # Without patches, crate2nix's buildRustCrate must produce exactly the
+  # derivations of `buildRustCrate` in the nixpkgs revision that it is copied
+  # from. This also checks that ./default.nix wires up the vendored builder
+  # like nixpkgs' all-packages.nix does.
+  buildRustCrate_sameDerivationsAsUpstream =
+    let
+      upstreamPkgs = import upstreamNixpkgs {
+        inherit (pkgs.stdenv.hostPlatform) system;
+        config = { };
+        overlays = [ ];
+      };
+      cargoNix = pkgs: buildRustCrateForPkgs:
+        import ../../crate2nix/Cargo.nix {
+          inherit pkgs buildRustCrateForPkgs;
+        };
+      drvPathsFor = pkgs: buildRustCrateForPkgs:
+        let crate = (cargoNix pkgs buildRustCrateForPkgs).rootCrate.build;
+        in [ crate.drvPath ] ++ map (d: d.drvPath) (crate.dependencies ++ crate.buildDependencies);
+      # Native and cross-compiled (which also uses buildPackages for build
+      # dependencies and proc-macros).
+      drvPaths = buildRustCrateForPkgs:
+        drvPathsFor upstreamPkgs buildRustCrateForPkgs
+        ++ drvPathsFor upstreamPkgs.pkgsCross.aarch64-multiplatform buildRustCrateForPkgs;
+      expected = drvPaths (pkgs: pkgs.buildRustCrate);
+      actual = drvPaths buildRustCrateForPkgs;
+    in
+    assert lib.assertMsg (expected == actual) ''
+      crate2nix's buildRustCrate does not produce the derivations of nixpkgs ${upstream.rev}:
+      expected: ${builtins.toJSON expected}
+      actual: ${builtins.toJSON actual}
+    '';
+    pkgs.runCommand "build-rust-crate-same-derivations-as-upstream" { } ''
+      echo ${lib.escapeShellArg (builtins.unsafeDiscardStringContext (builtins.toJSON actual))} > $out
+    '';
+}
