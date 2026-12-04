@@ -1,0 +1,57 @@
+unique-complete-deps
+
+`completeDeps` and `completeBuildDeps` are deduplicated with `lib.unique`,
+which takes quadratic time and copies the list built so far for every new
+element. Every crate pays it over the concatenated closures of its
+dependencies, so for large crate graphs it takes a good part of the
+evaluation time.
+
+`uniqueDrvs` gives the same list for lists of derivations, which these
+are, with `builtins.genericClosure`: keyed by `outPath` and without
+successors, it keeps the first element of each key, in the order of the
+input. `lib.unique` compares with `==`, which compares derivations by their
+`outPath`, so both keep the same elements in the same order and the
+derivations do not change (checked by
+buildRustCrate_sameDerivationsAsUpstream). Evaluation only. Unlike
+`lib.unique`, it forces each element's `outPath`, and an element that is
+not a derivation needs one.
+
+Upstream status: not proposed yet
+
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -134,6 +134,22 @@
+   # instability unnecessarily.
+   needUnstableCLI = dependencies: lib.any (dep: dep.stdlib or false) dependencies;
+ 
++  # `lib.unique` for lists of derivations, in O(n log n) instead of O(n^2)
++  # time (and without copying the list for each element): the same elements
++  # in the same order, the first of each, since `==` compares derivations by
++  # their `outPath`. Evaluation-only: the derivations stay the same.
++  uniqueDrvs =
++    drvs:
++    map (e: e.drv) (
++      builtins.genericClosure {
++        startSet = map (drv: {
++          key = drv.outPath;
++          inherit drv;
++        }) drvs;
++        operator = _: [ ];
++      }
++    );
++
+   inherit (import ./log.nix { inherit lib; }) noisily echo_colored;
+ 
+   configureCrate = import ./configure-crate.nix {
+@@ -499,8 +515,8 @@
+         dependencies = map lib.getLib (dependencies_ ++ lib.optionals buildTests_ devDependencies_);
+         buildDependencies = map lib.getLib buildDependencies_;
+ 
+-        completeDeps = lib.unique (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
+-        completeBuildDeps = lib.unique (
++        completeDeps = uniqueDrvs (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
++        completeBuildDeps = uniqueDrvs (
+           buildDependencies
+           ++ lib.concatMap (dep: dep.completeBuildDeps ++ dep.completeDeps) buildDependencies
+         );

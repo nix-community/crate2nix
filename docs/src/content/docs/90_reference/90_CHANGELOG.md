@@ -432,6 +432,12 @@ description: A list of all major changes per version.
   with `builtins.substring` instead of `lib.hasPrefix` and `lib.removePrefix`.
   It runs for every feature of every dependency, so this matters most for
   large workspaces. The derivations are unchanged.
+* [#576](https://github.com/nix-community/crate2nix/pull/576): crate2nix's
+  `buildRustCrate` removes duplicates from the transitive dependencies of a
+  crate (`completeDeps`, `completeBuildDeps`) with `builtins.genericClosure`
+  instead of `lib.unique`, which takes quadratic time. This makes evaluating
+  large crate graphs faster. The derivations are unchanged (patch
+  `nix/build-rust-crate/patches/0005-unique-complete-deps.patch`).
 
 ### Internal
 
