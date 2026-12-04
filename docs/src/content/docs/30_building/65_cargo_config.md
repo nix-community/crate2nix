@@ -179,7 +179,10 @@ pkgs.callPackage ./Cargo.nix {
   that.
 * [Profiles](/crate2nix/30_building/60_profiles/): `[profile.*]` is merged
   over the profiles from `Cargo.toml` one setting at a time, and
-  `cargoProfiles` over that. The rustflags come after the profile's flags.
+  `cargoProfiles` over that. Like `cargoProfiles`, `[profile.*]` settings
+  turn profiles on unless
+  [`applyCargoProfiles`](/crate2nix/30_building/60_profiles/#applycargoprofiles)
+  is `false`. The rustflags come after the profile's flags.
   Unlike with cargo, changes to a profile don't reach the profiles of
   `Cargo.toml` that inherit from it, since `crate2nix generate` already
   resolved their `inherits`.

@@ -193,23 +193,36 @@ rec {
     buildRustCrateForPkgs: optional, passed on to `Cargo.nix`, which uses
     `pkgs.buildRustCrate` by default. Pass `buildRustCrateForPkgs` (see below)
     to opt in to crate2nix's buildRustCrate.
+    applyCargoProfiles, cargoProfileDefaults: optional, passed on to
+    `Cargo.nix` unless null, see there. Other arguments of `Cargo.nix`, e.g.
+    `cargoProfile`: `(appliedCargoNix { ... }).override { ... }`.
   */
   appliedCargoNix =
     { src
     , localCratesFileset ? null
     , manifestsOnly ? false
     , buildRustCrateForPkgs ? null
+    , applyCargoProfiles ? null
+    , cargoProfileDefaults ? null
     , ...
     } @ args:
-    pkgs.callPackage (generatedCargoNix (builtins.removeAttrs args [ "buildRustCrateForPkgs" ])) (
-      lib.optionalAttrs (localCratesFileset != null) { inherit localCratesFileset; }
-      // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }
-      // lib.optionalAttrs manifestsOnly {
-        localCratesSrc =
-          let cratesSrc = internal.localCratesSrcFor src;
-          in path: cratesSrc + path;
-      }
-    );
+    pkgs.callPackage
+      (generatedCargoNix (builtins.removeAttrs args [
+        "buildRustCrateForPkgs"
+        "applyCargoProfiles"
+        "cargoProfileDefaults"
+      ]))
+      (
+        lib.optionalAttrs (localCratesFileset != null) { inherit localCratesFileset; }
+        // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }
+        // lib.optionalAttrs (applyCargoProfiles != null) { inherit applyCargoProfiles; }
+        // lib.optionalAttrs (cargoProfileDefaults != null) { inherit cargoProfileDefaults; }
+        // lib.optionalAttrs manifestsOnly {
+          localCratesSrc =
+            let cratesSrc = internal.localCratesSrcFor src;
+            in path: cratesSrc + path;
+        }
+      );
 
   # crate2nix's variant of nixpkgs' `buildRustCrate`, see
   # ./nix/build-rust-crate/README.md.

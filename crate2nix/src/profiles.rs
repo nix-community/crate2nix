@@ -1,10 +1,11 @@
 //! Cargo profiles (`[profile.*]` in the workspace root's `Cargo.toml`).
 //!
-//! The profiles are resolved like cargo does: cargo's built-in defaults for
-//! `dev`, `release`, `test` and `bench`, overlaid with the settings from
-//! `Cargo.toml`, with `inherits` chains followed. The generated `Cargo.nix`
-//! contains the effective settings of every profile and turns them into
-//! `rustc` flags when it is evaluated.
+//! The profiles are resolved like cargo does, with `inherits` chains
+//! followed, but without cargo's built-in default settings: every profile
+//! contains only the settings that `Cargo.toml` sets for it or for a profile
+//! it inherits from. The generated `Cargo.nix` knows cargo's built-in
+//! defaults and adds them only with `cargoProfileDefaults = true`, so that
+//! settings that `Cargo.toml` leaves unset can be left to `buildRustCrate`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -19,31 +20,6 @@ pub type Profiles = BTreeMap<String, ProfileSettings>;
 
 /// The profiles that have no parent.
 const ROOT_PROFILES: [&str; 2] = ["dev", "release"];
-
-/// Cargo's built-in settings of the root profiles.
-///
-/// `codegen-units` and `strip` are left out: their defaults are computed when
-/// building (see the Nix templates). `split-debuginfo` is left out, so that
-/// rustc's platform default applies.
-/// `incremental` is left out since Nix builds are never incremental.
-fn builtin_root_profile(name: &str) -> ProfileSettings {
-    let release = name == "release";
-    let mut settings = ProfileSettings::new();
-    let mut set = |key: &str, value: toml::Value| {
-        settings.insert(key.to_string(), value);
-    };
-    set(
-        "opt-level",
-        toml::Value::Integer(if release { 3 } else { 0 }),
-    );
-    set("debug", toml::Value::Boolean(!release));
-    set("debug-assertions", toml::Value::Boolean(!release));
-    set("overflow-checks", toml::Value::Boolean(!release));
-    set("lto", toml::Value::Boolean(false));
-    set("panic", toml::Value::String("unwind".to_string()));
-    set("rpath", toml::Value::Boolean(false));
-    settings
-}
 
 /// The parent of a built-in profile that is not a root profile.
 fn builtin_parent(name: &str) -> Option<&'static str> {
@@ -103,9 +79,10 @@ pub fn warn_about_ignored_profiles<'a>(
 /// Resolves the profiles of the root manifest `manifest`.
 ///
 /// The result contains `dev`, `release`, `test`, `bench` and every profile
-/// of the manifest with its effective settings. Every profile except `dev`
-/// and `release` gets `inherits` set to the root profile it is derived from,
-/// which tells e.g. what `PROFILE` build scripts see.
+/// of the manifest with the settings that the manifest sets for it, directly
+/// or through `inherits` (not cargo's built-in defaults). Every profile
+/// except `dev` and `release` gets `inherits` set to the root profile it is
+/// derived from, which tells e.g. what `PROFILE` build scripts see.
 pub fn resolve_profiles(manifest: &toml::Table) -> Result<Profiles, Error> {
     let declared: BTreeMap<String, ProfileSettings> = match manifest.get("profile") {
         None => BTreeMap::new(),
@@ -136,8 +113,8 @@ pub fn resolve_profiles(manifest: &toml::Table) -> Result<Profiles, Error> {
         .collect()
 }
 
-/// Returns the effective settings of `name` and the root profile it derives
-/// from.
+/// Returns the settings of `name` (without cargo's built-in defaults) and
+/// the root profile it derives from.
 fn resolve_profile(
     declared: &BTreeMap<String, ProfileSettings>,
     name: &str,
@@ -164,7 +141,7 @@ fn resolve_profile(
                 name
             );
         }
-        (builtin_root_profile(name), name.to_string())
+        (ProfileSettings::new(), name.to_string())
     } else {
         let parent = inherits.or_else(|| builtin_parent(name)).ok_or_else(|| {
             format_err!(
@@ -247,33 +224,12 @@ mod tests {
             profiles.keys().collect::<Vec<_>>(),
             vec!["bench", "dev", "release", "test"]
         );
-        assert_eq!(
-            profiles["release"],
-            table(
-                r#"
-                opt-level = 3
-                debug = false
-                debug-assertions = false
-                overflow-checks = false
-                lto = false
-                panic = "unwind"
-                rpath = false
-                "#
-            )
-        );
-        assert_eq!(profiles["dev"]["opt-level"], toml::Value::Integer(0));
-        assert_eq!(profiles["dev"]["debug"], toml::Value::Boolean(true));
-        assert!(!profiles["dev"].contains_key("inherits"));
-        assert_eq!(
-            profiles["test"]["inherits"],
-            toml::Value::String("dev".into())
-        );
-        assert_eq!(profiles["test"]["opt-level"], toml::Value::Integer(0));
-        assert_eq!(
-            profiles["bench"]["inherits"],
-            toml::Value::String("release".into())
-        );
-        assert_eq!(profiles["bench"]["opt-level"], toml::Value::Integer(3));
+        // Only explicit settings: cargo's built-in defaults are added by
+        // Cargo.nix with `cargoProfileDefaults = true`.
+        assert_eq!(profiles["release"], ProfileSettings::new());
+        assert_eq!(profiles["dev"], ProfileSettings::new());
+        assert_eq!(profiles["test"], table("inherits = \"dev\""));
+        assert_eq!(profiles["bench"], table("inherits = \"release\""));
     }
 
     #[test]
@@ -351,9 +307,11 @@ mod tests {
             debug = false
             "#,
         );
-        assert_eq!(profiles["test"]["opt-level"], toml::Value::Integer(1));
-        assert_eq!(profiles["test"]["debug"], toml::Value::Boolean(false));
-        assert_eq!(profiles["dev"]["debug"], toml::Value::Boolean(true));
+        assert_eq!(
+            profiles["test"],
+            table("inherits = \"dev\"\nopt-level = 1\ndebug = false")
+        );
+        assert_eq!(profiles["dev"], table("opt-level = 1"));
     }
 
     #[test]

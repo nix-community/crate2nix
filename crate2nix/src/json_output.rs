@@ -25,8 +25,9 @@ pub struct ResolvedWorkspace {
     pub workspace_members: BTreeMap<String, String>,
     /// Package ID → resolved crate info.
     pub crates: BTreeMap<String, ResolvedCrate>,
-    /// Profile name → effective settings of the cargo profile, keyed like in
-    /// `Cargo.toml` (see `crate2nix::profiles`).
+    /// Profile name → settings of the cargo profile that `Cargo.toml` sets,
+    /// `inherits` resolved, keyed like in `Cargo.toml`; without cargo's
+    /// built-in defaults (see `crate2nix::profiles`).
     #[serde(default)]
     pub profiles: crate::profiles::Profiles,
 }

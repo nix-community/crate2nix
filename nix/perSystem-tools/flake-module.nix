@@ -39,6 +39,8 @@
                 cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by default.
                 localCratesFileset: passed on to `Cargo.nix`.
                 manifestsOnly: see generatedCargoNix; passes `localCratesSrc`.
+                applyCargoProfiles, cargoProfileDefaults: passed on to
+                `Cargo.nix` unless null, see the cargo profiles documentation.
               '';
               type = lib.types.functionTo lib.types.attrs;
             };
