@@ -12,7 +12,8 @@ rec {
     outermost first, the order in which they are merged.
 
     Like cargo, the legacy `.cargo/config` wins over `.cargo/config.toml`
-    in the same directory.
+    in the same directory. Only the directories of `sourceDirs dirs` are
+    read.
   */
   readConfigFiles =
     dirs:
@@ -29,7 +30,7 @@ rec {
           toml
         else
           null;
-      files = builtins.filter (file: file != null) (map fileIn dirs);
+      files = builtins.filter (file: file != null) (map fileIn (sourceDirs dirs));
     in
     lib.reverseList (
       map (path: rec {
@@ -38,6 +39,30 @@ rec {
         settings = builtins.fromTOML text;
       }) files
     );
+
+  /*
+    The directories of `dirs` (innermost first, each a parent of the one
+    before) that are part of the same source as the first one.
+
+    `Cargo.nix` lists the parents of the workspace root, up to the root of
+    the git repository it was generated in, as paths relative to itself.
+    When it is evaluated from a store copy of only part of that repository
+    (e.g. a `path:` flake, or a sub-repository published out of a
+    monorepo), some of them are the store directory and the directories
+    above it. They are not part of the source, and Nix refuses to look up
+    `/nix/store/.cargo`, which is not a valid store path. So when the first
+    directory is in the store, only the directories within its store path
+    are kept.
+  */
+  sourceDirs =
+    dirs:
+    let
+      # Plain string prefixes: Nix has no function for the store path that
+      # contains a path, and `dirs` may also hold strings (`lib.path` only
+      # takes paths).
+      inStore = dir: lib.hasPrefix "${builtins.storeDir}/" (toString dir);
+    in
+    if dirs != [ ] && inStore (builtins.head dirs) then builtins.filter inStore dirs else dirs;
 
   /*
     Merges the settings `inner` of a config file into those of a file in a

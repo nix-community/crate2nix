@@ -279,6 +279,51 @@ in
     expected = [ [ "--cfg" "outer" ] [ "--cfg" "inner" ] "--cfg legacy" ];
   };
 
+  # Only the directories in the same store path as the first one.
+  testSourceDirs = {
+    expr = {
+      store = dotCargoConfigLib.sourceDirs [
+        "${builtins.storeDir}/00000000000000000000000000000000-source/ws"
+        "${builtins.storeDir}/00000000000000000000000000000000-source"
+        builtins.storeDir
+        "/"
+      ];
+      notStore = dotCargoConfigLib.sourceDirs [ "/src/ws" "/src" "/" ];
+    };
+    expected = {
+      store = [
+        "${builtins.storeDir}/00000000000000000000000000000000-source/ws"
+        "${builtins.storeDir}/00000000000000000000000000000000-source"
+      ];
+      notStore = [ "/src/ws" "/src" "/" ];
+    };
+  };
+
+  # A store copy that contains the workspace and its parent: the parent's
+  # file is read, the store directory and the directories above it are not
+  # (Nix refuses to look up `/nix/store/.cargo`).
+  testReadConfigFilesStoreCopy = {
+    expr =
+      let
+        copy = builtins.path { path = fixtures + "/outer"; name = "source"; };
+      in
+      map (file: file.settings.build.rustflags) (dotCargoConfigLib.readConfigFiles (import "${copy}/inner/dirs.nix"));
+    expected = [ [ "--cfg" "outer" ] [ "--cfg" "inner" ] ];
+  };
+
+  # `Cargo.nix` generated where the git root was further up (e.g. in a
+  # monorepo), used from a store copy of only the workspace's directory:
+  # all listed parents are outside the source. The default `null` reads the
+  # files for its warning, from the workspace root only.
+  testResolveNullStoreCopyOfWorkspaceOnly = {
+    expr =
+      let
+        copy = builtins.path { path = fixtures + "/outer/inner"; name = "source"; };
+      in
+      builtins.length (resolve null (import "${copy}/dirs.nix")).warnings;
+    expected = 1;
+  };
+
   testResolveTrue = {
     expr =
       let

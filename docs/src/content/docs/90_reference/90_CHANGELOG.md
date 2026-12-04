@@ -159,7 +159,7 @@ description: A list of all major changes per version.
   `target.<triple>.rustflags`, `target.'cfg(…)'.rustflags`), `[env]` and
   `[profile.*]` (merged into the cargo profiles) of the
   `.cargo/config.toml` files in the workspace root and its parent directories
-  are applied, read when evaluating. `dotCargoConfig` also takes the settings
+  within the source are applied, read when evaluating. `dotCargoConfig` also takes the settings
   as an attribute set. `lib/build-from-json.nix` takes the same argument. By
   default nothing changes, but evaluating prints a warning if a
   `.cargo/config.toml` has settings that `dotCargoConfig = true` would apply:

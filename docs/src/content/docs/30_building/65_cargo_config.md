@@ -58,6 +58,12 @@ of `Cargo.nix` if that contains the workspace, as with
 [`generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/), and
 otherwise reads only the workspace root. So whether the source is a git
 checkout when generating can change which directories `Cargo.nix` lists.
+When `Cargo.nix` is evaluated from a store copy of only part of that git
+repository (e.g. a `path:` flake, a sub-repository published out of a
+monorepo, or `import "${builtins.path { path = ./.; }}/Cargo.nix"`), only the
+listed directories within that copy are read. A checkout outside the store,
+e.g. of such a sub-repository, still reads all listed directories, also those
+above it.
 
 Not read, because the build must not depend on the machine that builds it:
 
