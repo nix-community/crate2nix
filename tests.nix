@@ -1613,6 +1613,26 @@ in
         grep 'all cargo env vars are set' $out
       '';
 
+    # The build_rs_reads_readme sample in JSON mode: build scripts read the
+    # `readme` field, custom and default, via CARGO_PKG_README (#440).
+    json_build_rs_reads_readme =
+      let
+        src = ./sample_projects/build_rs_reads_readme;
+        generated = tools.generatedCargoNix {
+          name = "json_build_rs_reads_readme";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        cargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs src;
+          resolvedJson = "${generated}/crate/Cargo-generated.nix";
+        };
+      in
+      pkgs.runCommand "json_build_rs_reads_readme" { } ''
+        ${cargoNix.rootCrate.build}/bin/build_rs_reads_readme | tee $out
+        grep -F 'Hello from the readme of build_rs_reads_readme and from the default README.md of default_readme' $out
+      '';
+
     # build-from-json.nix takes the same `crateConfig` as Cargo.nix, e.g. to
     # drop the dependencies of a cargo-hakari workspace-hack crate (#479).
     json_workspace_hack =
