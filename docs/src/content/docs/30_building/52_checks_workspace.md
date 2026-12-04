@@ -45,10 +45,10 @@ let
     # Applied after the other crate overrides, in test builds only.
     testCrateOverrides = {
       my_server = attrs: {
-        # The whole directory, fixtures included.
+        # The default files, fixtures included.
         src = lib.fileset.toSource {
           root = ./crates/my_server;
-          fileset = ./crates/my_server;
+          fileset = cargoNix.defaultLocalCratesFileset { src = ./crates/my_server; };
         };
       };
     };
@@ -109,9 +109,15 @@ they are set.
   spreads upwards: a dev-dependency that enables a feature of `tokio`
   re-evaluates `tokio` and every crate above it; `checkRustcOpts` re-evaluates
   the members and every crate that depends on them.
-* **One test build for `tests` and `doc`**: the member compiles once, with
-  doctest output when its library has doctests. It then isn't the same
-  derivation as `buildTests`, which has no doctest output.
+* **One test build for `checks.tests` and `checks.doc`**: the member compiles
+  once, with doctest output when it has a library that can have doctests (not
+  `doctest = false`) and `buildRustCrate` supports it (crate2nix's own);
+  otherwise `checks.tests` gets a test build without it, and only
+  `checks.doc` needs crate2nix's `buildRustCrate`, as approved. With doctest
+  output the test build isn't the same derivation as `buildTests`. This
+  sharing is for the `member.checks.*` attributes: a `checks = [ … ]` list
+  without `"doc"` builds no doctest output, as today, so `runTests` and
+  `checks` stay equivalent.
 * **Dev-dependencies that depend back on the member** (a test-utilities crate
   that depends on the crate it tests) get the member without its
   dev-dependencies, as with cargo. As the test build is always added on top of
@@ -128,7 +134,7 @@ they are set.
 ### Changes to the approved page
 
 * `checks.clippy` as an attribute of its own also lints the test targets, like
-  `cargo clippy --all-targets`, as nothing selects a test check for it. So it
+  `cargo clippy --lib --bins --tests`, as nothing selects a test check for it. So it
   compiles on the test graph, and its dependencies are the build's only where
   reused. `build.override { checks = [ "clippy" ]; }` without a test check
   lints the library and binaries on the build graph, as approved.
@@ -136,6 +142,8 @@ they are set.
   own derivation, so a checked crate's build script is compiled there too, with
   `rustc` and the build dependencies of the graph it compiles on, not taken
   from the normal build.
+* "Dependencies built normally and shared with the regular build" holds only
+  for the crates the test graph reuses, for the test checks as well.
 
 ### Other arguments
 
