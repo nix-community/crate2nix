@@ -45,7 +45,8 @@ description: A list of all major changes per version.
   Before, `Cargo.nix` also treated the target as having no atomics, so the
   two matched and the build worked. Fix it either way:
   * build with crate2nix's `buildRustCrate` and `targetCfgFromRustc` (see
-    [Build scripts: target atomics and features](/crate2nix/30_building/50_build_rust_crate/#build-scripts-target-atomics-and-features)), or
+    [target atomics](/crate2nix/30_building/50_build_rust_crate/#build-scripts-target-atomics-and-features)),
+    or
   * export the values of `rustc --print cfg --target <target>` in a crate
     override, e.g. for x86_64-linux (aarch64 and Darwin add `128`):
 
