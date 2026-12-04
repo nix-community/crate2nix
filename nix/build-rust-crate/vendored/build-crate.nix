@@ -131,6 +131,12 @@ let
 
   build_bin = if buildTests then "build_bin_test" else "build_bin";
 
+  # make runs build_bin in new shells, which only see exported variables:
+  # without RUSTC_DRIVER, they would compile the binaries with rustc instead
+  # of clippy-driver. Only with useClippy, so that other builds stay the same:
+  # build_bin falls back to rustc.
+  exportRustcDriver = lib.optionalString useClippy " RUSTC_DRIVER";
+
   # Shell snippet that builds a binary target to target/cargo-bin-exe/
   # so integration tests can exec it via CARGO_BIN_EXE_<name>.
   buildBinForTests = bin: ''
@@ -310,7 +316,7 @@ in
 
   if [[ ''${#BINS[@]} -gt 0 ]]; then
     export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
-           BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS
+           BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
     export -f build_bin build_bin_test echo_build_heading noisily echo_colored echo_error
     # Generate a Makefile and pipe it to make, which handles parallel execution
     # and the jobserver protocol natively so rustc invocations share a token pool.

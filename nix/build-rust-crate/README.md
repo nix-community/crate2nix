@@ -35,8 +35,8 @@ plus the patches in `patches/`.
 
 * **Drop-in.** crate2nix's `buildRustCrate` accepts exactly the arguments of
   nixpkgs' `buildRustCrate` (at the vendored revision) with the same behaviour,
-  so `buildRustCrateForPkgs pkgs` can replace `pkgs.buildRustCrate`. Patches
-  may only add things.
+  except for the bug fixes in `patches/`, so `buildRustCrateForPkgs pkgs` can
+  replace `pkgs.buildRustCrate`. Patches may only add things and fix bugs.
 * **Opt-in for now.** The generated `Cargo.nix` and `appliedCargoNix` still
   default to `pkgs.buildRustCrate`; users opt in by passing
   `buildRustCrateForPkgs`. It may become the default of `appliedCargoNix` in a
@@ -99,9 +99,10 @@ Drop patches that are upstream by now. Then:
   `patches/`.
 * `buildRustCrate_sameDerivationsAsUpstream`: building crate2nix with it gives
   exactly the derivations of nixpkgs' `buildRustCrate` at the vendored
-  revision, also for test builds. The patches so far only add arguments that
-  are off by default (`buildDoctests`, `targetCfgFromRustc`); a patch that
-  changes the default builds has to drop this check.
+  revision, also for test builds. The patches so far only change builds with
+  arguments that are off by default (`buildDoctests`, `useClippy`,
+  `targetCfgFromRustc`); a patch that changes the default builds has to drop
+  this check.
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:
