@@ -80,6 +80,60 @@ let
         fi
       done''
   );
+  # The build script's metadata (`cargo::metadata=KEY=VALUE`, `cargo:KEY=VALUE`)
+  # reaches the build scripts of the dependents as DEP_<NAME>_<KEY>. Cargo
+  # takes NAME from the `links` key; buildRustCrate also from the crate's name
+  # without a `-sys` suffix (CRATENAME below), which is the same for most
+  # crates. Keep depEnvCrateName in sync with CRATENAME.
+  depEnvName = name: lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] name);
+  depEnvCrateName = depEnvName (lib.removeSuffix "-sys" crateName);
+  depEnvLinksName = depEnvName crateLinks;
+  # Only names that give shell variable names: cargo would also pass e.g.
+  # DEP_GLIB_2.0_* (`links = "glib-2.0"`) to the build script, but the
+  # dependents source these variables with the shell.
+  hasOwnDepEnvLinksName =
+    crateLinks != ""
+    && depEnvLinksName != depEnvCrateName
+    && builtins.match "[A-Za-z0-9_]*" depEnvLinksName != null;
+  # Like cargo, also named after the `links` key, with the whole value without
+  # trailing (ASCII) whitespace, single-quoted for the shell; the last value
+  # of a key wins. Keys that don't give a shell variable name are skipped.
+  # Unlike these, the variables named after the crate are written in double
+  # quotes without escaping, as in nixpkgs.
+  #
+  # A variable that is already set when the dependent sources target/env is
+  # kept: one from the dependent's environment (e.g. a crate override that
+  # sets it in preConfigure), or from a dependency sourced before, so that
+  # the normal dependencies win over the build dependencies, which are sourced
+  # after them, as with cargo, whose DEP_* variables come from the crates
+  # built for the target. (The variables named after the crate are always
+  # set, so there the last one sourced wins.)
+  #
+  # Appended to the line that writes target/env, so that the script of other
+  # crates doesn't change.
+  depEnvLinksScript = lib.optionalString hasOwnDepEnvLinksName (
+    "\n"
+    + ''
+      grep -P "^cargo:(?!:?(rustc-|warning=|rerun-if-changed=|rerun-if-env-changed))" target/build/${crateName}.opt \
+        | awk '{
+            if (!sub(/^cargo::metadata=/, "")) sub(/^cargo::?/, "")
+            i = index($0, "=")
+            if (i == 0) next
+            key = toupper(substr($0, 1, i - 1))
+            gsub(/-/, "_", key)
+            name = "DEP_${depEnvLinksName}_" key
+            if (name !~ /^[A-Za-z_][A-Za-z0-9_]*$/) next
+            value = substr($0, i + 1)
+            sub(/[ \t\r\v\f]+$/, "", value)
+            gsub(/\047/, "\047\\\047\047", value)
+            if (!(name in values)) names[n++] = name
+            values[name] = value
+          }
+          END {
+            for (j = 0; j < n; j++)
+              printf "[ -n \"''${%s+x}\" ] || export %s=\047%s\047\n", names[j], names[j], values[names[j]]
+          }' >> target/env''
+  );
 in
 ''
   ${echo_colored colors}
@@ -281,7 +335,7 @@ in
      CRATEVERSION=$(echo ${crateVersion} | sed -e "s/[\.\+-]/_/g")
      grep -P "^cargo:(?!:?(rustc-|warning=|rerun-if-changed=|rerun-if-env-changed))" target/build/${crateName}.opt \
        | awk -F= "/^cargo::metadata=/ {  gsub(/-/, \"_\", \$2); print \"export \" toupper(\"DEP_$(echo $CRATENAME)_\" \$2) \"=\" \"\\\"\"\$3\"\\\"\"; next }
-                  /^cargo:/ { sub(/^cargo::?/, \"\", \$1); gsub(/-/, \"_\", \$1); print \"export \" toupper(\"DEP_$(echo $CRATENAME)_\" \$1) \"=\" \"\\\"\"\$2\"\\\"\"; print \"export \" toupper(\"DEP_$(echo $CRATENAME)_$(echo $CRATEVERSION)_\" \$1) \"=\" \"\\\"\"\$2\"\\\"\"; next }" > target/env
+                  /^cargo:/ { sub(/^cargo::?/, \"\", \$1); gsub(/-/, \"_\", \$1); print \"export \" toupper(\"DEP_$(echo $CRATENAME)_\" \$1) \"=\" \"\\\"\"\$2\"\\\"\"; print \"export \" toupper(\"DEP_$(echo $CRATENAME)_$(echo $CRATEVERSION)_\" \$1) \"=\" \"\\\"\"\$2\"\\\"\"; next }" > target/env${depEnvLinksScript}
      set -e
   fi
   runHook postConfigure
