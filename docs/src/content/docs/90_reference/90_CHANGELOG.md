@@ -159,7 +159,7 @@ description: A list of all major changes per version.
   `target.<triple>.rustflags`, `target.'cfg(…)'.rustflags`), `[env]` and
   `[profile.*]` (merged into the cargo profiles) of the
   `.cargo/config.toml` files in the workspace root and its parent directories
-  are applied, read when evaluating. `dotCargoConfig` also takes the settings
+  within the source are applied, read when evaluating. `dotCargoConfig` also takes the settings
   as an attribute set. `lib/build-from-json.nix` takes the same argument. By
   default nothing changes, but evaluating prints a warning if a
   `.cargo/config.toml` has settings that `dotCargoConfig = true` would apply:
@@ -261,12 +261,6 @@ description: A list of all major changes per version.
 
 ### Fixes
 
-* `.cargo/config.toml`: evaluating a `Cargo.nix` from a copy of the
-  workspace's own directory in the Nix store (e.g. `src = ./.`, or a flake
-  whose root is the workspace) no longer fails with `'.cargo' is too short to
-  be a valid store path`. The parent directories that `Cargo.nix` lists are
-  then the store directory and `/`, which are not part of the source; only
-  the directories within the source's store path are read now.
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are now compiled with
   `clippy-driver` like the library, instead of with `rustc`, so clippy's lints

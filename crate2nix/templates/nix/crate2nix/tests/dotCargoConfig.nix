@@ -299,9 +299,9 @@ in
     };
   };
 
-  # A workspace used from a store copy of its own directory: the parents
-  # that `Cargo.nix` lists are the store directory and `/`, which must not
-  # be read (Nix refuses to look up `/nix/store/.cargo`).
+  # A store copy that contains the workspace and its parent: the parent's
+  # file is read, the store directory and the directories above it are not
+  # (Nix refuses to look up `/nix/store/.cargo`).
   testReadConfigFilesStoreCopy = {
     expr =
       let

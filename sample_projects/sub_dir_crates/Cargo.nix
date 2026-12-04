@@ -351,11 +351,12 @@ rec {
             The directories of `dirs` (innermost first, each a parent of the one
             before) that are part of the same source as the first one.
 
-            `Cargo.nix` lists the parents of the workspace root as paths relative to
-            itself. When the workspace is used from a copy of its own directory in
-            the Nix store (e.g. `src = ./.`, or a flake whose root is the
-            workspace), those parents are the store directory itself and `/`. They
-            are not part of the source, and Nix refuses to look up
+            `Cargo.nix` lists the parents of the workspace root, up to the root of
+            the git repository it was generated in, as paths relative to itself.
+            When it is evaluated from a store copy of only part of that repository
+            (e.g. a `path:` flake, or a sub-repository published out of a
+            monorepo), some of them are the store directory and the directories
+            above it. They are not part of the source, and Nix refuses to look up
             `/nix/store/.cargo`, which is not a valid store path. So when the first
             directory is in the store, only the directories within its store path
             are kept.
