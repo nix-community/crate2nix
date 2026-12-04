@@ -134,6 +134,22 @@ let
   # instability unnecessarily.
   needUnstableCLI = dependencies: lib.any (dep: dep.stdlib or false) dependencies;
 
+  # `lib.unique` for lists of derivations, in O(n log n) instead of O(n^2)
+  # time (and without copying the list for each element): the same elements
+  # in the same order, the first of each, since `==` compares derivations by
+  # their `outPath`. Evaluation-only: the derivations stay the same.
+  uniqueDrvs =
+    drvs:
+    map (e: e.drv) (
+      builtins.genericClosure {
+        startSet = map (drv: {
+          key = drv.outPath;
+          inherit drv;
+        }) drvs;
+        operator = _: [ ];
+      }
+    );
+
   inherit (import ./log.nix { inherit lib; }) noisily echo_colored;
 
   configureCrate = import ./configure-crate.nix {
@@ -499,8 +515,8 @@ lib.makeOverridable
         dependencies = map lib.getLib (dependencies_ ++ lib.optionals buildTests_ devDependencies_);
         buildDependencies = map lib.getLib buildDependencies_;
 
-        completeDeps = lib.unique (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
-        completeBuildDeps = lib.unique (
+        completeDeps = uniqueDrvs (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
+        completeBuildDeps = uniqueDrvs (
           buildDependencies
           ++ lib.concatMap (dep: dep.completeBuildDeps ++ dep.completeDeps) buildDependencies
         );

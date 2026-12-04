@@ -426,6 +426,12 @@ description: A list of all major changes per version.
   unchanged, except that a dev-dependency that depends back on the tested
   member now gets the member's normal build, as with cargo, and no longer its
   test build, which recursed infinitely. Thank you, @emmakloe!
+* [#576](https://github.com/nix-community/crate2nix/pull/576): crate2nix's
+  `buildRustCrate` removes duplicates from the transitive dependencies of a
+  crate (`completeDeps`, `completeBuildDeps`) with `builtins.genericClosure`
+  instead of `lib.unique`, which takes quadratic time. This makes evaluating
+  large crate graphs faster. The derivations are unchanged (patch
+  `nix/build-rust-crate/patches/0005-unique-complete-deps.patch`).
 
 ### Internal
 
