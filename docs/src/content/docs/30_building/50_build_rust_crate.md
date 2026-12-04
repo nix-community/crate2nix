@@ -14,14 +14,17 @@ changes to `buildRustCrate` are only available with crate2nix's
 
 * [doctests](/crate2nix/30_building/40_tests/#doctests) (`"doc"` in
   `runTests`).
+* [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` for build
+  scripts](#build-scripts-target-atomics-and-features), opt-in.
 
 ## How it relates to nixpkgs' buildRustCrate
 
 crate2nix's `buildRustCrate` is a copy of nixpkgs' `buildRustCrate` from a
 pinned nixpkgs revision, plus a small series of patches. The patches are meant
 to be proposed back to nixpkgs. So far, the patches only add arguments that
-are off by default (`buildDoctests`), so otherwise it builds exactly the same
-derivations as `pkgs.buildRustCrate` of that nixpkgs revision.
+are off by default (`buildDoctests`, `targetCfgFromRustc`), so otherwise it
+builds exactly the same derivations as `pkgs.buildRustCrate` of that nixpkgs
+revision.
 With another nixpkgs version, its derivations can differ from that version's
 `pkgs.buildRustCrate`. It needs a recent nixpkgs; it is tested with
 the nixpkgs of crate2nix's `flake.lock`.
@@ -37,6 +40,10 @@ The rule is:
 > Everything works with both nixpkgs' and crate2nix's `buildRustCrate`.
 > Features that need crate2nix's `buildRustCrate` fail with a clear error under
 > `pkgs.buildRustCrate`.
+
+One exception: `pkgs.buildRustCrate` silently ignores the crate attribute
+[`targetCfgFromRustc`](#build-scripts-target-atomics-and-features): the
+build scripts then get no values from rustc.
 
 The vendored code, its upstream revision and the patches are in
 [`nix/build-rust-crate`](https://github.com/nix-community/crate2nix/tree/master/nix/build-rust-crate).
@@ -113,6 +120,51 @@ cargoNix = crate2nix.tools.${system}.appliedCargoNix {
   buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgs;
 };
 ```
+
+## Build scripts: target atomics and features
+
+Cargo tells build scripts the atomic widths and the features of the target in
+`CARGO_CFG_TARGET_HAS_ATOMIC` (e.g. `16,32,64,8,ptr`) and
+`CARGO_CFG_TARGET_FEATURE` (e.g. `fxsr,sse,sse2`). `pkgs.buildRustCrate`
+doesn't set them, so a build script that reads them, e.g. to pick a fallback
+for a target without atomics, sees a target without any.
+
+crate2nix's `buildRustCrate` sets them like cargo with `targetCfgFromRustc`:
+from `rustc --print cfg` for the target, with the crate's `extraRustcOpts` (so
+`-C target-feature=...`, e.g. from `targetFeatures` or `.cargo/config.toml`
+rustflags, is included). It is off by default, since it changes the
+derivations of all crates, which then can't be substituted from
+cache.nixos.org. Turn it on for all crates:
+
+```nix
+cargoNix = import ./Cargo.nix {
+  inherit pkgs;
+  buildRustCrateForPkgs = pkgs:
+    (crate2nix.lib.buildRustCrateForPkgs pkgs).override {
+      defaultTargetCfgFromRustc = true;
+    };
+};
+```
+
+or only for the crates whose build scripts need them, with a
+[crate override](/crate2nix/30_building/30_crateoverrides/):
+`wgpu-hal = attrs: { targetCfgFromRustc = true; };`.
+
+Notes:
+
+* Like cargo, it sets each variable only when rustc reports values for it and
+  unsets it otherwise. So the values that a crate override exports, e.g. in
+  `preConfigure`, never reach the build script: drop such workarounds when
+  turning it on.
+* It needs rustc 1.74 or later (`rustc --print cfg=<file>`).
+* With `pkgs.buildRustCrate`, the crate attribute `targetCfgFromRustc` is
+  silently ignored (the exception to the rule above);
+  `.override { defaultTargetCfgFromRustc = true; }` is an error.
+* The values come from rustc, while `Cargo.nix` selects dependencies under
+  `cfg(target_has_atomic = ...)` and `cfg(target_feature = ...)` with its own
+  approximation of the atomic widths and only the features in
+  `targetFeatures`. For unusual targets, the two can differ: then correct
+  `Cargo.nix` with `extraTargetFlags.has_atomic` or `targetFeatures`.
 
 ## Detecting crate2nix's buildRustCrate
 

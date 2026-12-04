@@ -19,6 +19,10 @@
   # May be overridden on a per-crate level.
   # See <https://doc.rust-lang.org/rustc/codegen-options/index.html#codegen-units>
   defaultCodegenUnits ? 1,
+  # Whether build scripts get CARGO_CFG_TARGET_HAS_ATOMIC and
+  # CARGO_CFG_TARGET_FEATURE from `rustc --print cfg`, like with cargo.
+  # May be overridden on a per-crate level (`targetCfgFromRustc`).
+  defaultTargetCfgFromRustc ? false,
 }:
 
 let
@@ -389,6 +393,7 @@ lib.makeOverridable
         "buildTests"
         "buildDoctests"
         "codegenUnits"
+        "targetCfgFromRustc"
         "links"
         "capLints"
         "lints"
@@ -414,6 +419,12 @@ lib.makeOverridable
           extraRustcOptsForProcMacro_
         else
           extraRustcOpts_;
+      # Whether the build script gets CARGO_CFG_TARGET_HAS_ATOMIC and
+      # CARGO_CFG_TARGET_FEATURE like with cargo: from `rustc --print cfg` for
+      # the target, with the crate's `extraRustcOpts` (e.g.
+      # `-C target-feature=...`), as cargo passes RUSTFLAGS. Off by default,
+      # since turning it on changes the derivations of all crates.
+      targetCfgFromRustc = crate.targetCfgFromRustc or defaultTargetCfgFromRustc;
       resolvedLints = crate.lints or lints;
       lintFlags = lintsToRustcFlags resolvedLints;
       resolvedCapLints =
@@ -590,7 +601,9 @@ lib.makeOverridable
             crateVersion
             crateLinks
             extraLinkFlags
+            extraRustcOpts
             extraRustcOptsForBuildRs
+            targetCfgFromRustc
             capLints
             crateLicense
             crateLicenseFile

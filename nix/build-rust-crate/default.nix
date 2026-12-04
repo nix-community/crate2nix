@@ -24,6 +24,9 @@ let
       # The `doctest` output of test builds (patches/0001-doctests.patch),
       # for `runTests = [ "doc" ]`.
       "doctests"
+      # `targetCfgFromRustc` and `defaultTargetCfgFromRustc`
+      # (patches/0004-target-cfg-from-rustc.patch).
+      "targetCfgFromRustc"
     ];
   };
 

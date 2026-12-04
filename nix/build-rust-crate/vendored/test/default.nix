@@ -721,6 +721,52 @@ rec {
             buildTests = true;
             expectedTestOutputs = [ "test build_foo_check ... ok" ];
           };
+        # With targetCfgFromRustc, the build script gets
+        # CARGO_CFG_TARGET_HAS_ATOMIC and CARGO_CFG_TARGET_FEATURE like with
+        # cargo: rustc's cfg for the target, with the crate's flags.
+        targetCfgFromRustc =
+          let
+            extraFeature =
+              if stdenv.hostPlatform.isx86_64 then
+                "avx2"
+              else if stdenv.hostPlatform.isAarch64 then
+                "sve"
+              else
+                null;
+          in
+          {
+            targetCfgFromRustc = true;
+            extraRustcOpts = lib.optional (extraFeature != null) "-C target-feature=+${extraFeature}";
+            # rustc's values replace those that a crate override exported.
+            preConfigure = ''
+              export CARGO_CFG_TARGET_HAS_ATOMIC=from-override
+              export CARGO_CFG_TARGET_FEATURE=from-override
+            '';
+            src = symlinkJoin {
+              name = "target-cfg-from-rustc";
+              paths = [
+                (mkLib "src/lib.rs")
+                (mkFile "build.rs" ''
+                  use std::env;
+                  fn main() {
+                      let atomic = env::var("CARGO_CFG_TARGET_HAS_ATOMIC").unwrap();
+                      assert!(atomic.split(',').any(|w| w == "ptr"), "{}", atomic);
+                      let features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+                      let has = |f: &str| features.split(',').any(|g| g == f);
+                      assert!(!has("from-override"), "{}", features);
+                      ${lib.optionalString (extraFeature != null) ''
+                        assert!(has("${extraFeature}"), "{}", features);
+                      ''}
+                      // The build script runs on the target in a native build.
+                      if env::var("TARGET") == env::var("HOST") {
+                          assert_eq!(cfg!(target_feature = "sse2"), has("sse2"), "{}", features);
+                          assert_eq!(cfg!(target_feature = "neon"), has("neon"), "{}", features);
+                      }
+                  }
+                '')
+              ];
+            };
+          };
         # Regression test for https://github.com/NixOS/nixpkgs/issues/74071
         # Whenevever a build.rs file is generating files those should not be overlaid onto the actual source dir
         buildRsOutDirOverlay = {

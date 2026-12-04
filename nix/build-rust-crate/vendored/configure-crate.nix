@@ -28,7 +28,9 @@
   crateRustVersion,
   crateVersion,
   extraLinkFlags,
+  extraRustcOpts,
   extraRustcOptsForBuildRs,
+  targetCfgFromRustc,
   capLints,
   libName,
   libPath,
@@ -50,6 +52,33 @@ let
   completeBuildDepsDir = lib.concatStringsSep " " completeBuildDeps;
   envFeatures = lib.concatStringsSep " " (
     map (f: "CARGO_FEATURE_${lib.replaceStrings [ "-" ] [ "_" ] (lib.toUpper f)}=1") crateFeatures
+  );
+  # Like cargo: the values of `target_has_atomic` and `target_feature` in
+  # `rustc --print cfg` for the target, with the flags of the crate, joined
+  # with `,`. They replace values that a crate override exported; when rustc
+  # reports none for a key, the variable is unset, as cargo sets it only for
+  # the keys that rustc reports. `--print cfg=<file>` needs rustc 1.74 or
+  # later. Appended to an existing line, so that the script doesn't change
+  # without targetCfgFromRustc.
+  targetCfgRustcOpts = lib.concatStringsSep " " (
+    lib.optionals (stdenv.hostPlatform != stdenv.buildPlatform) [
+      "--target"
+      stdenv.hostPlatform.rust.rustcTargetSpec
+    ]
+    ++ extraRustcOpts
+  );
+  targetCfgScript = lib.optionalString targetCfgFromRustc (
+    "\n"
+    + ''
+      noisily rustc --print cfg=target/target-cfg ${targetCfgRustcOpts}
+      for cfg in target_has_atomic target_feature; do
+        values=$(sed -n "s/^$cfg=\"\(.*\)\"$/\1/p" target/target-cfg | paste -sd , -)
+        if [[ -n "$values" ]]; then
+          export "CARGO_CFG_''${cfg^^}=$values"
+        else
+          unset "CARGO_CFG_''${cfg^^}"
+        fi
+      done''
   );
 in
 ''
@@ -201,7 +230,7 @@ in
      mkdir -p target/build/${crateName}.out
      export RUST_BACKTRACE=1
      BUILD_OUT_DIR="-L $OUT_DIR"
-     mkdir -p $OUT_DIR
+     mkdir -p $OUT_DIR${targetCfgScript}
 
      (
        # Features should be set as environment variable for build scripts:
