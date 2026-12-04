@@ -500,6 +500,14 @@ pub struct BuildTarget {
     /// The crate's features that need to be enabled for this target to be compiled.
     /// Otherwise, this target is ignored.
     pub required_features: Vec<String>,
+    /// Whether the target's documentation tests are run, like with
+    /// `cargo test --doc` (`doctest` in `Cargo.toml`, only for libraries).
+    #[serde(default = "default_true")]
+    pub doctest: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl BuildTarget {
@@ -512,6 +520,7 @@ impl BuildTarget {
                 .strip_prefix(&package_path)?
                 .to_path_buf(),
             required_features: target.required_features.clone(),
+            doctest: target.doctest,
         })
     }
 }

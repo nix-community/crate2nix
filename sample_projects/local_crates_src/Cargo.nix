@@ -956,12 +956,42 @@ rec {
     };
 
   /*
+    Returns `drv`, a crate derivation, if the `buildRustCrate` that built it
+    supports the crate2nix-specific `feature`, and fails with an explanation
+    otherwise.
+
+    The same check as `requireFeature` in crate2nix's nix/build-rust-crate,
+    which a `Cargo.nix` can't import: crate2nix's `buildRustCrate` marks the
+    derivations that it builds with `passthru.crate2nix`.
+  */
+  requireBuildRustCrateFeature =
+    what: feature: drv:
+    let
+      marker = drv.crate2nix or { };
+      isCrate2nix = (marker.builder or null) == "crate2nix";
+    in
+    if isCrate2nix && builtins.elem feature (marker.features or [ ]) then
+      drv
+    else
+      throw ''
+        crate2nix: ${what} needs crate2nix's buildRustCrate, but ${
+          if isCrate2nix
+          then "this version of it does not support it"
+          else "`buildRustCrateForPkgs` returns a different one, e.g. `pkgs.buildRustCrate`"
+        }.
+        Use crate2nix's, e.g. by passing
+          buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
+        to your Cargo.nix. See
+        https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/
+      '';
+
+  /*
     The kinds of tests that `runTests` selects, as the kinds in `tests.json`
-    ("lib", "bin", "test").
+    ("lib", "bin", "test"), and "doc" for the documentation tests.
 
     `runTests` is `true` (the same as `[ "lib" "bins" "tests" ]`), `false`
-    or a list of the kinds "lib", "bins" and "tests", named after cargo's
-    `--lib`, `--bins` and `--test '*'`.
+    or a list of the kinds "lib", "bins", "tests" and "doc", named after
+    cargo's `--lib`, `--bins`, `--test '*'` and `--doc`.
   */
   selectedTestKinds =
     runTests:
@@ -970,14 +1000,13 @@ rec {
         lib = "lib";
         bins = "bin";
         tests = "test";
+        doc = "doc";
       };
-      expected = ''"lib", "bins" or "tests"'';
+      expected = ''"lib", "bins", "tests" or "doc"'';
       describe = kind: if builtins.isString kind then ''"${kind}"'' else "a ${builtins.typeOf kind}";
       kindOf =
         kind:
-        if kind == "doc" then
-          throw ''crate2nix: runTests: doctests ("doc") are not supported yet, see https://github.com/nix-community/crate2nix/issues/144''
-        else if builtins.isString kind && kinds ? ${kind} then
+        if builtins.isString kind && kinds ? ${kind} then
           kinds.${kind}
         else
           throw "crate2nix: runTests: unknown kind of tests ${describe kind}, expected ${expected}";
@@ -992,7 +1021,7 @@ rec {
         # tests never run (when cross-compiling).
         selected = map kindOf runTests;
         # In a fixed order, so that the same kinds give the same list.
-        ordered = lib.filter (kind: lib.elem kind selected) [ "lib" "bin" "test" ];
+        ordered = lib.filter (kind: lib.elem kind selected) [ "lib" "bin" "test" "doc" ];
       in
       builtins.deepSeq selected ordered
     else
@@ -1015,14 +1044,20 @@ rec {
     test. An integration test with the name of a binary fails the build,
     since buildRustCrate would write the test executables of both to the
     same file.
+
+    With `doctests`, it also has the `doctest` output of crate2nix's
+    buildRustCrate (`buildDoctests`) for running the documentation tests.
   */
   crateTestBuild =
     { testCrate
     , crateConfig ? { }
+    , doctests ? false
     ,
     }:
     (testCrate.override (_: {
       buildTests = true;
+    } // lib.optionalAttrs doctests {
+      buildDoctests = true;
     })).overrideAttrs (old:
     let
       libCrateName = lib.replaceStrings [ "-" ] [ "_" ] (old.libName or old.crateName);
@@ -1161,19 +1196,38 @@ rec {
         # their log and the test executables to $out for later inspection.
         test =
           let
-            drv = crateTestBuild { inherit testCrate crateConfig; };
+            # The documentation tests of the library, unless it has
+            # `doctest = false`.
+            runDoctests = lib.elem "doc" testKinds && (crateConfig.libDoctest or true);
+            drv = crateTestBuild {
+              inherit testCrate crateConfig;
+              doctests = runDoctests;
+            };
             # If the user hasn't set any pre/post commands, we don't want to
             # insert empty lines. This means that any existing users of crate2nix
             # don't get a spurious rebuild unless they set these explicitly.
-            testCommand = pkgs.lib.concatStringsSep "\n" (
-              pkgs.lib.filter (s: s != "") [
-                testPreRun
-                "$f $testCrateFlags 2>&1 | tee -a $out"
-                testPostRun
-              ]
-            );
+            testCommandFor =
+              command:
+              pkgs.lib.concatStringsSep "\n" (
+                pkgs.lib.filter (s: s != "") [
+                  testPreRun
+                  "${command} 2>&1 | tee -a $out"
+                  testPostRun
+                ]
+              );
+            testCommand = testCommandFor "$f $testCrateFlags";
+            # Like cargo, rustdoc gets the `[env]` variables of
+            # .cargo/config.toml (but not its rustflags, which cargo only
+            # passes to rustc).
+            dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
+            doctestCommand =
+              if dotCargoConfigEnv == { } then
+                "$f $doctestFlags"
+              else
+                "(source ${pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh"
+                  (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags)";
           in
-          pkgs.stdenvNoCC.mkDerivation {
+          pkgs.stdenvNoCC.mkDerivation ({
             name = "run-tests-${testCrate.name}";
 
             inherit (crate) src;
@@ -1187,7 +1241,8 @@ rec {
             buildInputs = testInputs;
 
             passthru = {
-              # The test executables, as `buildTests` builds them.
+              # The test executables, as `buildTests` builds them (with
+              # `"doc"`, plus the `doctest` output).
               testCrate = drv;
             };
 
@@ -1222,8 +1277,20 @@ rec {
                 cp ${drv}/tests/$file $f
                 ${testCommand}
               done
+            '' + lib.optionalString runDoctests ''
+
+              # The documentation tests, with rustdoc --test. Without a
+              # library, there is no runner.
+              f=${drv.doctest}/bin/run-doctests
+              if [ -x "$f" ]; then
+                ${testCommandFor doctestCommand}
+              fi
             '';
-          };
+          } // lib.optionalAttrs runDoctests {
+            # Like cargo, the flags for the test executables also go to the
+            # documentation tests.
+            doctestFlags = lib.concatMap (flag: [ "--test-args" flag ]) testCrateFlags;
+          });
       in
       pkgs.runCommand "${crate.name}-linked"
         {
@@ -1584,7 +1651,13 @@ rec {
               crateWithTest
                 {
                   crate = drv;
-                  testCrate = testDrv;
+                  # The documentation tests need the `doctest` output of the
+                  # test build.
+                  testCrate =
+                    if lib.elem "doc" testKinds then
+                      requireBuildRustCrateFeature ''`"doc"` in `runTests` (doctests)'' "doctests" testDrv
+                    else
+                      testDrv;
                   inherit
                     crateConfig
                     testKinds
@@ -2302,6 +2375,8 @@ rec {
         "resolvedDefaultFeatures"
         "devDependencies"
         "localCrate"
+        # Only for `runTests`, see crateWithTest.
+        "libDoctest"
       ];
       dependencies = map
         (

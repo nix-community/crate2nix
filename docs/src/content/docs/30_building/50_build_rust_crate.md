@@ -8,17 +8,20 @@ that is [nixpkgs'
 `buildRustCrate`](https://github.com/NixOS/nixpkgs/tree/master/pkgs/build-support/rust/build-rust-crate),
 `pkgs.buildRustCrate`.
 
-crate2nix also ships its own variant of it. Upcoming crate2nix features that
-need changes to `buildRustCrate` (e.g. building examples and benches, or
-doctests) will only be available with crate2nix's `buildRustCrate`, so that
-they don't have to wait for a nixpkgs release.
+crate2nix also ships its own variant of it. crate2nix features that need
+changes to `buildRustCrate` are only available with crate2nix's
+`buildRustCrate`, so that they don't have to wait for a nixpkgs release:
+
+* [doctests](/crate2nix/30_building/40_tests/#doctests) (`"doc"` in
+  `runTests`).
 
 ## How it relates to nixpkgs' buildRustCrate
 
 crate2nix's `buildRustCrate` is a copy of nixpkgs' `buildRustCrate` from a
 pinned nixpkgs revision, plus a small series of patches. The patches are meant
-to be proposed back to nixpkgs. Right now, there are no patches, so it builds
-exactly the same derivations as `pkgs.buildRustCrate` of that nixpkgs revision.
+to be proposed back to nixpkgs. So far, the patches only add arguments that
+are off by default (`buildDoctests`), so otherwise it builds exactly the same
+derivations as `pkgs.buildRustCrate` of that nixpkgs revision.
 With another nixpkgs version, its derivations can differ from that version's
 `pkgs.buildRustCrate`. It needs a recent nixpkgs; it is tested with
 the nixpkgs of crate2nix's `flake.lock`.
@@ -45,9 +48,9 @@ A generated `Cargo.nix` (from `crate2nix generate` or `generatedCargoNix`) and
 `pkgs.buildRustCrate` by default. Opt in to crate2nix's `buildRustCrate` as
 shown below.
 
-`appliedCargoNix` will switch to crate2nix's `buildRustCrate` by default once it
-has its first own change (e.g. doctests). The generated `Cargo.nix` keeps
-defaulting to `pkgs.buildRustCrate`.
+`appliedCargoNix` may switch to crate2nix's `buildRustCrate` by default in a
+later release. The generated `Cargo.nix` keeps defaulting to
+`pkgs.buildRustCrate`.
 
 ## Using it with a `Cargo.nix`
 
@@ -117,7 +120,7 @@ crate2nix's `buildRustCrate` function, and the derivations that it builds,
 carry a `crate2nix` attribute, e.g.
 
 ```nix
-{ builder = "crate2nix"; upstreamRev = "<nixpkgs revision>"; features = [ ]; }
+{ builder = "crate2nix"; upstreamRev = "<nixpkgs revision>"; features = [ "doctests" ]; }
 ```
 
 `features` lists the crate2nix-specific features that it supports. The helpers

@@ -71,7 +71,7 @@ description: A list of all major changes per version.
   `"tests"` (`--test '*'`), e.g. `runTests = [ "lib" "bins" ]` to run only the
   unit tests. `runTests = true` stays `[ "lib" "bins" "tests" ]`,
   `runTests = [ ]` runs no tests and unknown kinds are an evaluation error.
-  Doctests (`"doc"`) are not supported yet. The test executables in the test
+  The test executables in the test
   build's `tests/` are now named `<target name>-<hash>` like cargo names them,
   and the test build writes `tests.json`, which records the target name and
   kind (`lib`, `bin` or `test`) of each of them; the test runner picks the
@@ -81,6 +81,20 @@ description: A list of all major changes per version.
   test runner to the test build. The test builds of tested crates change, so
   expect them to be rebuilt once. See
   [Choosing which tests run](/crate2nix/30_building/40_tests/#choosing-which-tests-run).
+* [#144](https://github.com/nix-community/crate2nix/issues/144): Doctests:
+  with `"doc"` in `runTests` (like cargo's `--doc`), the test runner also runs
+  the doctests of the library with `rustdoc --test`, with the dependencies
+  including `dev-dependencies`, features, edition and the build script's
+  `--cfg`s, `OUT_DIR` and environment variables of the library's build.
+  `testCrateFlags` go to the doctests via `--test-args`. Like cargo, rustdoc
+  gets the `[env]` variables of `.cargo/config.toml` but not its rustflags. `doctest = false` in
+  `[lib]` is honoured (the generated `Cargo.nix` records it as
+  `libDoctest = false`). `runTests = true` still doesn't run doctests.
+  Doctests need crate2nix's `buildRustCrate`, whose test builds get a
+  `doctest` output for them with the new argument `buildDoctests` (its first
+  patch, `nix/build-rust-crate/patches/0001-doctests.patch`); with
+  `pkgs.buildRustCrate`, `"doc"` is an evaluation error that explains how to
+  switch. See [Doctests](/crate2nix/30_building/40_tests/#doctests).
 * [#482](https://github.com/nix-community/crate2nix/pull/482),
   [#244](https://github.com/nix-community/crate2nix/issues/244),
   [#196](https://github.com/nix-community/crate2nix/issues/196): `rootCrate`
@@ -93,15 +107,15 @@ description: A list of all major changes per version.
   [Building the test binaries without running them](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them).
 * crate2nix ships its own variant of nixpkgs' `buildRustCrate`: a copy of
   nixpkgs' `pkgs/build-support/rust/build-rust-crate` from a pinned revision
-  (currently without changes), in `nix/build-rust-crate` with a script to
+  (plus a patch for doctests), in `nix/build-rust-crate` with a script to
   update it. It is a drop-in replacement for `pkgs.buildRustCrate` and the base
   for upcoming features that need changes to `buildRustCrate`. It is opt-in for
   now: pass `buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgs` (or
   `crate2nix.tools.${system}.buildRustCrateForPkgs`, or `buildRustCrateForPkgs`
   of `tools.nix`) to a `Cargo.nix` or to `appliedCargoNix` (which takes the new
   argument `buildRustCrateForPkgs`). Both keep using `pkgs.buildRustCrate` by
-  default; `appliedCargoNix` will switch to crate2nix's `buildRustCrate` once it
-  has its first own change (e.g. doctests). Everything works with both, but
+  default; `appliedCargoNix` may switch to crate2nix's `buildRustCrate` in a
+  later release. Everything works with both, but
   future features that need crate2nix's `buildRustCrate` will fail with a clear
   error without it. See
   [crate2nix's buildRustCrate](/crate2nix/30_building/50_build_rust_crate/).

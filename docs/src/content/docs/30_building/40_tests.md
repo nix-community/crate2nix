@@ -182,11 +182,12 @@ called with the same arguments, so nothing is built twice.
 `runTests` also takes a list of the kinds of tests to run. The kinds are named
 after cargo's target selection flags:
 
-| Kind      | Like cargo's | Runs                                          |
-| :-------- | :----------- | :-------------------------------------------- |
-| `"lib"`   | `--lib`      | the unit tests of the library                 |
-| `"bins"`  | `--bins`     | the unit tests of every binary                |
-| `"tests"` | `--test '*'` | the integration tests (the files in `tests/`) |
+| Kind      | Like cargo's | Runs                                                   |
+| :-------- | :----------- | :----------------------------------------------------- |
+| `"lib"`   | `--lib`      | the unit tests of the library                          |
+| `"bins"`  | `--bins`     | the unit tests of every binary                         |
+| `"tests"` | `--test '*'` | the integration tests (the files in `tests/`)          |
+| `"doc"`   | `--doc`      | the doctests of the library, see [Doctests](#doctests) |
 
 ```nix
 # As before: unit and integration tests, i.e. [ "lib" "bins" "tests" ].
@@ -202,9 +203,8 @@ cargoNix.rootCrate.build.override { runTests = [ "tests" ]; }
 
 `runTests = true` keeps its meaning, `[ "lib" "bins" "tests" ]`.
 `runTests = false` and `runTests = [ ]` run no tests. Any other kind is an
-evaluation error. Doctests (cargo's `--doc`) are not supported yet, see
-[#144](https://github.com/nix-community/crate2nix/issues/144): `"doc"` is an
-evaluation error for now.
+evaluation error. Unlike `cargo test`, `runTests = true` doesn't run the
+doctests; add `"doc"` for them.
 
 A kind without targets is not an error: `[ "lib" ]` on a crate without a
 library runs nothing.
@@ -274,18 +274,20 @@ the integration test to fix that.
 
 ## Doctests
 
-:::caution[Proposal]
-Approved, not implemented yet. This section documents the API for
-[#144](https://github.com/nix-community/crate2nix/issues/144).
-:::
-
 With `"doc"` in `runTests`, crate2nix runs the code examples in the
 documentation comments of the library, like `cargo test --doc`. Failing
 doctests fail the build, and the output of `rustdoc --test` is appended to the
 log in the `test` derivation. Doctests are compiled by `rustdoc` when they run,
 as with cargo, so there are no doctest executables in `tests/` or `tests.json`.
 
+Doctests need crate2nix's own `buildRustCrate` (see below):
+
 ```nix
+let
+  cargoNix = pkgs.callPackage ./Cargo.nix {
+    buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
+  };
+in
 # Unit tests and doctests.
 cargoNix.rootCrate.build.override { runTests = [ "lib" "doc" ]; }
 ```
@@ -307,8 +309,28 @@ cargoNix.rootCrate.build.override { runTests = [ "lib" "doc" ]; }
   to compile and `ignore` doctests are skipped, as with cargo.
 * `testCrateFlags` are passed via `rustdoc --test-args`, so filters such as
   `[ "--skip" "slow" ]` apply to the doctests, too.
+* As with cargo, which passes `RUSTDOCFLAGS` rather than `RUSTFLAGS` to
+  rustdoc, the library's `extraRustcOpts`, including the rustflags of
+  [`.cargo/config.toml`](/crate2nix/30_building/65_cargo_config/), are not
+  passed to rustdoc. `build.rustdocflags` isn't applied (yet). The `[env]`
+  variables of `.cargo/config.toml` are set for rustdoc, as with cargo.
+* `testPreRun` and `testPostRun` run around the doctests, too, and
+  `testInputs` are available to them.
+* The doctests run in a read-only copy of the crate's directory, so the tests
+  are named like with cargo, e.g. `src/lib.rs - parse (line 12)`. They get
+  the environment variables that cargo sets (`OUT_DIR`, `CARGO_MANIFEST_DIR`
+  and the other `CARGO_*` variables, pointing to copies of the directories)
+  and those that the build script sets with `cargo:rustc-env`, and link with
+  the native libraries that the build found (e.g. those in `buildInputs` of a
+  crate override). Other environment variables of the build, e.g. set by a
+  crate override, are not passed on; export them in `testPreRun` if the
+  library needs them at compile time (`env!`).
 * Doctests need the library's build script output (`OUT_DIR`,
-  `cargo:rustc-cfg`), so they need crate2nix's own `buildRustCrate`, which is
-  opt-in via `tools.nix` and the flake at first. With
-  nixpkgs' `buildRustCrate`, `"lib"`, `"bins"` and `"tests"` work, and `"doc"`
-  is an evaluation error that explains how to switch.
+  `cargo:rustc-cfg`), so they need
+  [crate2nix's own `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/), which is
+  opt-in. For `"doc"`, the test build (`test.testCrate`) is built with its
+  `buildDoctests` argument, which adds an output, `doctest`, with a script
+  `bin/run-doctests` that runs `rustdoc --test` with everything it needs.
+  Other test builds, e.g. `buildTests`, don't have it. With nixpkgs' `buildRustCrate`, `"lib"`, `"bins"` and `"tests"` work,
+  and `"doc"` is an evaluation error that explains how to switch, also for
+  crates without doctests.

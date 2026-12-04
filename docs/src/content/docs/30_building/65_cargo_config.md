@@ -172,6 +172,8 @@ pkgs.callPackage ./Cargo.nix {
   configured, so variables that the derivation already sets (e.g. through
   `crateConfig` or a crate override) win unless `force = true`.
 * `targetFeatures` and `extraTargetFlags` are added in addition.
+* [Doctests](/crate2nix/30_building/40_tests/#doctests): like cargo, rustdoc
+  gets the `[env]` variables, but not the rustflags.
 * `-C prefer-dynamic` and other flags that change how crates link work as
   long as `buildRustCrate` can handle the result; crate2nix doesn't check
   that.
