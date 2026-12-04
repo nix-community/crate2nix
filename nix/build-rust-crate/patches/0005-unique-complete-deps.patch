@@ -6,12 +6,15 @@ element. Every crate pays it over the concatenated closures of its
 dependencies, so for large crate graphs it takes a good part of the
 evaluation time.
 
-`uniqueDrvs` gives the same list with `builtins.genericClosure`: keyed by
-`outPath` and without successors, it keeps the first element of each key,
-in the order of the input. `lib.unique` compares with `==`, which compares
-derivations by their `outPath`, so both keep the same elements in the same
-order and the derivations do not change (checked by
-buildRustCrate_sameDerivationsAsUpstream). Evaluation only.
+`uniqueDrvs` gives the same list for lists of derivations, which these
+are, with `builtins.genericClosure`: keyed by `outPath` and without
+successors, it keeps the first element of each key, in the order of the
+input. `lib.unique` compares with `==`, which compares derivations by their
+`outPath`, so both keep the same elements in the same order and the
+derivations do not change (checked by
+buildRustCrate_sameDerivationsAsUpstream). Evaluation only. Unlike
+`lib.unique`, it forces each element's `outPath`, and an element that is
+not a derivation needs one.
 
 Upstream status: not proposed yet
 
