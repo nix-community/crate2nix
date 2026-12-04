@@ -1,0 +1,17 @@
+[target.'cfg(unix)']
+rustflags = ["--cfg", "inner_unix", "--cfg", 'quoted="va$l"']
+
+[target.'cfg(windows)']
+rustflags = ["--cfg", "windows_only"]
+
+[env]
+PLAIN_VAR = "plain"
+# The derivation sets FORCED_VAR and KEPT_VAR, too (see test.nix).
+FORCED_VAR = { value = "forced", force = true }
+KEPT_VAR = "from-config"
+# Not supported: skipped with a warning.
+RELATIVE_VAR = { value = "relative", relative = true }
+
+# Merged over the profiles of Cargo.toml.
+[profile.release]
+debug-assertions = true

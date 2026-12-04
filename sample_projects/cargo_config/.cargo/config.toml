@@ -1,0 +1,14 @@
+# In a parent directory of the workspace: merged with workspace/.cargo/config.toml,
+# which wins.
+
+# Not used: target.'cfg(unix)'.rustflags match.
+[build]
+rustflags = ["--cfg", "from_build"]
+
+# Concatenated with the rustflags of the same key in workspace/.cargo/config.toml.
+[target.'cfg(unix)']
+rustflags = ["--cfg", "outer_unix"]
+
+[env]
+OUTER_VAR = "outer"
+PLAIN_VAR = "overridden by the workspace"

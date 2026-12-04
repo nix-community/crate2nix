@@ -219,8 +219,10 @@ the settings of the profile they inherit from, including your changes to it.
   debug assertions were off, whatever the profile.
 * Profile settings that need cargo's unstable features (`-Z` flags,
   `trim-paths`, `profile-rustflags`) aren't supported.
-* Profiles from `.cargo/config.toml` and `CARGO_PROFILE_*` environment
-  variables aren't read; use `cargoProfiles` instead.
+* `CARGO_PROFILE_*` environment variables aren't read; use `cargoProfiles`
+  instead. Profiles from `.cargo/config.toml` are merged in with
+  [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/), before
+  `cargoProfiles`.
 * `build-from-json.nix`, which builds from the JSON output, ignores the
   profiles in it.
 * Build scripts don't see `CARGO_CFG_DEBUG_ASSERTIONS` and

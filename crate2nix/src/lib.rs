@@ -29,6 +29,7 @@ use crate::resolve::{CrateDerivation, ResolvedSource};
 use itertools::Itertools;
 use resolve::CratesIoSource;
 
+mod cargo_config;
 mod command;
 pub mod config;
 pub mod json_output;
@@ -68,6 +69,10 @@ pub struct BuildInfo {
     /// The resolved cargo profiles of the workspace, by name.
     #[serde(default)]
     pub profiles: profiles::Profiles,
+    /// The directories to read `.cargo/config.toml` from, innermost first,
+    /// as Nix paths relative to the generated `Cargo.nix`.
+    #[serde(default)]
+    pub cargo_config_dirs: Vec<String>,
 }
 
 impl BuildInfo {
@@ -172,6 +177,12 @@ impl BuildInfo {
                 None => "1".to_string(),
             },
             profiles: workspace_profiles(&metadata)?,
+            cargo_config_dirs: match &metadata.workspace_root {
+                Some(workspace_root) => {
+                    cargo_config::nix_config_dirs(config, Path::new(workspace_root))?
+                }
+                None => Vec::new(),
+            },
             indexed_metadata: metadata,
             info: info.clone(),
             config: config.clone(),

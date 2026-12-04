@@ -80,6 +80,13 @@
   # sources with `internal.sourceFilter` instead, which selects the same files
   # as `defaultLocalCratesFileset` but also works for sources in the store.
 , localCratesFileset ? null
+  # Whether to apply the settings of `.cargo/config.toml` that affect how
+  # crates are built (rustflags, [env], [profile.*]): `true` reads the files in the
+  # workspace root and its parent directories when evaluating, an attribute
+  # set gives the settings instead, `false` does not apply them. `null` does
+  # not apply them either, but warns if they exist.
+  # See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
+, dotCargoConfig ? null
 }:
 
 rec {
@@ -445,6 +452,17 @@ rec {
     # cargo's defaults with the `[profile.*]` sections of the root Cargo.toml,
     # `inherits` resolved.
     profilesFromCargoToml = {{ profiles | nix_expr(indent=4) | safe }};
+
+    # The directories whose `.cargo/config.toml` is read with
+    # `dotCargoConfig = true`, innermost first: the workspace root and its
+    # parents, as far as they are in the same source.
+    dotCargoConfigDirs = [
+    {%- for dir in cargo_config_dirs %}
+      {{dir | safe}}
+    {%- endfor %}
+    ];
+
+    dotCargoConfigLib = ({% include "nix/crate2nix/cargo-config.nix" %}) { inherit lib; };
 
     {% include "nix/crate2nix/default.nix" %}
   };

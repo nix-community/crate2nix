@@ -80,7 +80,8 @@ nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict -
  done
 
 # Pre-resolved JSON (`--format json`) used by the JSON-mode tests in tests.nix.
-for dir in sample_projects/sub_dir_crates sample_projects/bin_with_lib_git_dep; do
+for dir in sample_projects/sub_dir_crates sample_projects/bin_with_lib_git_dep \
+  sample_projects/cargo_config/workspace; do
   echo "=============== Regenerating ${dir}/Cargo.json ================"
   noisily "$crate2nix" generate --format json -f "$dir/Cargo.toml" -o "$dir/Cargo.json" \
     -h "$dir/crate-hashes.json" ||\

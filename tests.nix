@@ -474,6 +474,33 @@ let
       derivationAttrPath = [ "workspaceMembers" "app" ];
     }
 
+    # .cargo/config.toml is not applied by default.
+    {
+      name = "cargo_config_default";
+      src = ./sample_projects/cargo_config;
+      cargoToml = "workspace/Cargo.toml";
+      expectedOutput = "from_build=false outer_unix=false inner_unix=false windows_only=false quoted=false plain=unset forced=unset kept=unset relative=unset outer=unset build_rs=inner_unix:false,plain:unset debug_assertions=false";
+    }
+
+    # With `dotCargoConfig = true`, the rustflags and [env] of the workspace's
+    # .cargo/config.toml and of its parent directory are applied.
+    {
+      name = "cargo_config_true";
+      src = ./sample_projects/cargo_config;
+      cargoToml = "workspace/Cargo.toml";
+      customBuild = "sample_projects/cargo_config/test.nix";
+      expectedOutput = "from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-nix relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true";
+    }
+
+    # An attribute set is applied instead of .cargo/config.toml.
+    {
+      name = "cargo_config_attrset";
+      src = ./sample_projects/cargo_config;
+      cargoToml = "workspace/Cargo.toml";
+      customBuild = "sample_projects/cargo_config/test-attrset.nix";
+      expectedOutput = "from_build=true outer_unix=false inner_unix=false windows_only=false quoted=false plain=attrset forced=unset kept=unset relative=unset outer=unset build_rs=inner_unix:false,plain:attrset debug_assertions=false";
+    }
+
     {
       name = "bin_with_git_submodule_dep";
       src = ./sample_projects/bin_with_git_submodule_dep;
@@ -1394,6 +1421,13 @@ in
       assert lib.assertMsg (actual == [ "user" "user" ])
         "JSON spliced defaultCrateOverrides: expected [ user user ], got ${toString actual}";
       pkgs.runCommand "json_default_crate_overrides_spliced" { } "touch $out";
+
+    # JSON mode applies the .cargo/config.toml in `src` with
+    # `dotCargoConfig = true`.
+    cargo_config_json = pkgs.runCommand "cargo_config_json" { } ''
+      ${buildTestPkgs.callPackage ./sample_projects/cargo_config/test-json.nix { }}/bin/cargo_config | tee $out
+      grep 'from_build=false outer_unix=false inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-config relative=unset outer=unset build_rs=inner_unix:true,plain:plain debug_assertions=false' $out
+    '';
 
     # #469: `cfg(target_has_atomic = "...")` matches the platform's atomic
     # widths in JSON mode, too.

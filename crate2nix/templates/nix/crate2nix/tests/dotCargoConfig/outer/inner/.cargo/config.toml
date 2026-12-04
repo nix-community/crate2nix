@@ -1,0 +1,5 @@
+[build]
+rustflags = ["--cfg", "inner"]
+
+[env]
+SHARED = { value = "from-inner", force = true }
