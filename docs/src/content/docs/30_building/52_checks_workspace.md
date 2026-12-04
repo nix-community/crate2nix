@@ -5,22 +5,23 @@ sidebar:
 ---
 
 :::caution[Proposal: open for discussion]
-Not approved, not implemented. This page extends the approved
-[Checks](/crate2nix/30_building/50_checks/) proposal for workspaces: how the
-checks of all members evaluate without building each member's dependency graph
-again, and how to give the checks crate overrides of their own. The names that
-page uses (`checks.tests`, `checks.doc`, `checks.clippy`, `clippyArgs`) stay as
-they are. Names introduced here are suggestions; the
-[alternatives](#alternatives) and [open questions](#open-questions) are open.
+Not approved, not implemented. Feedback welcome on
+[#578](https://github.com/nix-community/crate2nix/pull/578). This page extends
+the approved [Checks](/crate2nix/30_building/50_checks/) proposal for
+workspaces: how the checks of all members evaluate without building each
+member's dependency graph again, and how to give the checks crate overrides of
+their own. It keeps that page's names (`checks.tests`, `checks.doc`,
+`checks.clippy`, `clippyArgs`) and [amends](#changes-to-the-approved-page) two
+of its points. New names are suggestions.
 :::
 
 ## Why
 
 A flake that checks a workspace wants, for every member, its tests and clippy
-as derivations of their own. Built one at a time with
-`build.override { runTests = true; … }`, every member's check resolves its
-features and instantiates its whole dependency graph again, so evaluation
-grows with the number of members times the size of the graph.
+as derivations of their own. With the default `featureUnification = "package"`,
+each `build.override { runTests = true; … }` resolves the features and
+instantiates the member's whole dependency graph again, so evaluation grows
+with the number of members times the size of the graph.
 
 With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/)
 the members' test builds already share one graph, but only with the crate
@@ -29,25 +30,30 @@ overrides of the `Cargo.nix` call. A test-only override, such as a member's
 own again. Keeping the shared graph today means importing `Cargo.nix` twice
 and calling `internal` functions, which may change in any release.
 
-On a large workspace, sharing the graphs this way cut evaluating all members'
-tests and clippy about fourfold; reusing the build's crates in the test graph
-(below) roughly halved it again (December 2026).
-
 ## Usage
+
+Here the fixtures stay out of the build's source, so changing them rebuilds
+only the tests:
 
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
     featureUnification = "workspace";
-    # Crate overrides for the checks only, merged over `defaultCrateOverrides`.
+    localCratesFileset = { src, ... }@crate:
+      lib.fileset.difference (cargoNix.defaultLocalCratesFileset crate)
+        (lib.fileset.maybeMissing (src + "/tests/fixtures"));
+    # Applied after the other crate overrides, in test builds only.
     testCrateOverrides = {
       my_server = attrs: {
+        # The whole directory, fixtures included.
         src = lib.fileset.toSource {
           root = ./crates/my_server;
-          fileset = ./crates/my_server; # with tests/fixtures/
+          fileset = ./crates/my_server;
         };
       };
     };
+    # Placeholder name: extra flags for the workspace members in test builds.
+    checkRustcOpts = [ "-C" "debug-assertions=on" "-C" "overflow-checks=on" ];
   };
 in
 {
@@ -58,82 +64,108 @@ in
 }
 ```
 
-`nix flake check` then evaluates all members' checks over shared graphs of
-crate derivations: each crate is instantiated once, not once per member and
-check. The derivations are the same as when every check builds a graph of its
-own; only evaluation is cheaper.
-
-`member.checks.<name>.override { … }` keeps working as the approved page
-describes. It takes the arguments of `build`, and the result gets a graph of its
-own, as `build.override` does today.
+`nix flake check` then evaluates all members' checks over shared graphs:
+each distinct derivation is evaluated once, not once per member and check.
+The derivations are the same as when every check builds a graph of its own.
 
 ### `testCrateOverrides`
 
-A new `Cargo.nix` argument with the shape of `defaultCrateOverrides`. It applies
-to every crate in the checks' graphs (the test executables, the crate the tests
-run, clippy, the doctests), never to `build`. A crate it doesn't name is built
-with `defaultCrateOverrides` alone.
+A `Cargo.nix` argument with the shape of `defaultCrateOverrides`. For a crate
+it names, its function is called with the crate's attributes **after** the
+effective crate overrides (those of the `Cargo.nix` call, or, where those are
+nixpkgs' defaults, the ones set with `pkgs.buildRustCrate.override`), and its
+result is merged over theirs: both apply. It never applies to `build`.
+
+`member.checks.tests.override { crateOverrides = …; }` replaces the effective
+overrides, as for `build`; `testCrateOverrides` still applies after them. An
+override that changes the features, the crate overrides or the profile builds
+a graph of its own; `checks.<name>.override { }` with unchanged arguments
+shares, as `build.override` does with `"workspace"` today.
+
+### Scope
+
+`testCrateOverrides` and `checkRustcOpts` apply to every test build of a
+member: `member.checks.*`, `build.override { checks = …; }`, `runTests` and
+`buildTests`, so `runTests = [ "lib" ]` stays the same as `checks = [ "lib" ]`.
+Both default to nothing (`{ }`, `[ ]`): no existing derivation changes unless
+they are set.
 
 ### What is built
 
-| Graph            | Crates                                                                                   |
-| :--------------- | :--------------------------------------------------------------------------------------- |
-| build            | as today: `build` of every member                                                        |
-| test             | the test features (with those enabled by dev-dependencies), with `testCrateOverrides`    |
-| the tested crate | the member with its dev-dependencies, on top of the test graph                           |
-| clippy           | the tested crate once more with `clippy-driver`, on top of the test graph                |
+| Derivation | Built from                                                                                    |
+| :--------- | :-------------------------------------------------------------------------------------------- |
+| `build`    | the build graph, as today                                                                     |
+| test graph | the test features (with what dev-dependencies enable), `testCrateOverrides`, `checkRustcOpts` |
+| test build | the member with its dev-dependencies, on the test graph; used by `tests` and `doc`            |
+| `tests`    | runs the test build's executables in the member's `src` (with `testCrateOverrides`)           |
+| `doc`      | runs `rustdoc --test` with the same test build's library and doctest output                   |
+| `clippy`   | the test build once more, with `clippy-driver`                                                |
 
-* **Reuse**: a crate in the test graph whose features are its features in the
-  build, that `testCrateOverrides` doesn't name, and whose dependencies are all
-  reused, is the build's derivation: evaluated once for both. Typically
-  that leaves only the members and the few crates whose features a
-  dev-dependency changes to evaluate a second time.
+* **Reuse**: a crate of the test graph is the build graph's derivation when its
+  features, per role (built for the target or, with resolver "2", for the build
+  platform), are the same as in the build, `testCrateOverrides` doesn't name
+  it, `checkRustcOpts` doesn't apply to it, and all its dependencies, build
+  dependencies and proc-macros included, are reused. Anything not reused
+  spreads upwards: a dev-dependency that enables a feature of `tokio`
+  re-evaluates `tokio` and every crate above it; `checkRustcOpts` re-evaluates
+  the members and every crate that depends on them.
+* **One test build for `tests` and `doc`**: the member compiles once, with
+  doctest output when its library has doctests. It then isn't the same
+  derivation as `buildTests`, which has no doctest output.
 * **Dev-dependencies that depend back on the member** (a test-utilities crate
   that depends on the crate it tests) get the member without its
-  dev-dependencies, as with cargo. Since the tested crate is always added on
-  top of a graph without dev-dependencies, this also works with
-  `featureUnification = "package"`, where it recurses infinitely today.
-* **clippy** compiles only the member, with its test targets; its
-  dependencies come from the test graph. It needs crate2nix's
-  `buildRustCrate`, as the approved page says.
-* **The crate the tests run** (for `CARGO_BIN_EXE_<name>`) is the member's
-  `build`, unless `testCrateOverrides` names the member: then it is the member
-  with those overrides.
+  dev-dependencies, as with cargo. As the test build is always added on top of
+  a graph without dev-dependencies, this also works with "package", where it
+  recurses infinitely today.
+* **The test run** gets the member's `src` with `testCrateOverrides`: the tests
+  run in it, where the fixtures are. Its `target/debug/` binaries come from
+  the member's `build`; `CARGO_BIN_EXE_<name>` points to the binaries of the
+  test build itself.
+* **fmt and custom checks** (`mkCheck`): their `src` has `testCrateOverrides`,
+  `testBinaries` is the shared test build, and `build` is the member's `build`.
+  A `rustcWrapper` check compiles like `clippy`.
 
-### Flags of the test build
+### Changes to the approved page
 
-The test graph is built with the cargo profile that `runTests` uses today (see
-[Profiles](/crate2nix/30_building/60_profiles/)), so that its dependencies can
-be the build's. On top of it, the workspace members in the test graph get
-`-C debug-assertions=on -C overflow-checks=on` where the profile turns them
-off (the default `release = true` does), so that tests catch overflows and
-`debug_assert!`s even in a release build. A `Cargo.nix` argument,
-`checkRustcOpts` (placeholder name), replaces these flags; `[ ]` turns them
-off. As `checks` is new, this changes no existing derivation.
+* `checks.clippy` as an attribute of its own also lints the test targets, like
+  `cargo clippy --all-targets`, as nothing selects a test check for it. So it
+  compiles on the test graph, and its dependencies are the build's only where
+  reused. `build.override { checks = [ "clippy" ]; }` without a test check
+  lints the library and binaries on the build graph, as approved.
+* buildRustCrate compiles and runs a crate's build script inside the crate's
+  own derivation, so a checked crate's build script is compiled there too, with
+  `rustc` and the build dependencies of the graph it compiles on, not taken
+  from the normal build.
 
 ### Other arguments
 
 * `featureUnification = "package"`: each member has its own build and test
-  graph, as today; the checks of one member share its test graph.
-* `buildRustCrateForPkgs` builds all graphs; for the test graph it gets
-  `testCrateOverrides` as its `defaultCrateOverrides`.
+  graph; the checks of one member share its test graph.
 * `applyCargoProfiles`, `cargoProfileDefaults`: a crate is reused only if its
-  profile flags are the same in both graphs too. With a profile whose test
-  settings differ from the build's (e.g. `cargoProfile = "dev"`, tested with
-  `test`), the test graph shares nothing with the build, and stays correct.
-* Cross-compilation: the build-time crates (proc-macros, build dependencies)
-  are reused in the same way, per package set. `checks.tests` and `checks.doc`
-  are skipped where the build platform can't run them; `checks.clippy` always
-  builds.
-* `lib/build-from-json.nix` gets the same argument and attributes.
+  flags are the same in both graphs. With `panic = "abort"`, the build's
+  crates get `-C panic=abort` and the test graph's don't (tests always unwind),
+  so no crate built for the target is reused; build-time crates still can be.
+* `checkRustcOpts` turns on `debug_assert!` and overflow checks in tests of a
+  release build: without profiles, `release = true` compiles at
+  `-C opt-level=3`, where rustc leaves both off.
+* Cross-compilation: build-time crates are reused in the same way, per package
+  set. `checks.tests` and `checks.doc` are skipped where the build platform
+  can't run them; `checks.clippy` always builds.
 
 ## Coming from two imports of `Cargo.nix`
 
 ```nix
 # Before: a second import for the tests, and internal functions for clippy.
-testCargoNix = import ./Cargo.nix { inherit pkgs; defaultCrateOverrides = testOverrides; featureUnification = "workspace"; };
+testCargoNix = import ./Cargo.nix {
+  inherit pkgs;
+  defaultCrateOverrides = testOverrides;
+  featureUnification = "workspace";
+};
 tests = testCargoNix.workspaceMembers.my_server.build.override { runTests = true; };
-clippy = testCargoNix.internal.buildCrateInGraph { graph = testCargoNix.internal.workspaceBuiltRustCrates.test; … };
+clippy = testCargoNix.internal.buildCrateInGraph {
+  graph = testCargoNix.internal.workspaceBuiltRustCrates.test;
+  # ...
+};
 
 # After: one import.
 cargoNix = import ./Cargo.nix { inherit pkgs testCrateOverrides; featureUnification = "workspace"; };
@@ -141,57 +173,69 @@ tests = cargoNix.workspaceMembers.my_server.checks.tests;
 clippy = cargoNix.workspaceMembers.my_server.checks.clippy;
 ```
 
-Test flags added by hand and the `RUSTC_DRIVER` export for clippy can go.
+Test flags added by hand and a hand-written clippy derivation can go.
 
 ## Alternatives
 
-**Where the checks are: per member, or one attribute set for the workspace.**
-`workspaceMembers.<name>.checks.<check>` (above, and in the approved page)
-puts a member's checks next to its `build` and `buildTests`, and each can be
-overridden. A workspace-level set, e.g. `allWorkspaceMembers.checks` as
-`{ "<member>-tests" = …; }`, could go straight into a flake's `checks`, but
-it fixes a naming scheme for users' flakes and has no per-member override,
-like `allWorkspaceMembers` today. Both can coexist; the flat set is a few
-lines of `concatMapAttrs` for users.
+**Per member, or one set for the workspace.** `workspaceMembers.<name>.checks`
+puts a member's checks next to its `build`, each overridable. A flat
+`allWorkspaceMembers.checks` (`{ "<member>-tests" = …; }`) could go straight
+into a flake, but fixes a naming scheme and has no per-member override. The
+flat set is a few lines of `concatMapAttrs` for users.
 
-**How test overrides are given: a `Cargo.nix` argument, or per check.**
-`testCrateOverrides` is known when `Cargo.nix` is imported, so one test graph
-can be built for all members. An override per check, e.g.
-`checks.tests.override { testCrateOverrides = …; }`, or a function in the
-`checks` attribute, is closer to how `crateOverrides` works for `build`, but
-every call builds a graph of its own: the evaluation cost this page is about.
-A third way, overrides that get a flag (`attrs: lib.optionalAttrs attrs.isTest
-{ … }`) inside `defaultCrateOverrides`, needs no new argument, but every
-override is called for the build too, and a mistake leaks test settings into
-`build`.
+**A `testCrateOverrides` argument, or per check.** An argument is known when
+`Cargo.nix` is imported, so one test graph serves all members. An override per
+check (`checks.tests.override { testCrateOverrides = …; }`) or a function in
+the `checks` attribute is closer to `crateOverrides` for `build`, but every
+call builds a graph of its own: the cost this page is about. Overrides that
+get a flag inside `defaultCrateOverrides` (`attrs: lib.optionalAttrs
+attrs.isTest { … }`) need no new argument, but run for the build too, and a
+mistake leaks test settings into `build`.
 
-**Reusing the build's crates: automatically, opt-in, or not at all.**
-Automatic reuse (above) changes no derivation, only how often one is
-evaluated, so there is nothing for users to choose; the cost is a more
-involved graph construction in `Cargo.nix`, which a test can keep honest by
-comparing every check's derivation with that of a graph per member. An
-opt-in argument (e.g. `reuseBuildCrates = true`) would let a bug in reuse be
-turned off, but adds a setting that should make no visible difference. No
-reuse keeps the test graph as `internal.workspaceBuiltRustCrates.test` is
-today: simpler, with roughly twice the evaluation of the shared graph alone.
+**A test flag on `localCratesFileset`.** Calling it with `forTests = true` for
+test builds covers fixtures, the most common test override, without a new
+overrides argument. It doesn't cover other test-only settings (inputs,
+environment, flags).
 
-**Test flags: on the members, on the whole test graph, or none.** Flags on
-the members only (above) keep the dependencies shared with the build. The
-same flags on every crate of the test graph also check the dependencies'
-`debug_assert!`s, but nothing is shared with the build, so all dependencies
-compile twice. No extra flags, as `runTests` today, tests release builds as
-they are deployed, and leaves the flags to `testCrateOverrides`.
+**Public graphs instead of `checks`.** Make the shared crate tables public and
+stable, e.g. `workspaceGraphs.{build,test}.crates` plus a function that adds a
+member with its dev-dependencies. It is the smallest change for users who call
+`internal` today, but every user then builds checks, clippy and test overrides
+on top of it themselves.
+
+**Reuse automatically, opt-in, or not at all.** Automatic reuse changes no
+derivation, only how often one is evaluated; the cost is a more involved graph
+construction, which a test can keep honest by comparing every check's
+derivation with that of a graph per member. An opt-in argument would let a
+reuse bug be turned off, but adds a setting that should make no visible
+difference. No reuse, as `internal.workspaceBuiltRustCrates.test` today, is
+simpler and evaluates the unchanged crates twice.
+
+**Test flags on the members, on the whole test graph, or none.** On the
+members only, the dependencies stay shared with the build. On every crate, the
+dependencies' `debug_assert!`s run too, but nothing is shared, so every
+dependency compiles twice. None (the default here) tests release builds as
+they are deployed.
+
+## Implementation notes
+
+* `[lints]` and `[workspace.lints]`: `Cargo.nix` doesn't carry them today, and
+  crate2nix's `buildRustCrate` caps lints at `"allow"` without a `lints`
+  table, so `useClippy` alone reports nothing. As approved, generate the
+  tables into the crates' configs in `Cargo.nix`.
 
 ## Open questions
 
-* Should the members of the test graph get the extra flags by default, and is
-  `checkRustcOpts` the right shape (a flag list), or a profile name?
-* `Cargo.nix` doesn't carry the `[lints]` tables, and `useClippy` reports
-  nothing while lints are capped. Should crate2nix generate the tables into
-  the crates' configs, so that `checks.clippy` sees them as `cargo clippy`
-  does, or is `clippyArgs` enough?
-* Should `checks.clippy` compile with `-C opt-level=0`? Lints run before code
-  generation, so the result is the same and nothing runs the output.
-* With `featureUnification = "package"`, should the members' checks share
-  crates across members, as `allWorkspaceMembers` does with
-  `builtRustCratesForRoots`, at the cost of evaluating all members together?
+* Should `checkRustcOpts` default to debug assertions and overflow checks
+  (a rebuild of existing test builds)? Is a flag list the right shape, or a
+  profile name?
+* Should `checks.clippy` stop after the metadata (`--emit=metadata`, as
+  `cargo clippy` does), with the build's flags, to skip code generation?
+* JSON mode (`lib/build-from-json.nix`) has no `runTests`, profiles or
+  `featureUnification`; its `buildTests` takes all dependencies from its one
+  build graph, and a dev-dependency that depends back on the member gets the
+  member's normal build. Should it get `checks`, `testCrateOverrides` and a
+  test graph, or only `checks` on its one graph?
+* With "package", should the members' checks share crates across members, as
+  `allWorkspaceMembers` does with `builtRustCratesForRoots`, at the cost of
+  evaluating all members together?
