@@ -24,8 +24,10 @@ in cargoNix.rootCrate.build
 ## Flags and inputs are appended
 
 These lists in `crateConfig` are appended to the ones that crate2nix passes to
-`buildRustCrate` (e.g. the `-C target-feature=...` option for the
-`targetFeatures` argument):
+`buildRustCrate` (e.g. the flags of the
+[cargo profile](/crate2nix/30_building/60_profiles/) or the
+`-C target-feature=...` option for the `targetFeatures` argument), so that
+their flags win:
 
 * `extraRustcOpts`
 * `extraRustcOptsForBuildRs`
@@ -149,8 +151,9 @@ crate2nix resolves dependencies and features before it calls
 `buildRustCrate`, so `crateConfig` cannot change the features of crates.
 Setting `dependencies` or `features` replaces what is passed to that one
 crate's `buildRustCrate`; all other crates keep the features resolved for
-them. Cargo profiles and `.cargo/config.toml` settings such as `rustflags` are
-not read, but you can translate them into `crateConfig`.
+them. `.cargo/config.toml` settings such as `rustflags` are not read, but you
+can translate them into `crateConfig`. For the settings of cargo profiles, see
+[Cargo profiles](/crate2nix/30_building/60_profiles/).
 
 The function form gets the same arguments for crates built for the build
 platform as for those built for the host platform, so it cannot give them

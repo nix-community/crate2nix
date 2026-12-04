@@ -141,6 +141,7 @@ fn create_tera() -> Tera {
     tera.set_escape_fn(escape_nix_string_to);
     tera.register_filter("cfg_to_nix_expr", cfg_to_nix_expr_filter);
     tera.register_filter("json_encode", json_encode_filter);
+    tera.register_filter("nix_expr", nix_expr_filter);
 
     // For debug builds, we load the templates from the files during runtime.
     #[cfg(debug_assertions)]
@@ -212,6 +213,98 @@ fn json_encode_filter(
     serde_json::to_value(value)
         .and_then(|v| serde_json::to_string(&v))
         .map_err(|e| tera::Error::message(format!("json_encode: {}", e)))
+}
+
+/// Renders the value as a Nix expression (attribute sets, lists, strings,
+/// numbers, booleans and `null`). The attributes of an attribute set go on
+/// their own lines, indented by `indent` (default 0) plus two spaces per
+/// level.
+fn nix_expr_filter(
+    value: &tera::Value,
+    args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<String> {
+    let indent = args.get::<usize>("indent")?.unwrap_or(0);
+    let value = serde_json::to_value(value)
+        .map_err(|e| tera::Error::message(format!("nix_expr: {}", e)))?;
+    Ok(nix_expr(&value, indent))
+}
+
+/// Renders a JSON value as a Nix expression, see `nix_expr_filter`.
+pub fn nix_expr(value: &serde_json::Value, indent: usize) -> String {
+    use serde_json::Value;
+    match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => escape_nix_string(s),
+        Value::Array(items) if items.is_empty() => "[ ]".to_string(),
+        Value::Array(items) => format!(
+            "[ {} ]",
+            items.iter().map(|item| nix_expr(item, indent)).join(" ")
+        ),
+        Value::Object(map) if map.is_empty() => "{ }".to_string(),
+        Value::Object(map) => {
+            let mut result = "{\n".to_string();
+            for (key, value) in map {
+                result.push_str(&format!(
+                    "{}{} = {};\n",
+                    " ".repeat(indent + 2),
+                    nix_attr_name(key),
+                    nix_expr(value, indent + 2)
+                ));
+            }
+            result.push_str(&" ".repeat(indent));
+            result.push('}');
+            result
+        }
+    }
+}
+
+/// Returns `name` as a Nix attribute name: quoted unless it is a plain
+/// identifier.
+fn nix_attr_name(name: &str) -> String {
+    const KEYWORDS: &[&str] = &[
+        "assert", "else", "if", "in", "inherit", "let", "or", "rec", "then", "with",
+    ];
+    let mut chars = name.chars();
+    let is_identifier = chars
+        .next()
+        .map(|c| c.is_ascii_alphabetic() || c == '_')
+        .unwrap_or(false)
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '\'')
+        && !KEYWORDS.contains(&name);
+    if is_identifier {
+        name.to_string()
+    } else {
+        escape_nix_string(name)
+    }
+}
+
+#[test]
+fn test_nix_expr() {
+    let value = serde_json::json!({
+        "opt-level": "z",
+        "debug": 1,
+        "lto": true,
+        "package": { "*": { "debug": false }, "in": {} },
+        "list": ["a", null],
+    });
+    assert_eq!(
+        nix_expr(&value, 2),
+        r#"{
+    debug = 1;
+    list = [ "a" null ];
+    lto = true;
+    opt-level = "z";
+    package = {
+      "*" = {
+        debug = false;
+      };
+      "in" = { };
+    };
+  }"#
+    );
 }
 
 /// Escape function for tera: writes the given string as a quoted nix string.

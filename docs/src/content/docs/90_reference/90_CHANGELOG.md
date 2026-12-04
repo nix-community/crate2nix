@@ -34,6 +34,28 @@ description: A list of all major changes per version.
   dependencies are also no longer reused for a crates.io dependency with the
   same name and version.
 
+* [#140](https://github.com/nix-community/crate2nix/issues/140): Crates are
+  now built with the settings of the cargo profile (see New features), which
+  changes the `rustc` flags of every crate, so everything is rebuilt once. Even
+  without `[profile.*]` sections in `Cargo.toml`, the flags now follow cargo's
+  defaults for `release` (or `dev` with `release = false`):
+  * Crates are built with 16 codegen units, cargo's default, instead of one,
+    `buildRustCrate`'s default. This compiles faster, but the code can be
+    slightly slower. Set `codegen-units = 1` in `[profile.release]` (or
+    `cargoProfiles = { release.codegen-units = 1; }`) to keep the old
+    behaviour.
+  * Without LTO, crates are built with `-C embed-bitcode=no`, like cargo does
+    ([#130](https://github.com/nix-community/crate2nix/issues/130)). If you
+    enabled LTO by adding `-C lto` to `extraRustcOpts` (in crate overrides or
+    `crateConfig`), `rustc` now fails; set `lto` in the profile instead.
+  * `debug-assertions` and `overflow-checks` are passed explicitly, and
+    release builds without debug info are built with `-C strip=debuginfo`.
+    If you added debug info with `-C debuginfo=…` in `extraRustcOpts` (crate
+    overrides or `crateConfig`), the binary now strips it when it is linked:
+    set `debug` in the profile instead, e.g.
+    `cargoProfiles.release.package.<name>.debug = 1;`, or also add
+    `-C strip=none` to the binary's crate.
+
 ### New features
 
 * [#561](https://github.com/nix-community/crate2nix/pull/561) (based on
@@ -83,6 +105,21 @@ description: A list of all major changes per version.
   future features that need crate2nix's `buildRustCrate` will fail with a clear
   error without it. See
   [crate2nix's buildRustCrate](/crate2nix/30_building/50_build_rust_crate/).
+* [#140](https://github.com/nix-community/crate2nix/issues/140),
+  [#345](https://github.com/nix-community/crate2nix/issues/345),
+  [#155](https://github.com/nix-community/crate2nix/issues/155),
+  [#130](https://github.com/nix-community/crate2nix/issues/130): Cargo
+  profiles. `crate2nix generate` reads the `[profile.*]` sections of the
+  workspace's `Cargo.toml` (with `inherits` resolved) into `Cargo.nix`, which
+  turns `opt-level`, `debug`, `strip`, `split-debuginfo`, `debug-assertions`,
+  `overflow-checks`, `lto`, `panic`, `codegen-units`, `rpath`,
+  `package.<name>`/`package."*"` overrides and `build-override` into the
+  corresponding `rustc` flags. The new `Cargo.nix` argument `cargoProfile`
+  selects the profile (also per build with
+  `.build.override { cargoProfile = "dev"; }`), and `cargoProfiles` changes
+  profiles from Nix. The `release` argument is deprecated in favour of
+  `cargoProfile`, but keeps working. See
+  [Cargo profiles](/crate2nix/30_building/60_profiles/).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `Cargo.nix` argument
   `featureUnification = "workspace"`, the features of all workspace members are

@@ -1,0 +1,31 @@
+[package]
+name = "cargo_profiles"
+version = "0.1.0"
+authors = ["Peter Kolloch <info@eigenvalue.net>"]
+# Edition 2018 implies feature resolver "1": the crates built for build
+# scripts share their derivations with the others unless the profile gives
+# them other flags.
+edition = "2018"
+build = "build.rs"
+
+[dependencies]
+shared = { path = "shared" }
+
+[build-dependencies]
+shared = { path = "shared" }
+
+[profile.release]
+debug-assertions = true
+
+# `shared` is not a workspace member.
+[profile.release.package."*"]
+debug-assertions = false
+
+[profile.release.build-override]
+debug-assertions = true
+
+[profile.release-abort]
+inherits = "release"
+panic = "abort"
+lto = true
+codegen-units = 1

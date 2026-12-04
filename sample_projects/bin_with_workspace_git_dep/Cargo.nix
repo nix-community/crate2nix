@@ -38,8 +38,18 @@
   # It also overrides the attributes derived from the platform, e.g.
   # { has_atomic = [ "8" "16" "32" "ptr" ]; } for cfg(target_has_atomic = "...").
 , extraTargetFlags ? {}
-  # Whether to perform release builds: longer compile times, faster binaries.
+  # The cargo profile to build with, like `cargo build --profile`, e.g.
+  # "release", "dev" or a custom profile from Cargo.toml. If null, "release"
+  # or "dev" depending on `release`.
+  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/
+, cargoProfile ? null
+  # Deprecated, use `cargoProfile`: whether to build with the "release"
+  # (true) or the "dev" (false) profile if `cargoProfile` is null.
 , release ? true
+  # Changes to the profiles of Cargo.toml, with the structure of its
+  # `[profile]` table, e.g. `{ release.debug = 1; }`. Merged over the profiles
+  # from Cargo.toml one setting at a time.
+, cargoProfiles ? {}
   # Additional `buildRustCrate` arguments for every crate, e.g.
   # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
   # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
@@ -1829,6 +1839,50 @@ rec {
       "bin_with_workspace_git_dep"
     ];
 
+    # The cargo profiles of the workspace with their effective settings:
+    # cargo's defaults with the `[profile.*]` sections of the root Cargo.toml,
+    # `inherits` resolved.
+    profilesFromCargoToml = {
+      bench = {
+        debug = false;
+        debug-assertions = false;
+        inherits = "release";
+        lto = false;
+        opt-level = 3;
+        overflow-checks = false;
+        panic = "unwind";
+        rpath = false;
+      };
+      dev = {
+        debug = true;
+        debug-assertions = true;
+        lto = false;
+        opt-level = 0;
+        overflow-checks = true;
+        panic = "unwind";
+        rpath = false;
+      };
+      release = {
+        debug = false;
+        debug-assertions = false;
+        lto = false;
+        opt-level = 3;
+        overflow-checks = false;
+        panic = "unwind";
+        rpath = false;
+      };
+      test = {
+        debug = true;
+        debug-assertions = true;
+        inherits = "dev";
+        lto = false;
+        opt-level = 0;
+        overflow-checks = true;
+        panic = "unwind";
+        rpath = false;
+      };
+    };
+
     #
 # crate2nix/default.nix (excerpt start)
 #
@@ -2387,6 +2441,242 @@ rec {
       && { o = crateOverrides; } == { o = pkgs.__splicedPackages.defaultCrateOverrides; }
     );
 
+  /*
+    The name of the cargo profile that builds use unless they choose another
+    one: `cargoProfile`, or "release"/"dev" depending on the deprecated
+    `release` argument.
+  */
+  defaultCargoProfile =
+    if cargoProfile != null then cargoProfile
+    else if release then "release"
+    else "dev";
+
+  /*
+    Settings merged over the profiles from Cargo.toml, in this order. Each has
+    the structure of the `[profile]` table of Cargo.toml as parsed by
+    `builtins.fromTOML`. Profiles from cargo configuration files belong before
+    `cargoProfiles`.
+  */
+  cargoProfileOverlays = [ cargoProfiles ];
+
+  /*
+    The effective settings of all cargo profiles by name: the profiles from
+    Cargo.toml (fully resolved by `crate2nix generate`) with
+    `cargoProfileOverlays` merged over them.
+  */
+  resolvedCargoProfiles = lib.foldl' mergeCargoProfiles profilesFromCargoToml cargoProfileOverlays;
+
+  /*
+    Merges `overlay` (with the structure of the `[profile]` table of
+    Cargo.toml) over the resolved `profiles`, one setting at a time. A profile
+    that is only in `overlay` needs `inherits`, and starts with the merged
+    settings of the profile it inherits from. As `profiles` are already
+    resolved, changes to a profile don't propagate to the profiles of
+    `profiles` that inherit from it.
+  */
+  mergeCargoProfiles =
+    profiles: overlay:
+    let
+      merged = profiles // lib.mapAttrs
+        (
+          name: settings:
+            let
+              parent =
+                if profiles ? ${name} then
+                  profiles.${name}
+                else if settings ? inherits then
+                  merged.${settings.inherits} or (throw
+                    "crate2nix: cargo profile `${name}` inherits from `${settings.inherits}`, which is not defined")
+                else
+                  throw "crate2nix: cargo profile `${name}` is not in Cargo.toml and has no `inherits`";
+            in
+            # A profile from Cargo.toml keeps its resolved `inherits`.
+            lib.recursiveUpdate parent (if profiles ? ${name} then builtins.removeAttrs settings [ "inherits" ] else settings)
+        )
+        overlay;
+    in
+    merged;
+
+  # The built-in profile ("dev" or "release") that the profile `name` of
+  # `profiles` is derived from.
+  cargoProfileRoot =
+    profiles: name:
+    if name == "dev" || name == "release" then
+      name
+    else
+      cargoProfileRoot profiles (
+        profiles.${name}.inherits or (throw
+          "crate2nix: cargo profile `${name}` has no `inherits`")
+      );
+
+  /*
+    The profile for building a crate graph with the profile `name`, as
+    `{ name; settings; release; unwind; }`:
+
+    * `name`: the profile that is actually used. Like cargo, tests are built
+      with `test` instead of `dev`.
+    * `settings`: its effective settings, keyed like in Cargo.toml.
+    * `release`: whether it is derived from `release` (passed on to
+      `buildRustCrate`, which sets e.g. `PROFILE` for build scripts from it).
+    * `unwind`: whether to ignore `panic`, as cargo does for tests.
+  */
+  graphCargoProfile =
+    { name, runTests }:
+    let
+      profiles = resolvedCargoProfiles;
+      effectiveName = if runTests && name == "dev" then "test" else name;
+    in
+    assert lib.assertMsg (builtins.isString name) "crate2nix: the cargo profile must be a string, got: ${builtins.typeOf name}";
+    assert lib.assertMsg (profiles ? ${effectiveName})
+      "crate2nix: unknown cargo profile `${effectiveName}`, known profiles: ${lib.concatStringsSep ", " (builtins.attrNames profiles)}";
+    {
+      name = effectiveName;
+      settings = profiles.${effectiveName};
+      release = cargoProfileRoot profiles effectiveName == "release";
+      unwind = runTests;
+    };
+
+  /*
+    Whether the crates built for the build platform (build dependencies,
+    proc-macros and their dependencies) need other flags than the ones built
+    for the target with `profile`, even when compiling natively: because of a
+    `build-override` section, or because they always unwind.
+  */
+  separateHostCargoProfile =
+    profile:
+    let
+      settings = profile.settings;
+      buildOverride = settings.build-override or { };
+    in
+    lib.any (key: (settings.${key} or null) != buildOverride.${key}) (builtins.attrNames buildOverride)
+    || (!profile.unwind && (settings.panic or "unwind") == "abort");
+
+  /*
+    The profile settings for the crate `packageId` from `profile`: the
+    settings of the profile, its `build-override` section if the crate is
+    built for the build platform (`forHost`), `package."*"` if it is not a
+    workspace member and `package.<name>` for it, in this order.
+  */
+  crateCargoProfileSettings =
+    { profile, forHost, packageId, crateConfig }:
+    let
+      settings = profile.settings;
+      packages = settings.package or { };
+      inherit (crateConfig) crateName version;
+      matches = spec: spec == crateName || spec == "${crateName}:${version}" || spec == "${crateName}@${version}";
+      specs = builtins.filter matches (builtins.attrNames packages);
+      isMember = builtins.elem packageId workspaceMemberIds;
+    in
+    builtins.removeAttrs settings [ "package" "build-override" "inherits" ]
+    // lib.optionalAttrs forHost (settings.build-override or { })
+    // lib.optionalAttrs (!isMember) (packages."*" or { })
+    // lib.optionalAttrs (specs != [ ]) packages.${builtins.head specs};
+
+  # Whether the cargo `debug` setting turns on debug info.
+  cargoDebugIsOn = debug: !(builtins.elem debug [ false 0 "0" "none" ]);
+
+  /*
+    The `rustc` flags for the profile settings `settings` (see
+    `crateCargoProfileSettings`) that apply to all kinds of crates.
+    `profileSettings` are the settings of the whole profile, for the default
+    of `strip`.
+  */
+  cargoProfileRustcOpts =
+    { settings, profileSettings }:
+    let
+      onOff = value: if value then "on" else "off";
+      debug = settings.debug or null;
+      # Like cargo, strip debug info if no crate has any.
+      debugOff = lib.all (settings: !(cargoDebugIsOn (settings.debug or false))) (
+        [ profileSettings (profileSettings.build-override or { }) ]
+        ++ builtins.attrValues (profileSettings.package or { })
+      );
+      strip =
+        let
+          value = settings.strip or (if debugOff then "debuginfo" else "none");
+        in
+        if value == true then "symbols" else if value == false then "none" else value;
+    in
+    lib.optional (settings ? opt-level) "-C opt-level=${toString settings.opt-level}"
+    ++ lib.optional (debug != null)
+      "-C debuginfo=${if debug == true then "2" else if debug == false then "0" else toString debug}"
+    ++ lib.optional (settings ? debug-assertions) "-C debug-assertions=${onOff settings.debug-assertions}"
+    ++ lib.optional (settings ? overflow-checks) "-C overflow-checks=${onOff settings.overflow-checks}"
+    ++ lib.optional (settings ? split-debuginfo) "-C split-debuginfo=${settings.split-debuginfo}"
+    ++ lib.optional (strip != "none") "-C strip=${strip}"
+    ++ lib.optional (settings.rpath or false) "-C rpath";
+
+  /*
+    The `buildRustCrate` arguments for building the crate `packageId` with
+    `profile` (see `graphCargoProfile`): `release`, `codegenUnits`,
+    `extraRustcOpts` and `extraRustcOptsForBuildRs`.
+
+    `forHost` tells whether the crate is built for the build platform, i.e.
+    `build-override` applies. `isTestRoot` tells whether the crate is the one
+    whose tests are built.
+  */
+  crateCargoProfileAttrs =
+    { profile, forHost, packageId, crateConfig, isTestRoot }:
+    let
+      profileSettings = profile.settings;
+      settings = crateCargoProfileSettings { inherit profile forHost packageId crateConfig; };
+      buildScriptSettings = crateCargoProfileSettings { inherit profile packageId crateConfig; forHost = true; };
+      codegenUnits = settings: settings.codegen-units or 16;
+
+      # Cargo doesn't allow `lto` and `panic` in `package` and
+      # `build-override` sections, so they are the same for all crates.
+      lto = profileSettings.lto or false;
+      ltoOff = builtins.elem lto [ "off" "n" "no" ];
+      crateTypes = crateConfig.type or [ "lib" ];
+      # Whether the crate links an artifact that LTO can be applied to.
+      linksFinalArtifact =
+        !(crateConfig.procMacro or false)
+        && (
+          isTestRoot
+          || (crateConfig.crateBin or [ ]) != [ ]
+          || lib.any (t: builtins.elem t [ "cdylib" "staticlib" "bin" ]) crateTypes
+        );
+      # rustc rejects `-C lto` for a `dylib`, and when building an rlib
+      # together with a `cdylib` or `staticlib`.
+      ltoCompatible =
+        !(builtins.elem "dylib" crateTypes)
+        && !(
+          lib.any (t: builtins.elem t [ "lib" "rlib" ]) crateTypes
+          && lib.any (t: builtins.elem t [ "cdylib" "staticlib" ]) crateTypes
+        );
+      applyLto = linksFinalArtifact && ltoCompatible;
+      ltoOpts =
+        if lto == false then
+        # No LTO across crates: like cargo, don't embed LLVM bitcode.
+          [ "-C embed-bitcode=no" ]
+        else if ltoOff then
+        # Like cargo, also for libraries, so that they don't get rustc's
+        # thin local LTO either. Unlike cargo, also for crates built for the
+        # build platform, so that they can share derivations with the
+        # crates built for the target.
+          [ "-C embed-bitcode=no" ] ++ lib.optional (!(crateConfig.procMacro or false)) "-C lto=${lto}"
+        else
+          lib.optional applyLto (if lto == true then "-C lto" else "-C lto=${lto}");
+
+      panicOpts =
+        lib.optional (!forHost && !profile.unwind && (profileSettings.panic or "unwind") == "abort")
+          "-C panic=abort";
+    in
+    {
+      inherit (profile) release;
+      codegenUnits = codegenUnits settings;
+      extraRustcOpts =
+        cargoProfileRustcOpts { inherit settings profileSettings; }
+        ++ ltoOpts
+        ++ panicOpts;
+      extraRustcOptsForBuildRs =
+        cargoProfileRustcOpts { settings = buildScriptSettings; inherit profileSettings; }
+        ++ [
+          "-C codegen-units=${toString (codegenUnits buildScriptSettings)}"
+          "-C embed-bitcode=no"
+        ];
+    };
+
   # `buildRustCrateForPkgs`, with `crateOverrides` in place of the default
   # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`:
   # the crate overrides of `buildRustCrateForPkgs` apply otherwise, e.g. ones
@@ -2417,6 +2707,8 @@ rec {
       testPreRun ? ""
     , # Any command run immediately after a test is executed.
       testPostRun ? ""
+    , # The cargo profile to build with, `defaultCargoProfile` if null.
+      cargoProfile ? null
     ,
     }:
     lib.makeOverridable
@@ -2429,6 +2721,7 @@ rec {
         , testInputs
         , testPreRun
         , testPostRun
+        , cargoProfile
         ,
         }:
         let
@@ -2444,11 +2737,12 @@ rec {
               { }
             else
               { buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides crateOverrides; };
-          builtRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // {
+          cargoProfileArgs = lib.optionalAttrs (cargoProfile != null) { inherit cargoProfile; };
+          builtRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // cargoProfileArgs // {
             inherit packageId features;
             runTests = false;
           });
-          builtTestRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // {
+          builtTestRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // cargoProfileArgs // {
             inherit packageId features;
             runTests = true;
           });
@@ -2492,6 +2786,7 @@ rec {
           testInputs
           testPreRun
           testPostRun
+          cargoProfile
           ;
       };
 
@@ -2563,6 +2858,8 @@ rec {
     , buildRustCrateForPkgsFunc ? buildRustCrateForPkgsWithOverrides defaultCrateOverrides
     , runTests
     , makeTarget ? makeDefaultTarget
+    , # The name of the cargo profile to build with.
+      cargoProfile ? defaultCargoProfile
     ,
     }@args:
       assert (builtins.isAttrs crateConfigs);
@@ -2578,7 +2875,8 @@ rec {
         usesWorkspaceBuiltRustCrates =
           featureUnification == "workspace"
           && usesWorkspaceMergedFeatures args
-          && !(args ? buildRustCrateForPkgsFunc);
+          && !(args ? buildRustCrateForPkgsFunc)
+          && cargoProfile == defaultCargoProfile;
         shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
       in
       if usesWorkspaceBuiltRustCrates && !runTests then
@@ -2589,7 +2887,7 @@ rec {
           crates = shared.crates // {
             ${packageId} = buildCrateInGraph {
               graph = shared;
-              inherit packageId buildRustCrateForPkgsFunc pkgs;
+              inherit packageId buildRustCrateForPkgsFunc;
               withDevDependencies = true;
             };
           };
@@ -2599,6 +2897,7 @@ rec {
           inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
           mergedFeatures = rootMergedFeatures args;
           withDevDependencies = crateId: runTests && crateId == packageId;
+          profile = graphCargoProfile { name = cargoProfile; inherit runTests; };
         };
 
   /*
@@ -2618,28 +2917,30 @@ rec {
   workspaceBuiltRustCrates =
     let
       graphFor =
-        mergedFeatures:
+        runTests: mergedFeatures:
         builtRustCratesGraph {
           inherit mergedFeatures;
           crateConfigs = crates;
           buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
           makeTarget = makeDefaultTarget;
           withDevDependencies = _: false;
+          profile = graphCargoProfile { name = defaultCargoProfile; inherit runTests; };
         };
     in
     {
-      build = graphFor workspaceMergedFeatures.build;
-      test = graphFor workspaceMergedFeatures.test;
+      build = graphFor false workspaceMergedFeatures.build;
+      test = graphFor true workspaceMergedFeatures.test;
     };
 
   /*
     The memoized derivations of all `crateConfigs` with the resolved features
     `mergedFeatures` (`{ target; host; }`, see `mergePackageFeaturesByKind`),
-    built for `pkgs`: `{ crates; target; features; build; }`, where `build` is
-    the same for the crates built for the build platform (proc-macros, build
-    dependencies and their dependencies), with the `host` features.
-    `withDevDependencies packageId` tells whether that crate gets its
-    dev-dependencies (only in the graph for the target).
+    built for `pkgs` with the cargo profile `profile` (see
+    `graphCargoProfile`): `{ crates; target; features; build; pkgs; forHost;
+    profile; }`, where `build` is the same for the crates built for the build
+    platform (proc-macros, build dependencies and their dependencies), with
+    the `host` features. `withDevDependencies packageId` tells whether that
+    crate gets its dev-dependencies (only in the graph for the target).
   */
   builtRustCratesGraph =
     { crateConfigs
@@ -2647,6 +2948,7 @@ rec {
     , makeTarget
     , mergedFeatures
     , withDevDependencies
+    , profile
     }:
     let
       mkBuiltByPackageIdByPkgs =
@@ -2658,15 +2960,17 @@ rec {
                 packageId: _value:
                   buildCrateInGraph {
                     graph = self;
-                    inherit crateConfigs buildRustCrateForPkgsFunc pkgs packageId;
+                    inherit crateConfigs buildRustCrateForPkgsFunc packageId;
                     withDevDependencies = !forHost && withDevDependencies packageId;
                   }
               )
               crateConfigs;
+            inherit pkgs forHost profile;
             target = makeTarget pkgs.stdenv.hostPlatform;
             features = if forHost then mergedFeatures.host else mergedFeatures.target;
             build = buildTimeGraph {
               inherit pkgs forHost self;
+              separateHost = separateHostCargoProfile profile;
               mkGraph = _toBuildPackages: mkBuiltByPackageIdByPkgs;
             };
           };
@@ -2679,19 +2983,20 @@ rec {
     The build-time crate graph (for proc-macros and build dependencies) of
     the crate graph `self` for `pkgs`; `forHost` tells whether `self` is
     already such a graph. When not cross-compiling, it builds for the same
-    `pkgs`: it is `self` unless the build-time crates get features of their
-    own (`splitHostFeatures`) and `self` is the graph for the target.
-    Otherwise it is built for `pkgs.buildPackages`.
+    `pkgs`: it is `self` unless the build-time crates get features
+    (`splitHostFeatures`) or flags (`separateHost`, see
+    `separateHostCargoProfile`) of their own and `self` is the graph for the
+    target. Otherwise it is built for `pkgs.buildPackages`.
     `mkGraph toBuildPackages pkgs forHost` builds a graph, where
     `toBuildPackages` tells whether `pkgs` is the `buildPackages` of the
     `pkgs` of `self`.
   */
   buildTimeGraph =
-    { pkgs, forHost, self, mkGraph }:
+    { pkgs, forHost, self, mkGraph, separateHost }:
     let
       isNative = pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config;
     in
-    if isNative && (forHost || !splitHostFeatures) then
+    if isNative && (forHost || !(splitHostFeatures || separateHost)) then
       self
     else if isNative then
       mkGraph false pkgs true
@@ -2703,7 +3008,6 @@ rec {
     { graph
     , crateConfigs ? crates
     , buildRustCrateForPkgsFunc
-    , pkgs
     , packageId
     , withDevDependencies
     }:
@@ -2714,10 +3018,11 @@ rec {
       inherit
         crateConfigs
         buildRustCrateForPkgsFunc
-        pkgs
         packageId
         features
         ;
+      inherit (graph) pkgs profile forHost;
+      isTestRoot = withDevDependencies;
       enabled = enabledCrateDependencies {
         inherit crateConfigs packageId features graph withDevDependencies;
       };
@@ -2744,8 +3049,10 @@ rec {
         proc-macros and build dependencies when cross-compiling),
       * its resolved features and whether dev-dependencies are wired in,
       * the derivations of its enabled dependencies.
-    (`buildRustCrateForPkgsFunc`, `crateConfigs`, `release` and
-    `targetFeatures` are the same for every root.) Each crate of each root is
+    (`buildRustCrateForPkgsFunc`, `crateConfigs`, the cargo profile and
+    `targetFeatures` are the same for every root; whether a crate is built
+    for the build platform matters only if the profile gives such crates
+    other flags.) Each crate of each root is
     keyed by a hash of exactly these inputs, using the keys of its
     dependencies for the last one. `builtins.genericClosure` collects the
     union of all roots' closures, deduplicating on the key, and each distinct
@@ -2765,6 +3072,7 @@ rec {
     , buildRustCrateForPkgsFunc
     , runTests
     , makeTarget ? makeDefaultTarget
+    , cargoProfile ? defaultCargoProfile
     ,
     }@args:
       assert (builtins.isAttrs crateConfigs);
@@ -2774,6 +3082,8 @@ rec {
       assert (builtins.isBool runTests);
       assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
       let
+        profile = graphCargoProfile { name = cargoProfile; inherit runTests; };
+        separateHost = separateHostCargoProfile profile;
         # The per-root counterpart of `builtByPackageIdByPkgs` in
         # `builtRustCratesWithFeatures`, with crate keys in place of crate
         # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
@@ -2791,10 +3101,10 @@ rec {
               depth: pkgs: forHost:
               let
                 self = {
-                  inherit pkgs rootPackageId;
+                  inherit pkgs rootPackageId forHost profile;
                   target = makeTarget pkgs.stdenv.hostPlatform;
                   build = buildTimeGraph {
-                    inherit pkgs forHost self;
+                    inherit pkgs forHost self separateHost;
                     mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
                   };
                   features =
@@ -2842,6 +3152,7 @@ rec {
                         builtins.hashString "sha256" (
                           builtins.toJSON [
                             depth
+                            (forHost && separateHost)
                             packageId
                             (self.features packageId)
                             (self.withDevDependencies packageId)
@@ -2887,7 +3198,8 @@ rec {
                 name = key;
                 value = buildCrateDerivation {
                   inherit crateConfigs buildRustCrateForPkgsFunc packageId;
-                  inherit (graph) pkgs;
+                  inherit (graph) pkgs profile forHost;
+                  isTestRoot = graph.withDevDependencies packageId;
                   features = graph.features packageId;
                   enabled = graph.enabled.${packageId};
                   dependencyDerivation =
@@ -3071,6 +3383,8 @@ rec {
     the host graph.
 
     `enabled` is `enabledCrateDependencies` for this crate and `features`.
+    `profile`, `forHost` and `isTestRoot` select the profile flags, see
+    `crateCargoProfileAttrs`.
   */
   buildCrateDerivation =
     { crateConfigs
@@ -3080,6 +3394,9 @@ rec {
     , features
     , enabled
     , dependencyDerivation
+    , profile
+    , forHost
+    , isTestRoot
     ,
     }:
     let
@@ -3141,6 +3458,9 @@ rec {
         [ (cargoEnvHook pkgs) ]
         ++ lib.optional (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
           pkgs.buildPackages.fixDarwinDylibNames;
+      profileAttrs = crateCargoProfileAttrs {
+        inherit profile forHost packageId crateConfig isTestRoot;
+      };
       addNativeBuildInputs =
         drv:
         if drv ? override then
@@ -3169,15 +3489,18 @@ rec {
                 assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
                 crateConfig.sha256;
             });
+        # The profile's flags come first, so that flags of the crate config
+        # and of crate overrides that append to them win.
         extraRustcOpts =
-          lib.lists.optional (targetFeatures != [ ])
+          profileAttrs.extraRustcOpts
+          ++ lib.lists.optional (targetFeatures != [ ])
             "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
+        inherit (profileAttrs) release codegenUnits extraRustcOptsForBuildRs;
         inherit
           features
           dependencies
           buildDependencies
           crateRenames
-          release
           ;
       }
     )));
