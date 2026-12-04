@@ -90,7 +90,7 @@ fi
 }
 
 echo -e "\e[1m=== Checking that the generated files are formatted with nixfmt\e[0m" >&2
-../nixfmt.sh --check $(git -C "$top" ls-files --full-name "*Cargo.nix" | grep -v "^nix/build-rust-crate/vendored/" | sed "s|^|$top/|") || {
+(cd "$top" && ./nixfmt.sh --check $(git ls-files "*Cargo.nix" | grep -v "^nix/build-rust-crate/vendored/")) || {
     echo "==================" >&2
     echo "Generated files are not formatted with nixfmt, fix crate2nix/templates." >&2
     exit 7
