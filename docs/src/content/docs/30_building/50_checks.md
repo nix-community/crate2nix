@@ -73,6 +73,10 @@ in
 `member.checks.<name>` takes the same overrides as `build` (`features`,
 `crateOverrides`, ...).
 
+How the checks of all members of a workspace share their crate graphs, and
+test-only crate overrides (`testCrateOverrides`), are a separate proposal,
+open for discussion: [Checks of a whole workspace](/crate2nix/30_building/52_checks_workspace/).
+
 ## Your own checks
 
 A list entry that isn't a string is a check you define. Built-in checks are
