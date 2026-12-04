@@ -100,8 +100,8 @@ Drop patches that are upstream by now. Then:
 * `buildRustCrate_sameDerivationsAsUpstream`: building crate2nix with it gives
   exactly the derivations of nixpkgs' `buildRustCrate` at the vendored
   revision, also for test builds. The patches so far only add arguments that
-  are off by default (`buildDoctests`); a patch that changes the default
-  builds has to drop this check.
+  are off by default (`buildDoctests`, `targetCfgFromRustc`); a patch that
+  changes the default builds has to drop this check.
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:

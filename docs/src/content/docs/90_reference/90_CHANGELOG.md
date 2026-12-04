@@ -58,6 +58,17 @@ description: A list of all major changes per version.
 
 ### New features
 
+* crate2nix's `buildRustCrate`: build scripts can get
+  `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
+  cargo, from `rustc --print cfg` for the target with the crate's
+  `extraRustcOpts`. Before, they weren't set, so build scripts that read them
+  saw a target without atomics or features. Opt in with the new crate
+  attribute `targetCfgFromRustc = true` (e.g. in a crate override) or for all
+  crates with `.override { defaultTargetCfgFromRustc = true; }` on
+  `buildRustCrateForPkgs pkgs`. It is off by default, since it changes the
+  derivations of all crates, and needs rustc 1.74 or later (patch
+  `nix/build-rust-crate/patches/0004-target-cfg-from-rustc.patch`). See
+  [Build scripts: target atomics and features](/crate2nix/30_building/50_build_rust_crate/#build-scripts-target-atomics-and-features).
 * [#483](https://github.com/nix-community/crate2nix/issues/483): The generated
   `Cargo.nix` and `crate2nix-sources.nix` are formatted like
   [nixfmt](https://github.com/NixOS/nixfmt) (the
