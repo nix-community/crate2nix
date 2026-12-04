@@ -426,6 +426,12 @@ description: A list of all major changes per version.
   unchanged, except that a dev-dependency that depends back on the tested
   member now gets the member's normal build, as with cargo, and no longer its
   test build, which recursed infinitely. Thank you, @emmakloe!
+* [#575](https://github.com/nix-community/crate2nix/pull/575): Evaluating
+  a `Cargo.nix` takes fewer function calls: the feature resolution picks the
+  features of a dependency out of `<dep>/<feature>` and `<dep>?/<feature>`
+  with `builtins.substring` instead of `lib.hasPrefix` and `lib.removePrefix`.
+  It runs for every feature of every dependency, so this matters most for
+  large workspaces. The derivations are unchanged.
 * [#576](https://github.com/nix-community/crate2nix/pull/576): crate2nix's
   `buildRustCrate` removes duplicates from the transitive dependencies of a
   crate (`completeDeps`, `completeBuildDeps`) with `builtins.genericClosure`
