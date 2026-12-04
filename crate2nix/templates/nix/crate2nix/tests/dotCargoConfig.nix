@@ -311,6 +311,19 @@ in
     expected = [ [ "--cfg" "outer" ] [ "--cfg" "inner" ] ];
   };
 
+  # `Cargo.nix` generated where the git root was further up (e.g. in a
+  # monorepo), used from a store copy of only the workspace's directory:
+  # all listed parents are outside the source. The default `null` reads the
+  # files for its warning, from the workspace root only.
+  testResolveNullStoreCopyOfWorkspaceOnly = {
+    expr =
+      let
+        copy = builtins.path { path = fixtures + "/outer/inner"; name = "source"; };
+      in
+      builtins.length (resolve null (import "${copy}/dirs.nix")).warnings;
+    expected = 1;
+  };
+
   testResolveTrue = {
     expr =
       let
