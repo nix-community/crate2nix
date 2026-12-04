@@ -21,16 +21,18 @@ changes to `buildRustCrate` are only available with crate2nix's
 
 crate2nix's `buildRustCrate` is a copy of nixpkgs' `buildRustCrate` from a
 pinned nixpkgs revision, plus a small series of patches. The patches are meant
-to be proposed back to nixpkgs. So far, the patches only add arguments that
-are off by default (`buildDoctests`, `targetCfgFromRustc`), so otherwise it
-builds exactly the same derivations as `pkgs.buildRustCrate` of that nixpkgs
-revision.
+to be proposed back to nixpkgs. So far, the patches only change builds with
+arguments that are off by default: they add `buildDoctests` and
+`targetCfgFromRustc` and make `useClippy` also check the binaries.
+Otherwise it builds exactly the same derivations as `pkgs.buildRustCrate` of
+that nixpkgs revision.
 With another nixpkgs version, its derivations can differ from that version's
 `pkgs.buildRustCrate`. It needs a recent nixpkgs; it is tested with
 the nixpkgs of crate2nix's `flake.lock`.
 
 It is a drop-in replacement: it accepts exactly the arguments of
-`pkgs.buildRustCrate` with the same behaviour, and supports `.override` with the
+`pkgs.buildRustCrate` with the same behaviour, except for the bug fixes of its
+patches (see above), and supports `.override` with the
 same arguments (e.g. `rustc`, `cargo`, `defaultCrateOverrides`). It uses the
 toolchain (`rustc`, `cargo`) and `defaultCrateOverrides` of the `pkgs` that it
 is called with, like `pkgs.buildRustCrate`.

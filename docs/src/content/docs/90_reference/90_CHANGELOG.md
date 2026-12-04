@@ -263,6 +263,12 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
+  in test builds, their test executables) are now compiled with
+  `clippy-driver` like the library, instead of with `rustc`, so clippy's lints
+  apply to them, too. A crate whose binaries have clippy findings that fail
+  the build (e.g. with `-D warnings`) now fails. Builds without `useClippy`
+  don't change (patch `nix/build-rust-crate/patches/0002-export-rustc-driver.patch`).
 * [#563](https://github.com/nix-community/crate2nix/pull/563) (based on
   [#266](https://github.com/nix-community/crate2nix/pull/266) by Ben
   Wolsieffer): Crate overrides

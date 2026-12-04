@@ -1,0 +1,89 @@
+export-rustc-driver
+
+With `useClippy = true`, buildRustCrate compiles the library with
+clippy-driver, but the binaries (and, with `buildTests`, their test
+executables) with rustc, so clippy never checks them.
+
+build-crate.nix sets RUSTC_DRIVER but does not export it. The binaries are
+built by make, which runs `build_bin` in new shells that only see exported
+variables, so `build_bin` falls back to rustc.
+
+Export RUSTC_DRIVER with the other variables that `build_bin` needs. Only
+with `useClippy`: without it, `build_bin` falls back to rustc anyway, and so
+the derivations of other crates don't change.
+
+Upstream status: not proposed yet. nixpkgs may prefer to export
+RUSTC_DRIVER unconditionally (simpler, but a rebuild of all crates).
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -131,6 +131,12 @@
+ 
+   build_bin = if buildTests then "build_bin_test" else "build_bin";
+ 
++  # make runs build_bin in new shells, which only see exported variables:
++  # without RUSTC_DRIVER, they would compile the binaries with rustc instead
++  # of clippy-driver. Only with useClippy, so that other builds stay the same:
++  # build_bin falls back to rustc.
++  exportRustcDriver = lib.optionalString useClippy " RUSTC_DRIVER";
++
+   # Shell snippet that builds a binary target to target/cargo-bin-exe/
+   # so integration tests can exec it via CARGO_BIN_EXE_<name>.
+   buildBinForTests = bin: ''
+@@ -310,7 +316,7 @@
+ 
+   if [[ ''${#BINS[@]} -gt 0 ]]; then
+     export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
+-           BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS
++           BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
+     export -f build_bin build_bin_test echo_build_heading noisily echo_colored echo_error
+     # Generate a Makefile and pipe it to make, which handles parallel execution
+     # and the jobserver protocol natively so rustc invocations share a token pool.
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -904,6 +904,43 @@
+             pub fn alive() {}
+           '';
+         };
++        # With useClippy, the library and the binaries are compiled with
++        # clippy-driver, which sets `--cfg clippy` unless lints are capped at
++        # "allow". The binaries are built in new shells (by make), which need
++        # RUSTC_DRIVER exported.
++        useClippyLibAndBins = {
++          useClippy = true;
++          capLints = "warn";
++          src = symlinkJoin {
++            name = "use-clippy-lib-and-bins";
++            paths =
++              let
++                notClippy = what: ''
++                  #[cfg(not(clippy))]
++                  compile_error!("${what} compiled with rustc instead of clippy-driver");
++                '';
++              in
++              [
++                (mkFile "src/lib.rs" (notClippy "library"))
++                (mkFile "src/main.rs" (notClippy "src/main.rs" + "fn main() {}\n"))
++                (mkFile "src/bin/other.rs" (notClippy "src/bin/other.rs" + "fn main() {}\n"))
++              ];
++          };
++        };
++        # The same for the test executables of the binaries.
++        useClippyBinTests = {
++          useClippy = true;
++          capLints = "warn";
++          buildTests = true;
++          src = mkFile "src/main.rs" ''
++            #[cfg(not(clippy))]
++            compile_error!("compiled with rustc instead of clippy-driver");
++            #[test]
++            fn bin_test_with_clippy() {}
++            fn main() {}
++          '';
++          expectedTestOutputs = [ "test bin_test_with_clippy ... ok" ];
++        };
+       };
+       brotliCrates = (callPackage ./brotli-crates.nix { });
+       rcgenCrates = callPackage ./rcgen-crates.nix {

@@ -950,6 +950,43 @@ rec {
             pub fn alive() {}
           '';
         };
+        # With useClippy, the library and the binaries are compiled with
+        # clippy-driver, which sets `--cfg clippy` unless lints are capped at
+        # "allow". The binaries are built in new shells (by make), which need
+        # RUSTC_DRIVER exported.
+        useClippyLibAndBins = {
+          useClippy = true;
+          capLints = "warn";
+          src = symlinkJoin {
+            name = "use-clippy-lib-and-bins";
+            paths =
+              let
+                notClippy = what: ''
+                  #[cfg(not(clippy))]
+                  compile_error!("${what} compiled with rustc instead of clippy-driver");
+                '';
+              in
+              [
+                (mkFile "src/lib.rs" (notClippy "library"))
+                (mkFile "src/main.rs" (notClippy "src/main.rs" + "fn main() {}\n"))
+                (mkFile "src/bin/other.rs" (notClippy "src/bin/other.rs" + "fn main() {}\n"))
+              ];
+          };
+        };
+        # The same for the test executables of the binaries.
+        useClippyBinTests = {
+          useClippy = true;
+          capLints = "warn";
+          buildTests = true;
+          src = mkFile "src/main.rs" ''
+            #[cfg(not(clippy))]
+            compile_error!("compiled with rustc instead of clippy-driver");
+            #[test]
+            fn bin_test_with_clippy() {}
+            fn main() {}
+          '';
+          expectedTestOutputs = [ "test bin_test_with_clippy ... ok" ];
+        };
       };
       brotliCrates = (callPackage ./brotli-crates.nix { });
       rcgenCrates = callPackage ./rcgen-crates.nix {
