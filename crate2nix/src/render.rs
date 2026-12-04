@@ -1,18 +1,19 @@
 //! "Render" files using tera templates.
 
+use std::fs::File;
 use std::io::{BufRead, Write};
 use std::path::Path;
-use std::{fs::File, iter};
 
 use crate::{BuildInfo, GenerateInfo};
 use anyhow::format_err;
 use anyhow::{bail, Error};
-use cargo_platform::{Cfg, CfgExpr};
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use serde::Serialize;
-use std::{fmt::Debug, marker::PhantomData, str::FromStr};
+use std::{fmt::Debug, marker::PhantomData};
 use tera::{Context, Tera};
+
+mod nix_format;
 
 macro_rules! template {
     ($x:expr) => {
@@ -76,11 +77,12 @@ impl<C: Serialize + Debug> Template<C> {
                     context
                 )
             })?;
-        Ok(rendered
-            .lines()
-            .map(|l| l.trim_end())
-            .chain(iter::once("\n"))
-            .join("\n"))
+        // Without trailing whitespace and with exactly one newline at the end,
+        // as nixfmt formats it.
+        let mut result = rendered.lines().map(|l| l.trim_end()).join("\n");
+        result.truncate(result.trim_end().len());
+        result.push('\n');
+        Ok(result)
     }
 
     /// Writes the rendered template to the given file path.
@@ -143,9 +145,14 @@ fn create_tera() -> Tera {
     // template is added, so configure everything before adding templates.
     tera.autoescape_on(vec![".nix.tera", ".nix"]);
     tera.set_escape_fn(escape_nix_string_to);
-    tera.register_filter("cfg_to_nix_expr", cfg_to_nix_expr_filter);
+    tera.register_filter("cfg_target_binding", cfg_target_binding_filter);
     tera.register_filter("json_encode", json_encode_filter);
-    tera.register_filter("nix_expr", nix_expr_filter);
+    tera.register_filter("nix_binding", nix_binding_filter);
+    tera.register_filter("nix_attr_open", nix_attr_open_filter);
+    tera.register_filter(
+        "nix_attr_open_extra_indent",
+        nix_attr_open_extra_indent_filter,
+    );
 
     // For debug builds, we load the templates from the files during runtime.
     #[cfg(debug_assertions)]
@@ -179,30 +186,23 @@ lazy_static! {
     static ref TERA: Tera = create_tera();
 }
 
-fn cfg_to_nix_expr_filter(
+/// Renders the binding `target = ...;` for a dependency target (either
+/// `cfg(...)` or a target name) as nixfmt does, for a line indented by
+/// `indent`.
+fn cfg_target_binding_filter(
     value: &tera::Value,
-    _args: tera::Kwargs,
+    args: tera::Kwargs,
     _state: &tera::State,
 ) -> tera::TeraResult<String> {
-    let key = value.as_str().ok_or_else(|| {
+    let indent = args.get::<usize>("indent")?.unwrap_or(0);
+    let target = value.as_str().ok_or_else(|| {
         tera::Error::message(format!(
-            "cfg_to_nix_expr_filter: Expected string, got {:?}",
+            "cfg_target_binding: Expected string, got {:?}",
             value
         ))
     })?;
-    if key.starts_with("cfg(") && key.ends_with(')') {
-        let cfg = &key[4..key.len() - 1];
-
-        let expr = CfgExpr::from_str(cfg).map_err(|e| {
-            tera::Error::message(format!(
-                "cfg_to_nix_expr_filter: Could not parse '{}': {}",
-                cfg, e
-            ))
-        })?;
-        Ok(cfg_to_nix_expr(&expr))
-    } else {
-        Ok(format!("(target.name == {})", escape_nix_string(key)))
-    }
+    nix_format::target_binding(target, indent)
+        .map_err(|e| tera::Error::message(format!("cfg_target_binding: {}", e)))
 }
 
 /// Serializes the value as compact JSON, like the tera 1 builtin `json_encode`.
@@ -219,246 +219,82 @@ fn json_encode_filter(
         .map_err(|e| tera::Error::message(format!("json_encode: {}", e)))
 }
 
-/// Renders the value as a Nix expression (attribute sets, lists, strings,
-/// numbers, booleans and `null`). The attributes of an attribute set go on
-/// their own lines, indented by `indent` (default 0) plus two spaces per
-/// level.
-fn nix_expr_filter(
+/// Renders the binding `<name> = <value>;` with the value as a Nix
+/// expression (attribute sets, lists, strings, numbers, booleans and
+/// `null`), formatted as nixfmt does for a line indented by `indent`
+/// (default 0). With `quote=true`, the name is quoted.
+///
+/// With `code=true`, the value must be a list of strings that are Nix code
+/// (e.g. paths), which are used as they are.
+fn nix_binding_filter(
     value: &tera::Value,
     args: tera::Kwargs,
     _state: &tera::State,
 ) -> tera::TeraResult<String> {
     let indent = args.get::<usize>("indent")?.unwrap_or(0);
-    let value = serde_json::to_value(value)
-        .map_err(|e| tera::Error::message(format!("nix_expr: {}", e)))?;
-    Ok(nix_expr(&value, indent))
-}
-
-/// Renders a JSON value as a Nix expression, see `nix_expr_filter`.
-pub fn nix_expr(value: &serde_json::Value, indent: usize) -> String {
-    use serde_json::Value;
-    match value {
-        Value::Null => "null".to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => escape_nix_string(s),
-        Value::Array(items) if items.is_empty() => "[ ]".to_string(),
-        Value::Array(items) => format!(
-            "[ {} ]",
-            items.iter().map(|item| nix_expr(item, indent)).join(" ")
-        ),
-        Value::Object(map) if map.is_empty() => "{ }".to_string(),
-        Value::Object(map) => {
-            let mut result = "{\n".to_string();
-            for (key, value) in map {
-                result.push_str(&format!(
-                    "{}{} = {};\n",
-                    " ".repeat(indent + 2),
-                    nix_attr_name(key),
-                    nix_expr(value, indent + 2)
-                ));
-            }
-            result.push_str(&" ".repeat(indent));
-            result.push('}');
-            result
-        }
-    }
-}
-
-/// Returns `name` as a Nix attribute name: quoted unless it is a plain
-/// identifier.
-fn nix_attr_name(name: &str) -> String {
-    const KEYWORDS: &[&str] = &[
-        "assert", "else", "if", "in", "inherit", "let", "or", "rec", "then", "with",
-    ];
-    let mut chars = name.chars();
-    let is_identifier = chars
-        .next()
-        .map(|c| c.is_ascii_alphabetic() || c == '_')
-        .unwrap_or(false)
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '\'')
-        && !KEYWORDS.contains(&name);
-    if is_identifier {
-        name.to_string()
-    } else {
+    let name = args.must_get::<&str>("name")?;
+    let name = if args.get::<bool>("quote")?.unwrap_or(false) {
         escape_nix_string(name)
+    } else {
+        name.to_string()
+    };
+    let value = serde_json::to_value(value)
+        .map_err(|e| tera::Error::message(format!("nix_binding: {}", e)))?;
+    if args.get::<bool>("code")?.unwrap_or(false) {
+        let items = value
+            .as_array()
+            .and_then(|items| items.iter().map(|i| i.as_str()).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| {
+                tera::Error::message(format!(
+                    "nix_binding: Expected a list of strings, got {:?}",
+                    value
+                ))
+            })?;
+        return Ok(nix_format::code_list_binding(&name, &items, indent));
     }
+    Ok(nix_format::binding(&name, &value, indent))
 }
 
-#[test]
-fn test_nix_expr() {
-    let value = serde_json::json!({
-        "opt-level": "z",
-        "debug": 1,
-        "lto": true,
-        "package": { "*": { "debug": false }, "in": {} },
-        "list": ["a", null],
-    });
-    assert_eq!(
-        nix_expr(&value, 2),
-        r#"{
-    debug = 1;
-    list = [ "a" null ];
-    lto = true;
-    opt-level = "z";
-    package = {
-      "*" = {
-        debug = false;
-      };
-      "in" = { };
-    };
-  }"#
-    );
+/// Renders the start of the binding `"<value>" = <open>`, with the value as
+/// a quoted attribute name and `open` starting a value over several lines,
+/// e.g. `rec {`, as nixfmt does for a line indented by `indent`: `open` goes
+/// on the next line if the line is too long. The following lines of the
+/// attribute value must then be indented by `nix_attr_open_extra_indent`.
+fn nix_attr_open_filter(
+    value: &tera::Value,
+    args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<String> {
+    let (name, open, indent) = nix_attr_open_args(value, &args)?;
+    Ok(nix_format::attr_open(&name, open, indent))
+}
+
+/// The additional indentation, 0 or 2, of the lines after
+/// `nix_attr_open` with the same arguments.
+fn nix_attr_open_extra_indent_filter(
+    value: &tera::Value,
+    args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<usize> {
+    let (name, open, indent) = nix_attr_open_args(value, &args)?;
+    Ok(nix_format::attr_open_extra_indent(&name, open, indent))
+}
+
+fn nix_attr_open_args<'a>(
+    value: &tera::Value,
+    args: &'a tera::Kwargs,
+) -> tera::TeraResult<(String, &'a str, usize)> {
+    let name = value.as_str().ok_or_else(|| {
+        tera::Error::message(format!("nix_attr_open: Expected string, got {:?}", value))
+    })?;
+    let open = args.must_get::<&str>("open")?;
+    let indent = args.get::<usize>("indent")?.unwrap_or(0);
+    Ok((escape_nix_string(name), open, indent))
 }
 
 /// Escape function for tera: writes the given string as a quoted nix string.
 fn escape_nix_string_to(raw_string: &str, output: &mut dyn Write) -> std::io::Result<()> {
     output.write_all(escape_nix_string(raw_string).as_bytes())
-}
-
-/// Renders a config expression to nix code.
-fn cfg_to_nix_expr(cfg: &CfgExpr) -> String {
-    fn target(target_name: &str) -> String {
-        escape_nix_string(target_name.strip_prefix("target_").unwrap_or(target_name))
-    }
-
-    fn render(result: &mut String, cfg: &CfgExpr) {
-        match cfg {
-            // Stable rustc never sets the bare `target_has_atomic` (only
-            // nightly does), and `target.has_atomic` is a list of widths.
-            CfgExpr::Value(Cfg::Name(name)) if name.as_str() == "target_has_atomic" => {
-                result.push_str("false");
-            }
-            CfgExpr::Value(Cfg::Name(name)) => {
-                result.push_str(&format!("(target.{} or false)", target(name.as_str())));
-            }
-            CfgExpr::Value(Cfg::KeyPair(key, value)) => {
-                let escaped_value = escape_nix_string(value);
-                result.push_str(&if key == "feature" {
-                    format!("(builtins.elem {} features)", escaped_value)
-                } else if key == "target_feature" {
-                    format!("(builtins.elem {} targetFeatures)", escaped_value)
-                } else if key == "target_family" {
-                    format!(
-                        "(builtins.elem {} target.{})",
-                        escaped_value,
-                        target(key.as_str())
-                    )
-                } else if key == "target_has_atomic" {
-                    // rustc sets `target_has_atomic` once per supported width.
-                    format!(
-                        "(builtins.elem {} (target.{} or [ ]))",
-                        escaped_value,
-                        target(key.as_str())
-                    )
-                } else {
-                    format!(
-                        "({} == target.{} or null)",
-                        escaped_value,
-                        target(key.as_str())
-                    )
-                });
-            }
-            CfgExpr::True => result.push_str("true"),
-            CfgExpr::False => result.push_str("false"),
-            CfgExpr::Not(expr) => {
-                result.push_str("(!");
-                render(result, expr);
-                result.push(')');
-            }
-            CfgExpr::All(expressions) => {
-                if expressions.is_empty() {
-                    result.push_str("true");
-                } else {
-                    result.push('(');
-                    render(result, &expressions[0]);
-                    for expr in &expressions[1..] {
-                        result.push_str(" && ");
-                        render(result, expr);
-                    }
-                    result.push(')');
-                }
-            }
-            CfgExpr::Any(expressions) => {
-                if expressions.is_empty() {
-                    result.push_str("false");
-                } else {
-                    result.push('(');
-                    render(result, &expressions[0]);
-                    for expr in &expressions[1..] {
-                        result.push_str(" || ");
-                        render(result, expr);
-                    }
-                    result.push(')');
-                }
-            }
-        }
-    }
-
-    let mut ret = String::new();
-    render(&mut ret, cfg);
-    ret
-}
-
-#[test]
-fn test_render_cfg_to_nix_expr() {
-    fn ident(name: &str) -> cargo_platform::Ident {
-        cargo_platform::Ident {
-            name: name.to_string(),
-            raw: false,
-        }
-    }
-
-    fn name(value: &str) -> CfgExpr {
-        CfgExpr::Value(Cfg::Name(ident(value)))
-    }
-
-    fn kv(key: &str, value: &str) -> CfgExpr {
-        CfgExpr::Value(Cfg::KeyPair(ident(key), value.to_string()))
-    }
-
-    assert_eq!(
-        "(target.\"unix\" or false)",
-        &cfg_to_nix_expr(&name("unix"))
-    );
-    assert_eq!(
-        "((builtins.elem \"aes\" targetFeatures) && (builtins.elem \"foo\" features))",
-        &cfg_to_nix_expr(&CfgExpr::All(vec![
-            kv("target_feature", "aes"),
-            kv("feature", "foo")
-        ]))
-    );
-    assert_eq!(
-        "(builtins.elem \"unix\" target.\"family\")",
-        &cfg_to_nix_expr(&kv("target_family", "unix"))
-    );
-    assert_eq!(
-        "(\"linux\" == target.\"os\" or null)",
-        &cfg_to_nix_expr(&kv("target_os", "linux"))
-    );
-    assert_eq!(
-        "(builtins.elem \"64\" (target.\"has_atomic\" or [ ]))",
-        &cfg_to_nix_expr(&kv("target_has_atomic", "64"))
-    );
-    assert_eq!(
-        "(!(builtins.elem \"ptr\" (target.\"has_atomic\" or [ ])))",
-        &cfg_to_nix_expr(&CfgExpr::Not(Box::new(kv("target_has_atomic", "ptr"))))
-    );
-    assert_eq!("false", &cfg_to_nix_expr(&name("target_has_atomic")));
-    assert_eq!(
-        "(!(\"linux\" == target.\"os\" or null))",
-        &cfg_to_nix_expr(&CfgExpr::Not(Box::new(kv("target_os", "linux"))))
-    );
-    assert_eq!(
-        "((target.\"unix\" or false) || (\"linux\" == target.\"os\" or null))",
-        &cfg_to_nix_expr(&CfgExpr::Any(vec![name("unix"), kv("target_os", "linux")]))
-    );
-    assert_eq!(
-        "((target.\"unix\" or false) && (\"linux\" == target.\"os\" or null))",
-        &cfg_to_nix_expr(&CfgExpr::All(vec![name("unix"), kv("target_os", "linux")]))
-    );
-    assert_eq!("true", &cfg_to_nix_expr(&CfgExpr::All(vec![])));
-    assert_eq!("false", &cfg_to_nix_expr(&CfgExpr::Any(vec![])));
 }
 
 /// Escapes a string as a nix string.

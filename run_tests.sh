@@ -59,10 +59,14 @@ done
 # Add other files when we adopt nixpkgs-fmt for them.
 cd "$top"
 echo -e "\e[1m=== Reformatting nix code\e[0m" >&2
+# Not crate2nix/Cargo.nix: generated, formatted like nixfmt (see below).
 ./nixpkgs-fmt.sh \
-    ./{,nix/}{,*/}*.nix \
-    ./crate2nix/templates/nix/crate2nix/{*.nix,tests/*.nix} \
+    $(ls ./{,nix/}{,*/}*.nix | grep -v "^./crate2nix/Cargo.nix$") \
+    ./crate2nix/templates/nix/crate2nix/tests/*.nix \
     ./sample_projects/*/[[:lower:]]*.nix
+# The files that are part of the generated Cargo.nix follow nixfmt (RFC 166),
+# like the generated files.
+./nixfmt.sh ./crate2nix/templates/nix/crate2nix/*.nix
 cd "$top"/crate2nix
 echo "=== Reformatting rust code" >&2
 ../cargo.sh fmt
@@ -83,6 +87,13 @@ fi
     echo "==================" >&2
     echo "$top/regenerate_cargo_nix.sh ${REGENERATE_OPTIONS[*]}: FAILED" >&2
     exit 3
+}
+
+echo -e "\e[1m=== Checking that the generated files are formatted with nixfmt\e[0m" >&2
+(cd "$top" && ./nixfmt.sh --check $(git ls-files "*Cargo.nix" | grep -v "^nix/build-rust-crate/vendored/")) || {
+    echo "==================" >&2
+    echo "Generated files are not formatted with nixfmt, fix crate2nix/templates." >&2
+    exit 7
 }
 
 echo -e "\e[1m=== Running cargo test\e[0m" >&2

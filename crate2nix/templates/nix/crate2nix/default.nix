@@ -1,44 +1,79 @@
-#
-# crate2nix/default.nix (excerpt start)
 #{#
-{ pkgs
-, fetchurl
-, lib
-, stdenv
-, buildRustCrate
-, buildRustCrateForPkgs ? if buildRustCrate != null then
-    lib.warn "`buildRustCrate` is deprecated, use `buildRustCrateForPkgs` instead" (_: buildRustCrate)
-  else
-    pkgs: pkgs.buildRustCrate
-, defaultCrateOverrides
-, strictDeprecation ? true
-, crates ? { }
-, rootFeatures ? [ ]
-, featureUnification ? "package"
-, workspaceMemberIds ? [ ]
-, targetFeatures ? [ ]
-, extraTargetFlags ? { }
-, release ? true
-, cargoProfile ? null
-, cargoProfiles ? { }
+{
+  pkgs,
+  fetchurl,
+  lib,
+  stdenv,
+  buildRustCrate,
+  buildRustCrateForPkgs ?
+    if buildRustCrate != null then
+      lib.warn "`buildRustCrate` is deprecated, use `buildRustCrateForPkgs` instead" (_: buildRustCrate)
+    else
+      pkgs: pkgs.buildRustCrate,
+  defaultCrateOverrides,
+  strictDeprecation ? true,
+  crates ? { },
+  rootFeatures ? [ ],
+  featureUnification ? "package",
+  workspaceMemberIds ? [ ],
+  targetFeatures ? [ ],
+  extraTargetFlags ? { },
+  release ? true,
+  cargoProfile ? null,
+  cargoProfiles ? { },
   # In Cargo.nix, generated from Cargo.toml. Here cargo's built-in profiles.
-, profilesFromCargoToml ? {
-    dev = { opt-level = 0; debug = true; debug-assertions = true; overflow-checks = true; lto = false; panic = "unwind"; rpath = false; };
-    release = { opt-level = 3; debug = false; debug-assertions = false; overflow-checks = false; lto = false; panic = "unwind"; rpath = false; };
-    test = { inherits = "dev"; opt-level = 0; debug = true; debug-assertions = true; overflow-checks = true; lto = false; panic = "unwind"; rpath = false; };
-    bench = { inherits = "release"; opt-level = 3; debug = false; debug-assertions = false; overflow-checks = false; lto = false; panic = "unwind"; rpath = false; };
-  }
-, resolverVersion ? "1"
-, crateConfig ? { }
-, localCratesFileset ? null
-, dotCargoConfig ? null
+  profilesFromCargoToml ? {
+    dev = {
+      opt-level = 0;
+      debug = true;
+      debug-assertions = true;
+      overflow-checks = true;
+      lto = false;
+      panic = "unwind";
+      rpath = false;
+    };
+    release = {
+      opt-level = 3;
+      debug = false;
+      debug-assertions = false;
+      overflow-checks = false;
+      lto = false;
+      panic = "unwind";
+      rpath = false;
+    };
+    test = {
+      inherits = "dev";
+      opt-level = 0;
+      debug = true;
+      debug-assertions = true;
+      overflow-checks = true;
+      lto = false;
+      panic = "unwind";
+      rpath = false;
+    };
+    bench = {
+      inherits = "release";
+      opt-level = 3;
+      debug = false;
+      debug-assertions = false;
+      overflow-checks = false;
+      lto = false;
+      panic = "unwind";
+      rpath = false;
+    };
+  },
+  resolverVersion ? "1",
+  crateConfig ? { },
+  localCratesFileset ? null,
+  dotCargoConfig ? null,
   # The directories to read `.cargo/config.toml` from, innermost first.
-, dotCargoConfigDirs ? [ ]
-, dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; }
-,
+  dotCargoConfigDirs ? [ ],
+  dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; },
 }:
 rec {
   # #}
+  # crate2nix/default.nix (excerpt start)
+  #
 
   /*
     Whether features are resolved separately for crates built for the build
@@ -64,43 +99,53 @@ rec {
 
     Keep in sync with `rustTargetEnv` in lib/build-from-json.nix.
   */
-  rustTargetEnv = platform:
+  rustTargetEnv =
+    platform:
     platform.rust.platform.env or (
       let
         wasiVersion = builtins.match ".*-wasi(p[0-9]+)(-.*)?" (platform.rust.rustcTarget or "");
       in
-      if platform.isGnu then "gnu"
-      else if platform.isMusl then "musl"
-      else if platform.isUClibc then "uclibc"
-      else if platform.parsed.abi.name == "msvc" then "msvc"
-      else if wasiVersion != null then builtins.head wasiVersion
-      else ""
+      if platform.isGnu then
+        "gnu"
+      else if platform.isMusl then
+        "musl"
+      else if platform.isUClibc then
+        "uclibc"
+      else if platform.parsed.abi.name == "msvc" then
+        "msvc"
+      else if wasiVersion != null then
+        builtins.head wasiVersion
+      else
+        ""
     );
 
   /*
     Target (platform) data for conditional dependencies.
     This corresponds roughly to what buildRustCrate is setting.
   */
-  makeDefaultTarget = platform: {
-    name = platform.rust.rustcTarget;
+  makeDefaultTarget =
+    platform:
+    {
+      name = platform.rust.rustcTarget;
 
-    unix = platform.isUnix;
-    windows = platform.isWindows;
-    fuchsia = true;
-    test = false;
+      unix = platform.isUnix;
+      windows = platform.isWindows;
+      fuchsia = true;
+      test = false;
 
-    arch = rustTargetArch platform.rust.platform.arch;
-    inherit (platform.rust.platform)
-      os
-      vendor
-      ;
-    family = platform.rust.platform.target-family;
-    env = rustTargetEnv platform;
-    endian = if platform.parsed.cpu.significantByte.name == "littleEndian" then "little" else "big";
-    pointer_width = toString platform.parsed.cpu.bits;
-    has_atomic = targetHasAtomic platform;
-    debug_assertions = false;
-  } // extraTargetFlags;
+      arch = rustTargetArch platform.rust.platform.arch;
+      inherit (platform.rust.platform)
+        os
+        vendor
+        ;
+      family = platform.rust.platform.target-family;
+      env = rustTargetEnv platform;
+      endian = if platform.parsed.cpu.significantByte.name == "littleEndian" then "little" else "big";
+      pointer_width = toString platform.parsed.cpu.bits;
+      has_atomic = targetHasAtomic platform;
+      debug_assertions = false;
+    }
+    // extraTargetFlags;
 
   /*
     The values of `target_has_atomic` that rustc sets for the platform, e.g.
@@ -112,7 +157,8 @@ rec {
     CPU. Pass `extraTargetFlags.has_atomic` to correct them for an unusual
     target (compare with `rustc --print cfg --target <target>`).
   */
-  targetHasAtomic = platform:
+  targetHasAtomic =
+    platform:
     let
       cpu = platform.parsed.cpu;
       spec = platform.rust.platform or { };
@@ -120,9 +166,10 @@ rec {
       # `rust.platform` has just arch, env, os, target-family and vendor.
       customSpec = spec ? "max-atomic-width" || spec ? "target-pointer-width";
       bits =
-        if spec ? "target-pointer-width"
-        then lib.toInt (toString spec."target-pointer-width")
-        else cpu.bits;
+        if spec ? "target-pointer-width" then
+          lib.toInt (toString spec."target-pointer-width")
+        else
+          cpu.bits;
       rustcTarget = platform.rust.rustcTarget or "";
       # The CPU part of the rust target, e.g. "thumbv7m" or "riscv32imc".
       targetCpu = builtins.head (lib.splitString "-" rustcTarget);
@@ -130,32 +177,71 @@ rec {
         let
           m = builtins.match "(arm|thumb)v([0-9]+).*" targetCpu;
         in
-        if m != null then lib.toInt (builtins.elemAt m 1)
-        else if cpu ? version then lib.toInt cpu.version
-        else 6;
+        if m != null then
+          lib.toInt (builtins.elemAt m 1)
+        else if cpu ? version then
+          lib.toInt cpu.version
+        else
+          6;
       bareMetal = platform.parsed.kernel.name == "none";
       riscvExtensions = lib.removePrefix "riscv${toString bits}" targetCpu;
       maxWidth =
-        if !(spec."atomic-cas" or true) then 0
+        if !(spec."atomic-cas" or true) then
+          0
         # Like rustc, default to the pointer width.
-        else if customSpec then spec."max-atomic-width" or bits
+        else if customSpec then
+          spec."max-atomic-width" or bits
         else if cpu.family == "x86" then
           (if bits == 64 && (platform.isDarwin || platform.isWindows) then 128 else 64)
         else if cpu.family == "arm" then
-          (if bits == 64 then 128
-          else if lib.hasPrefix "thumbv6m" targetCpu then 0
-          else if lib.any (p: lib.hasPrefix p targetCpu) [ "thumbv7m" "thumbv7em" "thumbv8m" ] then 32
-          else if armVersion < 6 then (if bareMetal then 0 else 32)
-          else 64)
+          (
+            if bits == 64 then
+              128
+            else if lib.hasPrefix "thumbv6m" targetCpu then
+              0
+            else if
+              lib.any (p: lib.hasPrefix p targetCpu) [
+                "thumbv7m"
+                "thumbv7em"
+                "thumbv8m"
+              ]
+            then
+              32
+            else if armVersion < 6 then
+              (if bareMetal then 0 else 32)
+            else
+              64
+          )
         else if cpu.family == "riscv" then
-          (if riscvExtensions == "" || lib.hasPrefix "g" riscvExtensions || lib.hasInfix "a" riscvExtensions
-          then bits else 0)
-        else if cpu.family == "wasm" then 64
-        else if cpu.family == "s390" then (if bits == 64 then 128 else 32)
-        else if builtins.elem cpu.family [ "avr" "msp430" ] then 0
-        else bits;
+          (
+            if
+              riscvExtensions == "" || lib.hasPrefix "g" riscvExtensions || lib.hasInfix "a" riscvExtensions
+            then
+              bits
+            else
+              0
+          )
+        else if cpu.family == "wasm" then
+          64
+        else if cpu.family == "s390" then
+          (if bits == 64 then 128 else 32)
+        else if
+          builtins.elem cpu.family [
+            "avr"
+            "msp430"
+          ]
+        then
+          0
+        else
+          bits;
       minWidth = spec."min-atomic-width" or 8;
-      widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [ 8 16 32 64 128 ];
+      widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [
+        8
+        16
+        32
+        64
+        128
+      ];
     in
     map toString widths ++ lib.optional (builtins.elem bits widths) "ptr";
 
@@ -167,21 +253,32 @@ rec {
 
     Keep in sync with `rustTargetArch` in `lib/build-from-json.nix`.
   */
-  rustTargetArch = arch:
-    if builtins.elem arch [ "i386" "i486" "i586" "i686" ] then "x86"
-    else {
-      aarch64_be = "aarch64";
-      mipsel = "mips";
-      powerpcle = "powerpc";
-    }.${arch} or arch;
+  rustTargetArch =
+    arch:
+    if
+      builtins.elem arch [
+        "i386"
+        "i486"
+        "i586"
+        "i686"
+      ]
+    then
+      "x86"
+    else
+      {
+        aarch64_be = "aarch64";
+        mipsel = "mips";
+        powerpcle = "powerpc";
+      }
+      .${arch} or arch;
 
   registryUrl =
-    { registries
-    , url
-    , crate
-    , version
-    , sha256
-    ,
+    {
+      registries,
+      url,
+      crate,
+      version,
+      sha256,
     }:
     let
       dl = registries.${url}.dl;
@@ -221,41 +318,41 @@ rec {
     let
       baseName = builtins.baseNameOf (builtins.toString name);
     in
-      !(
-        # Filter out git
-        baseName == ".gitignore"
-        || (type == "directory" && baseName == ".git")
+    !(
+      # Filter out git
+      baseName == ".gitignore"
+      || (type == "directory" && baseName == ".git")
 
-        # Filter out build results
-        || (
-          type == "directory"
-          && (
-            baseName == "target"
-            || baseName == "_site"
-            || baseName == ".sass-cache"
-            || baseName == ".jekyll-metadata"
-            || baseName == "build-artifacts"
-          )
+      # Filter out build results
+      || (
+        type == "directory"
+        && (
+          baseName == "target"
+          || baseName == "_site"
+          || baseName == ".sass-cache"
+          || baseName == ".jekyll-metadata"
+          || baseName == "build-artifacts"
         )
+      )
 
-        # Filter out nix-build result symlinks
-        || (type == "symlink" && lib.hasPrefix "result" baseName)
+      # Filter out nix-build result symlinks
+      || (type == "symlink" && lib.hasPrefix "result" baseName)
 
-        # Filter out IDE config
-        || (type == "directory" && (baseName == ".idea" || baseName == ".vscode"))
-        || lib.hasSuffix ".iml" baseName
+      # Filter out IDE config
+      || (type == "directory" && (baseName == ".idea" || baseName == ".vscode"))
+      || lib.hasSuffix ".iml" baseName
 
-        # Filter out nix build files
-        || baseName == "Cargo.nix"
+      # Filter out nix build files
+      || baseName == "Cargo.nix"
 
-        # Filter out editor backup / swap files.
-        || lib.hasSuffix "~" baseName
-        || builtins.match "^\\.sw[a-z]$$" baseName != null
-        || builtins.match "^\\..*\\.sw[a-z]$$" baseName != null
-        || lib.hasSuffix ".tmp" baseName
-        || lib.hasSuffix ".bak" baseName
-        || baseName == "tests.nix"
-      );
+      # Filter out editor backup / swap files.
+      || lib.hasSuffix "~" baseName
+      || builtins.match "^\\.sw[a-z]$$" baseName != null
+      || builtins.match "^\\..*\\.sw[a-z]$$" baseName != null
+      || lib.hasSuffix ".tmp" baseName
+      || lib.hasSuffix ".bak" baseName
+      || baseName == "tests.nix"
+    );
 
   /*
     The files of a local crate that are part of its source by default, as a
@@ -267,14 +364,23 @@ rec {
   */
   defaultLocalCratesFileset =
     { src, ... }:
-    lib.fileset.fromSource (lib.cleanSourceWith { inherit src; filter = sourceFilter; });
+    lib.fileset.fromSource (
+      lib.cleanSourceWith {
+        inherit src;
+        filter = sourceFilter;
+      }
+    );
 
   /*
     The source of the local crate with config `crateConfig` built with
     `features`, as selected by `localCratesFileset`.
   */
   filesetLocalCrateSrc =
-    { crateConfig, packageId, features }:
+    {
+      crateConfig,
+      packageId,
+      features,
+    }:
     let
       crate = crateConfig.localCrate // {
         inherit packageId features;
@@ -306,9 +412,10 @@ rec {
     else
       throw ''
         crate2nix: ${what} needs crate2nix's buildRustCrate, but ${
-          if isCrate2nix
-          then "this version of it does not support it"
-          else "`buildRustCrateForPkgs` returns a different one, e.g. `pkgs.buildRustCrate`"
+          if isCrate2nix then
+            "this version of it does not support it"
+          else
+            "`buildRustCrateForPkgs` returns a different one, e.g. `pkgs.buildRustCrate`"
         }.
         Use crate2nix's, e.g. by passing
           buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
@@ -343,7 +450,11 @@ rec {
           throw "crate2nix: runTests: unknown kind of tests ${describe kind}, expected ${expected}";
     in
     if runTests == true then
-      [ "lib" "bin" "test" ]
+      [
+        "lib"
+        "bin"
+        "test"
+      ]
     else if runTests == false then
       [ ]
     else if builtins.isList runTests then
@@ -352,7 +463,12 @@ rec {
         # tests never run (when cross-compiling).
         selected = map kindOf runTests;
         # In a fixed order, so that the same kinds give the same list.
-        ordered = lib.filter (kind: lib.elem kind selected) [ "lib" "bin" "test" "doc" ];
+        ordered = lib.filter (kind: lib.elem kind selected) [
+          "lib"
+          "bin"
+          "test"
+          "doc"
+        ];
       in
       builtins.deepSeq selected ordered
     else
@@ -380,119 +496,131 @@ rec {
     buildRustCrate (`buildDoctests`) for running the documentation tests.
   */
   crateTestBuild =
-    { testCrate
-    , crateConfig ? { }
-    , doctests ? false
-    ,
-    }:
-    (testCrate.override (_: {
-      buildTests = true;
-    } // lib.optionalAttrs doctests {
-      buildDoctests = true;
-    })).overrideAttrs (old:
-    let
-      libCrateName = lib.replaceStrings [ "-" ] [ "_" ] (old.libName or old.crateName);
-      libTest = "${libCrateName}-${old.metadata}";
-      exe = stdenv.hostPlatform.extensions.executable or "";
-      crateFeatures = old.crateFeatures or [ ];
-      # As in buildRustCrate: binaries whose required features are not
-      # enabled are not built.
-      builtBins = lib.filter
-        (bin: !(bin ? name && bin.name == ",")
-          && lib.all (f: lib.elem f crateFeatures) (bin.requiredFeatures or [ ]))
-        crateConfig.crateBin;
-      configuredBins =
-        if crateConfig ? crateBin then
-          lib.concatMapStrings
-            (bin: "crate2nixAddBin ${lib.escapeShellArg (bin.name or old.crateName)}\n")
-            builtBins
-        else ''
-          if [ -e src/main.rs ]; then
-            crate2nixAddBin ${lib.escapeShellArg old.crateName}
-          fi
-          for i in src/bin/*.rs; do
-            [ -e "$i" ] || continue
-            crate2nixAddBin "$(basename "$i" .rs)"
-          done
-        '';
-    in
     {
-      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.buildPackages.jq ];
-      # On a line of its own, also if the crate's postInstall doesn't end
-      # with a newline.
-      postInstall = (old.postInstall or "") + "\n" + ''
-        # crate2nix: record the kind of each test executable in tests.json.
-
-        # The binaries, by name and by their name with `_` for `-`, as
-        # rustc names the test executable before buildRustCrate renames it.
-        crate2nixExe=${lib.escapeShellArg exe}
-        declare -A crate2nixBins=() crate2nixBinsByCrateName=()
-        crate2nixAddBin() {
-          local bin=''${1%"$crate2nixExe"}
-          crate2nixBins[$bin]=1
-          crate2nixBinsByCrateName[''${bin//-/_}]=$bin
-        }
-        if [ -d target/cargo-bin-exe ]; then
-          # The binaries that buildRustCrate built, also with crate overrides.
-          for i in target/cargo-bin-exe/*; do
-            [ -x "$i" ] || continue
-            crate2nixAddBin "$(basename "$i")"
-          done
-        else
-          : # crateBin may be empty
-          ${configuredBins}
-        fi
-
-        # Integration tests are named after their file as in buildRustCrate:
-        # tests/<name>.rs and tests/<name>/main.rs.
-        for t in tests/*.rs tests/*/main.rs; do
-          [ -e "$t" ] || continue
-          case "$t" in
-            */main.rs)
-              name=$(basename "$(dirname "$t")")
-              # Older nixpkgs name it <name>_main.
-              [ ! -e "$out/tests/''${name}_main" ] || continue
-              ;;
-            *) name=$(basename "$t" .rs) ;;
-          esac
-          bin=''${crate2nixBinsByCrateName[''${name//-/_}]:-}
-          [ -n "$bin" ] || continue
-          echo "crate2nix: cannot build the tests of ${old.crateName}:" >&2
-          echo "  the integration test '$t' and the binary '$bin' have the same name." >&2
-          echo "  buildRustCrate writes the test executables of both to the same file," >&2
-          echo "  so one of them would silently not run." >&2
-          echo "  Rename the integration test, e.g. to 'tests/''${name}_test.rs'." >&2
-          exit 1
-        done
-
-        # Like cargo, name the test executables <target name>-<hash>, so
-        # that they don't collide with the binaries. The library's already
-        # has that form.
-        # The extension of executables, e.g. `.exe`, stays at the end.
-        crate2nixLibTest=${lib.escapeShellArg libTest}
-        for f in "$out"/tests/*; do
-          [ -e "$f" ] || continue
-          file=$(basename "$f")
-          base=''${file%"$crate2nixExe"}
-          if [ "$base" = "$crate2nixLibTest" ]; then
-            name=${lib.escapeShellArg libCrateName}
-            kind=lib
-          else
-            name=$base
-            if [ -n "''${crate2nixBins[$name]:-}" ]; then
-              kind=bin
+      testCrate,
+      crateConfig ? { },
+      doctests ? false,
+    }:
+    (testCrate.override (
+      _:
+      {
+        buildTests = true;
+      }
+      // lib.optionalAttrs doctests {
+        buildDoctests = true;
+      }
+    )).overrideAttrs
+      (
+        old:
+        let
+          libCrateName = lib.replaceStrings [ "-" ] [ "_" ] (old.libName or old.crateName);
+          libTest = "${libCrateName}-${old.metadata}";
+          exe = stdenv.hostPlatform.extensions.executable or "";
+          crateFeatures = old.crateFeatures or [ ];
+          # As in buildRustCrate: binaries whose required features are not
+          # enabled are not built.
+          builtBins = lib.filter (
+            bin:
+            !(bin ? name && bin.name == ",")
+            && lib.all (f: lib.elem f crateFeatures) (bin.requiredFeatures or [ ])
+          ) crateConfig.crateBin;
+          configuredBins =
+            if crateConfig ? crateBin then
+              lib.concatMapStrings (
+                bin: "crate2nixAddBin ${lib.escapeShellArg (bin.name or old.crateName)}\n"
+              ) builtBins
             else
-              kind=test
-            fi
-            hash=$(printf '%s' ${lib.escapeShellArg old.metadata}" $kind $name" | sha256sum | cut -c 1-10)
-            file="$name-$hash$crate2nixExe"
-            mv "$f" "$out/tests/$file"
-          fi
-          jq -n --arg file "$file" --arg name "$name" --arg kind "$kind" \
-            '{ ($file): { name: $name, kind: $kind } }'
-        done | jq -s 'add // { } | to_entries | sort_by(.key) | from_entries' > "$out/tests.json"
-      '';
-    });
+              ''
+                if [ -e src/main.rs ]; then
+                  crate2nixAddBin ${lib.escapeShellArg old.crateName}
+                fi
+                for i in src/bin/*.rs; do
+                  [ -e "$i" ] || continue
+                  crate2nixAddBin "$(basename "$i" .rs)"
+                done
+              '';
+        in
+        {
+          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.buildPackages.jq ];
+          # On a line of its own, also if the crate's postInstall doesn't end
+          # with a newline.
+          postInstall =
+            (old.postInstall or "")
+            + "\n"
+            + ''
+              # crate2nix: record the kind of each test executable in tests.json.
+
+              # The binaries, by name and by their name with `_` for `-`, as
+              # rustc names the test executable before buildRustCrate renames it.
+              crate2nixExe=${lib.escapeShellArg exe}
+              declare -A crate2nixBins=() crate2nixBinsByCrateName=()
+              crate2nixAddBin() {
+                local bin=''${1%"$crate2nixExe"}
+                crate2nixBins[$bin]=1
+                crate2nixBinsByCrateName[''${bin//-/_}]=$bin
+              }
+              if [ -d target/cargo-bin-exe ]; then
+                # The binaries that buildRustCrate built, also with crate overrides.
+                for i in target/cargo-bin-exe/*; do
+                  [ -x "$i" ] || continue
+                  crate2nixAddBin "$(basename "$i")"
+                done
+              else
+                : # crateBin may be empty
+                ${configuredBins}
+              fi
+
+              # Integration tests are named after their file as in buildRustCrate:
+              # tests/<name>.rs and tests/<name>/main.rs.
+              for t in tests/*.rs tests/*/main.rs; do
+                [ -e "$t" ] || continue
+                case "$t" in
+                  */main.rs)
+                    name=$(basename "$(dirname "$t")")
+                    # Older nixpkgs name it <name>_main.
+                    [ ! -e "$out/tests/''${name}_main" ] || continue
+                    ;;
+                  *) name=$(basename "$t" .rs) ;;
+                esac
+                bin=''${crate2nixBinsByCrateName[''${name//-/_}]:-}
+                [ -n "$bin" ] || continue
+                echo "crate2nix: cannot build the tests of ${old.crateName}:" >&2
+                echo "  the integration test '$t' and the binary '$bin' have the same name." >&2
+                echo "  buildRustCrate writes the test executables of both to the same file," >&2
+                echo "  so one of them would silently not run." >&2
+                echo "  Rename the integration test, e.g. to 'tests/''${name}_test.rs'." >&2
+                exit 1
+              done
+
+              # Like cargo, name the test executables <target name>-<hash>, so
+              # that they don't collide with the binaries. The library's already
+              # has that form.
+              # The extension of executables, e.g. `.exe`, stays at the end.
+              crate2nixLibTest=${lib.escapeShellArg libTest}
+              for f in "$out"/tests/*; do
+                [ -e "$f" ] || continue
+                file=$(basename "$f")
+                base=''${file%"$crate2nixExe"}
+                if [ "$base" = "$crate2nixLibTest" ]; then
+                  name=${lib.escapeShellArg libCrateName}
+                  kind=lib
+                else
+                  name=$base
+                  if [ -n "''${crate2nixBins[$name]:-}" ]; then
+                    kind=bin
+                  else
+                    kind=test
+                  fi
+                  hash=$(printf '%s' ${lib.escapeShellArg old.metadata}" $kind $name" | sha256sum | cut -c 1-10)
+                  file="$name-$hash$crate2nixExe"
+                  mv "$f" "$out/tests/$file"
+                fi
+                jq -n --arg file "$file" --arg name "$name" --arg kind "$kind" \
+                  '{ ($file): { name: $name, kind: $kind } }'
+              done | jq -s 'add // { } | to_entries | sort_by(.key) | from_entries' > "$out/tests.json"
+            '';
+        }
+      );
 
   /*
     Returns a crate which depends on successful test execution
@@ -505,60 +633,60 @@ rec {
     testInputs: list of packages that should be available during test execution
   */
   crateWithTest =
-    { crate
-    , testCrate
-    , crateConfig ? { }
-    , testKinds ? selectedTestKinds true
-    , testCrateFlags
-    , testInputs
-    , testPreRun
-    , testPostRun
-    ,
+    {
+      crate,
+      testCrate,
+      crateConfig ? { },
+      testKinds ? selectedTestKinds true,
+      testCrateFlags,
+      testInputs,
+      testPreRun,
+      testPostRun,
     }:
-      assert builtins.typeOf testKinds == "list";
-      assert builtins.typeOf testCrateFlags == "list";
-      assert builtins.typeOf testInputs == "list";
-      assert builtins.typeOf testPreRun == "string";
-      assert builtins.typeOf testPostRun == "string";
-      let
-        # override the `crate` so that it will build and execute tests instead of
-        # building the actual lib and bin targets We just have to pass `--test`
-        # to rustc and it will do the right thing.  We execute the tests and copy
-        # their log and the test executables to $out for later inspection.
-        test =
-          let
-            # The documentation tests of the library, unless it has
-            # `doctest = false`.
-            runDoctests = lib.elem "doc" testKinds && (crateConfig.libDoctest or true);
-            drv = crateTestBuild {
-              inherit testCrate crateConfig;
-              doctests = runDoctests;
-            };
-            # If the user hasn't set any pre/post commands, we don't want to
-            # insert empty lines. This means that any existing users of crate2nix
-            # don't get a spurious rebuild unless they set these explicitly.
-            testCommandFor =
-              command:
-              pkgs.lib.concatStringsSep "\n" (
-                pkgs.lib.filter (s: s != "") [
-                  testPreRun
-                  "${command} 2>&1 | tee -a $out"
-                  testPostRun
-                ]
-              );
-            testCommand = testCommandFor "$f $testCrateFlags";
-            # Like cargo, rustdoc gets the `[env]` variables of
-            # .cargo/config.toml (but not its rustflags, which cargo only
-            # passes to rustc).
-            dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
-            doctestCommand =
-              if dotCargoConfigEnv == { } then
-                "$f $doctestFlags"
-              else
-                "(source ${pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh"
-                  (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags)";
-          in
-          pkgs.stdenvNoCC.mkDerivation ({
+    assert builtins.typeOf testKinds == "list";
+    assert builtins.typeOf testCrateFlags == "list";
+    assert builtins.typeOf testInputs == "list";
+    assert builtins.typeOf testPreRun == "string";
+    assert builtins.typeOf testPostRun == "string";
+    let
+      # override the `crate` so that it will build and execute tests instead of
+      # building the actual lib and bin targets We just have to pass `--test`
+      # to rustc and it will do the right thing.  We execute the tests and copy
+      # their log and the test executables to $out for later inspection.
+      test =
+        let
+          # The documentation tests of the library, unless it has
+          # `doctest = false`.
+          runDoctests = lib.elem "doc" testKinds && (crateConfig.libDoctest or true);
+          drv = crateTestBuild {
+            inherit testCrate crateConfig;
+            doctests = runDoctests;
+          };
+          # If the user hasn't set any pre/post commands, we don't want to
+          # insert empty lines. This means that any existing users of crate2nix
+          # don't get a spurious rebuild unless they set these explicitly.
+          testCommandFor =
+            command:
+            pkgs.lib.concatStringsSep "\n" (
+              pkgs.lib.filter (s: s != "") [
+                testPreRun
+                "${command} 2>&1 | tee -a $out"
+                testPostRun
+              ]
+            );
+          testCommand = testCommandFor "$f $testCrateFlags";
+          # Like cargo, rustdoc gets the `[env]` variables of
+          # .cargo/config.toml (but not its rustflags, which cargo only
+          # passes to rustc).
+          dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
+          doctestCommand =
+            if dotCargoConfigEnv == { } then
+              "$f $doctestFlags"
+            else
+              "(source ${pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags)";
+        in
+        pkgs.stdenvNoCC.mkDerivation (
+          {
             name = "run-tests-${testCrate.name}";
 
             inherit (crate) src;
@@ -608,7 +736,8 @@ rec {
                 cp ${drv}/tests/$file $f
                 ${testCommand}
               done
-            '' + lib.optionalString runDoctests ''
+            ''
+            + lib.optionalString runDoctests ''
 
               # The documentation tests, with rustdoc --test. Without a
               # library, there is no runner.
@@ -617,27 +746,32 @@ rec {
                 ${testCommandFor doctestCommand}
               fi
             '';
-          } // lib.optionalAttrs runDoctests {
+          }
+          // lib.optionalAttrs runDoctests {
             # Like cargo, the flags for the test executables also go to the
             # documentation tests.
-            doctestFlags = lib.concatMap (flag: [ "--test-args" flag ]) testCrateFlags;
-          });
-      in
-      pkgs.runCommand "${crate.name}-linked"
-        {
-          inherit (crate) outputs crateName meta;
-          passthru = (crate.passthru or { }) // {
-            inherit test;
-          };
-        }
-        (
-          lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
-            echo tested by ${test}
-          ''
-          + ''
-            ${lib.concatMapStringsSep "\n" (output: "ln -s ${crate.${output}} ${"$"}${output}") crate.outputs}
-          ''
+            doctestFlags = lib.concatMap (flag: [
+              "--test-args"
+              flag
+            ]) testCrateFlags;
+          }
         );
+    in
+    pkgs.runCommand "${crate.name}-linked"
+      {
+        inherit (crate) outputs crateName meta;
+        passthru = (crate.passthru or { }) // {
+          inherit test;
+        };
+      }
+      (
+        lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
+          echo tested by ${test}
+        ''
+        + ''
+          ${lib.concatMapStringsSep "\n" (output: "ln -s ${crate.${output}} ${"$"}${output}") crate.outputs}
+        ''
+      );
 
   /*
     Whether `crateOverrides` are nixpkgs' `defaultCrateOverrides`, as
@@ -655,7 +789,11 @@ rec {
   */
   isNixpkgsDefaultCrateOverrides =
     crateOverrides:
-    { o = crateOverrides; } == { o = pkgs.defaultCrateOverrides; }
+    {
+      o = crateOverrides;
+    } == {
+      o = pkgs.defaultCrateOverrides;
+    }
     || (
       pkgs ? __splicedPackages.defaultCrateOverrides
       && { o = crateOverrides; } == { o = pkgs.__splicedPackages.defaultCrateOverrides; }
@@ -667,9 +805,12 @@ rec {
     `release` argument.
   */
   defaultCargoProfile =
-    if cargoProfile != null then cargoProfile
-    else if release then "release"
-    else "dev";
+    if cargoProfile != null then
+      cargoProfile
+    else if release then
+      "release"
+    else
+      "dev";
 
   /*
     Settings merged over the profiles from Cargo.toml, in this order. Each has
@@ -681,9 +822,7 @@ rec {
     # The profiles of .cargo/config.toml with `cargoProfiles` merged over
     # them, as one overlay: a profile that only the config defines then
     # starts with the settings of its parent including `cargoProfiles`.
-    (dotCargoConfigLib.mergeSettings
-      (dotCargoConfigLib.tableOf "profile" dotCargoConfigResolved.settings)
-      cargoProfiles)
+    (dotCargoConfigLib.mergeSettings (dotCargoConfigLib.tableOf "profile" dotCargoConfigResolved.settings) cargoProfiles)
   ];
 
   /*
@@ -704,23 +843,25 @@ rec {
   mergeCargoProfiles =
     profiles: overlay:
     let
-      merged = profiles // lib.mapAttrs
-        (
+      merged =
+        profiles
+        // lib.mapAttrs (
           name: settings:
-            let
-              parent =
-                if profiles ? ${name} then
-                  profiles.${name}
-                else if settings ? inherits then
-                  merged.${settings.inherits} or (throw
-                    "crate2nix: cargo profile `${name}` inherits from `${settings.inherits}`, which is not defined")
-                else
-                  throw "crate2nix: cargo profile `${name}` is not in Cargo.toml and has no `inherits`";
-            in
-            # A profile from Cargo.toml keeps its resolved `inherits`.
-            lib.recursiveUpdate parent (if profiles ? ${name} then builtins.removeAttrs settings [ "inherits" ] else settings)
-        )
-        overlay;
+          let
+            parent =
+              if profiles ? ${name} then
+                profiles.${name}
+              else if settings ? inherits then
+                merged.${settings.inherits}
+                  or (throw "crate2nix: cargo profile `${name}` inherits from `${settings.inherits}`, which is not defined")
+              else
+                throw "crate2nix: cargo profile `${name}` is not in Cargo.toml and has no `inherits`";
+          in
+          # A profile from Cargo.toml keeps its resolved `inherits`.
+          lib.recursiveUpdate parent (
+            if profiles ? ${name} then builtins.removeAttrs settings [ "inherits" ] else settings
+          )
+        ) overlay;
     in
     merged;
 
@@ -732,8 +873,7 @@ rec {
       name
     else
       cargoProfileRoot profiles (
-        profiles.${name}.inherits or (throw
-          "crate2nix: cargo profile `${name}` has no `inherits`")
+        profiles.${name}.inherits or (throw "crate2nix: cargo profile `${name}` has no `inherits`")
       );
 
   /*
@@ -753,7 +893,8 @@ rec {
       profiles = resolvedCargoProfiles;
       effectiveName = if runTests && name == "dev" then "test" else name;
     in
-    assert lib.assertMsg (builtins.isString name) "crate2nix: the cargo profile must be a string, got: ${builtins.typeOf name}";
+    assert lib.assertMsg (builtins.isString name)
+      "crate2nix: the cargo profile must be a string, got: ${builtins.typeOf name}";
     assert lib.assertMsg (profiles ? ${effectiveName})
       "crate2nix: unknown cargo profile `${effectiveName}`, known profiles: ${lib.concatStringsSep ", " (builtins.attrNames profiles)}";
     {
@@ -785,22 +926,39 @@ rec {
     workspace member and `package.<name>` for it, in this order.
   */
   crateCargoProfileSettings =
-    { profile, forHost, packageId, crateConfig }:
+    {
+      profile,
+      forHost,
+      packageId,
+      crateConfig,
+    }:
     let
       settings = profile.settings;
       packages = settings.package or { };
       inherit (crateConfig) crateName version;
-      matches = spec: spec == crateName || spec == "${crateName}:${version}" || spec == "${crateName}@${version}";
+      matches =
+        spec: spec == crateName || spec == "${crateName}:${version}" || spec == "${crateName}@${version}";
       specs = builtins.filter matches (builtins.attrNames packages);
       isMember = builtins.elem packageId workspaceMemberIds;
     in
-    builtins.removeAttrs settings [ "package" "build-override" "inherits" ]
+    builtins.removeAttrs settings [
+      "package"
+      "build-override"
+      "inherits"
+    ]
     // lib.optionalAttrs forHost (settings.build-override or { })
     // lib.optionalAttrs (!isMember) (packages."*" or { })
     // lib.optionalAttrs (specs != [ ]) packages.${builtins.head specs};
 
   # Whether the cargo `debug` setting turns on debug info.
-  cargoDebugIsOn = debug: !(builtins.elem debug [ false 0 "0" "none" ]);
+  cargoDebugIsOn =
+    debug:
+    !(builtins.elem debug [
+      false
+      0
+      "0"
+      "none"
+    ]);
 
   /*
     The `rustc` flags for the profile settings `settings` (see
@@ -815,19 +973,37 @@ rec {
       debug = settings.debug or null;
       # Like cargo, strip debug info if no crate has any.
       debugOff = lib.all (settings: !(cargoDebugIsOn (settings.debug or false))) (
-        [ profileSettings (profileSettings.build-override or { }) ]
+        [
+          profileSettings
+          (profileSettings.build-override or { })
+        ]
         ++ builtins.attrValues (profileSettings.package or { })
       );
       strip =
         let
           value = settings.strip or (if debugOff then "debuginfo" else "none");
         in
-        if value == true then "symbols" else if value == false then "none" else value;
+        if value == true then
+          "symbols"
+        else if value == false then
+          "none"
+        else
+          value;
     in
     lib.optional (settings ? opt-level) "-C opt-level=${toString settings.opt-level}"
-    ++ lib.optional (debug != null)
-      "-C debuginfo=${if debug == true then "2" else if debug == false then "0" else toString debug}"
-    ++ lib.optional (settings ? debug-assertions) "-C debug-assertions=${onOff settings.debug-assertions}"
+    ++
+      lib.optional (debug != null)
+        "-C debuginfo=${
+          if debug == true then
+            "2"
+          else if debug == false then
+            "0"
+          else
+            toString debug
+        }"
+    ++ lib.optional (
+      settings ? debug-assertions
+    ) "-C debug-assertions=${onOff settings.debug-assertions}"
     ++ lib.optional (settings ? overflow-checks) "-C overflow-checks=${onOff settings.overflow-checks}"
     ++ lib.optional (settings ? split-debuginfo) "-C split-debuginfo=${settings.split-debuginfo}"
     ++ lib.optional (strip != "none") "-C strip=${strip}"
@@ -843,17 +1019,37 @@ rec {
     whose tests are built.
   */
   crateCargoProfileAttrs =
-    { profile, forHost, packageId, crateConfig, isTestRoot }:
+    {
+      profile,
+      forHost,
+      packageId,
+      crateConfig,
+      isTestRoot,
+    }:
     let
       profileSettings = profile.settings;
-      settings = crateCargoProfileSettings { inherit profile forHost packageId crateConfig; };
-      buildScriptSettings = crateCargoProfileSettings { inherit profile packageId crateConfig; forHost = true; };
+      settings = crateCargoProfileSettings {
+        inherit
+          profile
+          forHost
+          packageId
+          crateConfig
+          ;
+      };
+      buildScriptSettings = crateCargoProfileSettings {
+        inherit profile packageId crateConfig;
+        forHost = true;
+      };
       codegenUnits = settings: settings.codegen-units or 16;
 
       # Cargo doesn't allow `lto` and `panic` in `package` and
       # `build-override` sections, so they are the same for all crates.
       lto = profileSettings.lto or false;
-      ltoOff = builtins.elem lto [ "off" "n" "no" ];
+      ltoOff = builtins.elem lto [
+        "off"
+        "n"
+        "no"
+      ];
       crateTypes = crateConfig.type or [ "lib" ];
       # Whether the crate links an artifact that LTO can be applied to.
       linksFinalArtifact =
@@ -861,43 +1057,63 @@ rec {
         && (
           isTestRoot
           || (crateConfig.crateBin or [ ]) != [ ]
-          || lib.any (t: builtins.elem t [ "cdylib" "staticlib" "bin" ]) crateTypes
+          || lib.any (
+            t:
+            builtins.elem t [
+              "cdylib"
+              "staticlib"
+              "bin"
+            ]
+          ) crateTypes
         );
       # rustc rejects `-C lto` for a `dylib`, and when building an rlib
       # together with a `cdylib` or `staticlib`.
       ltoCompatible =
         !(builtins.elem "dylib" crateTypes)
         && !(
-          lib.any (t: builtins.elem t [ "lib" "rlib" ]) crateTypes
-          && lib.any (t: builtins.elem t [ "cdylib" "staticlib" ]) crateTypes
+          lib.any (
+            t:
+            builtins.elem t [
+              "lib"
+              "rlib"
+            ]
+          ) crateTypes
+          && lib.any (
+            t:
+            builtins.elem t [
+              "cdylib"
+              "staticlib"
+            ]
+          ) crateTypes
         );
       applyLto = linksFinalArtifact && ltoCompatible;
       ltoOpts =
         if lto == false then
-        # No LTO across crates: like cargo, don't embed LLVM bitcode.
+          # No LTO across crates: like cargo, don't embed LLVM bitcode.
           [ "-C embed-bitcode=no" ]
         else if ltoOff then
-        # Like cargo, also for libraries, so that they don't get rustc's
-        # thin local LTO either. Unlike cargo, also for crates built for the
-        # build platform, so that they can share derivations with the
-        # crates built for the target.
+          # Like cargo, also for libraries, so that they don't get rustc's
+          # thin local LTO either. Unlike cargo, also for crates built for the
+          # build platform, so that they can share derivations with the
+          # crates built for the target.
           [ "-C embed-bitcode=no" ] ++ lib.optional (!(crateConfig.procMacro or false)) "-C lto=${lto}"
         else
           lib.optional applyLto (if lto == true then "-C lto" else "-C lto=${lto}");
 
-      panicOpts =
-        lib.optional (!forHost && !profile.unwind && (profileSettings.panic or "unwind") == "abort")
-          "-C panic=abort";
+      panicOpts = lib.optional (
+        !forHost && !profile.unwind && (profileSettings.panic or "unwind") == "abort"
+      ) "-C panic=abort";
     in
     {
       inherit (profile) release;
       codegenUnits = codegenUnits settings;
       extraRustcOpts =
-        cargoProfileRustcOpts { inherit settings profileSettings; }
-        ++ ltoOpts
-        ++ panicOpts;
+        cargoProfileRustcOpts { inherit settings profileSettings; } ++ ltoOpts ++ panicOpts;
       extraRustcOptsForBuildRs =
-        cargoProfileRustcOpts { settings = buildScriptSettings; inherit profileSettings; }
+        cargoProfileRustcOpts {
+          settings = buildScriptSettings;
+          inherit profileSettings;
+        }
         ++ [
           "-C codegen-units=${toString (codegenUnits buildScriptSettings)}"
           "-C embed-bitcode=no"
@@ -920,36 +1136,36 @@ rec {
 
   # A restricted overridable version of builtRustCratesWithFeatures.
   buildRustCrateWithFeatures =
-    { packageId
-    , features ? rootFeatures
-    , crateOverrides ? defaultCrateOverrides
-    , buildRustCrateForPkgsFunc ? null
-    , # Build the test executables without running them (`crateTestBuild`).
+    {
+      packageId,
+      features ? rootFeatures,
+      crateOverrides ? defaultCrateOverrides,
+      buildRustCrateForPkgsFunc ? null,
+      # Build the test executables without running them (`crateTestBuild`).
       # `runTests` takes precedence.
-      buildTests ? false
-    , runTests ? false
-    , testCrateFlags ? [ ]
-    , testInputs ? [ ]
-    , # Any command to run immediately before a test is executed.
-      testPreRun ? ""
-    , # Any command run immediately after a test is executed.
-      testPostRun ? ""
-    , # The cargo profile to build with, `defaultCargoProfile` if null.
-      cargoProfile ? null
-    ,
+      buildTests ? false,
+      runTests ? false,
+      testCrateFlags ? [ ],
+      testInputs ? [ ],
+      # Any command to run immediately before a test is executed.
+      testPreRun ? "",
+      # Any command run immediately after a test is executed.
+      testPostRun ? "",
+      # The cargo profile to build with, `defaultCargoProfile` if null.
+      cargoProfile ? null,
     }:
     lib.makeOverridable
       (
-        { features
-        , crateOverrides
-        , buildTests
-        , runTests
-        , testCrateFlags
-        , testInputs
-        , testPreRun
-        , testPostRun
-        , cargoProfile
-        ,
+        {
+          features,
+          crateOverrides,
+          buildTests,
+          runTests,
+          testCrateFlags,
+          testInputs,
+          testPreRun,
+          testPostRun,
+          cargoProfile,
         }:
         let
           # Leave out buildRustCrateForPkgsFunc when it is the default, so
@@ -965,45 +1181,51 @@ rec {
             else
               { buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides crateOverrides; };
           cargoProfileArgs = lib.optionalAttrs (cargoProfile != null) { inherit cargoProfile; };
-          builtRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // cargoProfileArgs // {
-            inherit packageId features;
-            runTests = false;
-          });
-          builtTestRustCrates = builtRustCratesWithFeatures (buildRustCrateForPkgsFuncArgs // cargoProfileArgs // {
-            inherit packageId features;
-            runTests = true;
-          });
+          builtRustCrates = builtRustCratesWithFeatures (
+            buildRustCrateForPkgsFuncArgs
+            // cargoProfileArgs
+            // {
+              inherit packageId features;
+              runTests = false;
+            }
+          );
+          builtTestRustCrates = builtRustCratesWithFeatures (
+            buildRustCrateForPkgsFuncArgs
+            // cargoProfileArgs
+            // {
+              inherit packageId features;
+              runTests = true;
+            }
+          );
           drv = builtRustCrates.crates.${packageId};
           testDrv = builtTestRustCrates.crates.${packageId};
           testKinds = selectedTestKinds runTests;
           crateConfig = crates.${packageId} or { };
           derivation =
             if testKinds != [ ] then
-              crateWithTest
-                {
-                  crate = drv;
-                  # The documentation tests need the `doctest` output of the
-                  # test build.
-                  testCrate =
-                    if lib.elem "doc" testKinds then
-                      requireBuildRustCrateFeature ''`"doc"` in `runTests` (doctests)'' "doctests" testDrv
-                    else
-                      testDrv;
-                  inherit
-                    crateConfig
-                    testKinds
-                    testCrateFlags
-                    testInputs
-                    testPreRun
-                    testPostRun
-                    ;
-                }
+              crateWithTest {
+                crate = drv;
+                # The documentation tests need the `doctest` output of the
+                # test build.
+                testCrate =
+                  if lib.elem "doc" testKinds then
+                    requireBuildRustCrateFeature ''`"doc"` in `runTests` (doctests)'' "doctests" testDrv
+                  else
+                    testDrv;
+                inherit
+                  crateConfig
+                  testKinds
+                  testCrateFlags
+                  testInputs
+                  testPreRun
+                  testPostRun
+                  ;
+              }
             else if buildTests then
-              crateTestBuild
-                {
-                  testCrate = testDrv;
-                  inherit crateConfig;
-                }
+              crateTestBuild {
+                testCrate = testDrv;
+                inherit crateConfig;
+              }
             else
               drv;
         in
@@ -1034,35 +1256,47 @@ rec {
     can use the shared `workspaceMergedFeatures`.
   */
   rootMergedFeatures =
-    { packageId
-    , features
-    , crateConfigs ? crates
-    , runTests
-    , makeTarget ? makeDefaultTarget
-    , ...
+    {
+      packageId,
+      features,
+      crateConfigs ? crates,
+      runTests,
+      makeTarget ? makeDefaultTarget,
+      ...
     }@args:
-      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
-      let
-        target = makeTarget stdenv.hostPlatform // {
-          test = runTests;
-        };
-        hostTarget = makeTarget stdenv.buildPlatform;
-      in
-      if featureUnification == "package" then
-        mergePackageFeaturesByKind (args // { rootPackageId = packageId; inherit target hostTarget; })
-      else if usesWorkspaceMergedFeatures args then
-        if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
-      else
-        mergeWorkspaceFeaturesByKind {
-          inherit
-            crateConfigs
-            packageId
-            features
-            target
-            hostTarget
-            runTests
-            ;
-        };
+    assert (
+      lib.assertOneOf "featureUnification" featureUnification [
+        "package"
+        "workspace"
+      ]
+    );
+    let
+      target = makeTarget stdenv.hostPlatform // {
+        test = runTests;
+      };
+      hostTarget = makeTarget stdenv.buildPlatform;
+    in
+    if featureUnification == "package" then
+      mergePackageFeaturesByKind (
+        args
+        // {
+          rootPackageId = packageId;
+          inherit target hostTarget;
+        }
+      )
+    else if usesWorkspaceMergedFeatures args then
+      if runTests then workspaceMergedFeatures.test else workspaceMergedFeatures.build
+    else
+      mergeWorkspaceFeaturesByKind {
+        inherit
+          crateConfigs
+          packageId
+          features
+          target
+          hostTarget
+          runTests
+          ;
+      };
 
   /*
     Whether a build with the arguments `args` of `builtRustCratesWithFeatures`
@@ -1085,53 +1319,62 @@ rec {
     `defaultCrateOverrides` of this file.
   */
   builtRustCratesWithFeatures =
-    { packageId
-    , features
-    , crateConfigs ? crates
-    , buildRustCrateForPkgsFunc ? buildRustCrateForPkgsWithOverrides defaultCrateOverrides
-    , runTests
-    , makeTarget ? makeDefaultTarget
-    , # The name of the cargo profile to build with.
-      cargoProfile ? defaultCargoProfile
-    ,
+    {
+      packageId,
+      features,
+      crateConfigs ? crates,
+      buildRustCrateForPkgsFunc ? buildRustCrateForPkgsWithOverrides defaultCrateOverrides,
+      runTests,
+      makeTarget ? makeDefaultTarget,
+      # The name of the cargo profile to build with.
+      cargoProfile ? defaultCargoProfile,
     }@args:
-      assert (builtins.isAttrs crateConfigs);
-      assert (builtins.isString packageId);
-      assert (builtins.isList features);
-      assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
-      assert (builtins.isBool runTests);
-      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
-      let
-        # With featureUnification = "workspace", all workspace members built
-        # with the defaults resolve the same features, so their crates have
-        # the same derivations: share them (see `workspaceBuiltRustCrates`).
-        usesWorkspaceBuiltRustCrates =
-          featureUnification == "workspace"
-          && usesWorkspaceMergedFeatures args
-          && !(args ? buildRustCrateForPkgsFunc)
-          && cargoProfile == defaultCargoProfile;
-        shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
-      in
-      if usesWorkspaceBuiltRustCrates && !runTests then
-        shared
-      else if usesWorkspaceBuiltRustCrates then
+    assert (builtins.isAttrs crateConfigs);
+    assert (builtins.isString packageId);
+    assert (builtins.isList features);
+    assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
+    assert (builtins.isBool runTests);
+    assert (
+      lib.assertOneOf "featureUnification" featureUnification [
+        "package"
+        "workspace"
+      ]
+    );
+    let
+      # With featureUnification = "workspace", all workspace members built
+      # with the defaults resolve the same features, so their crates have
+      # the same derivations: share them (see `workspaceBuiltRustCrates`).
+      usesWorkspaceBuiltRustCrates =
+        featureUnification == "workspace"
+        && usesWorkspaceMergedFeatures args
+        && !(args ? buildRustCrateForPkgsFunc)
+        && cargoProfile == defaultCargoProfile;
+      shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
+    in
+    if usesWorkspaceBuiltRustCrates && !runTests then
+      shared
+    else if usesWorkspaceBuiltRustCrates then
       # Only the tested member gets its dev-dependencies.
-        shared // {
-          crates = shared.crates // {
-            ${packageId} = buildCrateInGraph {
-              graph = shared;
-              inherit packageId buildRustCrateForPkgsFunc;
-              withDevDependencies = true;
-            };
+      shared
+      // {
+        crates = shared.crates // {
+          ${packageId} = buildCrateInGraph {
+            graph = shared;
+            inherit packageId buildRustCrateForPkgsFunc;
+            withDevDependencies = true;
           };
-        }
-      else
-        builtRustCratesGraph {
-          inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
-          mergedFeatures = rootMergedFeatures args;
-          withDevDependencies = crateId: runTests && crateId == packageId;
-          profile = graphCargoProfile { name = cargoProfile; inherit runTests; };
         };
+      }
+    else
+      builtRustCratesGraph {
+        inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
+        mergedFeatures = rootMergedFeatures args;
+        withDevDependencies = crateId: runTests && crateId == packageId;
+        profile = graphCargoProfile {
+          name = cargoProfile;
+          inherit runTests;
+        };
+      };
 
   /*
     The crate derivations of the workspace members built with
@@ -1157,7 +1400,10 @@ rec {
           buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
           makeTarget = makeDefaultTarget;
           withDevDependencies = _: false;
-          profile = graphCargoProfile { name = defaultCargoProfile; inherit runTests; };
+          profile = graphCargoProfile {
+            name = defaultCargoProfile;
+            inherit runTests;
+          };
         };
     in
     {
@@ -1176,28 +1422,27 @@ rec {
     crate gets its dev-dependencies (only in the graph for the target).
   */
   builtRustCratesGraph =
-    { crateConfigs
-    , buildRustCrateForPkgsFunc
-    , makeTarget
-    , mergedFeatures
-    , withDevDependencies
-    , profile
+    {
+      crateConfigs,
+      buildRustCrateForPkgsFunc,
+      makeTarget,
+      mergedFeatures,
+      withDevDependencies,
+      profile,
     }:
     let
       mkBuiltByPackageIdByPkgs =
         pkgs: forHost:
         let
           self = {
-            crates = lib.mapAttrs
-              (
-                packageId: _value:
-                  buildCrateInGraph {
-                    graph = self;
-                    inherit crateConfigs buildRustCrateForPkgsFunc packageId;
-                    withDevDependencies = !forHost && withDevDependencies packageId;
-                  }
-              )
-              crateConfigs;
+            crates = lib.mapAttrs (
+              packageId: _value:
+              buildCrateInGraph {
+                graph = self;
+                inherit crateConfigs buildRustCrateForPkgsFunc packageId;
+                withDevDependencies = !forHost && withDevDependencies packageId;
+              }
+            ) crateConfigs;
             inherit pkgs forHost profile;
             target = makeTarget pkgs.stdenv.hostPlatform;
             features = if forHost then mergedFeatures.host else mergedFeatures.target;
@@ -1225,7 +1470,13 @@ rec {
     `pkgs` of `self`.
   */
   buildTimeGraph =
-    { pkgs, forHost, self, mkGraph, separateHost }:
+    {
+      pkgs,
+      forHost,
+      self,
+      mkGraph,
+      separateHost,
+    }:
     let
       isNative = pkgs.stdenv.buildPlatform.config == pkgs.stdenv.hostPlatform.config;
     in
@@ -1238,11 +1489,12 @@ rec {
 
   # The derivation of `packageId` in `graph` (see `builtRustCratesGraph`).
   buildCrateInGraph =
-    { graph
-    , crateConfigs ? crates
-    , buildRustCrateForPkgsFunc
-    , packageId
-    , withDevDependencies
+    {
+      graph,
+      crateConfigs ? crates,
+      buildRustCrateForPkgsFunc,
+      packageId,
+      withDevDependencies,
     }:
     let
       features = graph.features."${packageId}" or [ ];
@@ -1257,11 +1509,16 @@ rec {
       inherit (graph) pkgs profile forHost;
       isTestRoot = withDevDependencies;
       enabled = enabledCrateDependencies {
-        inherit crateConfigs packageId features graph withDevDependencies;
+        inherit
+          crateConfigs
+          packageId
+          features
+          graph
+          withDevDependencies
+          ;
       };
       dependencyDerivation =
-        forBuild: dependency:
-        (if forBuild then graph.build else graph).crates.${dependency.packageId};
+        forBuild: dependency: (if forBuild then graph.build else graph).crates.${dependency.packageId};
     };
 
   /*
@@ -1299,159 +1556,168 @@ rec {
     for `allWorkspaceMembers` and `allWorkspaceMembers.members`.
   */
   builtRustCratesForRoots =
-    { packageIds
-    , features
-    , crateConfigs ? crates
-    , buildRustCrateForPkgsFunc
-    , runTests
-    , makeTarget ? makeDefaultTarget
-    , cargoProfile ? defaultCargoProfile
-    ,
+    {
+      packageIds,
+      features,
+      crateConfigs ? crates,
+      buildRustCrateForPkgsFunc,
+      runTests,
+      makeTarget ? makeDefaultTarget,
+      cargoProfile ? defaultCargoProfile,
     }@args:
-      assert (builtins.isAttrs crateConfigs);
-      assert (builtins.isList packageIds);
-      assert (builtins.isList features);
-      assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
-      assert (builtins.isBool runTests);
-      assert (lib.assertOneOf "featureUnification" featureUnification [ "package" "workspace" ]);
-      let
-        profile = graphCargoProfile { name = cargoProfile; inherit runTests; };
-        separateHost = separateHostCargoProfile profile;
-        # The per-root counterpart of `builtByPackageIdByPkgs` in
-        # `builtRustCratesWithFeatures`, with crate keys in place of crate
-        # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
-        # every root starts from the same `pkgs`, it identifies the package
-        # set across roots.
-        keyedGraphForRoot =
-          rootPackageId:
-          let
-            # Resolved exactly as `builtRustCratesWithFeatures` resolves
-            # them for this root, honouring `featureUnification`.
-            mergedFeatures = rootMergedFeatures (
-              builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
-            );
-            mkKeyedGraph =
-              depth: pkgs: forHost:
-              let
-                self = {
-                  inherit pkgs rootPackageId forHost profile;
-                  target = makeTarget pkgs.stdenv.hostPlatform;
-                  build = buildTimeGraph {
-                    inherit pkgs forHost self separateHost;
-                    mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
-                  };
-                  features =
-                    packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
-                  withDevDependencies = packageId: !forHost && runTests && packageId == rootPackageId;
-                  enabled = lib.mapAttrs
-                    (
-                      packageId: _:
-                        enabledCrateDependencies {
-                          inherit crateConfigs packageId;
-                          graph = self;
-                          features = self.features packageId;
-                          withDevDependencies = self.withDevDependencies packageId;
-                        }
-                    )
-                    crateConfigs;
-                  # The enabled dependencies of a crate as `{ graph; packageId; }`,
-                  # routed to graphs as in `buildCrateDerivation`.
-                  edges =
-                    packageId:
-                    let
-                      enabled = self.enabled.${packageId};
-                    in
-                    {
-                      dependencies = map
-                        (dependency: {
-                          graph = if isProcMacroDependency crateConfigs dependency then self.build else self;
-                          inherit (dependency) packageId;
-                        })
-                        enabled.dependencies;
-                      buildDependencies = map
-                        (dependency: {
-                          graph = self.build;
-                          inherit (dependency) packageId;
-                        })
-                        enabled.buildDependencies;
-                    };
-                  keys = lib.mapAttrs
-                    (
-                      packageId: _:
-                        let
-                          edges = self.edges packageId;
-                          keysOf = map ({ graph, packageId }: graph.keys.${packageId});
-                        in
-                        builtins.hashString "sha256" (
-                          builtins.toJSON [
-                            depth
-                            (forHost && separateHost)
-                            packageId
-                            (self.features packageId)
-                            (self.withDevDependencies packageId)
-                            (keysOf edges.dependencies)
-                            (keysOf edges.buildDependencies)
-                          ]
-                        )
-                    )
-                    crateConfigs;
-                };
-              in
-              self;
-          in
-          mkKeyedGraph 0 pkgs false;
-
-        graphs = map keyedGraphForRoot packageIds;
-
-        closureItem =
-          graph: packageId: {
-            key = graph.keys.${packageId};
-            inherit graph packageId;
-          };
-        # One item per distinct key, reached from any root. `graph` is the
-        # graph of the first root that reached it; every root reaching the key
-        # instantiates the same derivation.
-        closure = builtins.genericClosure {
-          startSet = map (graph: closureItem graph graph.rootPackageId) graphs;
-          operator =
-            { graph, packageId, ... }:
+    assert (builtins.isAttrs crateConfigs);
+    assert (builtins.isList packageIds);
+    assert (builtins.isList features);
+    assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
+    assert (builtins.isBool runTests);
+    assert (
+      lib.assertOneOf "featureUnification" featureUnification [
+        "package"
+        "workspace"
+      ]
+    );
+    let
+      profile = graphCargoProfile {
+        name = cargoProfile;
+        inherit runTests;
+      };
+      separateHost = separateHostCargoProfile profile;
+      # The per-root counterpart of `builtByPackageIdByPkgs` in
+      # `builtRustCratesWithFeatures`, with crate keys in place of crate
+      # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
+      # every root starts from the same `pkgs`, it identifies the package
+      # set across roots.
+      keyedGraphForRoot =
+        rootPackageId:
+        let
+          # Resolved exactly as `builtRustCratesWithFeatures` resolves
+          # them for this root, honouring `featureUnification`.
+          mergedFeatures = rootMergedFeatures (
+            builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
+          );
+          mkKeyedGraph =
+            depth: pkgs: forHost:
             let
-              edges = graph.edges packageId;
-            in
-            map ({ graph, packageId }: closureItem graph packageId) (
-              edges.dependencies ++ edges.buildDependencies
-            );
-        };
-
-        derivationsByKey = builtins.listToAttrs (
-          map
-            (
-              { key, graph, packageId }:
-              {
-                name = key;
-                value = buildCrateDerivation {
-                  inherit crateConfigs buildRustCrateForPkgsFunc packageId;
-                  inherit (graph) pkgs profile forHost;
-                  isTestRoot = graph.withDevDependencies packageId;
-                  features = graph.features packageId;
-                  enabled = graph.enabled.${packageId};
-                  dependencyDerivation =
-                    forBuild: dependency:
-                    derivationsByKey.${(if forBuild then graph.build else graph).keys.${dependency.packageId}};
+              self = {
+                inherit
+                  pkgs
+                  rootPackageId
+                  forHost
+                  profile
+                  ;
+                target = makeTarget pkgs.stdenv.hostPlatform;
+                build = buildTimeGraph {
+                  inherit
+                    pkgs
+                    forHost
+                    self
+                    separateHost
+                    ;
+                  mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
                 };
-              }
-            )
-            closure
-        );
-      in
-      builtins.listToAttrs (
-        map
-          (graph: {
-            name = graph.rootPackageId;
-            value = derivationsByKey.${graph.keys.${graph.rootPackageId}};
-          })
-          graphs
+                features =
+                  packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
+                withDevDependencies = packageId: !forHost && runTests && packageId == rootPackageId;
+                enabled = lib.mapAttrs (
+                  packageId: _:
+                  enabledCrateDependencies {
+                    inherit crateConfigs packageId;
+                    graph = self;
+                    features = self.features packageId;
+                    withDevDependencies = self.withDevDependencies packageId;
+                  }
+                ) crateConfigs;
+                # The enabled dependencies of a crate as `{ graph; packageId; }`,
+                # routed to graphs as in `buildCrateDerivation`.
+                edges =
+                  packageId:
+                  let
+                    enabled = self.enabled.${packageId};
+                  in
+                  {
+                    dependencies = map (dependency: {
+                      graph = if isProcMacroDependency crateConfigs dependency then self.build else self;
+                      inherit (dependency) packageId;
+                    }) enabled.dependencies;
+                    buildDependencies = map (dependency: {
+                      graph = self.build;
+                      inherit (dependency) packageId;
+                    }) enabled.buildDependencies;
+                  };
+                keys = lib.mapAttrs (
+                  packageId: _:
+                  let
+                    edges = self.edges packageId;
+                    keysOf = map ({ graph, packageId }: graph.keys.${packageId});
+                  in
+                  builtins.hashString "sha256" (
+                    builtins.toJSON [
+                      depth
+                      (forHost && separateHost)
+                      packageId
+                      (self.features packageId)
+                      (self.withDevDependencies packageId)
+                      (keysOf edges.dependencies)
+                      (keysOf edges.buildDependencies)
+                    ]
+                  )
+                ) crateConfigs;
+              };
+            in
+            self;
+        in
+        mkKeyedGraph 0 pkgs false;
+
+      graphs = map keyedGraphForRoot packageIds;
+
+      closureItem = graph: packageId: {
+        key = graph.keys.${packageId};
+        inherit graph packageId;
+      };
+      # One item per distinct key, reached from any root. `graph` is the
+      # graph of the first root that reached it; every root reaching the key
+      # instantiates the same derivation.
+      closure = builtins.genericClosure {
+        startSet = map (graph: closureItem graph graph.rootPackageId) graphs;
+        operator =
+          { graph, packageId, ... }:
+          let
+            edges = graph.edges packageId;
+          in
+          map ({ graph, packageId }: closureItem graph packageId) (
+            edges.dependencies ++ edges.buildDependencies
+          );
+      };
+
+      derivationsByKey = builtins.listToAttrs (
+        map (
+          {
+            key,
+            graph,
+            packageId,
+          }:
+          {
+            name = key;
+            value = buildCrateDerivation {
+              inherit crateConfigs buildRustCrateForPkgsFunc packageId;
+              inherit (graph) pkgs profile forHost;
+              isTestRoot = graph.withDevDependencies packageId;
+              features = graph.features packageId;
+              enabled = graph.enabled.${packageId};
+              dependencyDerivation =
+                forBuild: dependency:
+                derivationsByKey.${(if forBuild then graph.build else graph).keys.${dependency.packageId}};
+            };
+          }
+        ) closure
       );
+    in
+    builtins.listToAttrs (
+      map (graph: {
+        name = graph.rootPackageId;
+        value = derivationsByKey.${graph.keys.${graph.rootPackageId}};
+      }) graphs
+    );
 
   /*
     The dependencies of the crate `packageId` that are enabled for `features`,
@@ -1464,12 +1730,12 @@ rec {
     this for the root crate when building tests).
   */
   enabledCrateDependencies =
-    { crateConfigs
-    , packageId
-    , features
-    , graph
-    , withDevDependencies
-    ,
+    {
+      crateConfigs,
+      packageId,
+      features,
+      graph,
+      withDevDependencies,
     }:
     let
       crateConfig = crateConfigs.${packageId};
@@ -1531,15 +1797,13 @@ rec {
     assert lib.assertMsg (builtins.isAttrs config)
       "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
     attrs
-    // lib.mapAttrs
-      (
-        name: value:
-        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
-          attrs.${name} ++ value
-        else
-          value
-      )
-      extra;
+    // lib.mapAttrs (
+      name: value:
+      if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
+        attrs.${name} ++ value
+      else
+        value
+    ) extra;
 
   /*
     The `dotCargoConfig` argument of Cargo.nix, resolved: the settings of
@@ -1566,11 +1830,14 @@ rec {
     let
       target = makeDefaultTarget stdenv.hostPlatform;
     in
-    map dotCargoConfigLib.escapeRustflag (dotCargoConfigLib.rustflags {
-      inherit (dotCargoConfigResolved) settings;
-      triple = target.name;
-      matchesCfg = key: dotCargoConfigLib.evalCfg { inherit target targetFeatures; } (dotCargoConfigLib.parseCfg key);
-    });
+    map dotCargoConfigLib.escapeRustflag (
+      dotCargoConfigLib.rustflags {
+        inherit (dotCargoConfigResolved) settings;
+        triple = target.name;
+        matchesCfg =
+          key: dotCargoConfigLib.evalCfg { inherit target targetFeatures; } (dotCargoConfigLib.parseCfg key);
+      }
+    );
 
   /*
     The `buildRustCrate` attributes from `.cargo/config.toml` for a crate
@@ -1604,10 +1871,13 @@ rec {
     let
       inherit (dotCargoConfigResolved.env) vars;
     in
-    lib.optional (vars != { })
-      (cratePkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-config-env-hook"; }
-        (cratePkgs.buildPackages.writeText "crate2nix-cargo-config-env-hook.sh"
-          (dotCargoConfigLib.envHookScript vars)));
+    lib.optional (vars != { }) (
+      cratePkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-config-env-hook"; } (
+        cratePkgs.buildPackages.writeText "crate2nix-cargo-config-env-hook.sh" (
+          dotCargoConfigLib.envHookScript vars
+        )
+      )
+    );
 
   /*
     Environment variables that cargo sets when compiling a crate but
@@ -1626,10 +1896,11 @@ rec {
 
     `CARGO` is set by `cargoEnvHook` instead.
   */
-  cargoEnvVars =
-    crateConfig: {
-      CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
-    };
+  cargoEnvVars = crateConfig: {
+    CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (
+      crateConfig.libName or crateConfig.crateName
+    );
+  };
 
   /*
     A setup hook that sets `CARGO`, the path of the cargo binary, which build
@@ -1642,8 +1913,8 @@ rec {
   */
   cargoEnvHook =
     pkgs:
-    pkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-env-hook"; }
-      (pkgs.buildPackages.writeText "crate2nix-cargo-env-hook.sh" ''
+    pkgs.buildPackages.makeSetupHook { name = "crate2nix-cargo-env-hook"; } (
+      pkgs.buildPackages.writeText "crate2nix-cargo-env-hook.sh" ''
         crate2nixSetCargo() {
           if [ -z "''${CARGO:-}" ]; then
             CARGO="$(command -v cargo || true)"
@@ -1651,7 +1922,8 @@ rec {
           fi
         }
         preConfigureHooks+=(crate2nixSetCargo)
-      '');
+      ''
+    );
 
   /*
     The package metadata of `crateConfig` (only there with
@@ -1667,10 +1939,26 @@ rec {
   escapedPackageMetadata =
     crateConfig:
     lib.mapAttrs
-      (_name: lib.escape [ "\\" "\"" "$" "`" ])
-      (lib.filterAttrs
-        (name: _value: builtins.elem name [ "description" "license" "repository" "homepage" ])
-        crateConfig);
+      (
+        _name:
+        lib.escape [
+          "\\"
+          "\""
+          "$"
+          "`"
+        ]
+      )
+      (
+        lib.filterAttrs (
+          name: _value:
+          builtins.elem name [
+            "description"
+            "license"
+            "repository"
+            "homepage"
+          ]
+        ) crateConfig
+      );
 
   /*
     Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
@@ -1688,17 +1976,17 @@ rec {
     `crateCargoProfileAttrs`.
   */
   buildCrateDerivation =
-    { crateConfigs
-    , buildRustCrateForPkgsFunc
-    , pkgs
-    , packageId
-    , features
-    , enabled
-    , dependencyDerivation
-    , profile
-    , forHost
-    , isTestRoot
-    ,
+    {
+      crateConfigs,
+      buildRustCrateForPkgsFunc,
+      pkgs,
+      packageId,
+      features,
+      enabled,
+      dependencyDerivation,
+      profile,
+      forHost,
+      isTestRoot,
     }:
     let
       crateConfig' = crateConfigs."${packageId}";
@@ -1709,20 +1997,21 @@ rec {
         # Only for `runTests`, see crateWithTest.
         "libDoctest"
       ];
-      dependencies = map
-        (
-          dependency:
-          if isProcMacroDependency crateConfigs dependency then
-            dependencyDerivation true dependency
-          else
-            dependencyDerivation false dependency
-        )
-        enabled.dependencies;
-      buildDependencies = map (dependency: dependencyDerivation true dependency) enabled.buildDependencies;
+      dependencies = map (
+        dependency:
+        if isProcMacroDependency crateConfigs dependency then
+          dependencyDerivation true dependency
+        else
+          dependencyDerivation false dependency
+      ) enabled.dependencies;
+      buildDependencies = map (
+        dependency: dependencyDerivation true dependency
+      ) enabled.buildDependencies;
       # Order (build dependencies, then normal dependencies) feeds the
       # crateRenames grouping below.
-      dependenciesWithRenames =
-        lib.filter (d: d ? "rename") (enabled.buildDependencies ++ enabled.dependencies);
+      dependenciesWithRenames = lib.filter (d: d ? "rename") (
+        enabled.buildDependencies ++ enabled.dependencies
+      );
       # Crate renames have the form:
       #
       # {
@@ -1754,84 +2043,100 @@ rec {
       # nativeBuildInputs cannot drop it.
       # https://github.com/nix-community/crate2nix/issues/116
       # cargoEnvHook is passed the same way.
-      buildsDynamicLibrary = lib.any
-        (crateType: crateType == "cdylib" || crateType == "dylib")
-        (crateConfig.type or [ ]);
-      extraNativeBuildInputs =
-        [ (cargoEnvHook pkgs) ]
-        ++ dotCargoConfigEnvHooks pkgs
-        ++ lib.optional (pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary)
-          pkgs.buildPackages.fixDarwinDylibNames;
+      buildsDynamicLibrary = lib.any (crateType: crateType == "cdylib" || crateType == "dylib") (
+        crateConfig.type or [ ]
+      );
+      extraNativeBuildInputs = [
+        (cargoEnvHook pkgs)
+      ]
+      ++ dotCargoConfigEnvHooks pkgs
+      ++ lib.optional (
+        pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary
+      ) pkgs.buildPackages.fixDarwinDylibNames;
       profileAttrs = crateCargoProfileAttrs {
-        inherit profile forHost packageId crateConfig isTestRoot;
+        inherit
+          profile
+          forHost
+          packageId
+          crateConfig
+          isTestRoot
+          ;
       };
       addNativeBuildInputs =
         drv:
         if drv ? override then
-          drv.override
-            (args: {
-              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ extraNativeBuildInputs;
-            })
+          drv.override (args: {
+            nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ extraNativeBuildInputs;
+          })
         else
           drv;
       fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
     in
-    addNativeBuildInputs (buildRustCrateForPkgsFunc pkgs (applyCrateConfig (
-      cargoEnvVars crateConfig
-      // crateConfig
-      // escapedPackageMetadata crateConfig
-      // {
-        src =
-          if localCratesFileset != null && crateConfig' ? localCrate then
-            filesetLocalCrateSrc { crateConfig = crateConfig'; inherit packageId features; }
-          else
-            crateConfig.src or (fetchurl rec {
-              name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
-              # https://www.pietroalbini.org/blog/downloading-crates-io/
-              # Not rate-limited, CDN URL.
-              url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
-              sha256 =
-                assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
-                crateConfig.sha256;
-            });
-        # The profile's flags come first, then the rustflags from
-        # .cargo/config.toml (as cargo passes them after the profile's), so
-        # that flags of the crate config and of crate overrides that append
-        # to them win.
-        extraRustcOpts =
-          profileAttrs.extraRustcOpts
-          ++ fromCargoConfig.extraRustcOpts
-          ++ lib.lists.optional (targetFeatures != [ ])
-            "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-        inherit (profileAttrs) release codegenUnits;
-        extraRustcOptsForBuildRs = profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
-        inherit
-          features
-          dependencies
-          buildDependencies
-          crateRenames
-          ;
-      }
-    )));
+    addNativeBuildInputs (
+      buildRustCrateForPkgsFunc pkgs (
+        applyCrateConfig (
+          cargoEnvVars crateConfig
+          // crateConfig
+          // escapedPackageMetadata crateConfig
+          // {
+            src =
+              if localCratesFileset != null && crateConfig' ? localCrate then
+                filesetLocalCrateSrc {
+                  crateConfig = crateConfig';
+                  inherit packageId features;
+                }
+              else
+                crateConfig.src or (fetchurl rec {
+                  name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
+                  # https://www.pietroalbini.org/blog/downloading-crates-io/
+                  # Not rate-limited, CDN URL.
+                  url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
+                  sha256 =
+                    assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
+                    crateConfig.sha256;
+                });
+            # The profile's flags come first, then the rustflags from
+            # .cargo/config.toml (as cargo passes them after the profile's), so
+            # that flags of the crate config and of crate overrides that append
+            # to them win.
+            extraRustcOpts =
+              profileAttrs.extraRustcOpts
+              ++ fromCargoConfig.extraRustcOpts
+              ++
+                lib.lists.optional (targetFeatures != [ ])
+                  "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
+            inherit (profileAttrs) release codegenUnits;
+            extraRustcOptsForBuildRs =
+              profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
+            inherit
+              features
+              dependencies
+              buildDependencies
+              crateRenames
+              ;
+          }
+        )
+      )
+    );
 
   # Returns the actual derivations for the given dependencies.
   dependencyDerivations =
-    { buildByPackageId
-    , features
-    , dependencies
-    , target
-    ,
+    {
+      buildByPackageId,
+      features,
+      dependencies,
+      target,
     }:
-      assert (builtins.isList features);
-      assert (builtins.isList dependencies);
-      assert (builtins.isAttrs target);
-      let
-        enabledDependencies = filterEnabledDependencies {
-          inherit dependencies features target;
-        };
-        depDerivation = dependency: buildByPackageId dependency.packageId;
-      in
-      map depDerivation enabledDependencies;
+    assert (builtins.isList features);
+    assert (builtins.isList dependencies);
+    assert (builtins.isAttrs target);
+    let
+      enabledDependencies = filterEnabledDependencies {
+        inherit dependencies features target;
+      };
+      depDerivation = dependency: buildByPackageId dependency.packageId;
+    in
+    map depDerivation enabledDependencies;
 
   /*
     Returns a sanitized version of val with all values substituted that cannot
@@ -1850,50 +2155,50 @@ rec {
 
   # Returns various tools to debug a crate.
   debugCrate =
-    { packageId
-    , target ? makeDefaultTarget stdenv.hostPlatform
-    , hostTarget ? makeDefaultTarget stdenv.buildPlatform
-    ,
+    {
+      packageId,
+      target ? makeDefaultTarget stdenv.hostPlatform,
+      hostTarget ? makeDefaultTarget stdenv.buildPlatform,
     }:
-      assert (builtins.isString packageId);
-      let
-        debug = rec {
-          # The built tree as passed to buildRustCrate.
-          buildTree = buildRustCrateWithFeatures {
-            buildRustCrateForPkgsFunc = _: lib.id;
-            inherit packageId;
-          };
-          sanitizedBuildTree = sanitizeForJson buildTree;
-          dependencyTree = sanitizeForJson (buildRustCrateWithFeatures {
-            buildRustCrateForPkgsFunc = _: crate: {
-              "01_crateName" = crate.crateName or false;
-              "02_features" = crate.features or [ ];
-              "03_dependencies" = crate.dependencies or [ ];
-            };
-            inherit packageId;
-          });
-          # `{ target; host; }` with resolver "2" or later, otherwise the
-          # features of each crate as before.
-          mergedPackageFeatures =
-            let
-              byKind =
-                if featureUnification == "workspace" then
-                  mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
-                else
-                  mergePackageFeaturesByKind {
-                    features = rootFeatures;
-                    inherit packageId target hostTarget;
-                  };
-            in
-            if splitHostFeatures then byKind else byKind.target;
-          diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
-            inherit packageId target;
-          };
+    assert (builtins.isString packageId);
+    let
+      debug = rec {
+        # The built tree as passed to buildRustCrate.
+        buildTree = buildRustCrateWithFeatures {
+          buildRustCrateForPkgsFunc = _: lib.id;
+          inherit packageId;
         };
-      in
-      {
-        internal = debug;
+        sanitizedBuildTree = sanitizeForJson buildTree;
+        dependencyTree = sanitizeForJson (buildRustCrateWithFeatures {
+          buildRustCrateForPkgsFunc = _: crate: {
+            "01_crateName" = crate.crateName or false;
+            "02_features" = crate.features or [ ];
+            "03_dependencies" = crate.dependencies or [ ];
+          };
+          inherit packageId;
+        });
+        # `{ target; host; }` with resolver "2" or later, otherwise the
+        # features of each crate as before.
+        mergedPackageFeatures =
+          let
+            byKind =
+              if featureUnification == "workspace" then
+                mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
+              else
+                mergePackageFeaturesByKind {
+                  features = rootFeatures;
+                  inherit packageId target hostTarget;
+                };
+          in
+          if splitHostFeatures then byKind else byKind.target;
+        diffedDefaultPackageFeatures = diffDefaultPackageFeatures {
+          inherit packageId target;
+        };
       };
+    in
+    {
+      internal = debug;
+    };
 
   /*
     Returns differences between the features that cargo resolved when
@@ -1923,41 +2228,41 @@ rec {
       non-default features differs unless `features` names them.
   */
   diffDefaultPackageFeatures =
-    { crateConfigs ? crates
-    , packageId
-    , target
-    , features ? rootFeatures
-    ,
+    {
+      crateConfigs ? crates,
+      packageId,
+      target,
+      features ? rootFeatures,
     }:
-      assert (builtins.isAttrs crateConfigs);
-      let
-        isFeatureName =
-          feature: !(lib.hasPrefix "dep:" feature) && !(lib.hasInfix "/" feature);
-        crate2nixFeatures = builtins.mapAttrs
-          (_: builtins.filter isFeatureName)
-          (mergePackageFeatures {
-            inherit crateConfigs packageId target features;
-          });
-        # Every crate in `crateConfigs` was resolved by cargo; those without
-        # features have no `resolvedDefaultFeatures`.
-        cargoFeaturesOf = packageId: crateConfigs.${packageId}.resolvedDefaultFeatures or [ ];
-        sort = lib.sort (a: b: a < b);
-        onlyInCargo = builtins.attrNames (
-          builtins.removeAttrs crateConfigs (builtins.attrNames crate2nixFeatures)
-        );
-        onlyInCrate2Nix = [ ];
-        differentFeatures = lib.filterAttrs
-          (_: { cargo, crate2nix }: cargo != crate2nix)
-          (builtins.mapAttrs
-            (packageId: crateFeatures: {
-              cargo = sort (cargoFeaturesOf packageId);
-              crate2nix = sort crateFeatures;
-            })
-            crate2nixFeatures);
-      in
-      builtins.toJSON {
-        inherit onlyInCargo onlyInCrate2Nix differentFeatures;
-      };
+    assert (builtins.isAttrs crateConfigs);
+    let
+      isFeatureName = feature: !(lib.hasPrefix "dep:" feature) && !(lib.hasInfix "/" feature);
+      crate2nixFeatures = builtins.mapAttrs (_: builtins.filter isFeatureName) (mergePackageFeatures {
+        inherit
+          crateConfigs
+          packageId
+          target
+          features
+          ;
+      });
+      # Every crate in `crateConfigs` was resolved by cargo; those without
+      # features have no `resolvedDefaultFeatures`.
+      cargoFeaturesOf = packageId: crateConfigs.${packageId}.resolvedDefaultFeatures or [ ];
+      sort = lib.sort (a: b: a < b);
+      onlyInCargo = builtins.attrNames (
+        builtins.removeAttrs crateConfigs (builtins.attrNames crate2nixFeatures)
+      );
+      onlyInCrate2Nix = [ ];
+      differentFeatures = lib.filterAttrs (_: { cargo, crate2nix }: cargo != crate2nix) (
+        builtins.mapAttrs (packageId: crateFeatures: {
+          cargo = sort (cargoFeaturesOf packageId);
+          crate2nix = sort crateFeatures;
+        }) crate2nixFeatures
+      );
+    in
+    builtins.toJSON {
+      inherit onlyInCargo onlyInCrate2Nix differentFeatures;
+    };
 
   /*
     Returns an attrset mapping packageId to the list of enabled features.
@@ -1965,8 +2270,7 @@ rec {
     If multiple paths to a dependency enable different features, the
     corresponding feature sets are merged. Features in rust are additive.
   */
-  mergePackageFeatures =
-    args: (mergePackageFeaturesByKind (args // { splitHost = false; })).target;
+  mergePackageFeatures = args: (mergePackageFeaturesByKind (args // { splitHost = false; })).target;
 
   /*
     Like `mergePackageFeatures`, but returns `{ target; host; }`: with
@@ -1980,7 +2284,10 @@ rec {
     `target`).
   */
   mergePackageFeaturesByKind =
-    { splitHost ? splitHostFeatures, ... }@args:
+    {
+      splitHost ? splitHostFeatures,
+      ...
+    }@args:
     featuresByKind splitHost (mergePackageFeaturesImpl (args // { inherit splitHost; }));
 
   # The `{ target; host; }` feature lists of the feature sets that
@@ -2012,38 +2319,41 @@ rec {
   # Like `mergeWorkspaceFeatures`, but returns `{ target; host; }`, see
   # `mergePackageFeaturesByKind`.
   mergeWorkspaceFeaturesByKind =
-    { crateConfigs ? crates
-    , packageId ? null
-    , features ? rootFeatures
-    , target
-    , hostTarget ? target
-    , splitHost ? splitHostFeatures
-    , runTests ? false
-    , memberIds ? workspaceMemberIds
-    ,
+    {
+      crateConfigs ? crates,
+      packageId ? null,
+      features ? rootFeatures,
+      target,
+      hostTarget ? target,
+      splitHost ? splitHostFeatures,
+      runTests ? false,
+      memberIds ? workspaceMemberIds,
     }:
-      assert (builtins.isList memberIds);
-      let
-        rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
-        mergeRoot =
-          featuresByPackageId: rootPackageId:
-          mergePackageFeaturesImpl {
-            inherit
-              crateConfigs
-              featuresByPackageId
-              rootPackageId
-              target
-              hostTarget
-              splitHost
-              runTests
-              ;
-            packageId = rootPackageId;
-            features = if rootPackageId == packageId then features else rootFeatures;
-          };
-      in
-      featuresByKind splitHost (
-        lib.foldl' mergeRoot { target = { }; host = { }; } rootPackageIds
-      );
+    assert (builtins.isList memberIds);
+    let
+      rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
+      mergeRoot =
+        featuresByPackageId: rootPackageId:
+        mergePackageFeaturesImpl {
+          inherit
+            crateConfigs
+            featuresByPackageId
+            rootPackageId
+            target
+            hostTarget
+            splitHost
+            runTests
+            ;
+          packageId = rootPackageId;
+          features = if rootPackageId == packageId then features else rootFeatures;
+        };
+    in
+    featuresByKind splitHost (
+      lib.foldl' mergeRoot {
+        target = { };
+        host = { };
+      } rootPackageIds
+    );
 
   # mergeWorkspaceFeaturesByKind for the workspace members with rootFeatures
   # on the host platform, for normal builds and for test builds. Shared by the
@@ -2100,116 +2410,120 @@ rec {
     `hostTarget`; otherwise everything goes into `target`.
   */
   mergePackageFeaturesImpl =
-    { crateConfigs ? crates
-    , packageId
-    , rootPackageId ? packageId
-    , features ? rootFeatures
-    , dependencyPath ? [ crates.${packageId}.crateName ]
-    , featuresByPackageId ? { target = { }; host = { }; }
-    , target
-    , hostTarget ? target
-    , splitHost ? false
-    , # Whether this crate is resolved into `host`.
-      forHost ? false
-    , # Adds devDependencies to the crate with rootPackageId.
-      runTests ? false
-    , ...
+    {
+      crateConfigs ? crates,
+      packageId,
+      rootPackageId ? packageId,
+      features ? rootFeatures,
+      dependencyPath ? [ crates.${packageId}.crateName ],
+      featuresByPackageId ? {
+        target = { };
+        host = { };
+      },
+      target,
+      hostTarget ? target,
+      splitHost ? false,
+      # Whether this crate is resolved into `host`.
+      forHost ? false,
+      # Adds devDependencies to the crate with rootPackageId.
+      runTests ? false,
+      ...
     }@args:
-      assert (builtins.isAttrs crateConfigs);
-      assert (builtins.isString packageId);
-      assert (builtins.isString rootPackageId);
-      assert (builtins.isList features);
-      assert (builtins.isList dependencyPath);
-      assert (builtins.isAttrs featuresByPackageId);
-      assert (builtins.isAttrs target);
-      assert (builtins.isAttrs hostTarget);
-      assert (builtins.isBool splitHost);
-      assert (builtins.isBool forHost);
-      assert (builtins.isBool runTests);
-      let
-        kind = if forHost then "host" else "target";
-        crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
-        enabledFeatures = expandAndEnableFeatures
-          (crateConfig.features or { })
-          ((crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ]))
-          (normalizeDefaultFeature crateConfig features);
-        # Whether `dependency` of this crate is resolved into `host`.
-        isHostDependency =
-          dependency: forHost || (splitHost && isProcMacroDependency crateConfigs dependency);
-        # Resolver "1" filters build dependencies for `target`, as it always
-        # did.
-        buildDependencyTarget = if splitHost then hostTarget else target;
-        resolveDependencies =
-          cache: dependencyTarget: isHost: dependencies:
-            assert (builtins.isAttrs cache);
-            assert (builtins.isList dependencies);
-            let
-              enabledDependencies = filterEnabledDependencies {
-                inherit dependencies;
-                target = dependencyTarget;
-                featureMap = crateConfig.features or { };
-                features = enabledFeatures;
-              };
-            in
-            lib.foldl
-              (
-                cache: dependency:
-                let
-                  inherit (dependency) packageId;
-                  forHost = isHost dependency;
-                  dependencyKind = if forHost then "host" else "target";
-                  cacheFeatures = cache.${dependencyKind}.${packageId} or { };
-                  # Normalized as the dependency itself will: the cache holds
-                  # normalized features, so with a raw "default" the check
-                  # below would fail on every edge to a crate without a
-                  # `default` feature, and resolve its dependencies again for
-                  # every path to it.
-                  requestedFeatures = normalizeDefaultFeature
-                    (crateConfigs.${packageId} or { })
-                    (dependencyFeatures enabledFeatures dependency);
-                  # The incoming feature list is small; merge it into the set.
-                  combinedFeatures = cacheFeatures // listToSet requestedFeatures;
-                in
-                if cache.${dependencyKind} ? ${packageId} && cacheFeatures == combinedFeatures then
-                  cache
-                else
-                  mergePackageFeaturesImpl {
-                    features = builtins.attrNames combinedFeatures;
-                    featuresByPackageId = cache;
-                    inherit
-                      crateConfigs
-                      packageId
-                      target
-                      hostTarget
-                      splitHost
-                      forHost
-                      runTests
-                      rootPackageId
-                      ;
-                  }
-              )
-              cache
-              enabledDependencies;
-        cacheWithSelf =
-          let
-            cacheFeatures = featuresByPackageId.${kind}.${packageId} or { };
-            combinedFeatures = cacheFeatures // listToSet enabledFeatures;
-          in
-          featuresByPackageId
-          // {
-            ${kind} = featuresByPackageId.${kind} // {
-              "${packageId}" = combinedFeatures;
-            };
+    assert (builtins.isAttrs crateConfigs);
+    assert (builtins.isString packageId);
+    assert (builtins.isString rootPackageId);
+    assert (builtins.isList features);
+    assert (builtins.isList dependencyPath);
+    assert (builtins.isAttrs featuresByPackageId);
+    assert (builtins.isAttrs target);
+    assert (builtins.isAttrs hostTarget);
+    assert (builtins.isBool splitHost);
+    assert (builtins.isBool forHost);
+    assert (builtins.isBool runTests);
+    let
+      kind = if forHost then "host" else "target";
+      crateConfig = crateConfigs."${packageId}" or (builtins.throw "Package not found: ${packageId}");
+      enabledFeatures = expandAndEnableFeatures (crateConfig.features or { }) (
+        (crateConfig.dependencies or [ ]) ++ (crateConfig.buildDependencies or [ ])
+      ) (normalizeDefaultFeature crateConfig features);
+      # Whether `dependency` of this crate is resolved into `host`.
+      isHostDependency =
+        dependency: forHost || (splitHost && isProcMacroDependency crateConfigs dependency);
+      # Resolver "1" filters build dependencies for `target`, as it always
+      # did.
+      buildDependencyTarget = if splitHost then hostTarget else target;
+      resolveDependencies =
+        cache: dependencyTarget: isHost: dependencies:
+        assert (builtins.isAttrs cache);
+        assert (builtins.isList dependencies);
+        let
+          enabledDependencies = filterEnabledDependencies {
+            inherit dependencies;
+            target = dependencyTarget;
+            featureMap = crateConfig.features or { };
+            features = enabledFeatures;
           };
-        cacheWithDependencies = resolveDependencies cacheWithSelf (if forHost then hostTarget else target) isHostDependency (
-          crateConfig.dependencies or [ ]
-          ++ lib.optionals (runTests && !forHost && packageId == rootPackageId) (crateConfig.devDependencies or [ ])
-        );
-        cacheWithAll = resolveDependencies cacheWithDependencies (if forHost then hostTarget else buildDependencyTarget) (_: splitHost || forHost) (
-          crateConfig.buildDependencies or [ ]
-        );
-      in
-      cacheWithAll;
+        in
+        lib.foldl (
+          cache: dependency:
+          let
+            inherit (dependency) packageId;
+            forHost = isHost dependency;
+            dependencyKind = if forHost then "host" else "target";
+            cacheFeatures = cache.${dependencyKind}.${packageId} or { };
+            # Normalized as the dependency itself will: the cache holds
+            # normalized features, so with a raw "default" the check
+            # below would fail on every edge to a crate without a
+            # `default` feature, and resolve its dependencies again for
+            # every path to it.
+            requestedFeatures = normalizeDefaultFeature (crateConfigs.${packageId} or { }) (
+              dependencyFeatures enabledFeatures dependency
+            );
+            # The incoming feature list is small; merge it into the set.
+            combinedFeatures = cacheFeatures // listToSet requestedFeatures;
+          in
+          if cache.${dependencyKind} ? ${packageId} && cacheFeatures == combinedFeatures then
+            cache
+          else
+            mergePackageFeaturesImpl {
+              features = builtins.attrNames combinedFeatures;
+              featuresByPackageId = cache;
+              inherit
+                crateConfigs
+                packageId
+                target
+                hostTarget
+                splitHost
+                forHost
+                runTests
+                rootPackageId
+                ;
+            }
+        ) cache enabledDependencies;
+      cacheWithSelf =
+        let
+          cacheFeatures = featuresByPackageId.${kind}.${packageId} or { };
+          combinedFeatures = cacheFeatures // listToSet enabledFeatures;
+        in
+        featuresByPackageId
+        // {
+          ${kind} = featuresByPackageId.${kind} // {
+            "${packageId}" = combinedFeatures;
+          };
+        };
+      cacheWithDependencies =
+        resolveDependencies cacheWithSelf (if forHost then hostTarget else target) isHostDependency
+          (
+            crateConfig.dependencies or [ ]
+            ++ lib.optionals (runTests && !forHost && packageId == rootPackageId) (
+              crateConfig.devDependencies or [ ]
+            )
+          );
+      cacheWithAll = resolveDependencies cacheWithDependencies (
+        if forHost then hostTarget else buildDependencyTarget
+      ) (_: splitHost || forHost) (crateConfig.buildDependencies or [ ]);
+    in
+    cacheWithAll;
 
   /*
     Returns the enabled dependencies given the enabled (expanded) features.
@@ -2219,32 +2533,30 @@ rec {
     `depsWithoutImplicitFeature`).
   */
   filterEnabledDependencies =
-    { dependencies
-    , features
-    , target
-    , featureMap ? { }
-    ,
+    {
+      dependencies,
+      features,
+      target,
+      featureMap ? { },
     }:
-      assert (builtins.isList dependencies);
-      assert (builtins.isList features);
-      assert (builtins.isAttrs target);
-      assert (builtins.isAttrs featureMap);
+    assert (builtins.isList dependencies);
+    assert (builtins.isList features);
+    assert (builtins.isAttrs target);
+    assert (builtins.isAttrs featureMap);
 
-      let
-        # Identical for every dep in this call; build the predicate arg once.
-        targetArgs = { inherit features target; };
-        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
-      in
-      lib.filter
-        (
-          dep:
-          (dep.target or (features: true)) targetArgs
-          && (
-            !(dep.optional or false)
-            || builtins.any (doesFeatureEnableDependency withoutImplicitFeature dep) features
-          )
-        )
-        dependencies;
+    let
+      # Identical for every dep in this call; build the predicate arg once.
+      targetArgs = { inherit features target; };
+      withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
+    in
+    lib.filter (
+      dep:
+      (dep.target or (features: true)) targetArgs
+      && (
+        !(dep.optional or false)
+        || builtins.any (doesFeatureEnableDependency withoutImplicitFeature dep) features
+      )
+    ) dependencies;
 
   /*
     Returns the names (renames, if renamed) of the dependencies that have no
@@ -2260,28 +2572,24 @@ rec {
   */
   depsWithoutImplicitFeature =
     featureMap:
-      assert (builtins.isAttrs featureMap);
-      listToSet (
-        lib.concatMap
-          (
-            feature:
-            let
-              entries = featureMap.${feature};
-              isImplicit = entries == [ "dep:${feature}" ] || entries == [ ];
-            in
-            lib.optional (!isImplicit) feature
-            ++ lib.concatMap
-              (
-                entry:
-                let
-                  depName = lib.removePrefix "dep:" entry;
-                in
-                lib.optional (lib.hasPrefix "dep:" entry && depName != feature) depName
-              )
-              entries
-          )
-          (builtins.attrNames featureMap)
-      );
+    assert (builtins.isAttrs featureMap);
+    listToSet (
+      lib.concatMap (
+        feature:
+        let
+          entries = featureMap.${feature};
+          isImplicit = entries == [ "dep:${feature}" ] || entries == [ ];
+        in
+        lib.optional (!isImplicit) feature
+        ++ lib.concatMap (
+          entry:
+          let
+            depName = lib.removePrefix "dep:" entry;
+          in
+          lib.optional (lib.hasPrefix "dep:" entry && depName != feature) depName
+        ) entries
+      ) (builtins.attrNames featureMap)
+    );
 
   /*
     Returns whether the given (expanded) feature enables the given optional
@@ -2321,12 +2629,10 @@ rec {
       expanded = expandFeatures featureMap inputFeatures;
       enabled = enableFeatures featureMap dependencies expanded;
       isImplicitFeature = feature: featureMap.${feature} == [ "dep:${feature}" ];
-      addedOwnFeatures = builtins.filter
-        (feature:
-          featureMap ? ${feature}
-          && !(isImplicitFeature feature)
-          && !(builtins.elem feature expanded))
-        enabled;
+      addedOwnFeatures = builtins.filter (
+        feature:
+        featureMap ? ${feature} && !(isImplicitFeature feature) && !(builtins.elem feature expanded)
+      ) enabled;
     in
     if addedOwnFeatures == [ ] then
       enabled
@@ -2342,27 +2648,24 @@ rec {
   */
   expandFeatures =
     featureMap: inputFeatures:
-      assert (builtins.isAttrs featureMap);
-      assert (builtins.isList inputFeatures);
-      let
-        # Transitive closure of `inputFeatures` under `featureMap`. `seen`
-        # tracks already-expanded features so each is visited at most once;
-        # this also breaks feature cycles (issue #209).
-        expandFeaturesNoCycle =
-          seen: features:
-          builtins.foldl'
-            (
-              acc: feature:
-              if acc ? ${feature} then
-                acc
-              else
-                expandFeaturesNoCycle (acc // { ${feature} = 1; }) (featureMap.${feature} or [ ])
-            )
-            seen
-            features;
-        seen = expandFeaturesNoCycle { } inputFeatures;
-      in
-      sortedUnique (builtins.attrNames seen);
+    assert (builtins.isAttrs featureMap);
+    assert (builtins.isList inputFeatures);
+    let
+      # Transitive closure of `inputFeatures` under `featureMap`. `seen`
+      # tracks already-expanded features so each is visited at most once;
+      # this also breaks feature cycles (issue #209).
+      expandFeaturesNoCycle =
+        seen: features:
+        builtins.foldl' (
+          acc: feature:
+          if acc ? ${feature} then
+            acc
+          else
+            expandFeaturesNoCycle (acc // { ${feature} = 1; }) (featureMap.${feature} or [ ])
+        ) seen features;
+      seen = expandFeaturesNoCycle { } inputFeatures;
+    in
+    sortedUnique (builtins.attrNames seen);
 
   /*
     This function adds optional dependencies as features if they are enabled
@@ -2384,34 +2687,27 @@ rec {
   */
   enableFeatures =
     featureMap: dependencies: features:
-      assert (builtins.isAttrs featureMap);
-      assert (builtins.isList features);
-      assert (builtins.isList dependencies);
-      let
-        withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
-        additionalFeatures = lib.concatMap
-          (
-            dependency:
-              assert (builtins.isAttrs dependency);
-              let
-                name = dependency.rename or dependency.name;
-                hasImplicitFeature = !(withoutImplicitFeature ? ${name});
-                enabled = builtins.any (doesFeatureEnableDependency withoutImplicitFeature dependency) features;
-                enabledByDependencyFeature = builtins.any (lib.hasPrefix "${name}/") features;
-              in
-              lib.optional
-                (
-                  (dependency.optional or false)
-                  && (
-                    (hasImplicitFeature && enabled)
-                    || (enabledByDependencyFeature && featureMap ? ${name})
-                  )
-                )
-                name
-          )
-          dependencies;
-      in
-      sortedUnique (features ++ additionalFeatures);
+    assert (builtins.isAttrs featureMap);
+    assert (builtins.isList features);
+    assert (builtins.isList dependencies);
+    let
+      withoutImplicitFeature = depsWithoutImplicitFeature featureMap;
+      additionalFeatures = lib.concatMap (
+        dependency:
+        assert (builtins.isAttrs dependency);
+        let
+          name = dependency.rename or dependency.name;
+          hasImplicitFeature = !(withoutImplicitFeature ? ${name});
+          enabled = builtins.any (doesFeatureEnableDependency withoutImplicitFeature dependency) features;
+          enabledByDependencyFeature = builtins.any (lib.hasPrefix "${name}/") features;
+        in
+        lib.optional (
+          (dependency.optional or false)
+          && ((hasImplicitFeature && enabled) || (enabledByDependencyFeature && featureMap ? ${name}))
+        ) name
+      ) dependencies;
+    in
+    sortedUnique (features ++ additionalFeatures);
 
   /*
     Returns the actual features for the given dependency.
@@ -2420,42 +2716,47 @@ rec {
   */
   dependencyFeatures =
     features: dependency:
-      assert (builtins.isList features);
-      assert (builtins.isAttrs dependency);
-      let
-        defaultOrNil = if dependency.usesDefaultFeatures or true then [ "default" ] else [ ];
-        explicitFeatures = dependency.features or [ ];
-        additionalDependencyFeatures =
-          let
-            name = dependency.rename or dependency.name;
-            stripPrefixMatch = prefix: s: if lib.hasPrefix prefix s then lib.removePrefix prefix s else null;
-            extractFeature =
-              feature:
-              lib.findFirst (f: f != null) null (
-                map (prefix: stripPrefixMatch prefix feature) [
-                  (name + "/")
-                  (name + "?/")
-                ]
-              );
-            dependencyFeatures = lib.filter (f: f != null) (map extractFeature features);
-          in
-          dependencyFeatures;
-      in
-      defaultOrNil ++ explicitFeatures ++ additionalDependencyFeatures;
+    assert (builtins.isList features);
+    assert (builtins.isAttrs dependency);
+    let
+      defaultOrNil = if dependency.usesDefaultFeatures or true then [ "default" ] else [ ];
+      explicitFeatures = dependency.features or [ ];
+      additionalDependencyFeatures =
+        let
+          name = dependency.rename or dependency.name;
+          stripPrefixMatch = prefix: s: if lib.hasPrefix prefix s then lib.removePrefix prefix s else null;
+          extractFeature =
+            feature:
+            lib.findFirst (f: f != null) null (
+              map (prefix: stripPrefixMatch prefix feature) [
+                (name + "/")
+                (name + "?/")
+              ]
+            );
+          dependencyFeatures = lib.filter (f: f != null) (map extractFeature features);
+        in
+        dependencyFeatures;
+    in
+    defaultOrNil ++ explicitFeatures ++ additionalDependencyFeatures;
 
   # Builds a feature set (attrset `feature -> 1`) from a list of feature names.
   listToSet =
     features:
-    builtins.listToAttrs (map (feature: { name = feature; value = 1; }) features);
+    builtins.listToAttrs (
+      map (feature: {
+        name = feature;
+        value = 1;
+      }) features
+    );
 
   # Sorts and removes duplicates from a list of strings.
   sortedUnique =
     features:
-      assert (builtins.isList features);
-      # attrNames returns keys in ascending string order, so the result is
-      # sorted and deduplicated. The feature-merge fixpoint relies on this
-      # canonical order to detect convergence.
-      builtins.attrNames (listToSet features);
+    assert (builtins.isList features);
+    # attrNames returns keys in ascending string order, so the result is
+    # sorted and deduplicated. The feature-merge fixpoint relies on this
+    # canonical order to detect convergence.
+    builtins.attrNames (listToSet features);
 
   deprecationWarning =
     message: value:

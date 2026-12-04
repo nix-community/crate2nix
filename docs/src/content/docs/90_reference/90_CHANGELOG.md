@@ -58,6 +58,16 @@ description: A list of all major changes per version.
 
 ### New features
 
+* [#483](https://github.com/nix-community/crate2nix/issues/483): The generated
+  `Cargo.nix` and `crate2nix-sources.nix` are formatted like
+  [nixfmt](https://github.com/NixOS/nixfmt) (the
+  [RFC 166](https://github.com/NixOS/rfcs/pull/166) standard Nix format)
+  formats them (tested with nixfmt 1.4.0), so formatting them with nixfmt,
+  e.g. by `nix fmt` or a pre-commit hook, changes nothing. The exception are
+  dependencies with `cfg(...)` conditions with values of around 60 or more
+  characters, which nixfmt breaks in more ways than crate2nix does.
+  Regenerating an existing `Cargo.nix` reformats all of it once.
+
 * [#561](https://github.com/nix-community/crate2nix/pull/561) (based on
   [#276](https://github.com/nix-community/crate2nix/pull/276) by Andrew
   Poelstra): `generatedCargoNix` and `appliedCargoNix` take an optional
