@@ -416,11 +416,30 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
     }
 
+    # Without `applyCargoProfiles`, `cargoProfile` or `cargoProfiles`, the
+    # `[profile.*]` sections of Cargo.toml don't apply: crates are built as
+    # before profile support, with buildRustCrate's release defaults.
+    {
+      name = "cargo_profiles_not_applied";
+      src = ./sample_projects/cargo_profiles;
+      expectedOutput = "main: debug_assertions=false panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=false shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+    }
+
     # The `[profile.*]` sections of Cargo.toml: `package."*"` and
     # `build-override` in the release profile.
     {
       name = "cargo_profiles";
       src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-apply.nix";
+      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+    }
+
+    # `-C lto` from `crateConfig` works with profiles applied without
+    # cargo's defaults: the dependencies keep their LLVM bitcode.
+    {
+      name = "cargo_profiles_lto_override";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-lto-override.nix";
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
     }
 

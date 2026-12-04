@@ -50,6 +50,21 @@
   # `[profile]` table, e.g. `{ release.debug = 1; }`. Merged over the profiles
   # from Cargo.toml one setting at a time.
   cargoProfiles ? { },
+  # Whether to build with the settings of the cargo profile: `null` applies
+  # the profile if `cargoProfile`, `cargoProfiles`, the `[profile.*]` settings
+  # of `dotCargoConfig` or `.override { cargoProfile = ...; }` ask for it, and
+  # otherwise builds like crate2nix without profile support (only `release`
+  # matters). `true` and `false` turn it on and off.
+  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/#applycargoprofiles
+  applyCargoProfiles ? null,
+  # Whether profiles start with cargo's built-in defaults (16 codegen units,
+  # `-C embed-bitcode=no` without LTO, `-C strip=debuginfo` without debug info,
+  # explicit `debug-assertions` and `overflow-checks`, ...), like with cargo.
+  # If false, only the settings that the profile sets (and the
+  # `debug-assertions` and `overflow-checks` of `dev` or `release`) turn into
+  # flags and `buildRustCrate`'s defaults apply to the others.
+  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/#cargoprofiledefaults
+  cargoProfileDefaults ? false,
   # Additional `buildRustCrate` arguments for every crate, e.g.
   # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
   # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
@@ -249,47 +264,17 @@ rec {
       "local_crates_src"
     ];
 
-    # The cargo profiles of the workspace with their effective settings:
-    # cargo's defaults with the `[profile.*]` sections of the root Cargo.toml,
-    # `inherits` resolved.
+    # The cargo profiles of the workspace with the settings of the
+    # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.
+    # Cargo's built-in defaults are added with `cargoProfileDefaults`.
     profilesFromCargoToml = {
       bench = {
-        debug = false;
-        debug-assertions = false;
         inherits = "release";
-        lto = false;
-        opt-level = 3;
-        overflow-checks = false;
-        panic = "unwind";
-        rpath = false;
       };
-      dev = {
-        debug = true;
-        debug-assertions = true;
-        lto = false;
-        opt-level = 0;
-        overflow-checks = true;
-        panic = "unwind";
-        rpath = false;
-      };
-      release = {
-        debug = false;
-        debug-assertions = false;
-        lto = false;
-        opt-level = 3;
-        overflow-checks = false;
-        panic = "unwind";
-        rpath = false;
-      };
+      dev = { };
+      release = { };
       test = {
-        debug = true;
-        debug-assertions = true;
         inherits = "dev";
-        lto = false;
-        opt-level = 0;
-        overflow-checks = true;
-        panic = "unwind";
-        rpath = false;
       };
     };
 
@@ -1570,6 +1555,72 @@ rec {
         "dev";
 
     /*
+      Cargo's built-in settings of the root profiles, which
+      `profilesFromCargoToml` leaves out. With `cargoProfileDefaults = true`,
+      a profile starts with the settings of the root profile it is derived
+      from. `codegen-units` and `strip` are left out: their defaults are
+      computed in `crateCargoProfileAttrs` and `cargoProfileRustcOpts`.
+      `split-debuginfo` is left out, so that rustc's platform default applies,
+      `incremental` since Nix builds are never incremental.
+    */
+    cargoBuiltinProfiles = {
+      dev = {
+        opt-level = 0;
+        debug = true;
+        debug-assertions = true;
+        overflow-checks = true;
+        lto = false;
+        panic = "unwind";
+        rpath = false;
+      };
+      release = {
+        opt-level = 3;
+        debug = false;
+        debug-assertions = false;
+        overflow-checks = false;
+        lto = false;
+        panic = "unwind";
+        rpath = false;
+      };
+    };
+
+    # The `[profile]` table of the `.cargo/config.toml` settings that apply.
+    dotCargoConfigProfiles =
+      if dotCargoConfig == null || dotCargoConfig == false then
+        { }
+      else
+        dotCargoConfigLib.tableOf "profile" dotCargoConfigResolved.settings;
+
+    /*
+      Whether builds apply the cargo profiles unless they choose a profile
+      themselves (`.override { cargoProfile = ...; }`): `applyCargoProfiles`
+      if it is not null, otherwise whether profiles are asked for with
+      `cargoProfile`, `cargoProfiles` or the `[profile.*]` settings of
+      `.cargo/config.toml` (`dotCargoConfig`).
+    */
+    cargoProfilesApplyByDefault = cargoProfilesApply false;
+
+    # `applyCargoProfiles`, checked together with `cargoProfileDefaults`.
+    checkedApplyCargoProfiles =
+      assert lib.assertMsg (builtins.elem applyCargoProfiles [
+        null
+        true
+        false
+      ]) "crate2nix: applyCargoProfiles must be null, true or false";
+      assert lib.assertMsg (builtins.isBool cargoProfileDefaults)
+        "crate2nix: cargoProfileDefaults must be true or false";
+      applyCargoProfiles;
+
+    # Whether a build applies the cargo profiles. `cargoProfileChosen`: whether
+    # the build chooses its profile itself.
+    cargoProfilesApply =
+      cargoProfileChosen:
+      if checkedApplyCargoProfiles != null then
+        checkedApplyCargoProfiles
+      else
+        cargoProfileChosen || cargoProfile != null || cargoProfiles != { } || dotCargoConfigProfiles != { };
+
+    /*
       Settings merged over the profiles from Cargo.toml, in this order. Each has
       the structure of the `[profile]` table of Cargo.toml as parsed by
       `builtins.fromTOML`. Profiles from cargo configuration files belong before
@@ -1635,31 +1686,72 @@ rec {
 
     /*
       The profile for building a crate graph with the profile `name`, as
-      `{ name; settings; release; unwind; }`:
+      `{ name; apply; settings; release; unwind; }`:
 
       * `name`: the profile that is actually used. Like cargo, tests are built
         with `test` instead of `dev`.
-      * `settings`: its effective settings, keyed like in Cargo.toml.
+      * `apply`: whether the profile's settings turn into flags (see
+        `cargoProfilesApply`). If not, `settings` is empty and the crates are
+        built like before crate2nix supported profiles: only `release` is
+        passed on.
+      * `settings`: its effective settings, keyed like in Cargo.toml: those
+        from Cargo.toml and the overlays, over cargo's built-in defaults
+        (`cargoBuiltinProfiles`) with `cargoProfileDefaults = true`, otherwise
+        over the built-in `debug-assertions` and `overflow-checks` only: rustc
+        derives them from the optimization level, so that an `opt-level`
+        setting would change them.
       * `release`: whether it is derived from `release` (passed on to
         `buildRustCrate`, which sets e.g. `PROFILE` for build scripts from it).
       * `unwind`: whether to ignore `panic`, as cargo does for tests.
     */
     graphCargoProfile =
-      { name, runTests }:
+      {
+        name,
+        runTests,
+        apply ? cargoProfilesApplyByDefault,
+      }:
       let
         profiles = resolvedCargoProfiles;
         effectiveName = if runTests && name == "dev" then "test" else name;
+        root = cargoProfileRoot profiles effectiveName;
       in
       assert lib.assertMsg (builtins.isString name)
         "crate2nix: the cargo profile must be a string, got: ${builtins.typeOf name}";
-      assert lib.assertMsg (profiles ? ${effectiveName})
-        "crate2nix: unknown cargo profile `${effectiveName}`, known profiles: ${lib.concatStringsSep ", " (builtins.attrNames profiles)}";
-      {
-        name = effectiveName;
-        settings = profiles.${effectiveName};
-        release = cargoProfileRoot profiles effectiveName == "release";
-        unwind = runTests;
-      };
+      if !apply then
+        {
+          inherit name apply;
+          settings = { };
+          # Without resolving the profiles for the built-in ones.
+          release =
+            if name == "release" then
+              true
+            else if name == "dev" then
+              false
+            else
+              assert lib.assertMsg (profiles ? ${name})
+                "crate2nix: unknown cargo profile `${name}`, known profiles: ${lib.concatStringsSep ", " (builtins.attrNames profiles)}";
+              cargoProfileRoot profiles name == "release";
+          unwind = runTests;
+        }
+      else
+        assert lib.assertMsg (profiles ? ${effectiveName})
+          "crate2nix: unknown cargo profile `${effectiveName}`, known profiles: ${lib.concatStringsSep ", " (builtins.attrNames profiles)}";
+        {
+          name = effectiveName;
+          inherit apply;
+          settings =
+            (
+              if cargoProfileDefaults then
+                cargoBuiltinProfiles.${root}
+              else
+                {
+                  inherit (cargoBuiltinProfiles.${root}) debug-assertions overflow-checks;
+                }
+            )
+            // profiles.${effectiveName};
+          release = root == "release";
+          unwind = runTests;
+        };
 
     /*
       Whether the crates built for the build platform (build dependencies,
@@ -1720,8 +1812,8 @@ rec {
     /*
       The `rustc` flags for the profile settings `settings` (see
       `crateCargoProfileSettings`) that apply to all kinds of crates.
-      `profileSettings` are the settings of the whole profile, for the default
-      of `strip`.
+      `profileSettings` are the settings of the whole profile, for cargo's
+      default of `strip` (only with `cargoProfileDefaults = true`).
     */
     cargoProfileRustcOpts =
       { settings, profileSettings }:
@@ -1738,7 +1830,7 @@ rec {
         );
         strip =
           let
-            value = settings.strip or (if debugOff then "debuginfo" else "none");
+            value = settings.strip or (if cargoProfileDefaults && debugOff then "debuginfo" else "none");
           in
           if value == true then
             "symbols"
@@ -1768,8 +1860,15 @@ rec {
 
     /*
       The `buildRustCrate` arguments for building the crate `packageId` with
-      `profile` (see `graphCargoProfile`): `release`, `codegenUnits`,
-      `extraRustcOpts` and `extraRustcOptsForBuildRs`.
+      `profile` (see `graphCargoProfile`): `release`, `codegenUnits` (unless
+      left to `buildRustCrate`), `extraRustcOpts` and
+      `extraRustcOptsForBuildRs`.
+
+      With `cargoProfileDefaults = false`, only settings of the profile (and
+      the built-in `debug-assertions` and `overflow-checks`, see
+      `graphCargoProfile`) turn into flags: no `codegenUnits` without
+      `codegen-units`, and no `-C embed-bitcode=no`, which cargo adds without
+      LTO but which breaks `-C lto` added by crate overrides or `crateConfig`.
 
       `forHost` tells whether the crate is built for the build platform, i.e.
       `build-override` applies. `isTestRoot` tells whether the crate is the one
@@ -1797,11 +1896,17 @@ rec {
           inherit profile packageId crateConfig;
           forHost = true;
         };
+        # Cargo's default, 16, only with `cargoProfileDefaults`; otherwise
+        # buildRustCrate's.
+        hasCodegenUnits = settings: cargoProfileDefaults || settings ? codegen-units;
         codegenUnits = settings: settings.codegen-units or 16;
+        # Cargo builds without embedded LLVM bitcode where no LTO needs it.
+        embedBitcodeNo = lib.optional cargoProfileDefaults "-C embed-bitcode=no";
 
         # Cargo doesn't allow `lto` and `panic` in `package` and
         # `build-override` sections, so they are the same for all crates.
-        lto = profileSettings.lto or false;
+        # null if the profile doesn't set it.
+        lto = profileSettings.lto or null;
         ltoOff = builtins.elem lto [
           "off"
           "n"
@@ -1845,15 +1950,19 @@ rec {
           );
         applyLto = linksFinalArtifact && ltoCompatible;
         ltoOpts =
-          if lto == false then
-            # No LTO across crates: like cargo, don't embed LLVM bitcode.
-            [ "-C embed-bitcode=no" ]
+          if lto == null then
+            [ ]
+          else if lto == false then
+            # No LTO across crates, which is also what rustc does without
+            # `-C lto`. Like cargo, don't embed LLVM bitcode, but only with
+            # `cargoProfileDefaults`: `-C lto` from a crate override needs it.
+            embedBitcodeNo
           else if ltoOff then
             # Like cargo, also for libraries, so that they don't get rustc's
             # thin local LTO either. Unlike cargo, also for crates built for the
             # build platform, so that they can share derivations with the
             # crates built for the target.
-            [ "-C embed-bitcode=no" ] ++ lib.optional (!(crateConfig.procMacro or false)) "-C lto=${lto}"
+            embedBitcodeNo ++ lib.optional (!(crateConfig.procMacro or false)) "-C lto=${lto}"
           else
             lib.optional applyLto (if lto == true then "-C lto" else "-C lto=${lto}");
 
@@ -1861,21 +1970,26 @@ rec {
           !forHost && !profile.unwind && (profileSettings.panic or "unwind") == "abort"
         ) "-C panic=abort";
       in
-      {
-        inherit (profile) release;
-        codegenUnits = codegenUnits settings;
-        extraRustcOpts =
-          cargoProfileRustcOpts { inherit settings profileSettings; } ++ ltoOpts ++ panicOpts;
-        extraRustcOptsForBuildRs =
-          cargoProfileRustcOpts {
-            settings = buildScriptSettings;
-            inherit profileSettings;
-          }
-          ++ [
-            "-C codegen-units=${toString (codegenUnits buildScriptSettings)}"
-            "-C embed-bitcode=no"
-          ];
-      };
+      if !profile.apply then
+        {
+          inherit (profile) release;
+          extraRustcOpts = [ ];
+          extraRustcOptsForBuildRs = [ ];
+        }
+      else
+        {
+          inherit (profile) release;
+          extraRustcOpts =
+            cargoProfileRustcOpts { inherit settings profileSettings; } ++ ltoOpts ++ panicOpts;
+          extraRustcOptsForBuildRs =
+            cargoProfileRustcOpts {
+              settings = buildScriptSettings;
+              inherit profileSettings;
+            }
+            ++ lib.optional (hasCodegenUnits buildScriptSettings) "-C codegen-units=${toString (codegenUnits buildScriptSettings)}"
+            ++ embedBitcodeNo;
+        }
+        // lib.optionalAttrs (hasCodegenUnits settings) { codegenUnits = codegenUnits settings; };
 
     # `buildRustCrateForPkgs`, with `crateOverrides` in place of the default
     # crate overrides when they differ from nixpkgs' `defaultCrateOverrides`:
@@ -2101,11 +2215,13 @@ rec {
         # With featureUnification = "workspace", all workspace members built
         # with the defaults resolve the same features, so their crates have
         # the same derivations: share them (see `workspaceBuiltRustCrates`).
+        applyProfile = cargoProfilesApply (args ? cargoProfile);
         usesWorkspaceBuiltRustCrates =
           featureUnification == "workspace"
           && usesWorkspaceMergedFeatures args
           && !(args ? buildRustCrateForPkgsFunc)
-          && cargoProfile == defaultCargoProfile;
+          && cargoProfile == defaultCargoProfile
+          && applyProfile == cargoProfilesApplyByDefault;
         shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
       in
       if usesWorkspaceBuiltRustCrates && !runTests then
@@ -2130,6 +2246,7 @@ rec {
           profile = graphCargoProfile {
             name = cargoProfile;
             inherit runTests;
+            apply = applyProfile;
           };
         };
 
@@ -2337,6 +2454,7 @@ rec {
         profile = graphCargoProfile {
           name = cargoProfile;
           inherit runTests;
+          apply = cargoProfilesApply (args ? cargoProfile);
         };
         separateHost = separateHostCargoProfile profile;
         # The per-root counterpart of `builtByPackageIdByPkgs` in
@@ -2828,6 +2946,8 @@ rec {
           else
             drv;
         fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
+        extraRustcOptsForBuildRs =
+          profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
       in
       addNativeBuildInputs (
         buildRustCrateForPkgsFunc pkgs (
@@ -2862,9 +2982,7 @@ rec {
                 ++
                   lib.lists.optional (targetFeatures != [ ])
                     "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-              inherit (profileAttrs) release codegenUnits;
-              extraRustcOptsForBuildRs =
-                profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
+              inherit (profileAttrs) release;
               inherit
                 features
                 dependencies
@@ -2872,6 +2990,11 @@ rec {
                 crateRenames
                 ;
             }
+            # Unless the profile leaves it to buildRustCrate.
+            // builtins.intersectAttrs { codegenUnits = null; } profileAttrs
+            # Only if there are any, so that the derivations are the same as
+            # without profile support when profiles don't apply.
+            // lib.optionalAttrs (extraRustcOptsForBuildRs != [ ]) { inherit extraRustcOptsForBuildRs; }
           )
         )
       );

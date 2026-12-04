@@ -34,28 +34,6 @@ description: A list of all major changes per version.
   dependencies are also no longer reused for a crates.io dependency with the
   same name and version.
 
-* [#140](https://github.com/nix-community/crate2nix/issues/140): Crates are
-  now built with the settings of the cargo profile (see New features), which
-  changes the `rustc` flags of every crate, so everything is rebuilt once. Even
-  without `[profile.*]` sections in `Cargo.toml`, the flags now follow cargo's
-  defaults for `release` (or `dev` with `release = false`):
-  * Crates are built with 16 codegen units, cargo's default, instead of one,
-    `buildRustCrate`'s default. This compiles faster, but the code can be
-    slightly slower. Set `codegen-units = 1` in `[profile.release]` (or
-    `cargoProfiles = { release.codegen-units = 1; }`) to keep the old
-    behaviour.
-  * Without LTO, crates are built with `-C embed-bitcode=no`, like cargo does
-    ([#130](https://github.com/nix-community/crate2nix/issues/130)). If you
-    enabled LTO by adding `-C lto` to `extraRustcOpts` (in crate overrides or
-    `crateConfig`), `rustc` now fails; set `lto` in the profile instead.
-  * `debug-assertions` and `overflow-checks` are passed explicitly, and
-    release builds without debug info are built with `-C strip=debuginfo`.
-    If you added debug info with `-C debuginfo=…` in `extraRustcOpts` (crate
-    overrides or `crateConfig`), the binary now strips it when it is linked:
-    set `debug` in the profile instead, e.g.
-    `cargoProfiles.release.package.<name>.debug = 1;`, or also add
-    `-C strip=none` to the binary's crate.
-
 ### New features
 
 * crate2nix's `buildRustCrate`: build scripts can get
@@ -143,17 +121,37 @@ description: A list of all major changes per version.
 * [#140](https://github.com/nix-community/crate2nix/issues/140),
   [#345](https://github.com/nix-community/crate2nix/issues/345),
   [#155](https://github.com/nix-community/crate2nix/issues/155),
-  [#130](https://github.com/nix-community/crate2nix/issues/130): Cargo
-  profiles. `crate2nix generate` reads the `[profile.*]` sections of the
+  [#130](https://github.com/nix-community/crate2nix/issues/130): Opt-in
+  cargo profiles. `crate2nix generate` reads the `[profile.*]` sections of the
   workspace's `Cargo.toml` (with `inherits` resolved) into `Cargo.nix`, which
-  turns `opt-level`, `debug`, `strip`, `split-debuginfo`, `debug-assertions`,
-  `overflow-checks`, `lto`, `panic`, `codegen-units`, `rpath`,
-  `package.<name>`/`package."*"` overrides and `build-override` into the
-  corresponding `rustc` flags. The new `Cargo.nix` argument `cargoProfile`
-  selects the profile (also per build with
+  can turn `opt-level`, `debug`, `strip`, `split-debuginfo`,
+  `debug-assertions`, `overflow-checks`, `lto`, `panic`, `codegen-units`,
+  `rpath`, `package.<name>`/`package."*"` overrides and `build-override` into
+  the corresponding `rustc` flags. The new `Cargo.nix` argument
+  `cargoProfile` selects the profile (also per build with
   `.build.override { cargoProfile = "dev"; }`), and `cargoProfiles` changes
   profiles from Nix. The `release` argument is deprecated in favour of
-  `cargoProfile`, but keeps working. See
+  `cargoProfile`, but keeps working.
+
+  Nothing changes unless you ask for profiles: they apply when you pass
+  `cargoProfile` or `cargoProfiles` (or `.cargo/config.toml` has `[profile.*]`
+  settings that `dotCargoConfig` applies), or with the new argument
+  [`applyCargoProfiles = true`](/crate2nix/30_building/60_profiles/#applycargoprofiles);
+  `applyCargoProfiles = false` turns them off. Without them, crates are built
+  as before and `[profile.*]` sections are ignored.
+
+  When profiles apply, only the settings that the profile sets become flags,
+  plus the `debug-assertions` and `overflow-checks` of `dev` or `release`
+  (which rustc would otherwise derive from `opt-level`); for the others,
+  `buildRustCrate`'s defaults stay. The new argument
+  [`cargoProfileDefaults = true`](/crate2nix/30_building/60_profiles/#cargoprofiledefaults)
+  adds cargo's defaults, to build like cargo: 16 codegen units instead of
+  one, `-C embed-bitcode=no` without LTO (which breaks `-C lto` added to
+  `extraRustcOpts`: set `lto` in the profile instead), `-C strip=debuginfo`
+  if no crate has debug info, and explicit `opt-level` and `debug`. `tools.nix`'s `appliedCargoNix`
+  passes both arguments on. A later release may apply profiles, and possibly
+  cargo's defaults, by default: pass both arguments explicitly to keep your
+  builds as they are. See
   [Cargo profiles](/crate2nix/30_building/60_profiles/).
 * [#338](https://github.com/nix-community/crate2nix/issues/338): Opt-in
   support for `.cargo/config.toml`: with the new `Cargo.nix` argument

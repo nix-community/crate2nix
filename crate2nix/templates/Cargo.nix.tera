@@ -53,6 +53,21 @@
   # `[profile]` table, e.g. `{ release.debug = 1; }`. Merged over the profiles
   # from Cargo.toml one setting at a time.
   cargoProfiles ? { },
+  # Whether to build with the settings of the cargo profile: `null` applies
+  # the profile if `cargoProfile`, `cargoProfiles`, the `[profile.*]` settings
+  # of `dotCargoConfig` or `.override { cargoProfile = ...; }` ask for it, and
+  # otherwise builds like crate2nix without profile support (only `release`
+  # matters). `true` and `false` turn it on and off.
+  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/#applycargoprofiles
+  applyCargoProfiles ? null,
+  # Whether profiles start with cargo's built-in defaults (16 codegen units,
+  # `-C embed-bitcode=no` without LTO, `-C strip=debuginfo` without debug info,
+  # explicit `debug-assertions` and `overflow-checks`, ...), like with cargo.
+  # If false, only the settings that the profile sets (and the
+  # `debug-assertions` and `overflow-checks` of `dev` or `release`) turn into
+  # flags and `buildRustCrate`'s defaults apply to the others.
+  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/#cargoprofiledefaults
+  cargoProfileDefaults ? false,
   # Additional `buildRustCrate` arguments for every crate, e.g.
   # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
   # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
@@ -462,9 +477,9 @@ rec {
     # with featureUnification = "workspace".
     {{ workspace_members | values | nix_binding(name="workspaceMemberIds", indent=4) | safe }}
 
-    # The cargo profiles of the workspace with their effective settings:
-    # cargo's defaults with the `[profile.*]` sections of the root Cargo.toml,
-    # `inherits` resolved.
+    # The cargo profiles of the workspace with the settings of the
+    # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.
+    # Cargo's built-in defaults are added with `cargoProfileDefaults`.
     {{ profiles | nix_binding(name="profilesFromCargoToml", indent=4) | safe }}
 
     # The directories whose `.cargo/config.toml` is read with

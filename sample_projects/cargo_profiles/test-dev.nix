@@ -1,4 +1,4 @@
-# The profile chosen for one build.
+# The profile chosen for one build, which applies the profiles to it.
 { pkgs ? import ../../nix/nixpkgs.nix { config = { }; }
 , generatedCargoNix
 }:
