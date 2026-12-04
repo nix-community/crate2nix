@@ -148,6 +148,11 @@ fn create_tera() -> Tera {
     tera.register_filter("cfg_target_binding", cfg_target_binding_filter);
     tera.register_filter("json_encode", json_encode_filter);
     tera.register_filter("nix_binding", nix_binding_filter);
+    tera.register_filter("nix_attr_open", nix_attr_open_filter);
+    tera.register_filter(
+        "nix_attr_open_extra_indent",
+        nix_attr_open_extra_indent_filter,
+    );
 
     // For debug builds, we load the templates from the files during runtime.
     #[cfg(debug_assertions)]
@@ -248,6 +253,43 @@ fn nix_binding_filter(
         return Ok(nix_format::code_list_binding(&name, &items, indent));
     }
     Ok(nix_format::binding(&name, &value, indent))
+}
+
+/// Renders the start of the binding `"<value>" = <open>`, with the value as
+/// a quoted attribute name and `open` starting a value over several lines,
+/// e.g. `rec {`, as nixfmt does for a line indented by `indent`: `open` goes
+/// on the next line if the line is too long. The following lines of the
+/// attribute value must then be indented by `nix_attr_open_extra_indent`.
+fn nix_attr_open_filter(
+    value: &tera::Value,
+    args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<String> {
+    let (name, open, indent) = nix_attr_open_args(value, &args)?;
+    Ok(nix_format::attr_open(&name, open, indent))
+}
+
+/// The additional indentation, 0 or 2, of the lines after
+/// `nix_attr_open` with the same arguments.
+fn nix_attr_open_extra_indent_filter(
+    value: &tera::Value,
+    args: tera::Kwargs,
+    _state: &tera::State,
+) -> tera::TeraResult<usize> {
+    let (name, open, indent) = nix_attr_open_args(value, &args)?;
+    Ok(nix_format::attr_open_extra_indent(&name, open, indent))
+}
+
+fn nix_attr_open_args<'a>(
+    value: &tera::Value,
+    args: &'a tera::Kwargs,
+) -> tera::TeraResult<(String, &'a str, usize)> {
+    let name = value.as_str().ok_or_else(|| {
+        tera::Error::message(format!("nix_attr_open: Expected string, got {:?}", value))
+    })?;
+    let open = args.must_get::<&str>("open")?;
+    let indent = args.get::<usize>("indent")?.unwrap_or(0);
+    Ok((escape_nix_string(name), open, indent))
 }
 
 /// Escape function for tera: writes the given string as a quoted nix string.

@@ -147,16 +147,22 @@ rec {
 {%- endif %}
 {%- if registries %}
 
-  registries = {
-  {%- for name, hash in registries %}
-    {{name}} = builtins.fromJSON (
-      builtins.readFile (fetchurl {
-        url = "{{name | safe}}/config.json";
-        sha256 = {{hash}};
-      })
-    );
-  {%- endfor %}
-  };
+  registries =
+    builtins.mapAttrs
+      (
+        url: sha256:
+        builtins.fromJSON (
+          builtins.readFile (fetchurl {
+            url = "${url}/config.json";
+            inherit sha256;
+          })
+        )
+      )
+      {
+      {%- for name, hash in registries %}
+        {{ hash | nix_binding(name=name, quote=true, indent=8) | safe }}
+      {%- endfor %}
+      };
 {%- endif %}
 
   # A derivation that joins the outputs of all workspace members together.
@@ -222,7 +228,8 @@ rec {
 
     crates = {
     {%- for crate in crates %}
-      {{crate.package_id}} = rec {
+      {{ crate.package_id | nix_attr_open(open="rec {", indent=6) | safe }}
+      {%- filter indent(width=crate.package_id | nix_attr_open_extra_indent(open="rec {", indent=6)) %}
         crateName = {{crate.crate_name}};
         version = {{crate.version}};
         edition = {{crate.edition}};
@@ -447,6 +454,7 @@ rec {
         {{ crate.resolved_default_features | nix_binding(name="resolvedDefaultFeatures", indent=8) | safe }}
         {%- endif %}
       };
+      {%- endfilter %}
     {%- endfor %}
     };
 

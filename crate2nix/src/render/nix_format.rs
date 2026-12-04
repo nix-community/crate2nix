@@ -36,6 +36,17 @@ enum CfgDoc {
 }
 
 impl CfgDoc {
+    /// `(<expr>)`, which nixfmt breaks like a parenthesized expression with
+    /// one operand. The `builtins.elem` applications are atoms instead: nixfmt
+    /// breaks them differently, but only for values that are unrealistically
+    /// long (around 60 characters or more).
+    fn parenthesized(expr: String) -> CfgDoc {
+        CfgDoc::Parens {
+            op: "",
+            items: vec![CfgDoc::Atom(expr)],
+        }
+    }
+
     fn from_cfg(cfg: &CfgExpr) -> CfgDoc {
         fn target(target_name: &str) -> String {
             escape_nix_string(target_name.strip_prefix("target_").unwrap_or(target_name))
@@ -48,7 +59,7 @@ impl CfgDoc {
                 CfgDoc::Atom("false".to_string())
             }
             CfgExpr::Value(Cfg::Name(name)) => {
-                CfgDoc::Atom(format!("(target.{} or false)", target(name.as_str())))
+                CfgDoc::parenthesized(format!("target.{} or false", target(name.as_str())))
             }
             CfgExpr::Value(Cfg::KeyPair(key, value)) => {
                 let escaped_value = escape_nix_string(value);
@@ -70,11 +81,11 @@ impl CfgDoc {
                         target(key.as_str())
                     )
                 } else {
-                    format!(
-                        "({} == target.{} or null)",
+                    return CfgDoc::parenthesized(format!(
+                        "{} == target.{} or null",
                         escaped_value,
                         target(key.as_str())
-                    )
+                    ));
                 })
             }
             CfgExpr::True => CfgDoc::Atom("true".to_string()),
@@ -116,8 +127,7 @@ impl CfgDoc {
 
     /// Renders the expression starting at `column` of a line indented by
     /// `indent` and followed by `suffix` more characters on the same line:
-    /// on one line if it fits, otherwise broken like nixfmt does, with one
-    /// operand per line.
+    /// on one line if it fits, otherwise broken like nixfmt does.
     fn render(&self, indent: usize, column: usize, suffix: usize) -> String {
         let inline = self.inline();
         if fits(indent, column, &inline, suffix) {
@@ -126,6 +136,18 @@ impl CfgDoc {
         match self {
             CfgDoc::Atom(_) => inline,
             CfgDoc::Parens { op, items } => {
+                // First, nixfmt tries the operands on one line of their own
+                // between the parentheses.
+                let operands = items.iter().map(CfgDoc::inline).join(&format!(" {} ", op));
+                if fits(indent + 2, indent + 2, &operands, 0) {
+                    return format!(
+                        "(\n{}{}\n{})",
+                        " ".repeat(indent + 2),
+                        operands,
+                        " ".repeat(indent)
+                    );
+                }
+                // Otherwise, one operand per line.
                 let mut result = "(\n".to_string();
                 for (i, item) in items.iter().enumerate() {
                     let prefix = if i == 0 {
@@ -158,8 +180,8 @@ fn parse_target(target: &str) -> Result<CfgDoc, Error> {
                 .map_err(|e| format_err!("Could not parse '{}': {}", cfg, e))?;
             Ok(CfgDoc::from_cfg(&expr))
         }
-        None => Ok(CfgDoc::Atom(format!(
-            "(target.name == {})",
+        None => Ok(CfgDoc::parenthesized(format!(
+            "target.name == {}",
             escape_nix_string(target)
         ))),
     }
@@ -222,8 +244,61 @@ pub fn value(value: &serde_json::Value, indent: usize, column: usize, suffix: us
 /// Renders `name = <value>;` for a line indented by `indent`. The first line
 /// is not indented.
 pub fn binding(name: &str, item: &serde_json::Value, indent: usize) -> String {
+    binding_with(name, indent, |indent, column, suffix| {
+        value(item, indent, column, suffix)
+    })
+}
+
+/// Renders `name = <value>;` for a line indented by `indent`, with the value
+/// rendered by `render(indent, column, suffix)` (see `value`). The first line
+/// is not indented.
+///
+/// Like nixfmt, puts the value on the next line if it does not fit after
+/// `name = `, or, for a value over several lines, if its first line does not.
+fn binding_with(
+    name: &str,
+    indent: usize,
+    render: impl Fn(usize, usize, usize) -> String,
+) -> String {
     let column = indent + name.chars().count() + " = ".len();
-    format!("{} = {};", name, value(item, indent, column, 1))
+    let rendered = render(indent, column, 1);
+    let fits_after_name = match rendered.split_once('\n') {
+        None => fits(indent, column, &rendered, 1),
+        Some((first_line, _)) => fits(indent, column, first_line, 0),
+    };
+    if fits_after_name {
+        format!("{} = {};", name, rendered)
+    } else {
+        let value_indent = indent + 2;
+        format!(
+            "{} =\n{}{};",
+            name,
+            " ".repeat(value_indent),
+            render(value_indent, value_indent, 1)
+        )
+    }
+}
+
+/// Renders the first line(s) of the binding `name = <open>`, where `open`
+/// starts a value over several lines, e.g. `rec {`, for a line indented by
+/// `indent`. Like nixfmt, puts `open` on the next line if it does not fit;
+/// then the following lines of the value are indented by
+/// `attr_open_extra_indent` (2) more spaces.
+pub fn attr_open(name: &str, open: &str, indent: usize) -> String {
+    if attr_open_extra_indent(name, open, indent) == 0 {
+        format!("{} = {}", name, open)
+    } else {
+        format!("{} =\n{}{}", name, " ".repeat(indent + 2), open)
+    }
+}
+
+/// The additional indentation of the lines after `attr_open`.
+pub fn attr_open_extra_indent(name: &str, open: &str, indent: usize) -> usize {
+    if fits(indent, indent, &format!("{} = {}", name, open), 0) {
+        0
+    } else {
+        2
+    }
 }
 
 /// An element of a list.
@@ -277,12 +352,13 @@ fn list(items: &[Item], indent: usize, column: usize, suffix: usize) -> String {
 /// Renders `name = [ ... ];` with the given Nix code as elements, for a line
 /// indented by `indent`. The first line is not indented.
 pub fn code_list_binding(name: &str, items: &[&str], indent: usize) -> String {
-    let column = indent + name.chars().count() + " = ".len();
     let items = items
         .iter()
         .map(|code| Item::Code(code))
         .collect::<Vec<_>>();
-    format!("{} = {};", name, list(&items, indent, column, 1))
+    binding_with(name, indent, |indent, column, suffix| {
+        list(&items, indent, column, suffix)
+    })
 }
 
 /// Returns `name` as a Nix attribute name: quoted unless it is a plain
@@ -467,5 +543,75 @@ mod tests {
             binding("a", &long, 2),
             format!("a = [\n    \"{}\"\n  ];", "x".repeat(90))
         );
+    }
+
+    #[test]
+    fn test_target_binding_operands_on_own_line() {
+        // The operands fit on one line between the parentheses.
+        assert_eq!(
+            target_binding(
+                "cfg(any(target_os = \"ios\", target_os = \"tvos\", target_os = \"aix\"))",
+                12
+            )
+            .unwrap(),
+            r#"target =
+              { target, features }:
+              (
+                ("ios" == target."os" or null) || ("tvos" == target."os" or null) || ("aix" == target."os" or null)
+              );"#
+        );
+    }
+
+    #[test]
+    fn test_target_binding_long_comparison() {
+        let value = "v".repeat(75);
+        assert_eq!(
+            target_binding(
+                &format!("cfg(any(unix, target_os = \"{value}\", not(target_os = \"{value}\")))"),
+                6
+            )
+            .unwrap(),
+            format!(
+                r#"target =
+        {{ target, features }}:
+        (
+          (target."unix" or false)
+          || (
+            "{value}" == target."os" or null
+          )
+          || (
+            !(
+              "{value}" == target."os" or null
+            )
+          )
+        );"#
+            )
+        );
+    }
+
+    #[test]
+    fn test_binding_long_name() {
+        let name = escape_nix_string(&"k".repeat(95));
+        assert_eq!(
+            binding(&name, &serde_json::json!(["x", "y"]), 4),
+            format!("{name} =\n      [\n        \"x\"\n        \"y\"\n      ];")
+        );
+        assert_eq!(
+            binding(&name, &serde_json::json!("x"), 4),
+            format!("{name} =\n      \"x\";")
+        );
+    }
+
+    #[test]
+    fn test_attr_open() {
+        let short = escape_nix_string(&"k".repeat(90));
+        assert_eq!(attr_open(&short, "rec {", 6), format!("{short} = rec {{"));
+        assert_eq!(attr_open_extra_indent(&short, "rec {", 6), 0);
+        let long = escape_nix_string(&"k".repeat(91));
+        assert_eq!(
+            attr_open(&long, "rec {", 6),
+            format!("{long} =\n        rec {{")
+        );
+        assert_eq!(attr_open_extra_indent(&long, "rec {", 6), 2);
     }
 }

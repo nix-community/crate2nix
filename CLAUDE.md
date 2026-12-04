@@ -42,7 +42,7 @@ nix flake check                      # Nix integration tests
 ./cargo.sh clippy                    # Rust linting
 ./cargo.sh fmt                       # Rust formatting
 ./nixpkgs-fmt.sh \
-  ./{,nix/}{,*/}*.nix \
+  $(ls ./{,nix/}{,*/}*.nix | grep -v "^./crate2nix/Cargo.nix$") \
   ./crate2nix/templates/nix/crate2nix/tests/*.nix \
   ./sample_projects/*/[[:lower:]]*.nix  # Nix formatting
 ./nixfmt.sh ./crate2nix/templates/nix/crate2nix/*.nix  # Nix included in Cargo.nix
@@ -121,9 +121,11 @@ by `regenerate_cargo_nix.sh`.
   (`rustfmt.toml`)
 - Nix formatting: `nixpkgs-fmt`, except for the generated files and what
   goes into them (`crate2nix/templates/*.tera`,
-  `crate2nix/templates/nix/crate2nix/*.nix`), which follow `nixfmt` (RFC 166): the generated `Cargo.nix` must not
-  change when formatted with `nixfmt` (checked by `run_tests.sh` and the
-  `generatedCargoNixNixfmt` check in `tests.nix`)
+  `crate2nix/templates/nix/crate2nix/*.nix`), which follow `nixfmt`
+  (RFC 166): the generated `Cargo.nix` must not change when formatted with
+  `nixfmt` (checked by `run_tests.sh` and the `generatedCargoNixNixfmt`
+  check in `tests.nix`). `nix fmt` (the flake's formatter is `nixpkgs-fmt`)
+  would reformat these files, don't run it on them
 - License: Apache-2.0 (Rust crate), dual Apache-2.0/MIT (repo)
 - Version tags use bare numbers (e.g., `0.14.2`, not `v0.14.2`)
 - The `Cargo.nix` files are checked into git; `run_tests.sh` verifies

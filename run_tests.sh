@@ -59,8 +59,9 @@ done
 # Add other files when we adopt nixpkgs-fmt for them.
 cd "$top"
 echo -e "\e[1m=== Reformatting nix code\e[0m" >&2
+# Not crate2nix/Cargo.nix: generated, formatted like nixfmt (see below).
 ./nixpkgs-fmt.sh \
-    ./{,nix/}{,*/}*.nix \
+    $(ls ./{,nix/}{,*/}*.nix | grep -v "^./crate2nix/Cargo.nix$") \
     ./crate2nix/templates/nix/crate2nix/tests/*.nix \
     ./sample_projects/*/[[:lower:]]*.nix
 # The files that are part of the generated Cargo.nix follow nixfmt (RFC 166),
