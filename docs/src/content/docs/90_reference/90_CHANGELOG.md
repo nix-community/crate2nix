@@ -33,6 +33,30 @@ description: A list of all major changes per version.
   makes the build fail with a diff until it is regenerated. Hashes of git
   dependencies are also no longer reused for a crates.io dependency with the
   same name and version.
+* [#552](https://github.com/nix-community/crate2nix/pull/552): With
+  `pkgs.buildRustCrate`, crates whose build script reads
+  `CARGO_CFG_TARGET_HAS_ATOMIC` can fail to compile (wgpu-hal 30:
+  ``unresolved module or unlinked crate `portable_atomic` ``). `Cargo.nix`
+  now leaves out dependencies under `cfg(not(target_has_atomic = "64"))` on
+  targets with 64-bit atomics, as Cargo does (see the #552 entry under
+  Fixes). But `pkgs.buildRustCrate` does not set
+  `CARGO_CFG_TARGET_HAS_ATOMIC`, so such a build script still sees a target
+  without atomics and picks the code that needs the left-out dependency.
+  Before, `Cargo.nix` also treated the target as having no atomics, so the
+  two matched and the build worked. Fix it either way:
+  * build with crate2nix's `buildRustCrate` and `targetCfgFromRustc` (see
+    [target atomics](/crate2nix/30_building/50_build_rust_crate/#build-scripts-target-atomics-and-features)),
+    or
+  * export the values of `rustc --print cfg --target <target>` in a crate
+    override, e.g. for x86_64-linux (aarch64 and Darwin add `128`):
+
+    ```nix
+    wgpu-hal = attrs: {
+      preConfigure = (attrs.preConfigure or "") + ''
+        export CARGO_CFG_TARGET_HAS_ATOMIC=8,16,32,64,ptr
+      '';
+    };
+    ```
 
 ### New features
 
