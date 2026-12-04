@@ -269,6 +269,22 @@ description: A list of all major changes per version.
   apply to them, too. A crate whose binaries have clippy findings that fail
   the build (e.g. with `-D warnings`) now fails. Builds without `useClippy`
   don't change (patch `nix/build-rust-crate/patches/0002-export-rustc-driver.patch`).
+* crate2nix's `buildRustCrate`: like cargo, a build script's metadata
+  (`cargo::metadata=KEY=VALUE`, `cargo:KEY=VALUE`) reaches the build scripts
+  of its dependents as `DEP_<LINKS>_<KEY>`, named after the crate's `links`
+  key. Before, it was only named after the crate (without a `-sys` suffix),
+  as `DEP_<CRATE>_<KEY>`, which differs for crates such as one named
+  `foo-assets` with `links = "foo-icons"`. The new `DEP_<LINKS>_*` variables
+  have the whole value without trailing whitespace, quoted so that `$`,
+  quotes and backslashes arrive unchanged, and the last value of a key wins,
+  like with cargo; names that aren't shell variable names (e.g. from
+  `links = "glib-2.0"`) are skipped. The `DEP_<CRATE>_*` variables stay as
+  they were (written in double quotes without escaping, so that the
+  derivations stay those of nixpkgs), and a `DEP_<LINKS>_*` variable that
+  the dependent's environment already has (e.g. set by a crate override as a
+  workaround) is kept. Only crates whose `links` gives another name than
+  their crate name, and the crates that depend on them, are rebuilt (patch
+  `nix/build-rust-crate/patches/0003-dep-env-links.patch`).
 * [#563](https://github.com/nix-community/crate2nix/pull/563) (based on
   [#266](https://github.com/nix-community/crate2nix/pull/266) by Ben
   Wolsieffer): Crate overrides

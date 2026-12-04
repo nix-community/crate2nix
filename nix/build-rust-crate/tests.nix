@@ -60,12 +60,12 @@ in
   buildRustCrate_upstreamTests =
     (pkgsWithVendoredBuilder.callPackage ./vendored/test { }).test;
 
-  # The patches only change builds with arguments that are off by default
-  # (so far), so crate2nix's buildRustCrate must produce exactly the
-  # derivations of `buildRustCrate` in the nixpkgs revision that it is copied
-  # from, and the crates can be substituted from cache.nixos.org. This also
-  # checks that ./default.nix wires up the vendored builder like nixpkgs'
-  # all-packages.nix does.
+  # The patches only change builds with arguments that are off by default and
+  # crates whose `links` key differs from their name (so far), so crate2nix's
+  # buildRustCrate must produce exactly the derivations of `buildRustCrate` in
+  # the nixpkgs revision that it is copied from, and the crates can be
+  # substituted from cache.nixos.org. This also checks that ./default.nix wires
+  # up the vendored builder like nixpkgs' all-packages.nix does.
   buildRustCrate_sameDerivationsAsUpstream =
     let
       upstreamPkgs = import upstreamNixpkgs {

@@ -767,6 +767,106 @@ rec {
               ];
             };
           };
+        # Like cargo, the metadata of a build script reaches the build scripts
+        # of the dependents named after the `links` key (here `baz-native`),
+        # with the whole value without trailing whitespace; the last value of
+        # a key wins. The names after the crate (`bar`) stay. A variable that
+        # the dependent's environment already sets is kept. A `links` key may
+        # start with a digit (`3d`).
+        buildScriptMetadataLinks =
+          let
+            depCrate =
+              buildRustCrate:
+              mkCrate buildRustCrate {
+                crateName = "bar";
+                links = "baz-native";
+                src = mkFile "build.rs" ''
+                  fn main() {
+                      println!("cargo:key=value");
+                      println!("cargo::metadata=new-key=a=b");
+                      println!("cargo:preset=from-dependency");
+                      println!("cargo:quoted=-DX=\"a b\" '$HOME' \\ \t\x0b\x0c ");
+                      println!("cargo:twice=first");
+                      println!("cargo:twice=second");
+                  }
+                '';
+              };
+            digitCrate =
+              buildRustCrate:
+              mkCrate buildRustCrate {
+                crateName = "qux";
+                links = "3d";
+                src = mkFile "build.rs" ''
+                  fn main() {
+                      println!("cargo:key=value");
+                  }
+                '';
+              };
+          in
+          {
+            crateName = "foo";
+            src = symlinkJoin {
+              name = "build-script-metadata-links";
+              paths = [
+                (mkFile "src/main.rs" "fn main() {}\n")
+                (mkFile "build.rs" ''
+                  use std::env;
+                  fn main() {
+                      assert_eq!(env::var("DEP_BAZ_NATIVE_KEY").as_deref(), Ok("value"));
+                      assert_eq!(env::var("DEP_BAZ_NATIVE_NEW_KEY").as_deref(), Ok("a=b"));
+                      assert_eq!(env::var("DEP_BAZ_NATIVE_PRESET").as_deref(), Ok("from-override"));
+                      assert_eq!(env::var("DEP_BAZ_NATIVE_QUOTED").as_deref(), Ok(r#"-DX="a b" '$HOME' \"#));
+                      assert_eq!(env::var("DEP_BAZ_NATIVE_TWICE").as_deref(), Ok("second"));
+                      assert_eq!(env::var("DEP_BAR_KEY").as_deref(), Ok("value"));
+                      assert_eq!(env::var("DEP_3D_KEY").as_deref(), Ok("value"));
+                  }
+                '')
+              ];
+            };
+            preConfigure = ''
+              export DEP_BAZ_NATIVE_PRESET=from-override
+            '';
+            buildDependencies = [
+              (depCrate buildPackages.buildRustCrate)
+              (digitCrate buildPackages.buildRustCrate)
+            ];
+            dependencies = [
+              (depCrate buildRustCrate)
+              (digitCrate buildRustCrate)
+            ];
+          };
+        # A `links` key that gives no shell variable name is skipped (cargo
+        # would pass DEP_GLIB_2.0_KEY); the names after the crate still work.
+        buildScriptMetadataLinksNotAShellName =
+          let
+            depCrate =
+              buildRustCrate:
+              mkCrate buildRustCrate {
+                crateName = "bar";
+                links = "glib-2.0";
+                src = mkFile "build.rs" ''
+                  fn main() {
+                      println!("cargo:key=value");
+                  }
+                '';
+              };
+          in
+          {
+            crateName = "foo";
+            src = symlinkJoin {
+              name = "build-script-metadata-links-not-a-shell-name";
+              paths = [
+                (mkFile "src/main.rs" "fn main() {}\n")
+                (mkFile "build.rs" ''
+                  fn main() {
+                      assert_eq!(std::env::var("DEP_BAR_KEY").as_deref(), Ok("value"));
+                  }
+                '')
+              ];
+            };
+            buildDependencies = [ (depCrate buildPackages.buildRustCrate) ];
+            dependencies = [ (depCrate buildRustCrate) ];
+          };
         # Regression test for https://github.com/NixOS/nixpkgs/issues/74071
         # Whenevever a build.rs file is generating files those should not be overlaid onto the actual source dir
         buildRsOutDirOverlay = {

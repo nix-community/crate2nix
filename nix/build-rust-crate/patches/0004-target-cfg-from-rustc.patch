@@ -74,10 +74,10 @@ diff -ruN a/configure-crate.nix b/configure-crate.nix
 +        fi
 +      done''
 +  );
- in
- ''
-   ${echo_colored colors}
-@@ -201,7 +230,7 @@
+   # The build script's metadata (`cargo::metadata=KEY=VALUE`, `cargo:KEY=VALUE`)
+   # reaches the build scripts of the dependents as DEP_<NAME>_<KEY>. Cargo
+   # takes NAME from the `links` key; buildRustCrate also from the crate's name
+@@ -255,7 +284,7 @@
       mkdir -p target/build/${crateName}.out
       export RUST_BACKTRACE=1
       BUILD_OUT_DIR="-L $OUT_DIR"
@@ -184,6 +184,6 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              ];
 +            };
 +          };
-         # Regression test for https://github.com/NixOS/nixpkgs/issues/74071
-         # Whenevever a build.rs file is generating files those should not be overlaid onto the actual source dir
-         buildRsOutDirOverlay = {
+         # Like cargo, the metadata of a build script reaches the build scripts
+         # of the dependents named after the `links` key (here `baz-native`),
+         # with the whole value without trailing whitespace; the last value of

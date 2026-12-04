@@ -101,8 +101,9 @@ Drop patches that are upstream by now. Then:
   exactly the derivations of nixpkgs' `buildRustCrate` at the vendored
   revision, also for test builds. The patches so far only change builds with
   arguments that are off by default (`buildDoctests`, `useClippy`,
-  `targetCfgFromRustc`); a patch that changes the default builds has to drop
-  this check.
+  `targetCfgFromRustc`) and the builds of crates whose `links` key differs
+  from their name, which crate2nix doesn't depend on; a patch that changes
+  the default builds of crate2nix's dependencies has to drop this check.
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:
