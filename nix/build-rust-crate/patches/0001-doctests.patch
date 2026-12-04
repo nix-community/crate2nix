@@ -1,0 +1,517 @@
+buildRustCrate: run the library's documentation tests
+
+With `buildTests = true`, buildRustCrate builds the test executables, but
+cannot run the documentation tests of a library: rustdoc compiles them while
+running them (`rustdoc --test`), and that needs the arguments and the
+environment of the library's build, some of which buildRustCrate only knows
+during the build (the build script's `--cfg`s, `OUT_DIR` and
+`cargo:rustc-env` variables, the link flags of the dependencies).
+
+With the new argument `buildDoctests = true` (next to `buildTests = true`),
+the test build gets a second output, `doctest`, which is empty unless the
+crate has a library that Rust code can link (lib, rlib, proc-macro), like
+cargo:
+
+- bin/run-doctests runs `rustdoc --test` on the library with its
+  dependencies (including dev-dependencies), features, edition, crate type
+  (for proc-macros), the build script's `--cfg`s and link flags, the
+  library itself, the CARGO_* and `cargo:rustc-env` environment variables,
+  and the linker flags of the C compiler wrapper (the libraries of
+  `buildInputs`). Paths into OUT_DIR and the crate's directory point to
+  copies; other references to the build directory are dropped with a
+  warning. Arguments are passed on to rustdoc, e.g.
+  `--test-args --skip=slow`. It runs in the copy of the crate's sources,
+  like cargo, so the tests are named e.g. `src/lib.rs - foo (line 3)`.
+- src/, lib/, deps/, out-dir/: the sources, the library, links to the
+  dependencies' libraries, and the build script's `OUT_DIR`.
+
+Like cargo, which passes RUSTDOCFLAGS rather than RUSTFLAGS to rustdoc, the
+library's `extraRustcOpts` and lint flags are not passed on.
+
+Running it needs rustdoc and the linker, which run-doctests refers to, so
+it is a separate output: the closure of `out` (the test executables)
+stays as it is. Without `buildDoctests` (the default), the derivations
+don't change.
+
+Used by crate2nix for `runTests = [ "doc" ]`
+(https://github.com/nix-community/crate2nix/issues/144).
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -27,6 +27,8 @@
+   codegenUnits,
+   capLints,
+   useClippy,
++  edition ? null,
++  buildDoctests ? false,
+ }:
+ 
+ let
+@@ -85,6 +87,48 @@
+ 
+   binRustcOpts = lib.concatStringsSep " " baseRustcOpts;
+ 
++  # Like cargo, only libraries that can be linked by Rust code have
++  # documentation tests.
++  doctestable = lib.any (
++    t:
++    lib.elem t [
++      "lib"
++      "rlib"
++      "proc-macro"
++    ]
++  ) crateType;
++
++  # The arguments of `rustdoc --test` for the documentation tests of the
++  # library, besides those that buildRustCrate only knows during the build
++  # (from the build script and the dependencies' link flags). Like cargo, these
++  # are the arguments of the library's build without codegen options.
++  doctestRustdocOpts = lib.concatStringsSep " " (
++    [
++      (mkRustcDepArgs dependencies crateRenames)
++      (mkRustcFeatureArgs crateFeatures)
++    ]
++    ++ lib.optional (edition != null) "--edition ${edition}"
++    ++ lib.optionals (stdenv.hostPlatform != stdenv.buildPlatform) [
++      "--target"
++      stdenv.hostPlatform.rust.rustcTargetSpec
++    ]
++    ++ lib.optionals (needUnstableCLI dependencies) [
++      "-Z"
++      "unstable-options"
++    ]
++    # Like cargo: rustdoc expands the library again.
++    ++ lib.optionals (lib.elem "proc-macro" crateType) [
++      "--crate-type proc-macro"
++      "--extern proc_macro"
++    ]
++    ++ lib.optional (
++      stdenv.hostPlatform.linker == "lld" && rustc ? llvmPackages.lld
++    ) "-C linker=${rustc.llvmPackages.lld}/bin/lld"
++    ++ lib.optional (
++      stdenv.hasCC && stdenv.hostPlatform.linker != "lld"
++    ) "-C linker=${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc"
++  );
++
+   build_bin = if buildTests then "build_bin_test" else "build_bin";
+ 
+   # Shell snippet that builds a binary target to target/cargo-bin-exe/
+@@ -176,7 +220,22 @@
+        build_lib_test "$LIB_PATH"
+     elif [[ -e src/lib.rs ]]; then
+        build_lib_test src/lib.rs
+-    fi
++    fi${
++      lib.optionalString (buildDoctests && doctestable) (
++        "\n"
++        + ''
++          # For the `doctest` output, see install-doctest.sh.
++          if [[ -e "$LIB_PATH" ]]; then
++             DOCTEST_LIB_SRC="$LIB_PATH"
++          elif [[ -e src/lib.rs ]]; then
++             DOCTEST_LIB_SRC=src/lib.rs
++          fi
++          DOCTEST_RUSTDOC="${rustc}/bin/rustdoc"
++          DOCTEST_SHELL="${stdenv.shell}"
++          DOCTEST_RUSTDOC_OPTS="${doctestRustdocOpts}"
++        ''
++      )
++    }
+   ''}
+ 
+   declare -A BINS
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -143,7 +143,7 @@
+       ;
+   };
+ 
+-  installCrate = import ./install-crate.nix { inherit stdenv; };
++  installCrate = import ./install-crate.nix { inherit lib stdenv; };
+ in
+ 
+ /*
+@@ -332,6 +332,11 @@
+       # Use true to enable.
+       # Default: false
+       buildTests,
++      # Whether to also install what is needed to run the library's
++      # documentation tests (`rustdoc --test`) into the `doctest` output, see
++      # install-doctest.sh. Only with `buildTests = true`.
++      # Default: false
++      buildDoctests,
+       # Passed to stdenv.mkDerivation.
+       preUnpack,
+       # Passed to stdenv.mkDerivation.
+@@ -382,6 +387,7 @@
+         "colors"
+         "edition"
+         "buildTests"
++        "buildDoctests"
+         "codegenUnits"
+         "links"
+         "capLints"
+@@ -394,6 +400,7 @@
+       extraRustcOptsForBuildRs_ = extraRustcOptsForBuildRs;
+       extraRustcOptsForProcMacro_ = extraRustcOptsForProcMacro;
+       buildTests_ = buildTests;
++      buildDoctests_ = buildTests && buildDoctests;
+       procMacro = lib.attrByPath [ "procMacro" ] false crate;
+       # For proc-macros, prefer the *ForProcMacro variant at each level
+       # (crate attr, override arg) and fall back to extraRustcOpts.
+@@ -618,20 +625,24 @@
+             codegenUnits
+             capLints
+             useClippy
++            edition
+             ;
++          buildDoctests = buildDoctests_;
+         };
+         dontStrip = !release;
+ 
+         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
+         stripExclude = [ "*.rlib" ];
+ 
+-        installPhase = installCrate crateName metadata buildTests;
++        installPhase = installCrate crateName metadata buildTests buildDoctests_;
+ 
+         # depending on the test setting we are either producing something with bins
+-        # and libs or just test binaries
++        # and libs or just test binaries. With `buildDoctests`, the `doctest`
++        # output has what is needed to run the library's documentation tests
++        # later, see install-doctest.sh.
+         outputs =
+           if buildTests then
+-            [ "out" ]
++            [ "out" ] ++ lib.optional buildDoctests_ "doctest"
+           else
+             [
+               "out"
+@@ -682,4 +693,5 @@
+     devDependencies = crate_.devDependencies or [ ];
+     crateRenames = crate_.crateRenames or { };
+     buildTests = crate_.buildTests or false;
++    buildDoctests = crate_.buildDoctests or false;
+   }
+diff -ruN a/install-crate.nix b/install-crate.nix
+--- a/install-crate.nix
++++ b/install-crate.nix
+@@ -1,5 +1,5 @@
+-{ stdenv }:
+-crateName: metadata: buildTests:
++{ lib, stdenv }:
++crateName: metadata: buildTests: buildDoctests:
+ if !buildTests then
+   ''
+     runHook preInstall
+@@ -55,5 +55,9 @@
+       cp -rP target/cargo-bin-exe/* $out/bin
+     fi
+ 
+-    runHook postInstall
++    ${lib.optionalString buildDoctests ''
++      source ${./install-doctest.sh}
++      install_doctest
++
++    ''}runHook postInstall
+   ''
+diff -ruN a/install-doctest.sh b/install-doctest.sh
+--- a/install-doctest.sh
++++ b/install-doctest.sh
+@@ -0,0 +1,150 @@
++# Installs what is needed to run the documentation tests of the library with
++# `rustdoc --test` after the build into the `doctest` output (only built with
++# `buildTests` and `buildDoctests`):
++#
++# - bin/run-doctests: runs `rustdoc --test` with the arguments of the
++#   library's build (dependencies, features, `--cfg`s and link flags from the
++#   build script, edition), the environment variables that cargo sets for
++#   rustdoc (CARGO_*, `cargo:rustc-env`) and the linker flags of the C
++#   compiler wrapper (for the libraries in `buildInputs`). Paths into OUT_DIR
++#   and the crate's directory refer to the copies below. Other environment
++#   variables of the build are not passed on. Further arguments are passed
++#   to rustdoc, e.g. `--test-args --skip=slow`. The tests run in src/
++#   (read-only), like cargo runs them in the crate's directory.
++# - src/: the sources of the crate, the library's documentation comments
++#   are read from there.
++# - lib/: the library, linked into the tests.
++# - deps/: links to the libraries of the dependencies.
++# - out-dir/: the `OUT_DIR` of the build script.
++#
++# Like with cargo, rustdoc compiles and runs the tests, so running them needs
++# the compiler and linker of the build. Crates without a library (or with one
++# that can't be linked by Rust code, e.g. only a cdylib) get an empty output.
++install_doctest() {
++  local dir="$doctest"
++  mkdir -p "$dir"
++  [[ -n "${DOCTEST_LIB_SRC:-}" ]] || return 0
++
++  mkdir -p "$dir/bin" "$dir/lib" "$dir/deps" "$dir/src"
++  local libfile="" f
++  for f in "target/lib/lib$CRATE_NAME-$metadata.rlib" "target/lib/lib$CRATE_NAME-$metadata$LIB_EXT"; do
++    if [[ -e "$f" ]]; then
++      cp "$f" "$dir/lib/"
++      libfile="${libfile:-$dir/lib/$(basename "$f")}"
++    fi
++  done
++  if [[ -z "$libfile" ]]; then
++    echo "install_doctest: the library of $CRATE_NAME was not found" >&2
++    return 1
++  fi
++  cp -P target/deps/* "$dir/deps/" 2>/dev/null || true
++  tar -c --exclude=./target . | tar -x -C "$dir/src"
++  # Links into target/ that were not copied.
++  find "$dir/src" -xtype l -delete
++  if [[ -d "${OUT_DIR:-}" ]]; then
++    cp -r "$OUT_DIR" "$dir/out-dir"
++  else
++    mkdir -p "$dir/out-dir"
++  fi
++
++
++  # Paths into the build directory can't work later. Those into OUT_DIR and
++  # the crate's directory refer to their copies instead; anything else that
++  # still refers to the build directory is dropped below.
++  local crate_dir="$PWD"
++  relocate() {
++    local s="$1"
++    if [[ -n "${OUT_DIR:-}" ]]; then
++      s="${s//"$OUT_DIR"/"$dir/out-dir"}"
++    fi
++    s="${s//"$crate_dir/"/"$dir/src/"}"
++    if [[ "$s" == *"$crate_dir" ]]; then
++      s="${s%"$crate_dir"}$dir/src"
++    fi
++    printf '%s' "$s"
++  }
++
++  # The flags of the build.
++  local opts="$DOCTEST_RUSTDOC_OPTS ${LINK:-} ${EXTRA_BUILD:-} ${EXTRA_FEATURES:-} ${EXTRA_LINK_ARGS:-} ${EXTRA_LINK_ARGS_LIB:-} ${BUILD_OUT_DIR:-}"
++  local -a words args=()
++  set -f
++  words=($opts)
++  set +f
++  local w last
++  for w in "${words[@]}"; do
++    w="$(relocate "$w")"
++    if [[ "$w" == *"$NIX_BUILD_TOP"* ]]; then
++      # Also drop the option that this is the value of.
++      last=""
++      if [[ ${#args[@]} -gt 0 ]]; then
++        last="${args[${#args[@]}-1]}"
++      fi
++      case "$last" in
++        -L | -l | -C | --cfg | --check-cfg | --extern | --edition | --target)
++          unset 'args[${#args[@]}-1]'
++          echo "install_doctest: dropping '$last $w', which refers to the build directory" >&2
++          ;;
++        *)
++          echo "install_doctest: dropping '$w', which refers to the build directory" >&2
++          ;;
++      esac
++    else
++      args+=("$w")
++    fi
++  done
++
++  # Prints `export NAME=VALUE` for an environment variable of the build.
++  export_var() {
++    local name="$1" value
++    [[ -n "${!name+set}" ]] || return 0
++    value="$(relocate "${!name}")"
++    if [[ "$value" == *"$NIX_BUILD_TOP"* ]]; then
++      echo "install_doctest: not passing $name, which refers to the build directory" >&2
++      return 0
++    fi
++    printf 'export %s=%q\n' "$name" "$value"
++  }
++
++  local runner="$dir/bin/run-doctests" v
++  {
++    echo "#!$DOCTEST_SHELL"
++    echo "# Runs the documentation tests of $CRATE_NAME with rustdoc --test."
++    echo "# Arguments are passed to rustdoc, e.g. --test-args --skip=slow."
++    echo "set -eu"
++    # The environment of the build as cargo sets it for rustdoc: CARGO_*
++    # (except the build script's CARGO_CFG_*) and the variables that the
++    # build script sets with cargo:rustc-env.
++    for v in "${!CARGO_@}"; do
++      [[ "$v" != CARGO_CFG_* ]] || continue
++      [[ "$(declare -p "$v")" == "declare -x "* ]] || continue
++      export_var "$v"
++    done
++    if [[ -e "target/build/$crateName.opt" ]]; then
++      for v in $(sed -n "s/^cargo::\{0,1\}rustc-env=\([^=]*\)=.*/\1/p" "target/build/$crateName.opt"); do
++        [[ "$v" != CARGO_* ]] || continue
++        export_var "$v"
++      done
++    fi
++    # The linker flags of the build's C compiler wrapper, e.g. the library
++    # directories of `buildInputs`.
++    for v in "${!NIX_LDFLAGS@}" "${!NIX_CFLAGS_LINK@}" "${!NIX_CC_WRAPPER_TARGET_@}" "${!NIX_BINTOOLS_WRAPPER_TARGET_@}"; do
++      export_var "$v"
++    done
++    printf 'export CARGO_MANIFEST_DIR=%q\n' "$dir/src"
++    # Only with a build script (which creates it), like cargo.
++    if [[ -d "${OUT_DIR:-}" ]]; then
++      printf 'export OUT_DIR=%q\n' "$dir/out-dir"
++    fi
++    # Like cargo, in the crate's directory, so that the tests are named
++    # after the relative path of their file.
++    printf 'cd %q\n' "$dir/src"
++    printf 'exec %q --test %q --crate-name %q -L dependency=%q --extern %q' \
++      "$DOCTEST_RUSTDOC" "$DOCTEST_LIB_SRC" "$CRATE_NAME" "$dir/deps" "$CRATE_NAME=$libfile"
++    if [[ ${#args[@]} -gt 0 ]]; then
++      printf ' %q' "${args[@]}"
++    fi
++    printf ' "$@"\n'
++  } > "$runner"
++  chmod +x "$runner"
++  unset -f relocate export_var
++}
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -11,6 +11,7 @@
+   testers,
+   writeTextFile,
+   pkgsCross,
++  zlib,
+ }:
+ 
+ let
+@@ -1218,6 +1219,130 @@
+             ''
+         );
+ 
++      # The `doctest` output of a test build runs the library's documentation
++      # tests with what they need from the build: dependencies including
++      # dev-dependencies, features, the edition, and the `--cfg`s, `OUT_DIR`,
++      # environment variables and link flags of the build script (also those
++      # with paths into the build directory), and the libraries of
++      # `buildInputs`.
++      rustLibDoctests =
++        let
++          devDep = mkHostCrate {
++            crateName = "doctest-dev-dep";
++            src = mkLib "src/lib.rs";
++          };
++          # rustdoc expands a proc-macro crate as one.
++          procMacro = mkHostCrate {
++            crateName = "doctests-proc-macro";
++            procMacro = true;
++            edition = "2021";
++            buildTests = true;
++            buildDoctests = true;
++            src = mkFile "src/lib.rs" ''
++              //! ```
++              //! #[doctests_proc_macro::nothing]
++              //! fn f() {}
++              //! ```
++
++              use proc_macro::TokenStream;
++
++              #[proc_macro_attribute]
++              pub fn nothing(_attr: TokenStream, item: TokenStream) -> TokenStream {
++                  item
++              }
++            '';
++          };
++          crate = mkHostCrate {
++            crateName = "doctests";
++            edition = "2021";
++            features = [ "foo" ];
++            devDependencies = [ devDep ];
++            buildInputs = [ zlib ];
++            buildTests = true;
++            buildDoctests = true;
++            src = symlinkJoin {
++              name = "doctests-src";
++              paths = [
++                (mkFile "build.rs" ''
++                  fn main() {
++                      let out_dir = std::env::var("OUT_DIR").unwrap();
++                      std::fs::write(
++                          format!("{out_dir}/generated.rs"),
++                          "pub fn generated() -> i32 { 42 }",
++                      )
++                      .unwrap();
++                      println!("cargo:rustc-cfg=has_generated");
++                      println!("cargo:rustc-env=DOCTESTS_ENV=from build.rs");
++                      println!("cargo:rustc-env=GENERATED_RS={out_dir}/generated.rs");
++                      let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
++                      println!("cargo:rustc-link-search=native={manifest_dir}");
++                      println!("cargo:rustc-link-arg=-L{manifest_dir}");
++                  }
++                '')
++                (mkFile "src/lib.rs" ''
++                  //! ```
++                  //! assert_eq!(doctests::test(), 23);
++                  //! assert_eq!(doctests::generated(), 42);
++                  //! assert_eq!(doctest_dev_dep::test(), 23);
++                  //! assert_eq!(env!("DOCTESTS_ENV"), "from build.rs");
++                  //! assert!(cfg!(feature = "foo"));
++                  //! ```
++                  //!
++                  //! ```compile_fail
++                  //! let x: i32 = "not a number";
++                  //! ```
++                  //!
++                  //! ```no_run
++                  //! loop {}
++                  //! ```
++
++                  include!(env!("GENERATED_RS"));
++
++                  #[link(name = "z")]
++                  extern "C" {
++                      fn zlibVersion() -> *const std::os::raw::c_char;
++                  }
++
++                  /// ```
++                  /// assert!(!doctests::zlib_version().is_empty());
++                  /// ```
++                  pub fn zlib_version() -> String {
++                      unsafe { std::ffi::CStr::from_ptr(zlibVersion()) }
++                          .to_string_lossy()
++                          .into_owned()
++                  }
++
++                  #[cfg(has_generated)]
++                  pub fn test() -> i32 {
++                      23
++                  }
++
++                  /// ```
++                  /// panic!("filtered out with --skip");
++                  /// ```
++                  pub fn skipped() {}
++                '')
++              ];
++            };
++          };
++        in
++        runCommand "run-buildRustCrate-doctests" { } (
++          if stdenv.hostPlatform == stdenv.buildPlatform then
++            ''
++              ${crate.doctest}/bin/run-doctests --test-args --skip=skipped 2>&1 | tee $out
++              grep 'test src/lib.rs - (line 9) - compile fail ... ok' $out
++              grep 'test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out' $out
++              ${procMacro.doctest}/bin/run-doctests 2>&1 | tee -a $out
++              grep 'test result: ok. 1 passed' $out
++            ''
++          else
++            ''
++              test -x ${crate.doctest}/bin/run-doctests
++              test -x ${procMacro.doctest}/bin/run-doctests
++              touch $out
++            ''
++        );
++
+       rcgenTest =
+         let
+           pkg = rcgenCrates.rootCrate.build;

@@ -15,7 +15,7 @@ User documentation:
 `vendored/` is a copy of `pkgs/build-support/rust/build-rust-crate` from
 nixpkgs at the revision in [`upstream.json`](./upstream.json), currently
 [`89db5ee865dba0736efc680a51a726e7fb4152d7`](https://github.com/NixOS/nixpkgs/tree/89db5ee865dba0736efc680a51a726e7fb4152d7/pkgs/build-support/rust/build-rust-crate),
-plus the patches in `patches/` (none yet).
+plus the patches in `patches/`.
 
 ## Layout
 
@@ -39,8 +39,8 @@ plus the patches in `patches/` (none yet).
   may only add things.
 * **Opt-in for now.** The generated `Cargo.nix` and `appliedCargoNix` still
   default to `pkgs.buildRustCrate`; users opt in by passing
-  `buildRustCrateForPkgs`. It becomes the default of `appliedCargoNix` once it
-  has its first real patch (e.g. doctests).
+  `buildRustCrateForPkgs`. It may become the default of `appliedCargoNix` in a
+  later release.
 * **Both builders work.** Everything works with both builders, except features
   that need crate2nix's `buildRustCrate`: those fail with a clear error under
   `pkgs.buildRustCrate`. Such a feature adds its name to `marker.features` in
@@ -84,8 +84,7 @@ Drop patches that are upstream by now. Then:
 
 * compare `buildRustCrateForPkgs` in `default.nix` with `buildRustCrate` in
   nixpkgs' `pkgs/top-level/all-packages.nix` at the new revision (the
-  `buildRustCrate_sameDerivationsAsUpstream` check verifies it while there are
-  no patches),
+  `buildRustCrate_sameDerivationsAsUpstream` check verifies it),
 * run the tests (`./run_tests.sh`, or
   `nix build .#checks.x86_64-linux.buildRustCrate_upstreamTests` etc.).
 
@@ -93,14 +92,16 @@ Drop patches that are upstream by now. Then:
 
 * `buildRustCrate_upstreamTests`: nixpkgs' own tests (`vendored/test`), all of
   them, with `pkgs.buildRustCrate` (also of `buildPackages`, `pkgsCross.*`)
-  replaced by crate2nix's. They are many tiny crates and build in well under a
-  minute; while there are no patches, they are even substituted from
-  cache.nixos.org.
+  replaced by crate2nix's, plus the tests that the patches add. They are many
+  tiny crates and build in well under a minute; most of them are even
+  substituted from cache.nixos.org.
 * `buildRustCrate_vendoredIsUpstreamPlusPatches`: `vendored/` is upstream +
   `patches/`.
-* `buildRustCrate_sameDerivationsAsUpstream` (only without patches): building
-  crate2nix with it gives exactly the derivations of nixpkgs' `buildRustCrate`
-  at the vendored revision.
+* `buildRustCrate_sameDerivationsAsUpstream`: building crate2nix with it gives
+  exactly the derivations of nixpkgs' `buildRustCrate` at the vendored
+  revision, also for test builds. The patches so far only add arguments that
+  are off by default (`buildDoctests`); a patch that changes the default
+  builds has to drop this check.
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:

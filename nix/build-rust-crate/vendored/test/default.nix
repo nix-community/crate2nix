@@ -11,6 +11,7 @@
   testers,
   writeTextFile,
   pkgsCross,
+  zlib,
 }:
 
 let
@@ -1215,6 +1216,130 @@ rec {
           else
             ''
               test -x '${binCrate}/bin/clippybin' && touch $out
+            ''
+        );
+
+      # The `doctest` output of a test build runs the library's documentation
+      # tests with what they need from the build: dependencies including
+      # dev-dependencies, features, the edition, and the `--cfg`s, `OUT_DIR`,
+      # environment variables and link flags of the build script (also those
+      # with paths into the build directory), and the libraries of
+      # `buildInputs`.
+      rustLibDoctests =
+        let
+          devDep = mkHostCrate {
+            crateName = "doctest-dev-dep";
+            src = mkLib "src/lib.rs";
+          };
+          # rustdoc expands a proc-macro crate as one.
+          procMacro = mkHostCrate {
+            crateName = "doctests-proc-macro";
+            procMacro = true;
+            edition = "2021";
+            buildTests = true;
+            buildDoctests = true;
+            src = mkFile "src/lib.rs" ''
+              //! ```
+              //! #[doctests_proc_macro::nothing]
+              //! fn f() {}
+              //! ```
+
+              use proc_macro::TokenStream;
+
+              #[proc_macro_attribute]
+              pub fn nothing(_attr: TokenStream, item: TokenStream) -> TokenStream {
+                  item
+              }
+            '';
+          };
+          crate = mkHostCrate {
+            crateName = "doctests";
+            edition = "2021";
+            features = [ "foo" ];
+            devDependencies = [ devDep ];
+            buildInputs = [ zlib ];
+            buildTests = true;
+            buildDoctests = true;
+            src = symlinkJoin {
+              name = "doctests-src";
+              paths = [
+                (mkFile "build.rs" ''
+                  fn main() {
+                      let out_dir = std::env::var("OUT_DIR").unwrap();
+                      std::fs::write(
+                          format!("{out_dir}/generated.rs"),
+                          "pub fn generated() -> i32 { 42 }",
+                      )
+                      .unwrap();
+                      println!("cargo:rustc-cfg=has_generated");
+                      println!("cargo:rustc-env=DOCTESTS_ENV=from build.rs");
+                      println!("cargo:rustc-env=GENERATED_RS={out_dir}/generated.rs");
+                      let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+                      println!("cargo:rustc-link-search=native={manifest_dir}");
+                      println!("cargo:rustc-link-arg=-L{manifest_dir}");
+                  }
+                '')
+                (mkFile "src/lib.rs" ''
+                  //! ```
+                  //! assert_eq!(doctests::test(), 23);
+                  //! assert_eq!(doctests::generated(), 42);
+                  //! assert_eq!(doctest_dev_dep::test(), 23);
+                  //! assert_eq!(env!("DOCTESTS_ENV"), "from build.rs");
+                  //! assert!(cfg!(feature = "foo"));
+                  //! ```
+                  //!
+                  //! ```compile_fail
+                  //! let x: i32 = "not a number";
+                  //! ```
+                  //!
+                  //! ```no_run
+                  //! loop {}
+                  //! ```
+
+                  include!(env!("GENERATED_RS"));
+
+                  #[link(name = "z")]
+                  extern "C" {
+                      fn zlibVersion() -> *const std::os::raw::c_char;
+                  }
+
+                  /// ```
+                  /// assert!(!doctests::zlib_version().is_empty());
+                  /// ```
+                  pub fn zlib_version() -> String {
+                      unsafe { std::ffi::CStr::from_ptr(zlibVersion()) }
+                          .to_string_lossy()
+                          .into_owned()
+                  }
+
+                  #[cfg(has_generated)]
+                  pub fn test() -> i32 {
+                      23
+                  }
+
+                  /// ```
+                  /// panic!("filtered out with --skip");
+                  /// ```
+                  pub fn skipped() {}
+                '')
+              ];
+            };
+          };
+        in
+        runCommand "run-buildRustCrate-doctests" { } (
+          if stdenv.hostPlatform == stdenv.buildPlatform then
+            ''
+              ${crate.doctest}/bin/run-doctests --test-args --skip=skipped 2>&1 | tee $out
+              grep 'test src/lib.rs - (line 9) - compile fail ... ok' $out
+              grep 'test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out' $out
+              ${procMacro.doctest}/bin/run-doctests 2>&1 | tee -a $out
+              grep 'test result: ok. 1 passed' $out
+            ''
+          else
+            ''
+              test -x ${crate.doctest}/bin/run-doctests
+              test -x ${procMacro.doctest}/bin/run-doctests
+              touch $out
             ''
         );
 
