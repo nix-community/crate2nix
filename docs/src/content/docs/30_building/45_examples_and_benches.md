@@ -131,8 +131,7 @@ pkgs.runCommand "benches-smoke-test" { } ''
 
 * Implementation: `buildRustCrate` in nixpkgs doesn't support examples or
   benchmarks. crate2nix will ship its own, upstreamable variant of
-  `buildRustCrate` (used by default by
-  [`tools.nix`](/crate2nix/20_generating/20_auto_generating/)) that adds a
+  `buildRustCrate` (opt-in via `tools.nix` and the flake at first) that adds a
   `buildTargets` argument, similar to `buildKinds` in
   [NixOS/nixpkgs#221440](https://github.com/NixOS/nixpkgs/pull/221440).
   `Cargo.nix` keeps working with nixpkgs' `buildRustCrate`; requesting

@@ -177,8 +177,8 @@ kept next to your project, or in a separate library of checks, rather than in
   [custom toolchain](/crate2nix/35_toolchains/10_custom_toolchains/), pass them
   to `buildRustCrate`.
 * Checks that need a change to `buildRustCrate` (`"doc"`, `"clippy"` and
-  `rustcWrapper`) need crate2nix's own variant of `buildRustCrate`, which
-  [`tools.nix`](/crate2nix/20_generating/20_auto_generating/) uses by default.
+  `rustcWrapper`) need crate2nix's own variant of `buildRustCrate`, which is
+  opt-in via `tools.nix` and the flake at first.
   With nixpkgs' `buildRustCrate`, the other checks work, and these are an
   evaluation error that explains how to switch.
 * Cross-compilation: checks that run executables of the host platform are
