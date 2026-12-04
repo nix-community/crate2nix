@@ -23,18 +23,21 @@ rec {
           legacy = dir + "/.cargo/config";
           toml = dir + "/.cargo/config.toml";
         in
-        if builtins.pathExists legacy then legacy
-        else if builtins.pathExists toml then toml
-        else null;
+        if builtins.pathExists legacy then
+          legacy
+        else if builtins.pathExists toml then
+          toml
+        else
+          null;
       files = builtins.filter (file: file != null) (map fileIn dirs);
     in
-    lib.reverseList (map
-      (path: rec {
+    lib.reverseList (
+      map (path: rec {
         inherit path;
         text = builtins.readFile path;
         settings = builtins.fromTOML text;
-      })
-      files);
+      }) files
+    );
 
   /*
     Merges the settings `inner` of a config file into those of a file in a
@@ -45,9 +48,10 @@ rec {
   mergeSettings =
     outer: inner:
     if builtins.isAttrs outer && builtins.isAttrs inner then
-      outer // builtins.mapAttrs
-        (name: value: if outer ? ${name} then mergeSettings outer.${name} value else value)
-        inner
+      outer
+      // builtins.mapAttrs (
+        name: value: if outer ? ${name} then mergeSettings outer.${name} value else value
+      ) inner
     else if builtins.isList outer && builtins.isList inner then
       outer ++ inner
     else
@@ -60,8 +64,7 @@ rec {
   showKey = key: if lib.hasPrefix "cfg(" key then "'${key}'" else key;
 
   # The `[target.<triple>]` and `[target.'cfg(...)']` tables of `settings`.
-  targetTables =
-    settings: lib.filterAttrs (_key: builtins.isAttrs) (tableOf "target" settings);
+  targetTables = settings: lib.filterAttrs (_key: builtins.isAttrs) (tableOf "target" settings);
 
   # The table `name` of `settings`, `{ }` if missing; an error if it is no table.
   tableOf =
@@ -69,8 +72,10 @@ rec {
     let
       value = settings.${name} or { };
     in
-    if builtins.isAttrs value then value
-    else throw "crate2nix: .cargo/config.toml: ${name} must be a table, got: ${builtins.toJSON value}";
+    if builtins.isAttrs value then
+      value
+    else
+      throw "crate2nix: .cargo/config.toml: ${name} must be a table, got: ${builtins.toJSON value}";
 
   /*
     A list of flags from a config value that is an array of strings or a
@@ -93,25 +98,30 @@ rec {
     the order of their keys), or `build.rustflags` if there are none.
   */
   rustflags =
-    { settings, triple, matchesCfg }:
+    {
+      settings,
+      triple,
+      matchesCfg,
+    }:
     let
       targets = targetTables settings;
-      tripleFlags =
-        lib.optionals (targets ? ${triple}.rustflags)
-          (flagList "target.${triple}.rustflags" targets.${triple}.rustflags);
-      matchingCfgKeys = builtins.filter
-        (key: lib.hasPrefix "cfg(" key && targets.${key} ? rustflags && matchesCfg key)
-        (builtins.attrNames targets);
-      cfgFlags = lib.concatMap
-        (key: flagList "target.'${key}'.rustflags" targets.${key}.rustflags)
-        matchingCfgKeys;
+      tripleFlags = lib.optionals (targets ? ${triple}.rustflags) (
+        flagList "target.${triple}.rustflags" targets.${triple}.rustflags
+      );
+      matchingCfgKeys = builtins.filter (
+        key: lib.hasPrefix "cfg(" key && targets.${key} ? rustflags && matchesCfg key
+      ) (builtins.attrNames targets);
+      cfgFlags = lib.concatMap (
+        key: flagList "target.'${key}'.rustflags" targets.${key}.rustflags
+      ) matchingCfgKeys;
       targetFlags = tripleFlags ++ cfgFlags;
     in
     if targetFlags != [ ] then
       targetFlags
     else
-      lib.optionals (tableOf "build" settings ? rustflags)
-        (flagList "build.rustflags" settings.build.rustflags);
+      lib.optionals (tableOf "build" settings ? rustflags) (
+        flagList "build.rustflags" settings.build.rustflags
+      );
 
   /*
     Escapes a rustc flag for `buildRustCrate`, which pastes the flags into its
@@ -124,7 +134,9 @@ rec {
     flag:
     # Other characters, e.g. whitespace, `'`, `(`, `;`, `*` or `~`, would be
     # interpreted by the shell.
-    if builtins.match ''[A-Za-z0-9_.,:=+/@%^"$`-]*'' (lib.replaceStrings [ "\\" ] [ "" ] flag) == null then
+    if
+      builtins.match ''[A-Za-z0-9_.,:=+/@%^"$`-]*'' (lib.replaceStrings [ "\\" ] [ "" ] flag) == null
+    then
       throw "crate2nix: .cargo/config.toml: the rustflag ${builtins.toJSON flag} contains characters that buildRustCrate cannot pass to rustc through its shell scripts (only letters, digits and _ . , : = + / @ % ^ - \" $ ` \\ are supported)."
     else
       lib.escape [ "\\" "\"" "$" "`" ] flag;
@@ -149,9 +161,19 @@ rec {
         if builtins.match "[A-Za-z_][A-Za-z0-9_]*" name == null then
           { warning = "[env] ${name}: not a valid name for an environment variable, skipped."; }
         else if builtins.isString value then
-          { var = { inherit value; force = false; }; }
+          {
+            var = {
+              inherit value;
+              force = false;
+            };
+          }
         else if isTable && builtins.isString (value.value or null) && !relative then
-          { var = { inherit (value) value; inherit force; }; }
+          {
+            var = {
+              inherit (value) value;
+              inherit force;
+            };
+          }
         else if relative then
           { warning = "[env] ${name}: `relative = true` is not supported by crate2nix, skipped."; }
         else
@@ -159,9 +181,12 @@ rec {
       results = builtins.mapAttrs entry entries;
     in
     {
-      vars = builtins.mapAttrs (_: result: result.var) (lib.filterAttrs (_: result: result ? var) results);
-      warnings = lib.mapAttrsToList (_: result: result.warning)
-        (lib.filterAttrs (_: result: result ? warning) results);
+      vars = builtins.mapAttrs (_: result: result.var) (
+        lib.filterAttrs (_: result: result ? var) results
+      );
+      warnings = lib.mapAttrsToList (_: result: result.warning) (
+        lib.filterAttrs (_: result: result ? warning) results
+      );
     };
 
   /*
@@ -173,7 +198,8 @@ rec {
     vars:
     let
       export =
-        name: { value, force }:
+        name:
+        { value, force }:
         if force then
           "  export ${name}=${lib.escapeShellArg value}"
         else
@@ -192,14 +218,19 @@ rec {
     applied (by the generated Cargo.nix, not by JSON mode).
   */
   ignoredSettingsWarnings =
-    { appliesProfiles ? false }:
+    {
+      appliesProfiles ? false,
+    }:
     settings:
     let
       build = tableOf "build" settings;
       targets = targetTables settings;
       appliedTargetKeys = [ "rustflags" ];
       notYetApplied = [ "rustdocflags" ];
-      unsupported = [ "linker" "runner" ];
+      unsupported = [
+        "linker"
+        "runner"
+      ];
       targetWarnings =
         key:
         let
@@ -207,24 +238,38 @@ rec {
           name = setting: "target.${showKey key}.${setting}";
         in
         map
-          (setting:
-          if builtins.elem setting unsupported then
-            "${name setting} has no effect: the linker and runner come from the stdenv."
-          else if builtins.elem setting notYetApplied then
-            "${name setting} is not applied by crate2nix."
-          else
-            "${name setting}: overrides of build scripts have no effect, use crate overrides instead.")
+          (
+            setting:
+            if builtins.elem setting unsupported then
+              "${name setting} has no effect: the linker and runner come from the stdenv."
+            else if builtins.elem setting notYetApplied then
+              "${name setting} is not applied by crate2nix."
+            else
+              "${name setting}: overrides of build scripts have no effect, use crate overrides instead."
+          )
           (builtins.filter (setting: !(builtins.elem setting appliedTargetKeys)) (builtins.attrNames table));
-      ignoredBuildKeys = builtins.filter (key: build ? ${key}) [ "jobs" "target-dir" "incremental" ];
-      ignoredTables = builtins.filter (key: settings ? ${key}) [ "alias" "term" "http" "install" ];
+      ignoredBuildKeys = builtins.filter (key: build ? ${key}) [
+        "jobs"
+        "target-dir"
+        "incremental"
+      ];
+      ignoredTables = builtins.filter (key: settings ? ${key}) [
+        "alias"
+        "term"
+        "http"
+        "install"
+      ];
     in
-    lib.optional (build ? target)
-      "build.target has no effect: use nixpkgs' cross-compilation (crossSystem, pkgsCross) instead."
+    lib.optional (
+      build ? target
+    ) "build.target has no effect: use nixpkgs' cross-compilation (crossSystem, pkgsCross) instead."
     ++ map (key: "build.${key} has no effect on crate2nix builds.") ignoredBuildKeys
     ++ map (key: "[${key}] has no effect on crate2nix builds.") ignoredTables
     # Hooks for settings that other crate2nix features will apply.
     ++ lib.optional (build ? rustdocflags) "build.rustdocflags is not applied by crate2nix."
-    ++ lib.optional (!appliesProfiles && settings ? profile) "[profile.*] is not applied by crate2nix here."
+    ++ lib.optional (
+      !appliesProfiles && settings ? profile
+    ) "[profile.*] is not applied by crate2nix here."
     ++ lib.concatMap targetWarnings (builtins.attrNames targets);
 
   /*
@@ -242,19 +287,28 @@ rec {
     and the warnings as messages, to be shown when the settings are used.
   */
   resolve =
-    { dotCargoConfig, dirs, appliesProfiles ? false }:
+    {
+      dotCargoConfig,
+      dirs,
+      appliesProfiles ? false,
+    }:
     let
       prefix = "crate2nix: .cargo/config.toml: ";
       files = readConfigFiles dirs;
       fromFiles = mergeFiles files;
       settings =
-        if dotCargoConfig == true then fromFiles
-        else if builtins.isAttrs dotCargoConfig then dotCargoConfig
-        else { };
+        if dotCargoConfig == true then
+          fromFiles
+        else if builtins.isAttrs dotCargoConfig then
+          dotCargoConfig
+        else
+          { };
       envResult = env settings;
       # Without opting in, the files are not parsed, so that a file that
       # `builtins.fromTOML` cannot parse does not break the build.
-      filesWithAppliedSettings = builtins.filter (file: mayHaveAppliedSettings { inherit appliesProfiles; } file.text) files;
+      filesWithAppliedSettings = builtins.filter (
+        file: mayHaveAppliedSettings { inherit appliesProfiles; } file.text
+      ) files;
       nullWarnings = lib.optional (filesWithAppliedSettings != [ ]) (
         "crate2nix: ${lib.concatMapStringsSep ", " (file: toString file.path) filesWithAppliedSettings} "
         + "may have settings that crate2nix can apply (rustflags, [env]${lib.optionalString appliesProfiles ", [profile.*]"}), "
@@ -263,15 +317,21 @@ rec {
         + "A future release of crate2nix may apply them by default, as cargo does."
       );
     in
-    assert lib.assertMsg (dotCargoConfig == null || builtins.isBool dotCargoConfig || builtins.isAttrs dotCargoConfig)
+    assert lib.assertMsg
+      (dotCargoConfig == null || builtins.isBool dotCargoConfig || builtins.isAttrs dotCargoConfig)
       "crate2nix: dotCargoConfig must be null, true, false or an attribute set, got: ${builtins.typeOf dotCargoConfig}";
     {
       inherit settings;
       env = envResult;
       warnings =
-        if dotCargoConfig == null then nullWarnings
-        else if dotCargoConfig == false then [ ]
-        else map (warning: prefix + warning) (ignoredSettingsWarnings { inherit appliesProfiles; } settings ++ envResult.warnings);
+        if dotCargoConfig == null then
+          nullWarnings
+        else if dotCargoConfig == false then
+          [ ]
+        else
+          map (warning: prefix + warning) (
+            ignoredSettingsWarnings { inherit appliesProfiles; } settings ++ envResult.warnings
+          );
     };
 
   /*
@@ -284,16 +344,20 @@ rec {
     `build.rustdocflags`).
   */
   mayHaveAppliedSettings =
-    { appliesProfiles ? false }:
+    {
+      appliesProfiles ? false,
+    }:
     text:
     let
       tables = [ "env" ] ++ lib.optional appliesProfiles "profile";
       tablePattern = "(${lib.concatStringsSep "|" tables})";
     in
     lib.hasInfix "rustflags" text
-    || builtins.any
-      (line: builtins.match "[[:space:]]*(\\[[[:space:]]*${tablePattern}[[:space:]]*[].]|${tablePattern}[[:space:]]*[.=]).*" line != null)
-      (lib.splitString "\n" text);
+    || builtins.any (
+      line:
+      builtins.match "[[:space:]]*(\\[[[:space:]]*${tablePattern}[[:space:]]*[].]|${tablePattern}[[:space:]]*[.=]).*" line
+      != null
+    ) (lib.splitString "\n" text);
 
   # `value`, after printing the `warnings` (a list of messages).
   withWarnings = warnings: value: lib.foldr lib.warn value warnings;
@@ -321,9 +385,7 @@ rec {
       isString = token: lib.hasPrefix "\"" token;
       next = tokens: if tokens == [ ] then null else builtins.head tokens;
       expect =
-        token: tokens:
-        if next tokens == token then builtins.tail tokens
-        else fail "expected '${token}'";
+        token: tokens: if next tokens == token then builtins.tail tokens else fail "expected '${token}'";
       # Returns `{ expr; rest; }`.
       parseExpr =
         tokens:
@@ -333,42 +395,82 @@ rec {
         in
         if token == null || !(isIdent token) then
           fail "expected an identifier"
-        else if builtins.elem token [ "all" "any" "not" ] && next rest == "(" then
+        else if
+          builtins.elem token [
+            "all"
+            "any"
+            "not"
+          ]
+          && next rest == "("
+        then
           let
             list = parseList [ ] (builtins.tail rest);
           in
           if token == "not" then
-            if builtins.length list.exprs == 1 then { expr = { not = builtins.head list.exprs; }; inherit (list) rest; }
-            else fail "not() takes one argument"
+            if builtins.length list.exprs == 1 then
+              {
+                expr = {
+                  not = builtins.head list.exprs;
+                };
+                inherit (list) rest;
+              }
+            else
+              fail "not() takes one argument"
           else
-            { expr = { ${token} = list.exprs; }; inherit (list) rest; }
+            {
+              expr = {
+                ${token} = list.exprs;
+              };
+              inherit (list) rest;
+            }
         else if next rest == "=" then
           let
             value = next (builtins.tail rest);
           in
           if value != null && isString value then
             {
-              expr = { key = token; value = lib.removeSuffix "\"" (lib.removePrefix "\"" value); };
+              expr = {
+                key = token;
+                value = lib.removeSuffix "\"" (lib.removePrefix "\"" value);
+              };
               rest = builtins.tail (builtins.tail rest);
             }
           else
             fail "expected a string after '${token} ='"
         else if token == "true" || token == "false" then
-          { expr = { literal = token == "true"; }; inherit rest; }
+          {
+            expr = {
+              literal = token == "true";
+            };
+            inherit rest;
+          }
         else
-          { expr = { name = token; }; inherit rest; };
+          {
+            expr = {
+              name = token;
+            };
+            inherit rest;
+          };
       # The expressions of a list up to the closing ")", as `{ exprs; rest; }`.
       parseList =
         exprs: tokens:
         if next tokens == ")" then
-          { inherit exprs; rest = builtins.tail tokens; }
+          {
+            inherit exprs;
+            rest = builtins.tail tokens;
+          }
         else
           let
             parsed = parseExpr tokens;
             exprs' = exprs ++ [ parsed.expr ];
           in
-          if next parsed.rest == "," then parseList exprs' (builtins.tail parsed.rest)
-          else { exprs = exprs'; rest = expect ")" parsed.rest; };
+          if next parsed.rest == "," then
+            parseList exprs' (builtins.tail parsed.rest)
+          else
+            {
+              exprs = exprs';
+              rest = expect ")" parsed.rest;
+            };
       parsed = parseExpr tokens;
     in
     if !(builtins.all (separator: builtins.match "[[:space:]]*" separator != null) separators) then
@@ -385,22 +487,36 @@ rec {
     `target_feature` and `features` for `feature`.
   */
   evalCfg =
-    { target, features ? [ ], targetFeatures ? [ ] }:
+    {
+      target,
+      features ? [ ],
+      targetFeatures ? [ ],
+    }:
     let
       targetAttr = name: lib.removePrefix "target_" name;
       eval =
         expr:
-        if expr ? all then builtins.all eval expr.all
-        else if expr ? any then builtins.any eval expr.any
-        else if expr ? not then !(eval expr.not)
-        else if expr ? literal then expr.literal
+        if expr ? all then
+          builtins.all eval expr.all
+        else if expr ? any then
+          builtins.any eval expr.any
+        else if expr ? not then
+          !(eval expr.not)
+        else if expr ? literal then
+          expr.literal
         # Stable rustc never sets the bare `target_has_atomic`.
-        else if expr ? name then expr.name != "target_has_atomic" && (target.${targetAttr expr.name} or false) == true
-        else if expr.key == "feature" then builtins.elem expr.value features
-        else if expr.key == "target_feature" then builtins.elem expr.value targetFeatures
-        else if expr.key == "target_family" then builtins.elem expr.value (target.family or [ ])
-        else if expr.key == "target_has_atomic" then builtins.elem expr.value (target.has_atomic or [ ])
-        else expr.value == (target.${targetAttr expr.key} or null);
+        else if expr ? name then
+          expr.name != "target_has_atomic" && (target.${targetAttr expr.name} or false) == true
+        else if expr.key == "feature" then
+          builtins.elem expr.value features
+        else if expr.key == "target_feature" then
+          builtins.elem expr.value targetFeatures
+        else if expr.key == "target_family" then
+          builtins.elem expr.value (target.family or [ ])
+        else if expr.key == "target_has_atomic" then
+          builtins.elem expr.value (target.has_atomic or [ ])
+        else
+          expr.value == (target.${targetAttr expr.key} or null);
     in
     eval;
 }

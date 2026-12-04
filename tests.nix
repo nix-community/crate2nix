@@ -892,6 +892,23 @@ in
 {
   checks = {
 
+    # The generated Cargo.nix files of the build tests are formatted like
+    # nixfmt (RFC 166) formats them, see #483.
+    generatedCargoNixNixfmt =
+      let
+        cargoNixFile = generated:
+          if lib.isDerivation generated
+          then "${generated}/crate/Cargo-generated.nix"
+          else "${generated}";
+        files = lib.unique (lib.concatMap
+          (test: lib.optional (test ? generatedCargoNix) (cargoNixFile test.generatedCargoNix))
+          (builtins.attrValues buildTestDerivationAttrSet));
+      in
+      pkgs.runCommand "generated-cargo-nix-nixfmt" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+        nixfmt --check ${lib.escapeShellArgs files}
+        touch $out
+      '';
+
     help = pkgs.stdenv.mkDerivation {
       name = "help";
       phases = [ "buildPhase" ];

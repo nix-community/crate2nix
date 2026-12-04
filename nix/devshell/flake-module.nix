@@ -28,6 +28,7 @@
           { package = gitMinimal; }
           { package = prek; }
           { package = nixpkgs-fmt; category = "nix"; }
+          { package = nixfmt; category = "nix"; }
           { package = nix; category = "nix"; }
           { package = nix-prefetch-git; category = "nix"; }
           {
