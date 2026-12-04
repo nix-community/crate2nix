@@ -1,0 +1,8 @@
+[package]
+name = "dev_dep"
+version = "0.1.0"
+edition = "2021"
+
+# Its documentation test would fail.
+[lib]
+doctest = false

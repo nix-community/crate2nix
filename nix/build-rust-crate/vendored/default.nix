@@ -143,7 +143,7 @@ let
       ;
   };
 
-  installCrate = import ./install-crate.nix { inherit stdenv; };
+  installCrate = import ./install-crate.nix { inherit lib stdenv; };
 in
 
 /*
@@ -332,6 +332,11 @@ lib.makeOverridable
       # Use true to enable.
       # Default: false
       buildTests,
+      # Whether to also install what is needed to run the library's
+      # documentation tests (`rustdoc --test`) into the `doctest` output, see
+      # install-doctest.sh. Only with `buildTests = true`.
+      # Default: false
+      buildDoctests,
       # Passed to stdenv.mkDerivation.
       preUnpack,
       # Passed to stdenv.mkDerivation.
@@ -382,6 +387,7 @@ lib.makeOverridable
         "colors"
         "edition"
         "buildTests"
+        "buildDoctests"
         "codegenUnits"
         "links"
         "capLints"
@@ -394,6 +400,7 @@ lib.makeOverridable
       extraRustcOptsForBuildRs_ = extraRustcOptsForBuildRs;
       extraRustcOptsForProcMacro_ = extraRustcOptsForProcMacro;
       buildTests_ = buildTests;
+      buildDoctests_ = buildTests && buildDoctests;
       procMacro = lib.attrByPath [ "procMacro" ] false crate;
       # For proc-macros, prefer the *ForProcMacro variant at each level
       # (crate attr, override arg) and fall back to extraRustcOpts.
@@ -618,20 +625,24 @@ lib.makeOverridable
             codegenUnits
             capLints
             useClippy
+            edition
             ;
+          buildDoctests = buildDoctests_;
         };
         dontStrip = !release;
 
         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
         stripExclude = [ "*.rlib" ];
 
-        installPhase = installCrate crateName metadata buildTests;
+        installPhase = installCrate crateName metadata buildTests buildDoctests_;
 
         # depending on the test setting we are either producing something with bins
-        # and libs or just test binaries
+        # and libs or just test binaries. With `buildDoctests`, the `doctest`
+        # output has what is needed to run the library's documentation tests
+        # later, see install-doctest.sh.
         outputs =
           if buildTests then
-            [ "out" ]
+            [ "out" ] ++ lib.optional buildDoctests_ "doctest"
           else
             [
               "out"
@@ -682,4 +693,5 @@ lib.makeOverridable
     devDependencies = crate_.devDependencies or [ ];
     crateRenames = crate_.crateRenames or { };
     buildTests = crate_.buildTests or false;
+    buildDoctests = crate_.buildDoctests or false;
   }

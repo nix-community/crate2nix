@@ -20,7 +20,11 @@ let
     # The crate2nix-specific features that the builder supports, beyond the
     # arguments of nixpkgs' `buildRustCrate`. Features check for these with
     # `requireFeature`.
-    features = [ ];
+    features = [
+      # The `doctest` output of test builds (patches/0001-doctests.patch),
+      # for `runTests = [ "doc" ]`.
+      "doctests"
+    ];
   };
 
   # Adds the marker to a `buildRustCrate` function (and to the derivations that

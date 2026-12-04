@@ -1569,7 +1569,8 @@ in
         false_runs_nothing = !((build.override { runTests = false; }) ? test);
         unknown_kind_fails = fails (build.override { runTests = [ "lib" "unit" ]; }).drvPath;
         non_string_kind_fails = fails (build.override { runTests = [ 1 ]; }).drvPath;
-        doc_not_supported_yet = fails (build.override { runTests = [ "doc" ]; }).drvPath;
+        # With pkgs.buildRustCrate; see the doctests_* tests.
+        doc_needs_crate2nix_build_rust_crate = fails (build.override { runTests = [ "doc" ]; }).drvPath;
         wrong_type_fails = fails (build.override { runTests = "lib"; }).drvPath;
         true_is_lib_bins_tests =
           (build.override { runTests = true; }).drvPath
@@ -1706,6 +1707,151 @@ in
           cat ${failure "my_tool.rs"}/testBuildFailure.log
           grep "the integration test 'tests/my_tool.rs' and the binary 'my-tool' have the same name" \
             ${failure "my_tool.rs"}/testBuildFailure.log
+          touch $out
+        '';
+    }
+  )
+  // (
+    # #144: `"doc"` in `runTests` runs the documentation tests of the library
+    # with rustdoc --test, like `cargo test --doc`. They need crate2nix's
+    # buildRustCrate.
+    let
+      generated = tools.generatedCargoNix {
+        name = "doctests";
+        src = ./sample_projects/doctests;
+      };
+      cargoNix = pkgs.callPackage generated {
+        inherit (tools) buildRustCrateForPkgs;
+      };
+      cargoNixWithNixpkgsBuilder = pkgs.callPackage generated { };
+      # A workspace, without a rootCrate.
+      inherit (cargoNix.workspaceMembers.doctests) build;
+      skipFlags = [ "--skip" "skipped" ];
+      fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+      evalChecks = {
+        # With pkgs.buildRustCrate, `"doc"` fails at evaluation, also with
+        # other kinds, but the other kinds work.
+        nixpkgs_builder_fails = fails (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "doc" ]; }).drvPath;
+        nixpkgs_builder_fails_with_others = fails (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "lib" "doc" ]; }).drvPath;
+        nixpkgs_builder_lib_works = !fails (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "lib" ]; }).drvPath;
+        # `true` stays `[ "lib" "bins" "tests" ]`, also with crate2nix's
+        # builder.
+        true_has_no_doc = (build.override { runTests = true; }).drvPath
+          == (build.override { runTests = [ "lib" "bins" "tests" ]; }).drvPath;
+        # Only test builds for `"doc"` have the `doctest` output.
+        doc_test_build_has_doctest_output =
+          lib.elem "doctest" (build.override { runTests = [ "doc" ]; }).test.testCrate.outputs;
+        build_tests_has_no_doctest_output = !(lib.elem "doctest" cargoNix.workspaceMembers.doctests.buildTests.outputs);
+        lib_test_build_is_build_tests =
+          (build.override { runTests = [ "lib" ]; }).test.testCrate.drvPath
+            == cargoNix.workspaceMembers.doctests.buildTests.drvPath;
+        # `doctest = false`: no doctest output.
+        doctest_false_has_no_doctest_output =
+          !(lib.elem "doctest" (cargoNix.workspaceMembers.dev_dep.build.override { runTests = [ "doc" ]; }).test.testCrate.outputs);
+      };
+      failedEvalChecks = builtins.attrNames (lib.filterAttrs (_: ok: !ok) evalChecks);
+    in
+    {
+      doctests_eval =
+        assert lib.assertMsg (failedEvalChecks == [ ]) "doctests checks failed: ${toString failedEvalChecks}";
+        pkgs.runCommand "doctests_eval" { } "touch $out";
+
+      # The documentation tests run with what they need from the build: the
+      # dev-dependency, the features, and the build script's OUT_DIR, `--cfg`
+      # and environment variable. no_run, compile_fail and ignore work like
+      # with cargo, and testCrateFlags reach the tests via --test-args.
+      doctests_run =
+        let
+          log = (build.override {
+            runTests = [ "doc" ];
+            testCrateFlags = skipFlags;
+          }).test;
+        in
+        pkgs.runCommand "doctests_run" { } ''
+          cat ${log}
+          grep -F 'test src/lib.rs - (line 3) ... ok' ${log}
+          grep -F 'test src/lib.rs - answer (line 14) ... ok' ${log}
+          grep -F 'test src/lib.rs - fails_on_request (line 24) ... ok' ${log}
+          grep -F 'test src/lib.rs - no_run (line 31) - compile ... ok' ${log}
+          grep -F 'test src/lib.rs - compile_fail (line 38) - compile fail ... ok' ${log}
+          grep -F 'test src/lib.rs - ignored (line 45) ... ignored' ${log}
+          grep -E 'generated.rs - generated \(line 1\) \.\.\. ok' ${log}
+          grep -F 'test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out' ${log}
+          # Only the documentation tests ran.
+          ! grep -F 'lib_unit_test' ${log}
+          touch $out
+        '';
+
+      # With other kinds, all of them run.
+      doctests_with_lib = pkgs.runCommand "doctests_with_lib"
+        {
+          log = (build.override {
+            runTests = [ "doc" "lib" ];
+            testCrateFlags = skipFlags;
+          }).test;
+        } ''
+        cat $log
+        grep -F 'test tests::lib_unit_test ... ok' $log
+        grep -F 'test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out' $log
+        touch $out
+      '';
+
+      # A failing documentation test fails the test run, and testPreRun
+      # applies to the documentation tests.
+      doctests_failure =
+        let
+          failure = pkgs.testers.testBuildFailure (build.override {
+            runTests = [ "doc" ];
+            testCrateFlags = skipFlags;
+            testPreRun = "export DOCTESTS_FAIL=1";
+          }).test;
+        in
+        pkgs.runCommand "doctests_failure" { } ''
+          cat ${failure}/testBuildFailure.log
+          grep -F 'test src/lib.rs - fails_on_request (line 24) ... FAILED' ${failure}/testBuildFailure.log
+          grep -F 'DOCTESTS_FAIL is set' ${failure}/testBuildFailure.log
+          touch $out
+        '';
+
+      # Without testCrateFlags, the test that panics runs (and fails).
+      doctests_without_skip = pkgs.runCommand "doctests_without_skip"
+        {
+          failure = pkgs.testers.testBuildFailure (build.override { runTests = [ "doc" ]; }).test;
+        } ''
+        grep -F 'test src/lib.rs - skipped (line 52) ... FAILED' $failure/testBuildFailure.log
+        touch $out
+      '';
+
+      # Like cargo, rustdoc gets the `[env]` variables of .cargo/config.toml.
+      doctests_cargo_config_env =
+        let
+          withConfig = pkgs.callPackage generated {
+            inherit (tools) buildRustCrateForPkgs;
+            dotCargoConfig = { env.DOCTESTS_CONFIG_ENV = "from [env]"; };
+          };
+          log = (withConfig.workspaceMembers.doctests.build.override {
+            runTests = [ "doc" ];
+            testCrateFlags = [ "cargo_config_env" ];
+            testPreRun = "export DOCTESTS_EXPECTED_CONFIG_ENV='from [env]'";
+          }).test;
+        in
+        pkgs.runCommand "doctests_cargo_config_env" { } ''
+          cat ${log}
+          grep -F 'cargo_config_env (line ' ${log}
+          grep -F 'test result: ok. 1 passed' ${log}
+          touch $out
+        '';
+
+      # A library with `doctest = false` and a binary have no documentation
+      # tests.
+      doctests_none =
+        let
+          devDep = cargoNix.workspaceMembers.dev_dep.build.override { runTests = [ "doc" ]; };
+          binOnly = cargoNix.workspaceMembers.bin_only.build.override { runTests = [ "doc" ]; };
+        in
+        pkgs.runCommand "doctests_none" { } ''
+          ! grep -F 'running' ${devDep.test}
+          ! grep -F 'running' ${binOnly.test}
           touch $out
         '';
     }

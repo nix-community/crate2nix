@@ -59,12 +59,13 @@ in
   # against the vendored builder.
   buildRustCrate_upstreamTests =
     (pkgsWithVendoredBuilder.callPackage ./vendored/test { }).test;
-}
-  // lib.optionalAttrs (patches == [ ]) {
-  # Without patches, crate2nix's buildRustCrate must produce exactly the
-  # derivations of `buildRustCrate` in the nixpkgs revision that it is copied
-  # from. This also checks that ./default.nix wires up the vendored builder
-  # like nixpkgs' all-packages.nix does.
+
+  # The patches only add things that are off by default (so far), so
+  # crate2nix's buildRustCrate must produce exactly the derivations of
+  # `buildRustCrate` in the nixpkgs revision that it is copied from, and the
+  # crates can be substituted from cache.nixos.org. This also checks that
+  # ./default.nix wires up the vendored builder like nixpkgs' all-packages.nix
+  # does.
   buildRustCrate_sameDerivationsAsUpstream =
     let
       upstreamPkgs = import upstreamNixpkgs {
@@ -77,8 +78,13 @@ in
           inherit pkgs buildRustCrateForPkgs;
         };
       drvPathsFor = pkgs: buildRustCrateForPkgs:
-        let crate = (cargoNix pkgs buildRustCrateForPkgs).rootCrate.build;
-        in [ crate.drvPath ] ++ map (d: d.drvPath) (crate.dependencies ++ crate.buildDependencies);
+        let
+          inherit (cargoNix pkgs buildRustCrateForPkgs) rootCrate;
+          crate = rootCrate.build;
+        in
+        [ crate.drvPath ] ++ map (d: d.drvPath) (crate.dependencies ++ crate.buildDependencies)
+        # Test builds, too, as long as they don't build doctests.
+        ++ [ rootCrate.buildTests.drvPath ];
       # Native and cross-compiled (which also uses buildPackages for build
       # dependencies and proc-macros).
       drvPaths = buildRustCrateForPkgs:

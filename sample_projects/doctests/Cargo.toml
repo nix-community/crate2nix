@@ -1,0 +1,14 @@
+[package]
+name = "doctests"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+members = ["dev_dep", "bin_only"]
+
+[features]
+default = ["foo"]
+foo = []
+
+[dev-dependencies]
+dev_dep = { path = "dev_dep" }

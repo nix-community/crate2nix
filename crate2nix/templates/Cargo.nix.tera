@@ -312,6 +312,11 @@ rec {
         libPath = {{crate.lib.src_path}};
         {%- endif -%}
 
+        {%- if crate.lib and crate.lib.doctest == false -%}
+        {#- `doctest = false` in `[lib]`: no documentation tests. #}
+        libDoctest = false;
+        {%- endif -%}
+
         {%- if not crate.proc_macro -%}
         {#- Omitting []. -#}
         {%- if crate.lib_crate_types|length > 0 -%}

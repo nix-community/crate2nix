@@ -27,6 +27,8 @@
   codegenUnits,
   capLints,
   useClippy,
+  edition ? null,
+  buildDoctests ? false,
 }:
 
 let
@@ -84,6 +86,48 @@ let
   );
 
   binRustcOpts = lib.concatStringsSep " " baseRustcOpts;
+
+  # Like cargo, only libraries that can be linked by Rust code have
+  # documentation tests.
+  doctestable = lib.any (
+    t:
+    lib.elem t [
+      "lib"
+      "rlib"
+      "proc-macro"
+    ]
+  ) crateType;
+
+  # The arguments of `rustdoc --test` for the documentation tests of the
+  # library, besides those that buildRustCrate only knows during the build
+  # (from the build script and the dependencies' link flags). Like cargo, these
+  # are the arguments of the library's build without codegen options.
+  doctestRustdocOpts = lib.concatStringsSep " " (
+    [
+      (mkRustcDepArgs dependencies crateRenames)
+      (mkRustcFeatureArgs crateFeatures)
+    ]
+    ++ lib.optional (edition != null) "--edition ${edition}"
+    ++ lib.optionals (stdenv.hostPlatform != stdenv.buildPlatform) [
+      "--target"
+      stdenv.hostPlatform.rust.rustcTargetSpec
+    ]
+    ++ lib.optionals (needUnstableCLI dependencies) [
+      "-Z"
+      "unstable-options"
+    ]
+    # Like cargo: rustdoc expands the library again.
+    ++ lib.optionals (lib.elem "proc-macro" crateType) [
+      "--crate-type proc-macro"
+      "--extern proc_macro"
+    ]
+    ++ lib.optional (
+      stdenv.hostPlatform.linker == "lld" && rustc ? llvmPackages.lld
+    ) "-C linker=${rustc.llvmPackages.lld}/bin/lld"
+    ++ lib.optional (
+      stdenv.hasCC && stdenv.hostPlatform.linker != "lld"
+    ) "-C linker=${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc"
+  );
 
   build_bin = if buildTests then "build_bin_test" else "build_bin";
 
@@ -176,7 +220,22 @@ in
        build_lib_test "$LIB_PATH"
     elif [[ -e src/lib.rs ]]; then
        build_lib_test src/lib.rs
-    fi
+    fi${
+      lib.optionalString (buildDoctests && doctestable) (
+        "\n"
+        + ''
+          # For the `doctest` output, see install-doctest.sh.
+          if [[ -e "$LIB_PATH" ]]; then
+             DOCTEST_LIB_SRC="$LIB_PATH"
+          elif [[ -e src/lib.rs ]]; then
+             DOCTEST_LIB_SRC=src/lib.rs
+          fi
+          DOCTEST_RUSTDOC="${rustc}/bin/rustdoc"
+          DOCTEST_SHELL="${stdenv.shell}"
+          DOCTEST_RUSTDOC_OPTS="${doctestRustdocOpts}"
+        ''
+      )
+    }
   ''}
 
   declare -A BINS

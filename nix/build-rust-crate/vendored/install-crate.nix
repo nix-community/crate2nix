@@ -1,5 +1,5 @@
-{ stdenv }:
-crateName: metadata: buildTests:
+{ lib, stdenv }:
+crateName: metadata: buildTests: buildDoctests:
 if !buildTests then
   ''
     runHook preInstall
@@ -55,5 +55,9 @@ else
       cp -rP target/cargo-bin-exe/* $out/bin
     fi
 
-    runHook postInstall
+    ${lib.optionalString buildDoctests ''
+      source ${./install-doctest.sh}
+      install_doctest
+
+    ''}runHook postInstall
   ''
