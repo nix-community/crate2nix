@@ -3620,18 +3620,26 @@ rec {
         additionalDependencyFeatures =
           let
             name = dependency.rename or dependency.name;
-            stripPrefixMatch = prefix: s: if lib.hasPrefix prefix s then lib.removePrefix prefix s else null;
+            # `<name>/<feature>` and `<name>?/<feature>`. With substring rather
+            # than lib.hasPrefix/removePrefix: this runs for every feature of
+            # every dependency in each step of the feature resolution.
+            strong = name + "/";
+            weak = name + "?/";
+            strongLength = builtins.stringLength strong;
+            weakLength = strongLength + 1;
             extractFeature =
               feature:
-              lib.findFirst (f: f != null) null (
-                map (prefix: stripPrefixMatch prefix feature) [
-                  (name + "/")
-                  (name + "?/")
-                ]
-              );
-            dependencyFeatures = lib.filter (f: f != null) (map extractFeature features);
+              let
+                length = builtins.stringLength feature;
+              in
+              if builtins.substring 0 strongLength feature == strong then
+                [ (builtins.substring strongLength (length - strongLength) feature) ]
+              else if builtins.substring 0 weakLength feature == weak then
+                [ (builtins.substring weakLength (length - weakLength) feature) ]
+              else
+                [ ];
           in
-          dependencyFeatures;
+          builtins.concatMap extractFeature features;
       in
       defaultOrNil ++ explicitFeatures ++ additionalDependencyFeatures;
 

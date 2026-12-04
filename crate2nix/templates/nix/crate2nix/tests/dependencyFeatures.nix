@@ -82,4 +82,11 @@ in
       { name = "my_dep"; usesDefaultFeatures = false; };
     expected = [ "feature1" "feature2" ];
   };
+
+  testWeakAndRenamedDependencyFeatures = {
+    expr = crate2nix.dependencyFeatures
+      [ "my_dep/irrelevant" "renamed/f1" "renamed?/f2" "renamed_more/irrelevant2" "rename/irrelevant3" "renamed" "dep:renamed" "renamed/f3" ]
+      { name = "my_dep"; rename = "renamed"; usesDefaultFeatures = false; features = [ "explicit" ]; };
+    expected = [ "explicit" "f1" "f2" "f3" ];
+  };
 }
