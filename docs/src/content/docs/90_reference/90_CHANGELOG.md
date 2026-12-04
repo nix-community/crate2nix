@@ -261,6 +261,12 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* `.cargo/config.toml`: evaluating a `Cargo.nix` from a copy of the
+  workspace's own directory in the Nix store (e.g. `src = ./.`, or a flake
+  whose root is the workspace) no longer fails with `'.cargo' is too short to
+  be a valid store path`. The parent directories that `Cargo.nix` lists are
+  then the store directory and `/`, which are not part of the source; only
+  the directories within the source's store path are read now.
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are now compiled with
   `clippy-driver` like the library, instead of with `rustc`, so clippy's lints

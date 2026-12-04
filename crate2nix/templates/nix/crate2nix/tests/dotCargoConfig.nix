@@ -279,6 +279,38 @@ in
     expected = [ [ "--cfg" "outer" ] [ "--cfg" "inner" ] "--cfg legacy" ];
   };
 
+  # Only the directories in the same store path as the first one.
+  testSourceDirs = {
+    expr = {
+      store = dotCargoConfigLib.sourceDirs [
+        "${builtins.storeDir}/00000000000000000000000000000000-source/ws"
+        "${builtins.storeDir}/00000000000000000000000000000000-source"
+        builtins.storeDir
+        "/"
+      ];
+      notStore = dotCargoConfigLib.sourceDirs [ "/src/ws" "/src" "/" ];
+    };
+    expected = {
+      store = [
+        "${builtins.storeDir}/00000000000000000000000000000000-source/ws"
+        "${builtins.storeDir}/00000000000000000000000000000000-source"
+      ];
+      notStore = [ "/src/ws" "/src" "/" ];
+    };
+  };
+
+  # A workspace used from a store copy of its own directory: the parents
+  # that `Cargo.nix` lists are the store directory and `/`, which must not
+  # be read (Nix refuses to look up `/nix/store/.cargo`).
+  testReadConfigFilesStoreCopy = {
+    expr =
+      let
+        copy = builtins.path { path = fixtures + "/outer"; name = "source"; };
+      in
+      map (file: file.settings.build.rustflags) (dotCargoConfigLib.readConfigFiles (import "${copy}/inner/dirs.nix"));
+    expected = [ [ "--cfg" "outer" ] [ "--cfg" "inner" ] ];
+  };
+
   testResolveTrue = {
     expr =
       let

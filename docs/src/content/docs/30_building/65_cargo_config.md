@@ -58,6 +58,9 @@ of `Cargo.nix` if that contains the workspace, as with
 [`generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/), and
 otherwise reads only the workspace root. So whether the source is a git
 checkout when generating can change which directories `Cargo.nix` lists.
+When `Cargo.nix` is evaluated from a copy in the Nix store of only a part of
+that source (e.g. `src = ./.` in the workspace, or a flake whose root is the
+workspace), only the listed directories within that copy are read.
 
 Not read, because the build must not depend on the machine that builds it:
 
