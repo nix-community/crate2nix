@@ -1,0 +1,15 @@
+[package]
+name = "test_kinds"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+
+[features]
+extra = []
+
+# Not built without the `extra` feature, so tests/needs-feature.rs is the only
+# test executable with this name.
+[[bin]]
+name = "needs-feature"
+required-features = ["extra"]

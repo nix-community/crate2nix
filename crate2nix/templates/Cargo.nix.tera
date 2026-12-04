@@ -87,6 +87,14 @@ rec {
       inherit packageId;
     };
 
+    # The test executables of your root crate, built with its dev-dependencies
+    # but not run, in tests/, and tests.json with their targets.
+    # Overridable like `build`.
+    buildTests = internal.buildRustCrateWithFeatures {
+      inherit packageId;
+      buildTests = true;
+    };
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -102,6 +110,11 @@ rec {
       packageId = {{pkg_id}};
       build = internal.buildRustCrateWithFeatures {
         packageId = {{pkg_id}};
+      };
+      # The test executables, not run. Overridable like `build`.
+      buildTests = internal.buildRustCrateWithFeatures {
+        packageId = {{pkg_id}};
+        buildTests = true;
       };
 
       # Debug support which might change between releases.
