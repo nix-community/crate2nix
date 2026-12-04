@@ -270,3 +270,44 @@ has the same name as a binary, e.g. `src/main.rs` of crate `foo` and
 that names the binary, since `buildRustCrate` builds both test executables to
 the same file. Names that only differ in `-` and `_` collide as well. Rename
 the integration test to fix that.
+
+## Doctests
+
+:::caution[Proposal]
+Approved, not implemented yet. This section documents the API for
+[#144](https://github.com/nix-community/crate2nix/issues/144).
+:::
+
+With `"doc"` in `runTests`, crate2nix runs the code examples in the
+documentation comments of the library, like `cargo test --doc`. Failing
+doctests fail the build, and the output of `rustdoc --test` is appended to the
+log in the `test` derivation. Doctests are compiled by `rustdoc` when they run,
+as with cargo, so there are no doctest executables in `tests/` or `tests.json`.
+
+```nix
+# Unit tests and doctests.
+cargoNix.rootCrate.build.override { runTests = [ "lib" "doc" ]; }
+```
+
+* Doctests are only run for the library target of the crate, as with cargo.
+  A crate without a library, or with `doctest = false` in its `[lib]` section,
+  has no doctests.
+* crate2nix runs `rustdoc --test` on the library's root file with the same
+  edition, features, `--cfg` flags from the build script and `--extern` flags
+  as the library's test build, plus the library itself and the crate's
+  `dev-dependencies`, as cargo does. The library is taken from the test build,
+  so nothing is compiled twice.
+* `rustdoc` compiles and links every doctest, so it needs a linker and must
+  come from the same toolchain as `rustc`. Both come from the toolchain of
+  `buildRustCrateForPkgs`; nixpkgs' `rustc`, rust-overlay and fenix toolchains
+  include `rustdoc`. See
+  [custom toolchains](/crate2nix/35_toolchains/10_custom_toolchains/).
+* `no_run` doctests are compiled but not run, `compile_fail` doctests must fail
+  to compile and `ignore` doctests are skipped, as with cargo.
+* `testCrateFlags` are passed via `rustdoc --test-args`, so filters such as
+  `[ "--skip" "slow" ]` apply to the doctests, too.
+* Doctests need the library's build script output (`OUT_DIR`,
+  `cargo:rustc-cfg`), so they need crate2nix's own `buildRustCrate`, which is
+  opt-in via `tools.nix` and the flake at first. With
+  nixpkgs' `buildRustCrate`, `"lib"`, `"bins"` and `"tests"` work, and `"doc"`
+  is an evaluation error that explains how to switch.
