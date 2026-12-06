@@ -51,10 +51,10 @@ like cargo does, the innermost file winning. They are read with
 `builtins.fromTOML` when evaluating, so changing them doesn't require
 regenerating `Cargo.nix`.
 
-With `dotCargoConfig = true`, `Cargo.nix` reads the directories that
-`crate2nix generate` records in it, relative to it: the workspace root and its
-parents up to the root of the git repository that contains the workspace. Without a git repository, it goes up to the directory
-of `Cargo.nix` if that contains the workspace, as with
+These are the directories that `crate2nix generate` records in `Cargo.nix`,
+relative to it: the workspace root and its parents up to the root of the git
+repository that contains the workspace. Without a git repository, it goes up
+to the directory of `Cargo.nix` if that contains the workspace, as with
 [`generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/), and
 otherwise reads only the workspace root. So whether the source is a git
 checkout when generating can change which directories `Cargo.nix` lists.
