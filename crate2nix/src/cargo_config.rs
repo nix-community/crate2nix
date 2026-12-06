@@ -56,7 +56,8 @@ fn cargo_home() -> Option<PathBuf> {
 
 /// The directories from the canonical `workspace_root` up to the boundary
 /// described in `nix_config_dirs`, without the one whose `.cargo` is
-/// `cargo_home`.
+/// `cargo_home`. None if that is the workspace root itself: `Cargo.nix`
+/// takes the first directory for the workspace root.
 fn config_dirs(
     workspace_root: &Path,
     output_dir: Option<&Path>,
@@ -68,14 +69,18 @@ fn config_dirs(
     let boundary = git_root
         .or_else(|| output_dir.filter(|dir| workspace_root.starts_with(dir)))
         .unwrap_or(workspace_root);
+    let is_cargo_home = |dir: &Path| {
+        cargo_home.is_some_and(|cargo_home| {
+            dir.join(".cargo").canonicalize().ok().as_deref() == Some(cargo_home)
+        })
+    };
+    if is_cargo_home(workspace_root) {
+        return Vec::new();
+    }
     workspace_root
         .ancestors()
         .take_while(|dir| dir.starts_with(boundary))
-        .filter(|dir| {
-            cargo_home.is_none_or(|cargo_home| {
-                dir.join(".cargo").canonicalize().ok().as_deref() != Some(cargo_home)
-            })
-        })
+        .filter(|dir| !is_cargo_home(dir))
         .map(Path::to_path_buf)
         .collect()
 }
@@ -127,6 +132,21 @@ mod tests {
         assert_eq!(
             config_dirs(&workspace, None, Some(&root.join("home/.cargo"))),
             vec![workspace.clone()]
+        );
+    }
+
+    // A workspace in the directory that contains `$CARGO_HOME` (e.g. `~`):
+    // nothing, rather than its parents in the place of the workspace root.
+    #[test]
+    fn workspace_root_with_cargo_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let workspace = root.join("home");
+        std::fs::create_dir_all(workspace.join(".cargo")).unwrap();
+        std::fs::create_dir(root.join(".git")).unwrap();
+        assert_eq!(
+            config_dirs(&workspace, None, Some(&workspace.join(".cargo"))),
+            Vec::<PathBuf>::new()
         );
     }
 }
