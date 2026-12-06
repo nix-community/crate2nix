@@ -300,9 +300,11 @@ rec {
   /*
     Resolves the `dotCargoConfig` argument of Cargo.nix:
 
-    * `null`: nothing is applied; a warning tells if the config files in
-      `dirs` (see `readConfigFiles`) have settings that crate2nix would apply.
-    * `true`: the merged config files in `dirs` are applied.
+    * `null`: nothing is applied; a warning tells if the config file in the
+      first of `dirs`, the workspace root, has settings that crate2nix would
+      apply. Its parents are not read.
+    * `true`: the merged config files in `dirs` (see `readConfigFiles`) are
+      applied.
     * `false`: nothing is applied, without warning.
     * an attribute set: these settings are applied.
 
@@ -319,7 +321,9 @@ rec {
     }:
     let
       prefix = "crate2nix: .cargo/config.toml: ";
-      files = readConfigFiles dirs;
+      # Without opting in, only the workspace root is read, so that nothing
+      # outside the workspace is touched for a warning.
+      files = readConfigFiles (if dotCargoConfig == true then dirs else lib.take 1 dirs);
       fromFiles = mergeFiles files;
       settings =
         if dotCargoConfig == true then

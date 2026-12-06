@@ -314,7 +314,7 @@ in
   # `Cargo.nix` generated where the git root was further up (e.g. in a
   # monorepo), used from a store copy of only the workspace's directory:
   # all listed parents are outside the source. The default `null` reads the
-  # files for its warning, from the workspace root only.
+  # file in the workspace root for its warning.
   testResolveNullStoreCopyOfWorkspaceOnly = {
     expr =
       let
@@ -365,8 +365,44 @@ in
 
   # Only settings that crate2nix would apply cause the warning.
   testResolveNullWithoutAppliedSettings = {
-    expr = (resolve null [ (fixtures + "/unrelated") fixtures ]).warnings;
+    expr = (resolve null [ (fixtures + "/unrelated") ]).warnings;
     expected = [ ];
+  };
+
+  # Without opting in, the parents are not even looked at.
+  testResolveNullDoesNotReadParents = {
+    expr = (resolve null [ (fixtures + "/unrelated") (throw "parent must not be read") ]).warnings;
+    expected = [ ];
+  };
+
+  testResolveNullWithoutDirs = {
+    expr = (resolve null [ ]).warnings;
+    expected = [ ];
+  };
+
+  # Without opting in, only the workspace root is read: a config file in a
+  # parent directory gives no warning (the same file in the root does, see
+  # testResolveNullWarns). `true` still reads and applies the parents.
+  testResolveNullReadsOnlyTheRoot = {
+    expr =
+      let
+        inParent = import (fixtures + "/outer/no-config/dirs.nix");
+        both = import (fixtures + "/outer/inner/dirs.nix");
+        warnsAbout = dir: lib.hasInfix "${dir}/.cargo/config.toml";
+      in
+      {
+        parent = (resolve null inParent).warnings;
+        # Root and parent both have one: only the root's is named.
+        both = map
+          (warning: { inner = warnsAbout "/outer/inner" warning; outer = warnsAbout "/outer" warning; })
+          (resolve null both).warnings;
+        trueReadsParent = rustflagsOf (resolve true inParent).settings;
+      };
+    expected = {
+      parent = [ ];
+      both = [{ inner = true; outer = false; }];
+      trueReadsParent = [ "--cfg" "outer" ];
+    };
   };
 
   testResolveFalse = {

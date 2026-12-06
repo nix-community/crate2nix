@@ -102,7 +102,7 @@
   # crates are built (rustflags, [env], [profile.*]): `true` reads the files in the
   # workspace root and its parent directories when evaluating, an attribute
   # set gives the settings instead, `false` does not apply them. `null` does
-  # not apply them either, but warns if they exist.
+  # not apply them either, but warns if the workspace root has one.
   # See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
   dotCargoConfig ? null,
 }:
