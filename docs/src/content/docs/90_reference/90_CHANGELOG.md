@@ -185,9 +185,9 @@ description: A list of all major changes per version.
   `.cargo/config.toml` files in the workspace root and its parent directories
   within the source are applied, read when evaluating. `dotCargoConfig` also takes the settings
   as an attribute set. `lib/build-from-json.nix` takes the same argument. By
-  default nothing changes, but evaluating prints a warning if a
-  `.cargo/config.toml` has settings that `dotCargoConfig = true` would apply:
-  a future release may apply them by default, as cargo does. Pass
+  default nothing changes, but evaluating prints a warning if the workspace
+  root's `.cargo/config.toml` has settings that `dotCargoConfig = true` would
+  apply: a future release may apply them by default, as cargo does. Pass
   `dotCargoConfig = false` to silence it. See
   [.cargo/config.toml](/crate2nix/30_building/65_cargo_config/).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in

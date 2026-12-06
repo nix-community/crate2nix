@@ -27,12 +27,12 @@ pkgs.callPackage ./Cargo.nix {
 }
 ```
 
-| `dotCargoConfig` | Effect                                                                                   |
-| :--------------- | :--------------------------------------------------------------------------------------- |
-| `null` (default) | not applied; if a `.cargo/config.toml` with supported settings exists, a warning says so |
-| `true`           | read `.cargo/config.toml` from the source when evaluating, and apply it                  |
-| `false`          | not applied, without the warning                                                         |
-| an attribute set | apply these settings instead, with the structure of `.cargo/config.toml`                 |
+| `dotCargoConfig` | Effect                                                                                                   |
+| :--------------- | :------------------------------------------------------------------------------------------------------- |
+| `null` (default) | not applied; if the workspace root has a `.cargo/config.toml` with supported settings, a warning says so |
+| `true`           | read `.cargo/config.toml` from the source when evaluating, and apply it                                  |
+| `false`          | not applied, without the warning                                                                         |
+| an attribute set | apply these settings instead, with the structure of `.cargo/config.toml`                                 |
 
 Applying `.cargo/config.toml` may become the default in a future release, as
 it is with cargo; the warning for `null` announces that. Set `true` or `false`
@@ -51,9 +51,9 @@ like cargo does, the innermost file winning. They are read with
 `builtins.fromTOML` when evaluating, so changing them doesn't require
 regenerating `Cargo.nix`.
 
-`crate2nix generate` records the directories in `Cargo.nix`, relative to it:
-the workspace root and its parents up to the root of the git repository that
-contains the workspace. Without a git repository, it goes up to the directory
+With `dotCargoConfig = true`, `Cargo.nix` reads the directories that
+`crate2nix generate` records in it, relative to it: the workspace root and its
+parents up to the root of the git repository that contains the workspace. Without a git repository, it goes up to the directory
 of `Cargo.nix` if that contains the workspace, as with
 [`generatedCargoNix`](/crate2nix/20_generating/20_auto_generating/), and
 otherwise reads only the workspace root. So whether the source is a git
@@ -64,6 +64,9 @@ monorepo, or `import "${builtins.path { path = ./.; }}/Cargo.nix"`), only the
 listed directories within that copy are read. A checkout outside the store,
 e.g. of such a sub-repository, still reads all listed directories, also those
 above it.
+
+`dotCargoConfig = null` reads only the file in the workspace root, for its
+warning, not those in parent directories.
 
 Not read, because the build must not depend on the machine that builds it:
 
@@ -140,9 +143,9 @@ These settings have no effect on crate2nix builds; with `dotCargoConfig = true`
 Other settings, e.g. `[unstable]` or `build.rustc-wrapper`, are ignored
 without a warning.
 
-With `dotCargoConfig = null`, crate2nix doesn't parse the files: the warning is
-printed if a file mentions `rustflags`, or has an `[env]` or (except in JSON
-mode) a `[profile.*]` table.
+With `dotCargoConfig = null`, crate2nix doesn't parse the file in the workspace
+root: the warning is printed if it mentions `rustflags`, or has an `[env]` or
+(except in JSON mode) a `[profile.*]` table.
 
 ## Overriding it
 
