@@ -14,9 +14,9 @@
         # against libiconv fails on macOS. We set LIBRARY_PATH ourselves.
         packages = with pkgs; [
           clang
-        ] ++ lib.optional pkgs.stdenv.isDarwin (lib.getLib pkgs.libiconv);
+        ] ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin (lib.getLib pkgs.libiconv);
 
-        env = lib.optionals pkgs.stdenv.isDarwin [
+        env = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
           {
             name = "LIBRARY_PATH";
             eval = "$DEVSHELL_DIR/lib";
