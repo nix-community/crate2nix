@@ -501,13 +501,15 @@ description: A list of all major changes per version.
 * [#140](https://github.com/nix-community/crate2nix/issues/140),
   [#345](https://github.com/nix-community/crate2nix/issues/345),
   [#155](https://github.com/nix-community/crate2nix/issues/155),
-  [#130](https://github.com/nix-community/crate2nix/issues/130): Opt-in
+  [#130](https://github.com/nix-community/crate2nix/issues/130),
+  [#581](https://github.com/nix-community/crate2nix/issues/581): Opt-in
   cargo profiles. `crate2nix generate` reads the `[profile.*]` sections of the
   workspace's `Cargo.toml` (with `inherits` resolved) into `Cargo.nix`, which
   can turn `opt-level`, `debug`, `strip`, `split-debuginfo`,
   `debug-assertions`, `overflow-checks`, `lto`, `panic`, `codegen-units`,
-  `rpath`, `package.<name>`/`package."*"` overrides and `build-override` into
-  the corresponding `rustc` flags. The new `crate2nixConfig` option
+  `rpath`, `rustflags` (cargo's unstable `profile-rustflags`, thank you,
+  @ominit!), `package.<name>`/`package."*"` overrides and `build-override`
+  into the corresponding `rustc` flags. The new `crate2nixConfig` option
   `cargoProfile` selects the profile (also per build with
   `.build.override { cargoProfile = "dev"; }`), and `cargoProfiles` changes
   profiles from Nix. The `release` argument of `Cargo.nix` is deprecated in

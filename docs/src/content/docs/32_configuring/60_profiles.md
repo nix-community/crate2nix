@@ -357,6 +357,7 @@ regenerate `Cargo.nix`.
 | `panic`            | `-C panic=…`; see below                                                                                                                                                                                                                                                                                                   |
 | `codegen-units`    | `codegenUnits` of `buildRustCrate`, and `-C codegen-units=…` for build scripts                                                                                                                                                                                                                                            |
 | `rpath`            | `-C rpath`                                                                                                                                                                                                                                                                                                                |
+| `rustflags`        | added to the `rustc` flags where cargo adds them: after `opt-level` and `debug`, before `debug-assertions` and `overflow-checks`. Cargo needs its unstable `profile-rustflags` feature for them; crate2nix applies them without checking                                                                                  |
 | `incremental`      | ignored: Nix builds are never incremental                                                                                                                                                                                                                                                                                 |
 | `build-override`   | applied to build scripts, proc-macros and their dependencies                                                                                                                                                                                                                                                              |
 | `package.<name>`   | applied to the crate `<name>` (also `<name>@<version>` or `<name>:<version>`); `package."*"` to all non-workspace crates                                                                                                                                                                                                  |
@@ -477,7 +478,7 @@ the settings of the profile they inherit from, including your changes to it.
 * Conditional dependencies on `cfg(debug_assertions)` are resolved as if
   debug assertions were off, whatever the profile.
 * Profile settings that need cargo's unstable features (`-Z` flags,
-  `trim-paths`, `profile-rustflags`) aren't supported.
+  `trim-paths`) aren't supported.
 * `CARGO_PROFILE_*` environment variables aren't read; use `cargoProfiles`
   instead. Profiles from `.cargo/config.toml` are merged in with
   [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/), before
