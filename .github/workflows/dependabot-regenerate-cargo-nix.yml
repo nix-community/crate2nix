@@ -63,7 +63,7 @@ jobs:
           nix_path: nixpkgs=channel:nixos-unstable
       # Read-only use of the cache: Dependabot runs have no access to the
       # signing key anyway.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         with:
           name: eigenvalue
       - name: Regenerate crate2nix/Cargo.{nix,json}
