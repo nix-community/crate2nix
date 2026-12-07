@@ -27,7 +27,7 @@
           clippy
           rustc
           rustfmt
-        ] ++ lib.optional pkgs.stdenv.isDarwin (lib.getLib pkgs.libiconv);
+        ] ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin (lib.getLib pkgs.libiconv);
 
         commands = with pkgs; [
           { package = cargo; category = "rust"; }

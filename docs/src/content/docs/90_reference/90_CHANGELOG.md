@@ -465,6 +465,9 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* [#582](https://github.com/nix-community/crate2nix/pull/582): Use
+  `stdenv.hostPlatform.isLinux`/`isDarwin` instead of the deprecated
+  `stdenv.isLinux`/`isDarwin`, which printed evaluation warnings.
 * [#522](https://github.com/nix-community/crate2nix/pull/522): crate2nix renders
   `Cargo.nix` with tera 2 instead of tera 1. It generates the same `Cargo.nix`
   as before. Errors while rendering a template are now reported with file, line
