@@ -38,6 +38,10 @@
   # The directories to read `.cargo/config.toml` from, innermost first.
   dotCargoConfigDirs ? [ ],
   dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; },
+  # The modules of `crate2nixConfig` (in Cargo.nix: of `crate2nixConfigFile`,
+  # then of the `crate2nixConfig` argument).
+  crate2nixConfigModules ? [ ],
+  crate2nixConfigLib ? import ./config.nix { inherit lib; },
 }:
 rec {
   # #}
@@ -1549,7 +1553,7 @@ rec {
             features = if forHost then mergedFeatures.host else mergedFeatures.target;
             build = buildTimeGraph {
               inherit pkgs forHost self;
-              separateHost = separateHostCargoProfile profile;
+              separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
               mkGraph = _toBuildPackages: mkBuiltByPackageIdByPkgs;
             };
           };
@@ -1683,7 +1687,7 @@ rec {
         inherit runTests;
         apply = cargoProfilesApply (args ? cargoProfile);
       };
-      separateHost = separateHostCargoProfile profile;
+      separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
       # The per-root counterpart of `builtByPackageIdByPkgs` in
       # `builtRustCratesWithFeatures`, with crate keys in place of crate
       # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
@@ -1906,6 +1910,69 @@ rec {
       else
         value
     ) extra;
+
+  # Whether the crates are built for another platform than the one they are
+  # built on.
+  isCrossCompiling = stdenv.buildPlatform.config != stdenv.hostPlatform.config;
+
+  # Whether there are `crate2nixConfig` modules: without, it is never
+  # evaluated.
+  usesCrate2nixConfig = crate2nixConfigModules != [ ];
+
+  /*
+    The `crate2nixConfig` modules, evaluated once for the package set of the
+    target and, when cross-compiling, once for that of the build platform
+    (the `pkgs` module argument), and resolved for the crates of Cargo.nix.
+    See `crate2nixConfigLib.resolve`.
+  */
+  crate2nixConfigResolved =
+    let
+      evaluate =
+        pkgs:
+        crate2nixConfigLib.evaluate {
+          modules = crate2nixConfigModules;
+          inherit pkgs;
+        };
+      target = evaluate pkgs;
+    in
+    crate2nixConfigLib.resolve {
+      evaluations = {
+        inherit target;
+        build = if isCrossCompiling then evaluate pkgs.buildPackages else target;
+      };
+      inherit crates;
+      isCross = isCrossCompiling;
+    };
+
+  # Whether the crates built for the build platform get settings of their
+  # own (`buildPlatform`), so that they need derivations of their own, also
+  # when compiling natively.
+  crate2nixConfigSplitsRoles =
+    usesCrate2nixConfig && crate2nixConfigResolved.hasBuildPlatformSettings;
+
+  /*
+    Applies `crate2nixConfig` to the `buildRustCrate` arguments `attrs` of
+    the crate `packageId`, see `crate2nixConfigLib.resolve`.
+  */
+  applyCrate2nixConfig =
+    {
+      packageId,
+      forBuildPlatform,
+      forTests,
+      usesBuildPackages,
+    }:
+    attrs:
+    if usesCrate2nixConfig then
+      crate2nixConfigResolved.apply {
+        inherit
+          packageId
+          forBuildPlatform
+          forTests
+          usesBuildPackages
+          ;
+      } attrs
+    else
+      attrs;
 
   /*
     The `dotCargoConfig` argument of Cargo.nix, resolved: the settings of
@@ -2178,51 +2245,61 @@ rec {
     in
     addNativeBuildInputs (
       buildRustCrateForPkgsFunc pkgs (
-        applyCrateConfig (
-          cargoEnvVars crateConfig
-          // crateConfig
-          // escapedPackageMetadata crateConfig
-          // {
-            src =
-              if localCratesFileset != null && crateConfig' ? localCrate then
-                filesetLocalCrateSrc {
-                  crateConfig = crateConfig';
-                  inherit packageId features;
-                }
-              else
-                crateConfig.src or (fetchurl rec {
-                  name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
-                  # https://www.pietroalbini.org/blog/downloading-crates-io/
-                  # Not rate-limited, CDN URL.
-                  url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
-                  sha256 =
-                    assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
-                    crateConfig.sha256;
-                });
-            # The profile's flags come first, then the rustflags from
-            # .cargo/config.toml (as cargo passes them after the profile's), so
-            # that flags of the crate config and of crate overrides that append
-            # to them win.
-            extraRustcOpts =
-              profileAttrs.extraRustcOpts
-              ++ fromCargoConfig.extraRustcOpts
-              ++
-                lib.lists.optional (targetFeatures != [ ])
-                  "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-            inherit (profileAttrs) release;
-            inherit
-              features
-              dependencies
-              buildDependencies
-              crateRenames
-              ;
+        applyCrate2nixConfig
+          {
+            inherit packageId;
+            forBuildPlatform = forHost;
+            # Test graphs, and only they, unwind (see `graphCargoProfile`).
+            forTests = profile.unwind or false;
+            usesBuildPackages = forHost && isCrossCompiling;
           }
-          # Unless the profile leaves it to buildRustCrate.
-          // builtins.intersectAttrs { codegenUnits = null; } profileAttrs
-          # Only if there are any, so that the derivations are the same as
-          # without profile support when profiles don't apply.
-          // lib.optionalAttrs (extraRustcOptsForBuildRs != [ ]) { inherit extraRustcOptsForBuildRs; }
-        )
+          (
+            applyCrateConfig (
+              cargoEnvVars crateConfig
+              // crateConfig
+              // escapedPackageMetadata crateConfig
+              // {
+                src =
+                  if localCratesFileset != null && crateConfig' ? localCrate then
+                    filesetLocalCrateSrc {
+                      crateConfig = crateConfig';
+                      inherit packageId features;
+                    }
+                  else
+                    crateConfig.src or (fetchurl rec {
+                      name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
+                      # https://www.pietroalbini.org/blog/downloading-crates-io/
+                      # Not rate-limited, CDN URL.
+                      url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
+                      sha256 =
+                        assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
+                        crateConfig.sha256;
+                    });
+                # The profile's flags come first, then the rustflags from
+                # .cargo/config.toml (as cargo passes them after the profile's), so
+                # that flags of the crate config and of crate overrides that append
+                # to them win.
+                extraRustcOpts =
+                  profileAttrs.extraRustcOpts
+                  ++ fromCargoConfig.extraRustcOpts
+                  ++
+                    lib.lists.optional (targetFeatures != [ ])
+                      "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
+                inherit (profileAttrs) release;
+                inherit
+                  features
+                  dependencies
+                  buildDependencies
+                  crateRenames
+                  ;
+              }
+              # Unless the profile leaves it to buildRustCrate.
+              // builtins.intersectAttrs { codegenUnits = null; } profileAttrs
+              # Only if there are any, so that the derivations are the same as
+              # without profile support when profiles don't apply.
+              // lib.optionalAttrs (extraRustcOptsForBuildRs != [ ]) { inherit extraRustcOptsForBuildRs; }
+            )
+          )
       )
     );
 

@@ -35,6 +35,9 @@ const DEFAULT_NIX: Template<()> = template!("nix/crate2nix/default.nix");
 /// Included in Cargo.nix.tera: reading and applying `.cargo/config.toml`.
 const CARGO_CONFIG_NIX: Template<()> = template!("nix/crate2nix/cargo-config.nix");
 
+/// Included in Cargo.nix.tera: the options of `crate2nixConfig` and applying them.
+const CONFIG_NIX: Template<()> = template!("nix/crate2nix/config.nix");
+
 /// The template for generating a directory with all out of tree sources.
 pub const SOURCES_NIX: Template<GenerateInfo> = template!("crate2nix-sources.nix.tera");
 
@@ -135,8 +138,13 @@ impl<C: Serialize + Debug> AbstractTemplate for Template<C> {
     }
 }
 
-const TEMPLATES: &[&'static dyn AbstractTemplate] =
-    &[&CARGO_NIX, &DEFAULT_NIX, &CARGO_CONFIG_NIX, &SOURCES_NIX];
+const TEMPLATES: &[&'static dyn AbstractTemplate] = &[
+    &CARGO_NIX,
+    &DEFAULT_NIX,
+    &CARGO_CONFIG_NIX,
+    &CONFIG_NIX,
+    &SOURCES_NIX,
+];
 
 fn create_tera() -> Tera {
     let mut tera = Tera::default();

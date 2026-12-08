@@ -483,6 +483,38 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
     }
 
+    # crate2nix-config.nix next to Cargo.nix is a crate2nixConfig module.
+    {
+      name = "crate2nix_config";
+      src = ./sample_projects/crate2nix_config;
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file;";
+    }
+
+    # manifestsOnly keeps crate2nix-config.nix next to the generated Cargo.nix.
+    {
+      name = "manifests_only_crate2nix_config";
+      src = ./sample_projects/crate2nix_config;
+      manifestsOnly = true;
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file;";
+    }
+
+    # The crate2nixConfig argument is merged with crate2nix-config.nix; the
+    # more specific `<name>@<version>` key wins for single values.
+    {
+      name = "crate2nix_config_argument";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=true; env=from-argument;";
+    }
+
+    # `crate2nixConfigFile = null` ignores crate2nix-config.nix.
+    {
+      name = "crate2nix_config_no_file";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-no-file.nix";
+      expectedOutput = "c2n_local: lib=false bin=false; c2n_root: lib=false bin=false; env=unset;";
+    }
+
     # #479: `crateConfig` can drop the dependencies of a cargo-hakari
     # workspace-hack crate, the features it enables stay.
     {

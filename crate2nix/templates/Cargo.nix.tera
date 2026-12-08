@@ -85,6 +85,15 @@
       if lib.isFunction config then pkgs.callPackage ./crate-config.nix { } else config
     else
       { },
+  # Settings for crates, tests and checks: a module of the nixpkgs module
+  # system, or a list of modules. Merged with the module in
+  # `crate2nixConfigFile`. The evaluated config is `crate2nixConfig` of the
+  # result. Prototype, see
+  # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+  crate2nixConfig ? [ ],
+  # A file with a `crate2nixConfig` module, used if it exists; `null` for
+  # none.
+  crate2nixConfigFile ? ./crate2nix-config.nix,
   # Where the sources of local crates (workspace members and path
   # dependencies) come from: a function from the crate's directory relative to
   # the directory of this file, e.g. "/crates/foo" ("" for this directory), to
@@ -107,6 +116,14 @@
   dotCargoConfig ? null,
 }:
 
+let
+  # The modules of `crate2nixConfig`: the file's, then the argument's.
+  crate2nixConfigModules =
+    lib.optional (
+      crate2nixConfigFile != null && builtins.pathExists crate2nixConfigFile
+    ) crate2nixConfigFile
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+in
 rec {
   #
   # "public" attributes that we attempt to keep stable with new versions of crate2nix.
@@ -225,6 +242,10 @@ rec {
   #     (cargoNix.defaultLocalCratesFileset crate)
   #     (lib.fileset.fileFilter (file: file.hasExt "md") crate.src);
   inherit (internal) defaultLocalCratesFileset;
+
+  # The evaluated `crate2nixConfig`, for inspection, e.g.
+  # `nix eval -f Cargo.nix crate2nixConfig.crates`.
+  crate2nixConfig = internal.crate2nixConfigResolved.config;
 
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.
@@ -490,6 +511,11 @@ rec {
     dotCargoConfigLib =
       (
 {% filter indent(width=8, first=true) %}{% include "nix/crate2nix/cargo-config.nix" %}{% endfilter %}      )
+        { inherit lib; };
+
+    crate2nixConfigLib =
+      (
+{% filter indent(width=8, first=true) %}{% include "nix/crate2nix/config.nix" %}{% endfilter %}      )
         { inherit lib; };
     {% filter indent(width=2) %}{% include "nix/crate2nix/default.nix" %}{% endfilter %}
   };
