@@ -29,7 +29,7 @@ There are two commands in the `tools.nix` file:
 * `appliedCargoNix` takes the same arguments as `generatedCargoNix`, but also calls the
   generated file with the `pkgs` provided when calling `tools.nix`. It passes
   all other arguments on to `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`,
-  `crateConfig` or `dotCargoConfig`, and so `localCratesFileset`; arguments
+  `crateConfig` or `dotCargoConfig`, and also `localCratesFileset`; arguments
   that are `null` are left out, so `Cargo.nix` uses its defaults. It builds
   with `pkgs.buildRustCrate` unless you pass a `buildRustCrateForPkgs`, e.g.
   the one of [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/).

@@ -1326,7 +1326,7 @@ in
     # take on to Cargo.nix:
     # * no argument of generatedCargoNix but localCratesFileset is one of
     #   Cargo.nix, which appliedCargoNix wouldn't pass on;
-    # * Cargo.nix arguments (rootFeatures, cargoProfile, targetFeatures)
+    # * Cargo.nix arguments (rootFeatures, cargoProfile, crateConfig)
     #   build the same as when calling the generated Cargo.nix with them;
     # * null arguments are not passed on.
     appliedCargoNixArgs =
@@ -1341,7 +1341,7 @@ in
         cargoNixArgs = {
           rootFeatures = [ "default" "do_not_activate" ];
           cargoProfile = "dev";
-          targetFeatures = [ "sse2" ];
+          crateConfig = { extraRustcOpts = [ "--cfg" "applied_cargo_nix" ]; };
         };
         applied = tools.appliedCargoNix (generationArgs // cargoNixArgs // {
           buildRustCrateForPkgs = null;
