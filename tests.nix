@@ -1362,6 +1362,27 @@ in
         touch $out
       '';
 
+    # appliedCargoNix passes `dotCargoConfig` on to Cargo.nix, and it can be
+    # overridden on the result (as `cargo_config_true` and
+    # `cargo_config_default`, without `crateConfig`).
+    applied_cargo_nix_dot_cargo_config =
+      let
+        applied = tools.appliedCargoNix {
+          name = "applied_cargo_nix_dot_cargo_config";
+          src = ./sample_projects/cargo_config;
+          cargoToml = "workspace/Cargo.toml";
+          dotCargoConfig = true;
+        };
+        overridden = applied.override { dotCargoConfig = false; };
+      in
+      pkgs.runCommand "applied_cargo_nix_dot_cargo_config" { } ''
+        ${applied.rootCrate.build}/bin/cargo_config | tee applied
+        grep -x 'from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-config relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true' applied
+        ${overridden.rootCrate.build}/bin/cargo_config | tee overridden
+        grep -x 'from_build=false outer_unix=false inner_unix=false windows_only=false quoted=false plain=unset forced=unset kept=unset relative=unset outer=unset build_rs=inner_unix:false,plain:unset debug_assertions=false' overridden
+        touch $out
+      '';
+
     # A crate without a `default` feature is built once, whether it is
     # reached with default features or without, as with cargo (#485).
     undeclared_default_feature_built_once =
