@@ -285,6 +285,14 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* `tools.nix`: `appliedCargoNix` passes every argument that
+  `generatedCargoNix` doesn't take (and `localCratesFileset`) on to
+  `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`, `crateConfig`,
+  `dotCargoConfig` or `targetFeatures`. Before, it only passed on
+  `localCratesFileset`, `buildRustCrateForPkgs`, `applyCargoProfiles` and
+  `cargoProfileDefaults`, and failed with "unexpected argument" for the others.
+  As before, arguments that are `null` are left out. A test checks that no
+  argument of `generatedCargoNix` shadows one of `Cargo.nix`.
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are now compiled with
   `clippy-driver` like the library, instead of with `rustc`, so clippy's lints

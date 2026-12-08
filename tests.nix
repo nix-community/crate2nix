@@ -1322,6 +1322,46 @@ in
         touch $out
       '';
 
+    # appliedCargoNix passes every argument that generatedCargoNix doesn't
+    # take on to Cargo.nix:
+    # * no argument of generatedCargoNix but localCratesFileset is one of
+    #   Cargo.nix, which appliedCargoNix wouldn't pass on;
+    # * Cargo.nix arguments (rootFeatures, cargoProfile, crateConfig)
+    #   build the same as when calling the generated Cargo.nix with them;
+    # * null arguments are not passed on.
+    appliedCargoNixArgs =
+      let
+        cargoNixArgNames = builtins.attrNames (builtins.functionArgs (import ./crate2nix/Cargo.nix));
+        shadowed = lib.intersectLists tools.internal.generationOnlyArgNames cargoNixArgNames;
+        generationArgs = {
+          name = "applied_cargo_nix_args";
+          src = ./sample_projects;
+          cargoToml = "bin_with_default_features/Cargo.toml";
+        };
+        cargoNixArgs = {
+          rootFeatures = [ "default" "do_not_activate" ];
+          cargoProfile = "dev";
+          crateConfig = { extraRustcOpts = [ "--cfg" "applied_cargo_nix" ]; };
+        };
+        applied = tools.appliedCargoNix (generationArgs // cargoNixArgs // {
+          buildRustCrateForPkgs = null;
+          cargoProfileDefaults = null;
+        });
+        called = pkgs.callPackage (tools.generatedCargoNix generationArgs) cargoNixArgs;
+        drvPath = cargoNix: builtins.unsafeDiscardStringContext cargoNix.rootCrate.build.drvPath;
+      in
+      assert lib.assertMsg (shadowed == [ ])
+        "appliedCargoNix doesn't pass these Cargo.nix arguments on: ${toString shadowed}";
+      assert lib.assertMsg (lib.elem "localCratesFileset" cargoNixArgNames)
+        "localCratesFileset is no argument of Cargo.nix";
+      assert lib.assertMsg (drvPath applied == drvPath called)
+        "appliedCargoNix doesn't pass the Cargo.nix arguments on";
+      pkgs.runCommand "applied_cargo_nix_args" { } ''
+        ${applied.rootCrate.build}/bin/bin_with_default_features \
+          | grep 'Hello, bin_with_default_features, do_not_activate!'
+        touch $out
+      '';
+
     # A crate without a `default` feature is built once, whether it is
     # reached with default features or without, as with cargo (#485).
     undeclared_default_feature_built_once =

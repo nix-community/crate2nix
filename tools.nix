@@ -181,48 +181,40 @@ rec {
 
     };
 
-  /* Applies the default arguments from pkgs to the generated `Cargo.nix` file.
-    Takes the same arguments as `generatedCargoNix`:
+  /* Generates `Cargo.nix` with `generatedCargoNix` and calls it with
+    `pkgs.callPackage`.
 
-    name: will be part of the derivation name
-    src: the source that is needed to build the crate, usually the crate/workspace root directory
-    cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by default.
-    localCratesFileset: passed on to `Cargo.nix`, see there.
-    manifestsOnly: see `generatedCargoNix`. The local crates are then built
-    from `src` (with `localCratesSrc`).
-    buildRustCrateForPkgs: optional, passed on to `Cargo.nix`, which uses
-    `pkgs.buildRustCrate` by default. Pass `buildRustCrateForPkgs` (see below)
-    to opt in to crate2nix's buildRustCrate.
-    applyCargoProfiles, cargoProfileDefaults: optional, passed on to
-    `Cargo.nix` unless null, see there. Other arguments of `Cargo.nix`, e.g.
-    `cargoProfile`: `(appliedCargoNix { ... }).override { ... }`.
+    Takes the arguments of `generatedCargoNix` (name, src, cargoToml,
+    cargoLock, manifestsOnly, ...) and of `Cargo.nix` (rootFeatures,
+    buildRustCrateForPkgs, cargoProfile, crateConfig, dotCargoConfig, ...):
+    every argument that `generatedCargoNix` doesn't take is passed on to
+    `Cargo.nix`, and so is `localCratesFileset`. An argument that is null is
+    not passed on, so that `Cargo.nix` uses its default.
+
+    `Cargo.nix` uses `pkgs.buildRustCrate` by default. Pass
+    `buildRustCrateForPkgs` (see below) to opt in to crate2nix's
+    buildRustCrate.
+
+    With `manifestsOnly`, the local crates are built from `src`: it passes
+    `localCratesSrc = path: src + path` unless you pass `localCratesSrc`.
+
+    The result can also be changed with `.override { ... }`.
   */
   appliedCargoNix =
     { src
-    , localCratesFileset ? null
     , manifestsOnly ? false
-    , buildRustCrateForPkgs ? null
-    , applyCargoProfiles ? null
-    , cargoProfileDefaults ? null
     , ...
     } @ args:
-    pkgs.callPackage
-      (generatedCargoNix (builtins.removeAttrs args [
-        "buildRustCrateForPkgs"
-        "applyCargoProfiles"
-        "cargoProfileDefaults"
-      ]))
-      (
-        lib.optionalAttrs (localCratesFileset != null) { inherit localCratesFileset; }
-        // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }
-        // lib.optionalAttrs (applyCargoProfiles != null) { inherit applyCargoProfiles; }
-        // lib.optionalAttrs (cargoProfileDefaults != null) { inherit cargoProfileDefaults; }
-        // lib.optionalAttrs manifestsOnly {
-          localCratesSrc =
-            let cratesSrc = internal.localCratesSrcFor src;
-            in path: cratesSrc + path;
-        }
-      );
+    let
+      generationArgs = builtins.intersectAttrs (builtins.functionArgs generatedCargoNix) args;
+      cargoNixArgs = lib.filterAttrs (_: value: value != null)
+        (builtins.removeAttrs args internal.generationOnlyArgNames);
+      cratesSrc = internal.localCratesSrcFor src;
+      manifestsOnlyArgs = lib.optionalAttrs manifestsOnly {
+        localCratesSrc = path: cratesSrc + path;
+      };
+    in
+    pkgs.callPackage (generatedCargoNix generationArgs) (manifestsOnlyArgs // cargoNixArgs);
 
   # crate2nix's variant of nixpkgs' `buildRustCrate`, see
   # ./nix/build-rust-crate/README.md.
@@ -259,6 +251,13 @@ rec {
       appliedCargoNix;
 
   internal = rec {
+    # The arguments of `generatedCargoNix` that `appliedCargoNix` doesn't
+    # pass on to `Cargo.nix`. `localCratesFileset` is an argument of both;
+    # `generatedCargoNix` only accepts it. The others must not be arguments
+    # of `Cargo.nix`, which the `appliedCargoNixArgs` test checks.
+    generationOnlyArgNames = lib.remove "localCratesFileset"
+      (builtins.attrNames (builtins.functionArgs generatedCargoNix));
+
     # Whether `src` can be cleaned at evaluation time without building
     # anything: a path or the result of `lib.cleanSourceWith` (e.g.
     # `lib.fileset.toSource`) of a path.
