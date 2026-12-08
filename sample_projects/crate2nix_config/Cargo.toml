@@ -5,5 +5,10 @@ name = "crate2nix_config"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = []
+# Enabled by `rootFeatures` in a crate2nixConfig module, see test-arguments.nix.
+extra = []
+
 [dependencies]
 crate2nix_config_lib = { path = "lib" }

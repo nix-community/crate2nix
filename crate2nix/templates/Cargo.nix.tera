@@ -114,15 +114,90 @@
   # not apply them either, but warns if they exist.
   # See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
   dotCargoConfig ? null,
-}:
+}@cargoNixArgs:
 
 let
-  # The modules of `crate2nixConfig`: the file's, then the argument's.
-  crate2nixConfigModules =
+  crate2nixConfigLib =
+    (
+{% filter indent(width=6, first=true) %}{% include "nix/crate2nix/config.nix" %}{% endfilter %}    )
+      { inherit lib; };
+
+  # The modules of `crate2nixConfig` of users: the file's, then the
+  # argument's.
+  crate2nixConfigUserModules =
     lib.optional (
       crate2nixConfigFile != null && builtins.pathExists crate2nixConfigFile
     ) crate2nixConfigFile
     ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+
+  # Whether there are such modules. Without, nothing is evaluated.
+  crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
+
+  # The arguments of this file that are also options of `crate2nixConfig`.
+  crate2nixConfigArguments = {
+    inherit
+      rootFeatures
+      featureUnification
+      resolverVersion
+      cargoProfile
+      cargoProfiles
+      applyCargoProfiles
+      cargoProfileDefaults
+      targetFeatures
+      extraTargetFlags
+      dotCargoConfig
+      localCratesSrc
+      localCratesFileset
+      buildRustCrateForPkgs
+      defaultCrateOverrides
+      ;
+  };
+
+  # The modules, and the arguments as definitions: passed arguments beat
+  # the modules, the modules beat the arguments' defaults. `callPackage`
+  # always passes `pkgs.defaultCrateOverrides`, which counts as not passed.
+  crate2nixConfigModules = crate2nixConfigUserModules ++ [
+    (crate2nixConfigLib.argumentsModule {
+      values = crate2nixConfigArguments;
+      passed = builtins.mapAttrs (name: _: cargoNixArgs ? ${name}) crate2nixConfigArguments // {
+        defaultCrateOverrides =
+          cargoNixArgs ? defaultCrateOverrides
+          && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
+      };
+    })
+  ];
+
+  # The evaluated modules for the package set of the target.
+  crate2nixConfigTargetEvaluation = crate2nixConfigLib.evaluate {
+    modules = crate2nixConfigModules;
+    inherit pkgs;
+  };
+
+  # The values of the arguments that are options: from the config, if there
+  # are modules.
+  crate2nixConfigArgumentValues =
+    if crate2nixConfigUsed then
+      crate2nixConfigLib.argumentValues crate2nixConfigTargetEvaluation.config
+    else
+      crate2nixConfigArguments;
+in
+let
+  inherit (crate2nixConfigArgumentValues)
+    rootFeatures
+    featureUnification
+    resolverVersion
+    cargoProfile
+    cargoProfiles
+    applyCargoProfiles
+    cargoProfileDefaults
+    targetFeatures
+    extraTargetFlags
+    dotCargoConfig
+    localCratesSrc
+    localCratesFileset
+    buildRustCrateForPkgs
+    defaultCrateOverrides
+    ;
 in
 rec {
   #
@@ -513,10 +588,7 @@ rec {
 {% filter indent(width=8, first=true) %}{% include "nix/crate2nix/cargo-config.nix" %}{% endfilter %}      )
         { inherit lib; };
 
-    crate2nixConfigLib =
-      (
-{% filter indent(width=8, first=true) %}{% include "nix/crate2nix/config.nix" %}{% endfilter %}      )
-        { inherit lib; };
+    inherit crate2nixConfigLib;
     {% filter indent(width=2) %}{% include "nix/crate2nix/default.nix" %}{% endfilter %}
   };
 }

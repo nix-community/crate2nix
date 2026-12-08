@@ -311,6 +311,56 @@ Checks are separate attributes, never part of the release build:
   member has `checks.tests` only if crate2nix enables it by default (an
   [open question](#open-questions)).
 
+### Arguments of `Cargo.nix`
+
+The arguments of `Cargo.nix` that only change how crates are resolved and
+built are options, too, with the same names. A project can keep them in
+`crate2nix-config.nix` instead of repeating them at every import:
+
+```nix
+# crate2nix-config.nix
+{ pkgs, ... }:
+{
+  rootFeatures = [ "default" "postgres" ];
+  featureUnification = "workspace";
+  cargoProfile = "release-lto";
+  cargoProfiles.release-lto.debug = 1;
+  dotCargoConfig = true;
+}
+```
+
+* **An argument that is passed wins**, over every module and even over
+  `lib.mkForce` (it is defined with priority 10). Whoever imports
+  `Cargo.nix` has the last word.
+* **Modules beat the defaults** of the arguments (which are defined with
+  `lib.mkOptionDefault`), also with `lib.mkDefault`.
+* Several modules merge as usual: lists concatenate (`rootFeatures`),
+  `cargoProfiles`, `extraTargetFlags` and attribute sets of `dotCargoConfig`
+  merge recursively, and conflicting single values are an error.
+* `callPackage` always passes `pkgs.defaultCrateOverrides` for
+  `defaultCrateOverrides`, so nixpkgs' crate overrides count as not
+  passed; any other value counts as passed.
+* `cargoNix.crate2nixConfig` shows the values in effect, e.g.
+  `nix eval -f Cargo.nix crate2nixConfig.rootFeatures`.
+
+The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
+`cargoProfile`, `cargoProfiles`, `applyCargoProfiles`,
+`cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`,
+`dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
+`buildRustCrateForPkgs` and `defaultCrateOverrides`. Not options:
+
+* `nixpkgs`, `pkgs`, `lib`, `stdenv`, `fetchurl`: the evaluation of the
+  modules needs them (`pkgs` is a module argument).
+* `crate2nixConfig`, `crate2nixConfigFile`: they choose the modules; use
+  `imports` in a module for more.
+* `crateConfig` (to be deprecated), `release` (deprecated, use
+  `cargoProfile`), `strictDeprecation`.
+
+A `crate2nix-config.nix` checked into a repository thus changes, e.g., the
+features of every build that imports its `Cargo.nix` without passing
+`rootFeatures`. That is the point of project defaults, but it means the file
+is part of the build's inputs like `Cargo.toml`.
+
 ### Named variants (a later step)
 
 The last legitimate use of `.override` is building a member with other
@@ -364,6 +414,7 @@ Top level:
 | `localCrates` | workspace members and path dependencies                    |
 | `crates`      | `crates.<name>` and `crates."<name>@<version>"`            |
 | `warnings`    | extra warnings, printed when the config is used            |
+| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | the arguments of `Cargo.nix` with the same names, see [Arguments](#arguments-of-cargonix) |
 
 The options carry descriptions, so `nixosOptionsDoc` can render this table
 from the module, e.g. for crate2nix's docs.
@@ -385,6 +436,10 @@ from the module, e.g. for crate2nix's docs.
   nothing is evaluated and every derivation stays as it is.
 * A config that sets nothing for a crate leaves that crate's derivation as
   it is: crate2nix only adds attributes that a layer sets.
+* With modules, the arguments that are options are read from the evaluated
+  config (for the target's package set), before anything else: they decide
+  the features and profiles that the graphs are built with. Without
+  modules, the arguments are used directly.
 
 ### Precedence
 
@@ -663,6 +718,10 @@ call counts are exact.
 * **"Full" includes what the config asks for**: e.g. evaluating
   `pkg-config` for 20 crates' `nativeBuildInputs`, and derivations that
   differ from master's. It isn't overhead of the module system.
+* **Arguments as options** (added after these measurements) add under 1,000
+  function calls per `Cargo.nix` call with a config (e.g. 666.8k instead of
+  665.9k for `allWorkspaceMembers` with the neutral config) and change
+  nothing without one.
 
 To reproduce: generate `Cargo.nix` for
 `pkgs.callPackage ./sample_projects/many_members { }`, then
@@ -681,6 +740,11 @@ On the branch `crate2nix-config-prototype`:
   `crate2nixConfigFile ? ./crate2nix-config.nix` (`null` disables it, a
   missing file is ignored); the file's module and the argument merge.
   `cargoNix.crate2nixConfig` is the evaluated config.
+* The arguments listed under [Arguments](#arguments-of-cargonix) as
+  options: `Cargo.nix` binds its arguments as `@cargoNixArgs` to tell
+  passed arguments from defaults, evaluates the modules once in a `let` and
+  shadows the arguments with the config's values in a second `let`, so the
+  rest of `Cargo.nix` is unchanged.
 * Applied per crate, in `buildCrateDerivation`, after `crateConfig`:
   `extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
   `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`, `patches`,
@@ -694,7 +758,8 @@ On the branch `crate2nix-config-prototype`:
 * Tests: `crate2nix/templates/nix/crate2nix/tests/crate2nixConfig.nix` (unit
   tests) and `sample_projects/crate2nix_config` (built and run by
   `tests.nix`: the file alone, file and argument merged, the file disabled,
-  `manifestsOnly`).
+  `manifestsOnly`, `rootFeatures` from a module, a passed `rootFeatures`
+  beating `lib.mkForce`).
 
 Not in the prototype: `test.run`, runners, `checks` attributes and
 `cargoNix.checks`, `lints = "cargo"` (needs `[lints]` in `Cargo.nix`),
@@ -716,8 +781,13 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
   in neither; `dependencyCrates` (everything that isn't local) may be the
   more useful split.
 * **Explicit file that doesn't exist**: the prototype ignores a missing
-  `crate2nixConfigFile`, like the default. Erroring on an explicitly passed
-  missing file needs `Cargo.nix`'s arguments as `@args`.
+  `crate2nixConfigFile`, like the default. Now that `Cargo.nix` has its
+  arguments as `@cargoNixArgs`, an explicitly passed missing file could be
+  an error.
+* **Arguments as options**: should a passed argument really beat
+  `lib.mkForce` in the file (as prototyped), or should `mkForce` in the
+  project's file win over callers? Should `rootFeatures` from several
+  modules concatenate (as now) or replace?
 * **`test.build` in build-platform crates**: does `test.build` apply to a
   crate in both roles (as in the prototype), or should it have its own
   `buildPlatform`?

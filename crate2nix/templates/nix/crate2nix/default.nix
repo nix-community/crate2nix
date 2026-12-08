@@ -41,6 +41,13 @@
   # The modules of `crate2nixConfig` (in Cargo.nix: of `crate2nixConfigFile`,
   # then of the `crate2nixConfig` argument).
   crate2nixConfigModules ? [ ],
+  # Whether there are modules of users, see `usesCrate2nixConfig`. In
+  # Cargo.nix, `crate2nixConfigModules` also has the module that sets the
+  # argument options from the arguments.
+  crate2nixConfigUsed ? crate2nixConfigModules != [ ],
+  # The evaluation of `crate2nixConfigModules` for `pkgs`, if Cargo.nix
+  # already has it.
+  crate2nixConfigTargetEvaluation ? null,
   crate2nixConfigLib ? import ./config.nix { inherit lib; },
 }:
 rec {
@@ -760,17 +767,7 @@ rec {
     Wrapped, so that `==` compares the sets by identity first instead of
     forcing every override.
   */
-  isNixpkgsDefaultCrateOverrides =
-    crateOverrides:
-    {
-      o = crateOverrides;
-    } == {
-      o = pkgs.defaultCrateOverrides;
-    }
-    || (
-      pkgs ? __splicedPackages.defaultCrateOverrides
-      && { o = crateOverrides; } == { o = pkgs.__splicedPackages.defaultCrateOverrides; }
-    );
+  isNixpkgsDefaultCrateOverrides = crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs;
 
   /*
     The name of the cargo profile that builds use unless they choose another
@@ -1917,7 +1914,7 @@ rec {
 
   # Whether there are `crate2nixConfig` modules: without, it is never
   # evaluated.
-  usesCrate2nixConfig = crate2nixConfigModules != [ ];
+  usesCrate2nixConfig = crate2nixConfigUsed;
 
   /*
     The `crate2nixConfig` modules, evaluated once for the package set of the
@@ -1933,7 +1930,8 @@ rec {
           modules = crate2nixConfigModules;
           inherit pkgs;
         };
-      target = evaluate pkgs;
+      target =
+        if crate2nixConfigTargetEvaluation != null then crate2nixConfigTargetEvaluation else evaluate pkgs;
     in
     crate2nixConfigLib.resolve {
       evaluations = {

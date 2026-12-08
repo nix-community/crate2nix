@@ -336,4 +336,64 @@ in
       };
     expected = { root = [ ]; pm = [ "build" ]; };
   };
+
+  # Arguments of Cargo.nix as options: a passed argument beats the modules
+  # (also `mkForce`), the modules beat the argument's default.
+  testArgumentPrecedence = {
+    expr =
+      let
+        configWith = { passed, modules }: (configLib.evaluate {
+          inherit pkgs;
+          modules = modules ++ [
+            (configLib.argumentsModule {
+              values = { rootFeatures = [ "default" ]; featureUnification = "package"; cargoProfiles = { }; };
+              inherit passed;
+            })
+          ];
+        }).config;
+        select = c: { inherit (c) rootFeatures featureUnification cargoProfiles; };
+      in
+      map select [
+        (configWith { passed = { }; modules = [ ]; })
+        (configWith {
+          passed = { };
+          modules = [
+            { rootFeatures = [ "extra" ]; cargoProfiles.release.debug = 1; }
+            { featureUnification = "workspace"; cargoProfiles.release.package.dep.opt-level = 1; }
+          ];
+        })
+        (configWith {
+          passed = { rootFeatures = true; };
+          modules = [ ({ lib, ... }: { rootFeatures = lib.mkForce [ "extra" ]; }) ];
+        })
+      ];
+    expected = [
+      { rootFeatures = [ "default" ]; featureUnification = "package"; cargoProfiles = { }; }
+      {
+        rootFeatures = [ "extra" ];
+        featureUnification = "workspace";
+        cargoProfiles.release = { debug = 1; package.dep.opt-level = 1; };
+      }
+      { rootFeatures = [ "default" ]; featureUnification = "package"; cargoProfiles = { }; }
+    ];
+  };
+
+  # Values are checked by the option types.
+  testArgumentTypes = {
+    expr = fails (configLib.evaluate {
+      inherit pkgs;
+      modules = [{ featureUnification = "everything"; }];
+    }).config.featureUnification;
+    expected = true;
+  };
+
+  # `callPackage` passes nixpkgs' crate overrides, which don't count as
+  # passed.
+  testNixpkgsDefaultCrateOverrides = {
+    expr = map (configLib.isNixpkgsDefaultCrateOverrides pkgs) [
+      pkgs.defaultCrateOverrides
+      (pkgs.defaultCrateOverrides // { my_crate = _: { }; })
+    ];
+    expected = [ true false ];
+  };
 }

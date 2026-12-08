@@ -487,7 +487,7 @@ let
     {
       name = "crate2nix_config";
       src = ./sample_projects/crate2nix_config;
-      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file;";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
     # manifestsOnly keeps crate2nix-config.nix next to the generated Cargo.nix.
@@ -495,7 +495,7 @@ let
       name = "manifests_only_crate2nix_config";
       src = ./sample_projects/crate2nix_config;
       manifestsOnly = true;
-      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file;";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
     # The crate2nixConfig argument is merged with crate2nix-config.nix; the
@@ -504,7 +504,23 @@ let
       name = "crate2nix_config_argument";
       src = ./sample_projects/crate2nix_config;
       customBuild = "sample_projects/crate2nix_config/test.nix";
-      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=true; env=from-argument;";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=true; env=from-argument; extra=false;";
+    }
+
+    # Arguments of Cargo.nix are options: a module sets `rootFeatures`.
+    {
+      name = "crate2nix_config_arguments";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-arguments.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=true;";
+    }
+
+    # A passed argument beats the modules.
+    {
+      name = "crate2nix_config_arguments_passed";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-arguments-passed.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
     # `crate2nixConfigFile = null` ignores crate2nix-config.nix.
@@ -512,7 +528,7 @@ let
       name = "crate2nix_config_no_file";
       src = ./sample_projects/crate2nix_config;
       customBuild = "sample_projects/crate2nix_config/test-no-file.nix";
-      expectedOutput = "c2n_local: lib=false bin=false; c2n_root: lib=false bin=false; env=unset;";
+      expectedOutput = "c2n_local: lib=false bin=false; c2n_root: lib=false bin=false; env=unset; extra=false;";
     }
 
     # #479: `crateConfig` can drop the dependencies of a cargo-hakari
