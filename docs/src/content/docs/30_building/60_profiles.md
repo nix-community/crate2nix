@@ -163,9 +163,10 @@ pkgs.callPackage ./Cargo.nix {
 ```
 
 With [`tools.nix`](/crate2nix/20_generating/20_auto_generating/),
-`appliedCargoNix` passes `applyCargoProfiles` and `cargoProfileDefaults` on
-to `Cargo.nix`; other arguments go through `.override` of its result, or call
-the result of `generatedCargoNix` yourself:
+`appliedCargoNix` passes `cargoProfile`, `applyCargoProfiles`,
+`cargoProfileDefaults` and the other arguments of `Cargo.nix` on to it. To
+build with several profiles, use `.override` of its result, or call the
+result of `generatedCargoNix` yourself:
 
 ```nix
 let
