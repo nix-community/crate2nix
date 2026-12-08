@@ -128,8 +128,42 @@ use `lib.mkDefault`:
 }
 ```
 
-Whether some of these become crate2nix's own defaults is an
-[open question](#open-questions): each of them changes derivations.
+crate2nix doesn't set any of these by itself: without a
+[base config](#base-configs-baseconfig), everything builds as with
+crate2nix 0.15.
+
+### Base configs: `baseConfig`
+
+New defaults would change the derivations of every user, so crate2nix
+keeps the defaults of 0.15 and offers newer ones as named, versioned
+**base configs** that a project opts into:
+
+```nix
+# crate2nix-config.nix
+{
+  baseConfig = "0.16-workspace";
+  # Any setting of the base config can still be changed:
+  crates.my_bindings.capLints = "allow";
+}
+```
+
+| `baseConfig`       | Settings                                                                                                                                                                                                                  |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                            |
+| `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.checks.tests.enable = true`; planned: `localCrates.lints = "cargo"` |
+| `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                   |
+
+* **Priorities**: a base config's settings beat the defaults of the
+  `Cargo.nix` arguments, every module beats the base config (also with
+  `lib.mkDefault`), and arguments passed to `Cargo.nix` beat everything.
+  (The base config defines its settings with priority 1200, between
+  `lib.mkDefault`'s 1000 and `lib.mkOptionDefault`'s 1500.)
+* **Frozen once released**: `"0.16"` means the same in crate2nix 0.17 and
+  later. New defaults get a new name (`"0.17"`), so upgrading crate2nix
+  doesn't change a build until its `baseConfig` changes. A setting that
+  isn't ready when 0.16 is released, such as `lints = "cargo"`, goes into a
+  later base config.
+* Unknown names are an error that lists the known ones.
 
 ### Native dependencies
 
@@ -307,9 +341,9 @@ Checks are separate attributes, never part of the release build:
   `"<member>-test-<kind>-<target>"` for the targets with a `runner` of their
   own (they are not part of `tests`, so that `tests` stays a sandbox
   check that needs no VM).
-* The config decides which checks exist. Without any `checks` setting, a
-  member has `checks.tests` only if crate2nix enables it by default (an
-  [open question](#open-questions)).
+* The config decides which checks exist. Without any `checks` setting and
+  without a base config, there are none, as in crate2nix 0.15;
+  `baseConfig = "0.16"` enables `checks.tests` for the workspace members.
 
 ### Arguments of `Cargo.nix`
 
@@ -414,6 +448,7 @@ Top level:
 | `localCrates` | workspace members and path dependencies                    |
 | `crates`      | `crates.<name>` and `crates."<name>@<version>"`            |
 | `warnings`    | extra warnings, printed when the config is used            |
+| `baseConfig`  | pre-configured defaults, see [Base configs](#base-configs-baseconfig) |
 | `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | the arguments of `Cargo.nix` with the same names, see [Arguments](#arguments-of-cargonix) |
 
 The options carry descriptions, so `nixosOptionsDoc` can render this table
@@ -452,7 +487,9 @@ For one crate, the layers apply in this order, from least to most specific:
    (`ring@0` < `ring@0.17` < `ring@0.17.8`)
 5. for a crate built to run during the build: the `buildPlatform` blocks of
    1–4, in the same order
-6. in the test graph: the `test.build` blocks of 1–4, in the same order
+6. in the test graph: the `test.build` blocks of 1–4, in the same order.
+   `test.build` applies to a crate in both roles; it has no
+   `buildPlatform` block of its own.
 
 Lists are appended in that order, so the more specific flags come later and
 win where `rustc` lets the last flag win. For single values, the most
@@ -752,6 +789,7 @@ On the branch `crate2nix-config-prototype`:
   `dropDependencies`, `overrideBuildRustCrateArgs`, with `buildPlatform`
   (splitting build-time crates off when needed) and `test.build` in the test
   graphs (`runTests`, `buildTests`, `workspaceBuiltRustCrates.test`).
+* `baseConfig` with `"0.16"` and `"0.16-workspace"`.
 * Validation of keys, rejected settings and profile flags; the
   cross-compilation warning.
 * `generatedCargoNix` with `manifestsOnly` keeps `crate2nix-config.nix`.
@@ -759,7 +797,7 @@ On the branch `crate2nix-config-prototype`:
   tests) and `sample_projects/crate2nix_config` (built and run by
   `tests.nix`: the file alone, file and argument merged, the file disabled,
   `manifestsOnly`, `rootFeatures` from a module, a passed `rootFeatures`
-  beating `lib.mkForce`).
+  beating `lib.mkForce`, `baseConfig = "0.16-workspace"`).
 
 Not in the prototype: `test.run`, runners, `checks` attributes and
 `cargoNix.checks`, `lints = "cargo"` (needs `[lints]` in `Cargo.nix`),
@@ -767,19 +805,42 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
 
 ## Open questions
 
-* **Defaults for local crates**: should crate2nix set
-  `localCrates.lints = mkDefault "cargo"`, `capLints = mkDefault "warn"` or
-  `checks.tests.enable = mkDefault true` itself? Each one changes the
-  derivations of every user's local crates. Maybe only once a release
-  changes defaults anyway, or behind a `defaults = "2027"`-style switch.
-* **`buildPlatform` precedence**: role blocks after all normal layers (as
-  proposed), or interleaved per key as cargo does (`package.<name>` beats
-  `build-override`): `allCrates, allCrates.buildPlatform, …, crates.<name>,
-  crates.<name>.buildPlatform`?
-* **`registryCrates`** (crates from crates.io or another registry) as a
-  layer between `allCrates` and `localCrates`? Git dependencies would fall
-  in neither; `dependencyCrates` (everything that isn't local) may be the
-  more useful split.
+* **`buildPlatform` precedence: does the crate or the role win?** When
+  two layers set the same thing for a crate built for the build platform,
+  which is more specific: naming the crate, or naming the role? With
+
+  ```nix
+  {
+    allCrates.buildPlatform.capLints = "allow";
+    crates.my_macros.capLints = "warn";
+  }
+  ```
+
+  the local proc-macro `my_macros` gets `"allow"` with the order
+  prototyped here (all `buildPlatform` blocks after all normal layers: the
+  role wins), and `"warn"` with cargo's order (`[profile.*.package.<name>]`
+  beats `[profile.*.build-override]`: the crate wins), which would apply the
+  layers as `allCrates`, `allCrates.buildPlatform`, `localCrates`,
+  `localCrates.buildPlatform`, `crates.<name>`,
+  `crates.<name>.buildPlatform`, … For lists both settings apply, and the
+  order only decides which flag comes last. Cargo's order is easier to
+  explain ("the more specific crate key wins, the role refines its own
+  key") and matches crate2nix's profiles; the prototype's order lets a
+  blanket `allCrates.buildPlatform` win over crate settings that weren't
+  written with the build platform in mind.
+* **A layer for the crates that aren't local.** `allCrates` and
+  `localCrates` can't express "every crate except mine", e.g.
+  `capLints = "allow"` and `-C debuginfo=0` for all third-party crates
+  while local crates keep debug info. Today that means setting it in
+  `allCrates` and undoing it in `localCrates`, which works for single
+  values but not for flags that have no "off" form. Two shapes:
+  `registryCrates`, the crates from crates.io or another registry, which
+  leaves out git dependencies (neither local nor from a registry), or
+  `dependencyCrates`, every crate that isn't local (registry and git).
+  `dependencyCrates` covers the use case without a gap; `registryCrates`
+  would only matter for settings that depend on how a crate is fetched.
+  Either way it is disjoint from `localCrates`, so it sits at the same
+  level, between `allCrates` and `crates.<name>`.
 * **Explicit file that doesn't exist**: the prototype ignores a missing
   `crate2nixConfigFile`, like the default. Now that `Cargo.nix` has its
   arguments as `@cargoNixArgs`, an explicitly passed missing file could be
@@ -788,14 +849,9 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
   `lib.mkForce` in the file (as prototyped), or should `mkForce` in the
   project's file win over callers? Should `rootFeatures` from several
   modules concatenate (as now) or replace?
-* **`test.build` in build-platform crates**: does `test.build` apply to a
-  crate in both roles (as in the prototype), or should it have its own
-  `buildPlatform`?
 * **Option suggestions**: the module system's "Did you mean" also suggests
   the hidden rejected options (`crates.dep.noSuchOption` → "did you mean
   `edition`?"). Acceptable, or declare them differently?
-* **Checks enabled by default**: none (the config decides) or `tests` for
-  every workspace member?
 * **Size of `Cargo.nix`**: the module adds about 880 lines (with option
   descriptions) to every generated file. Alternatively `tools.nix` and the
   flake could ship it and `Cargo.nix` only pass the module through, at the

@@ -627,11 +627,66 @@ let
           Evaluates `modules` (a list of modules) with `lib.evalModules`, with the
           package set `pkgs` as the module argument `pkgs`.
         */
+        /*
+          The settings of the base configs that `baseConfig` chooses, by name.
+          Defined with priority 1200: they beat the defaults of the arguments of
+          Cargo.nix (`lib.mkOptionDefault`, 1500), and any definition in a module
+          beats them, also with `lib.mkDefault` (1000).
+
+          A base config doesn't change once it is released: new defaults go into
+          a base config with a new name.
+        */
+        baseConfigs =
+          let
+            base = lib.mkOverride 1200;
+            v0_16 = {
+              # Build with the cargo profile and cargo's defaults for it, and
+              # with the settings of .cargo/config.toml, like cargo.
+              applyCargoProfiles = base true;
+              cargoProfileDefaults = base true;
+              dotCargoConfig = base true;
+              # Warnings of the workspace's own crates show in the build log.
+              localCrates.capLints = base "warn";
+              # Planned: `localCrates.lints = "cargo"` once Cargo.nix carries
+              # `[lints]`, which must happen before 0.16 is released or go into a
+              # later base config.
+              localCrates.checks.tests.enable = base true;
+            };
+          in
+          {
+            "0.16" = v0_16;
+            # Plus one feature resolution for all workspace members, which also
+            # lets them share one evaluation of their dependencies.
+            "0.16-workspace" = v0_16 // {
+              featureUnification = base "workspace";
+            };
+          };
+
+        # The module with the `baseConfig` option and the settings it chooses.
+        baseConfigModule =
+          { config, ... }:
+          {
+            options.baseConfig = mkOption {
+              type = types.nullOr (types.enum (builtins.attrNames baseConfigs));
+              default = null;
+              description = ''
+                Pre-configured defaults, by the crate2nix release that introduced
+                them, e.g. "0.16" or "0.16-workspace". `null` keeps the defaults
+                of crate2nix 0.15. Every setting can still be changed by a module,
+                and arguments passed to Cargo.nix win.
+              '';
+            };
+            config = lib.mkMerge (
+              lib.mapAttrsToList (name: settings: lib.mkIf (config.baseConfig == name) settings) baseConfigs
+            );
+          };
+
         evaluate =
           { modules, pkgs }:
           lib.evalModules {
             modules = [
               optionsModule
+              baseConfigModule
               { _module.args.pkgs = lib.mkDefault pkgs; }
             ]
             ++ modules;

@@ -396,4 +396,69 @@ in
     ];
     expected = [ true false ];
   };
+
+  # `baseConfig` chooses defaults: they beat the arguments' defaults, any
+  # module beats them (also `mkDefault`), and passed arguments win.
+  testBaseConfig = {
+    expr =
+      let
+        configWith = { passed ? { }, modules }: (configLib.evaluate {
+          inherit pkgs;
+          modules = modules ++ [
+            (configLib.argumentsModule {
+              values = {
+                featureUnification = "package";
+                applyCargoProfiles = null;
+                cargoProfileDefaults = false;
+                dotCargoConfig = null;
+              };
+              inherit passed;
+            })
+          ];
+        }).config;
+        select = c: {
+          inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults dotCargoConfig;
+          capLints = c.localCrates.capLints;
+          tests = c.localCrates.checks.tests.enable or null;
+        };
+      in
+      map select [
+        (configWith { modules = [ ]; })
+        (configWith { modules = [{ baseConfig = "0.16"; }]; })
+        (configWith { modules = [{ baseConfig = "0.16-workspace"; }]; })
+        (configWith {
+          modules = [
+            ({ lib, ... }: {
+              baseConfig = "0.16-workspace";
+              featureUnification = lib.mkDefault "package";
+              localCrates.capLints = "deny";
+            })
+          ];
+        })
+        (configWith {
+          passed = { dotCargoConfig = true; };
+          modules = [{ baseConfig = "0.16"; }];
+        })
+      ];
+    expected = [
+      { featureUnification = "package"; applyCargoProfiles = null; cargoProfileDefaults = false; dotCargoConfig = null; capLints = null; tests = null; }
+      { featureUnification = "package"; applyCargoProfiles = true; cargoProfileDefaults = true; dotCargoConfig = true; capLints = "warn"; tests = true; }
+      { featureUnification = "workspace"; applyCargoProfiles = true; cargoProfileDefaults = true; dotCargoConfig = true; capLints = "warn"; tests = true; }
+      { featureUnification = "package"; applyCargoProfiles = true; cargoProfileDefaults = true; dotCargoConfig = true; capLints = "deny"; tests = true; }
+      # An explicitly passed argument (here `dotCargoConfig = null`) beats
+      # the base config.
+      { featureUnification = "package"; applyCargoProfiles = true; cargoProfileDefaults = true; dotCargoConfig = null; capLints = "warn"; tests = true; }
+    ];
+  };
+
+  # The crate settings of a base config reach the crates.
+  testBaseConfigAppliesToCrates = {
+    expr = attrOf "capLints" (withModules [{ baseConfig = "0.16"; }]);
+    expected = { root = "warn"; pm = "warn"; dep = null; dep2 = null; build_dep = null; };
+  };
+
+  testUnknownBaseConfig = {
+    expr = fails (configLib.evaluate { inherit pkgs; modules = [{ baseConfig = "0.99"; }]; }).config.baseConfig;
+    expected = true;
+  };
 }

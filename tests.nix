@@ -523,6 +523,14 @@ let
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
+    # `baseConfig` chooses pre-configured defaults.
+    {
+      name = "crate2nix_config_base_config";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-base-config.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
+    }
+
     # `crate2nixConfigFile = null` ignores crate2nix-config.nix.
     {
       name = "crate2nix_config_no_file";
