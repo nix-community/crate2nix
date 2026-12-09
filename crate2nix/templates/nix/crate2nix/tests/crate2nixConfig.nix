@@ -136,12 +136,13 @@ in
     expected = { extraRustcOpts = [ "first" "second" ]; capLints = "deny"; };
   };
 
-  # Single values: the most specific layer that sets one wins.
-  testSingleValuesMostSpecificWins = {
+  # Single values merge like options of the module system: different
+  # values are a conflict unless priorities decide.
+  testSingleValuesWithPriorities = {
     expr = attrOf "capLints" (withModules [{
-      allCrates.capLints = "allow";
-      localCrates.capLints = "warn";
-      crates.dep.capLints = "deny";
+      allCrates.capLints = lib.mkOverride 1100 "allow";
+      localCrates.capLints = lib.mkDefault "warn";
+      crates.dep.capLints = lib.mkDefault "deny";
       crates."dep@1".capLints = "forbid";
     }]);
     expected = {
@@ -153,10 +154,57 @@ in
     };
   };
 
+  # Equal values don't conflict.
+  testEqualValues = {
+    expr = (withModules [{
+      allCrates.capLints = "warn";
+      crates.root.capLints = "warn";
+    }]).root.capLints;
+    expected = "warn";
+  };
+
+  # Different values of the same priority are a conflict, in every layer
+  # and block, also for a role that a crate isn't built in: all combinations
+  # are merged up front.
+  testConflicts = {
+    expr = map (module: fails (withModules [ module ])) [
+      { allCrates.capLints = "allow"; crates.root.capLints = "warn"; }
+      { allCrates.buildPlatform.capLints = "allow"; crates.pm.capLints = "warn"; }
+      { allCrates.env.A = "a"; localCrates.env.A = "b"; }
+      # `dep` is never built for the build platform.
+      { crates.dep.capLints = "warn"; crates.dep.buildPlatform.capLints = "deny"; }
+      { localCrates.test.build.src = /fake/a; crates.root.src = /fake/b; }
+      # No conflict: `build_dep` isn't local.
+      { localCrates.capLints = "warn"; crates.build_dep.capLints = "deny"; }
+    ];
+    expected = [ true true true true true false ];
+  };
+
+  # The merged settings of every crate and variant, for inspection.
+  testByCrate = {
+    expr =
+      let
+        byCrate = (crate2nixWith {
+          crate2nixConfigModules = [{
+            allCrates.capLints = lib.mkDefault "allow";
+            crates.pm.buildPlatform.capLints = "warn";
+          }];
+        }).crate2nixConfigResolved.byCrate;
+      in
+      {
+        pm = lib.mapAttrs (_: s: s.capLints) byCrate."pm@1.0.0";
+        dep = byCrate."dep@1.2.3".normal;
+      };
+    expected = {
+      pm = { normal = "allow"; buildPlatform = "warn"; tests = "allow"; buildPlatformTests = "warn"; };
+      dep = { capLints = "allow"; };
+    };
+  };
+
   # Environment variables merge by name.
   testEnv = {
     expr = attrOf "env" (withModules [{
-      allCrates.env = { A = "all"; B = "all"; };
+      allCrates.env = { A = "all"; B = lib.mkDefault "all"; };
       crates.root.env.B = "root";
     }]);
     expected = {
@@ -418,8 +466,9 @@ in
         }).config;
         select = c: {
           inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults dotCargoConfig;
-          capLints = c.localCrates.capLints;
-          tests = c.localCrates.checks.tests.enable or null;
+          # The layers are unmerged modules: evaluate `localCrates` on its own.
+          capLints = (configLib.evaluateLayer pkgs c.localCrates).config.capLints;
+          tests = (configLib.evaluateLayer pkgs c.localCrates).config.checks.tests.enable or null;
         };
       in
       map select [

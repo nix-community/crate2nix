@@ -304,35 +304,22 @@ let
       };
     }
     // {
-      buildPlatform = mkOption {
-        type = types.submodule { options = buildOptions; };
-        default = { };
-        description = ''
-          Settings for the crate where it is built to run during the build:
-          as a build dependency, a proc-macro or a dependency of one of them.
-          Applied after the settings for both roles.
-        '';
-      };
-      test = mkOption {
-        type = types.submodule {
-          options = {
-            build = mkOption {
-              type = types.submodule { options = buildOptions; };
-              default = { };
-              description = ''
-                Settings for compiling the crate in the test graph only (the
-                crates of `checks` and `buildTests`), never for `build`.
-              '';
-            };
-            run = mkOption {
-              type = testRunSubmodule;
-              default = { };
-              description = "Settings for running the tests, without recompiling them.";
-            };
-          };
+      # Settings for the crate where it is built to run during the build: as
+      # a build dependency, a proc-macro or a dependency of one of them.
+      # Merged with the settings for both roles. A nested set of options
+      # rather than a submodule, so that the definitions of each option stay
+      # reachable for merging them per crate.
+      buildPlatform = buildOptions;
+      test = {
+        # Settings for compiling the crate in the test graph only (the
+        # crates of `checks` and `buildTests`), never for `build`. Merged
+        # with the other settings; no `buildPlatform` of its own.
+        build = buildOptions;
+        run = mkOption {
+          type = testRunSubmodule;
+          default = { };
+          description = "Settings for running the tests, without recompiling them.";
         };
-        default = { };
-        description = "Settings for the tests of the crate.";
       };
       checks = mkOption {
         type = types.attrsOf checkSubmodule;
@@ -344,32 +331,50 @@ let
         '';
       };
     };
+
+  # The module that declares the options of a layer.
+  layerModule = args: {
+    _file = "crate2nix's options of crate2nixConfig layers";
+    options = layerOptions args;
+  };
+
+  /*
+    The type of a layer (`allCrates`, `localCrates`, `crates.<key>`): a
+    module of the layer's options, kept unmerged (with the priorities and
+    files of its definitions) so that the layers that apply to a crate can
+    be merged per crate, see `resolve`.
+  */
+  layerType = args: types.deferredModuleWith { staticModules = [ (layerModule args) ]; };
 in
 rec {
   # The module that declares the options of `crate2nixConfig`.
   optionsModule = {
     options = {
       allCrates = mkOption {
-        type = types.submodule { options = layerOptions { }; };
+        type = layerType { };
         default = { };
-        description = "Settings for every crate: workspace members and dependencies.";
+        description = ''
+          Settings for every crate: workspace members and dependencies.
+          Merged per crate with the other layers that apply to it.
+        '';
       };
       localCrates = mkOption {
-        type = types.submodule { options = layerOptions { }; };
+        type = layerType { };
         default = { };
         description = ''
           Settings for the crates of the workspace: its members and path
-          dependencies. Applied after `allCrates`.
+          dependencies.
         '';
       };
       crates = mkOption {
-        type = types.attrsOf (types.submodule { options = layerOptions { crateKey = true; }; });
+        type = types.attrsOf (layerType {
+          crateKey = true;
+        });
         default = { };
         description = ''
           Settings for the crates with a name, `crates.<name>`, or one version,
           `crates."<name>@<version>"`, in cargo's package-id syntax: the
-          version can be partial, e.g. `"ring@0.17"`. Applied after
-          `localCrates`, `<name>` before `<name>@<version>`.
+          version can be partial, e.g. `"ring@0.17"`.
         '';
       };
       warnings = mkOption {
@@ -574,20 +579,6 @@ rec {
       ++ modules;
     };
 
-  # Whether a value is what an option is without definitions: a layer that
-  # only has such values changes nothing.
-  isNeutral =
-    value:
-    value == null
-    || value == [ ]
-    || value == { }
-    || value == ""
-    || value == false
-    || value == unset
-    || (
-      builtins.isAttrs value && !(lib.isDerivation value) && lib.all isNeutral (builtins.attrValues value)
-    );
-
   # `[ major minor patch pre ]` of a (partial) version, `null` for missing
   # parts, or null if it isn't a version.
   parseVersion =
@@ -711,27 +702,193 @@ rec {
     builtins.match ".*( -C ?| --codegen )target-(cpu|feature)=.*" (" " + lib.concatStringsSep " " opts)
     != null;
 
-  # All layers of `config` with their names, for checks: `[ { name; layer; } ]`.
-  namedLayers =
-    config:
-    let
-      withSubLayers = name: layer: [
-        {
-          inherit name layer;
-        }
-        {
-          name = "${name}.buildPlatform";
-          layer = layer.buildPlatform;
-        }
-        {
-          name = "${name}.test.build";
-          layer = layer.test.build;
-        }
+  /*
+    Evaluates one layer (`allCrates`, `localCrates`, `crates.<key>`) on its
+    own, with the package set `pkgs` as the module argument `pkgs`.
+  */
+  evaluateLayer =
+    pkgs: layer:
+    lib.evalModules {
+      modules = [
+        layer
+        { _module.args.pkgs = lib.mkDefault pkgs; }
       ];
+    };
+
+  # The names of the settings that change how a crate is compiled.
+  settingNames =
+    builtins.attrNames (builtins.removeAttrs buildOptions (builtins.attrNames rejectedOptions))
+    ++ [ "dropDependencies" ];
+
+  # Whether an evaluated option has a definition, other than its default.
+  isSet = option: option.highestPrio or 1500 < 1500;
+
+  /*
+    The blocks of an evaluated layer that apply in a variant, as
+    `{ name; block; options; }`: the layer's settings, its `buildPlatform` block
+    for crates built to run during the build, its `test.build` block in the
+    test graph.
+  */
+  blocksOf =
+    variant:
+    { name, evaluation }:
+    let
+      options = evaluation.options;
     in
-    withSubLayers "allCrates" config.allCrates
-    ++ withSubLayers "localCrates" config.localCrates
-    ++ lib.concatLists (lib.mapAttrsToList (key: withSubLayers "crates.\"${key}\"") config.crates);
+    [
+      {
+        inherit name options;
+        block = "";
+      }
+    ]
+    ++ lib.optional variant.forBuildPlatform {
+      inherit name;
+      block = ".buildPlatform";
+      options = options.buildPlatform;
+    }
+    ++ lib.optional variant.forTests {
+      inherit name;
+      block = ".test.build";
+      options = options.test.build;
+    };
+
+  /*
+    Where a definition of a block (see `blocksOf`) comes from, for error
+    messages. The files of the definitions in a layer already say "via
+    option <layer>" (with nixpkgs' `deferredModule`); otherwise the layer is
+    added.
+  */
+  definitionFile =
+    { name, block, ... }:
+    file: if lib.hasInfix ", via option " file then file + block else "${file}, ${name}${block}";
+
+  /*
+    Merges the settings of `blocks` (see `blocksOf`) with the module system:
+    the definitions of each setting, with their priorities, as if they were
+    definitions of one option `loc`. Lists concatenate in the order of the
+    blocks; different single values are a conflict unless a priority
+    (`lib.mkDefault`, `lib.mkForce`) decides. Returns the settings that are
+    defined.
+  */
+  mergeBlocks =
+    loc: blocks:
+    lib.listToAttrs (
+      lib.concatMap (
+        name:
+        let
+          defined = builtins.filter (b: b.options ? ${name} && isSet b.options.${name}) blocks;
+          defs = lib.concatMap (
+            b:
+            let
+              option = b.options.${name};
+            in
+            map (def: {
+              file = definitionFile b def.file;
+              value = lib.mkOverride option.highestPrio def.value;
+            }) option.definitionsWithLocations
+          ) defined;
+        in
+        lib.optional (defined != [ ]) (
+          lib.nameValuePair name
+            (lib.modules.mergeDefinitions (loc ++ [ name ]) (builtins.head defined).options.${name}.type defs)
+            .mergedValue
+        )
+      ) settingNames
+    );
+
+  variants = {
+    normal = {
+      forBuildPlatform = false;
+      forTests = false;
+      loc = [ ];
+    };
+    buildPlatform = {
+      forBuildPlatform = true;
+      forTests = false;
+      loc = [ "buildPlatform" ];
+    };
+    tests = {
+      forBuildPlatform = false;
+      forTests = true;
+      loc = [
+        "test"
+        "build"
+      ];
+    };
+    buildPlatformTests = {
+      forBuildPlatform = true;
+      forTests = true;
+      loc = [
+        "buildPlatform"
+        "test"
+        "build"
+      ];
+    };
+  };
+
+  appendedLists = lib.genAttrs [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "extraLinkFlags"
+    "buildInputs"
+    "nativeBuildInputs"
+    "propagatedBuildInputs"
+    "patches"
+  ] (_: null);
+  concatenatedHooks = lib.genAttrs [
+    "preConfigure"
+    "postConfigure"
+    "preBuild"
+    "postBuild"
+    "postInstall"
+  ] (_: null);
+
+  /*
+    Merged settings (see `mergeBlocks`) split by how they are applied, once
+    per crate and variant rather than for every use: `lists` are appended,
+    `hooks` concatenated, `env` merged, `single` replaces attributes, and
+    `overrides` are called last.
+  */
+  prepare = settings: {
+    inherit settings;
+    isEmpty = settings == { };
+    lists = builtins.intersectAttrs appendedLists settings;
+    hooks = builtins.intersectAttrs concatenatedHooks settings;
+    env = settings.env or null;
+    single =
+      builtins.intersectAttrs {
+        capLints = null;
+        src = null;
+      } settings
+      // lib.optionalAttrs (settings ? lints) {
+        lints =
+          if settings.lints == "cargo" then
+            throw "crate2nix: `lints = \"cargo\"` is not implemented in this prototype: Cargo.nix doesn't carry the `[lints]` tables yet."
+          else
+            settings.lints;
+      }
+      // lib.optionalAttrs (settings.dropDependencies or false) {
+        dependencies = [ ];
+        buildDependencies = [ ];
+        crateRenames = { };
+      };
+    overrides = settings.overrideBuildRustCrateArgs or [ ];
+  };
+
+  # Forces the merged settings `settings` so that conflicts show up: the
+  # single values and the variables of `env`.
+  forceSettings =
+    settings:
+    lib.all (
+      name:
+      let
+        value = settings.${name};
+      in
+      if name == "env" then
+        lib.all (v: builtins.seq v true) (builtins.attrValues value)
+      else
+        builtins.seq value true
+    ) (builtins.attrNames settings);
 
   /*
     Resolves the evaluated config for the crates of Cargo.nix:
@@ -742,12 +899,19 @@ rec {
     * `crates`: the crates of Cargo.nix by package id.
     * `isCross`: whether the build platform differs from the host platform.
 
-    Returns `{ config; apply; touches; hasBuildPlatformSettings; warnings; }`,
-    where `apply { packageId, forBuildPlatform, forTests, usesBuildPackages }
-    attrs` applies the config to the `buildRustCrate` arguments `attrs` of a
-    crate: `forBuildPlatform` for a crate that runs during the build,
-    `forTests` in the test graph, `usesBuildPackages` if it is built with
-    `pkgs.buildPackages` (cross-compiling).
+    Each layer is evaluated once on its own. A crate's settings merge the
+    definitions of the layers that apply to it (see `mergeBlocks`), once per
+    variant: crates without a `crates.<key>` of their own share the merged
+    defaults of `allCrates` (and `localCrates`), only crates with keys get
+    merges of their own.
+
+    Returns `{ config; apply; settingsFor; byCrate; touches;
+    hasBuildPlatformSettings; warnings; }`, where `apply { packageId,
+    forBuildPlatform, forTests, usesBuildPackages } attrs` applies the config
+    to the `buildRustCrate` arguments `attrs` of a crate: `forBuildPlatform`
+    for a crate that runs during the build, `forTests` in the test graph,
+    `usesBuildPackages` if it is built with `pkgs.buildPackages`
+    (cross-compiling).
   */
   resolve =
     {
@@ -757,159 +921,200 @@ rec {
     }:
     let
       config = evaluations.target.config;
-      errors =
-        keyErrors { inherit config crates; }
-        ++ lib.concatMap (
-          { name, layer }:
-          # Forces the rejected options, which throw if they are set.
-          builtins.deepSeq (map (n: layer.${n}) (builtins.attrNames rejectedOptions)) (
-            map (
-              flag:
-              "`${name}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
-            ) (profileFlags layer.extraRustcOpts)
-          )
-        ) (namedLayers config);
-      warnings =
-        config.warnings
-        ++ lib.optional (isCross && hasTargetSpecificFlags config.allCrates.extraRustcOpts) ''
-          crate2nix: `allCrates.extraRustcOpts` has CPU-specific flags (`-C target-cpu` or
-          `-C target-feature`), which also apply to the crates built to run on the build
-          platform when cross-compiling. Put them into `localCrates`, `crates.<name>` or
-          the `targetFeatures` argument instead, or move flags for build-time crates into
-          `allCrates.buildPlatform`.'';
-      checked =
-        if errors != [ ] then
-          throw ("crate2nix: invalid crate2nixConfig:\n" + lib.concatMapStrings (e: "  * ${e}\n") errors)
-        else
-          lib.foldl' (acc: w: lib.warn w acc) true warnings;
 
       keysByName = lib.groupBy (k: k.name) (
         map (key: parseKey key // { inherit key; }) (builtins.attrNames config.crates)
       );
 
-      # The layers of the crate `packageId` for the evaluated config `cfg`,
-      # least specific first.
+      # The keys of `crates` that apply to each crate, only for crates with
+      # any.
+      keysByPackageId = lib.filterAttrs (_: keys: keys != [ ]) (
+        lib.mapAttrs (_: crate: matchingKeys keysByName crate) crates
+      );
+
+      # The layers, each evaluated on its own, for the package set of the
+      # target or of the build platform.
       layersFor =
-        cfg: packageId:
+        evaluation:
         let
-          crate = crates.${packageId};
+          pkgs = evaluation.config._module.args.pkgs;
         in
-        [ cfg.allCrates ]
-        ++ lib.optional (crate ? localCrate) cfg.localCrates
-        ++ map (k: cfg.crates.${k.key}) (matchingKeys keysByName crate);
-
-      appendedLists = [
-        "extraRustcOpts"
-        "extraRustcOptsForBuildRs"
-        "extraLinkFlags"
-        "buildInputs"
-        "nativeBuildInputs"
-        "propagatedBuildInputs"
-        "patches"
-      ];
-      concatenatedHooks = [
-        "preConfigure"
-        "postConfigure"
-        "preBuild"
-        "postBuild"
-        "postInstall"
-      ];
-      singleValues = [
-        "capLints"
-        "lints"
-        "src"
-      ];
-      settingNames =
-        appendedLists
-        ++ concatenatedHooks
-        ++ singleValues
-        ++ [
-          "env"
-          "dropDependencies"
-          "overrideBuildRustCrateArgs"
-        ];
-
-      # Whether a layer changes how a crate is compiled.
-      isActive = layer: lib.any (name: !(isNeutral (layer.${name} or null))) settingNames;
+        {
+          allCrates = {
+            name = "allCrates";
+            evaluation = evaluateLayer pkgs evaluation.config.allCrates;
+          };
+          localCrates = {
+            name = "localCrates";
+            evaluation = evaluateLayer pkgs evaluation.config.localCrates;
+          };
+          crates = lib.mapAttrs (key: layer: {
+            name = "crates.\"${key}\"";
+            evaluation = evaluateLayer pkgs layer;
+          }) evaluation.config.crates;
+        };
 
       /*
-        The settings of `layers` (least specific first) combined into one
-        set, or null if none of them changes anything: lists appended,
-        hooks concatenated, `env` merged, and the last non-null single value.
+        The merged settings for the layers `layers`, per variant, computed
+        on first use: the defaults (`allCrates`, and `localCrates` for local
+        crates) and those of the crates with keys.
       */
-      combine =
+      settingsTables =
         layers:
         let
-          active = builtins.filter isActive layers;
-          lastSet = name: lib.foldl' (acc: l: if l.${name} != null then l.${name} else acc) null active;
+          # In error messages, the option path is that of the layer (for
+          # the defaults) or of the crate, e.g.
+          # `crates."foo@1.2.3".buildPlatform.capLints`.
+          mergeVariants =
+            loc: applying:
+            lib.mapAttrs (
+              _: variant: prepare (mergeBlocks (loc ++ variant.loc) (lib.concatMap (blocksOf variant) applying))
+            ) variants;
+          defaultLayers = isLocal: [ layers.allCrates ] ++ lib.optional isLocal layers.localCrates;
         in
-        if active == [ ] then
-          null
-        else
-          {
-            lists = lib.filterAttrs (_: v: v != [ ]) (
-              lib.genAttrs appendedLists (name: lib.concatMap (l: l.${name}) active)
-            );
-            hooks = lib.filterAttrs (_: v: v != "") (
-              lib.genAttrs concatenatedHooks (
-                name: lib.concatStringsSep "\n" (lib.filter (s: s != "") (map (l: l.${name}) active))
-              )
-            );
-            env = lib.foldl' (acc: l: acc // l.env) { } active;
-            single = lib.filterAttrs (_: v: v != null) (lib.genAttrs singleValues lastSet);
-            dropDependencies = lib.any (l: l.dropDependencies or false) active;
-            overrides = lib.concatMap (l: l.overrideBuildRustCrateArgs) active;
+        {
+          defaults = {
+            local = mergeVariants [ "localCrates" ] (defaultLayers true);
+            other = mergeVariants [ "allCrates" ] (defaultLayers false);
           };
+          crates = lib.mapAttrs (
+            packageId: keys:
+            let
+              crate = crates.${packageId};
+            in
+            mergeVariants [ "crates" "${crate.crateName}@${crate.version}" ] (
+              defaultLayers (crate ? localCrate) ++ map (k: layers.crates.${k.key}) keys
+            )
+          ) keysByPackageId;
+        };
 
-      /*
-        The combined settings of every crate, computed once per crate and
-        variant: `normal`, `buildPlatform` (crates built to run during the
-        build), `tests` (in the test graph) and `buildPlatformTests`.
-        In order: the layers, their `buildPlatform` blocks, their
-        `test.build` blocks.
-      */
-      combinedFor =
-        cfg:
-        lib.mapAttrs (
-          packageId: _:
-          let
-            layers = layersFor cfg packageId;
-            forBuildPlatform = map (l: l.buildPlatform) layers;
-            forTests = map (l: l.test.build) layers;
-          in
-          {
-            normal = combine layers;
-            buildPlatform = combine (layers ++ forBuildPlatform);
-            tests = combine (layers ++ forTests);
-            buildPlatformTests = combine (layers ++ forBuildPlatform ++ forTests);
-          }
-        ) crates;
-
-      combined = {
-        target = combinedFor evaluations.target.config;
-        build = combinedFor evaluations.build.config;
+      targetLayers = layersFor evaluations.target;
+      tables = {
+        target = settingsTables targetLayers;
+        build = if isCross then settingsTables (layersFor evaluations.build) else tables.target;
       };
+
+      # The merged settings of a crate in a variant (the name of one of
+      # `variants`).
+      # The prepared settings (see `prepare`) of a crate in a variant.
+      preparedFor =
+        {
+          packageId,
+          variant,
+          usesBuildPackages ? false,
+        }:
+        let
+          table = if usesBuildPackages then tables.build else tables.target;
+        in
+        table.crates.${packageId}.${variant}
+          or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"}.${variant};
+
+      # The merged settings of a crate in a variant.
+      settingsFor = args: (preparedFor args).settings;
+
+      allLayers = [
+        targetLayers.allCrates
+        targetLayers.localCrates
+      ]
+      ++ builtins.attrValues targetLayers.crates;
+
+      # Errors in the layers themselves: unknown and rejected options throw
+      # when forced, profile flags are collected.
+      layerErrors = lib.concatMap (
+        { name, evaluation }:
+        let
+          c = evaluation.config;
+          blocks = [
+            {
+              label = name;
+              settings = c;
+            }
+            {
+              label = "${name}.buildPlatform";
+              settings = c.buildPlatform;
+            }
+            {
+              label = "${name}.test.build";
+              settings = c.test.build;
+            }
+          ];
+        in
+        lib.concatMap (
+          { label, settings }:
+          builtins.deepSeq (map (n: settings.${n}) (builtins.attrNames rejectedOptions)) (
+            map (
+              flag:
+              "`${label}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
+            ) (profileFlags settings.extraRustcOpts)
+          )
+        ) blocks
+      ) allLayers;
+
+      errors = keyErrors { inherit config crates; } ++ layerErrors;
+
+      # Merges every combination up front, so that conflicts show up before
+      # any crate is built, also in variants that a crate isn't built in.
+      # The normal variant first, the one that most crates are built in.
+      conflictsChecked = lib.all (
+        perVariant:
+        lib.all (variant: forceSettings perVariant.${variant}.settings) [
+          "normal"
+          "tests"
+          "buildPlatform"
+          "buildPlatformTests"
+        ]
+      ) (builtins.attrValues tables.target.defaults ++ builtins.attrValues tables.target.crates);
+
+      warnings =
+        config.warnings
+        ++
+          lib.optional
+            (isCross && hasTargetSpecificFlags targetLayers.allCrates.evaluation.config.extraRustcOpts)
+            ''
+              crate2nix: `allCrates.extraRustcOpts` has CPU-specific flags (`-C target-cpu` or
+              `-C target-feature`), which also apply to the crates built to run on the build
+              platform when cross-compiling. Put them into `localCrates`, `crates.<name>` or
+              the `targetFeatures` argument instead, or move flags for build-time crates into
+              `allCrates.buildPlatform`.'';
+      checked =
+        if errors != [ ] then
+          throw ("crate2nix: invalid crate2nixConfig:\n" + lib.concatMapStrings (e: "  * ${e}\n") errors)
+        else
+          builtins.seq conflictsChecked (lib.foldl' (acc: w: lib.warn w acc) true warnings);
 
       # The crates whose compilation the config changes, by package id.
       touches = lib.filterAttrs (
-        _: c: c.normal != null || c.buildPlatform != null || c.tests != null
-      ) combined.target;
-
-      hasBuildPlatformSettings = lib.any (l: !(isNeutral l.buildPlatform)) (
-        [
-          config.allCrates
-          config.localCrates
+        packageId: _:
+        lib.any (variant: settingsFor { inherit packageId variant; } != { }) [
+          "normal"
+          "buildPlatform"
+          "tests"
         ]
-        ++ builtins.attrValues config.crates
-      );
+      ) crates;
 
-      # Applies combined settings (see `combine`) to `attrs`.
-      applyCombined =
-        attrs: c:
+      hasBuildPlatformSettings = lib.any (
+        { evaluation, ... }:
+        lib.any (name: isSet evaluation.options.buildPlatform.${name}) (
+          builtins.filter (name: evaluation.options.buildPlatform ? ${name}) settingNames
+        )
+      ) allLayers;
+
+      # The merged settings of every crate, by `<name>@<version>`, for
+      # inspection.
+      byCrate = lib.mapAttrs' (
+        packageId: crate:
+        lib.nameValuePair "${crate.crateName}@${crate.version}" (
+          lib.mapAttrs (variant: _: settingsFor { inherit packageId variant; }) variants
+        )
+      ) crates;
+
+      # Applies prepared settings (see `prepare`) to `attrs`.
+      applyPrepared =
+        attrs: p:
         let
           applied =
             attrs
-            // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) c.lists
+            // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) p.lists
             // lib.mapAttrs (
               name: value:
               lib.concatStringsSep "\n" (
@@ -918,23 +1123,17 @@ rec {
                   value
                 ]
               )
-            ) c.hooks
-            // lib.optionalAttrs (c.env != { }) { env = (attrs.env or { }) // c.env; }
-            // c.single
-            // lib.optionalAttrs (c.single.lints or null == "cargo") {
-              lints = throw "crate2nix: `lints = \"cargo\"` is not implemented in this prototype: Cargo.nix doesn't carry the `[lints]` tables yet.";
-            }
-            // lib.optionalAttrs c.dropDependencies {
-              dependencies = [ ];
-              buildDependencies = [ ];
-              crateRenames = { };
-            };
+            ) p.hooks
+            // lib.optionalAttrs (p.env != null) { env = (attrs.env or { }) // p.env; }
+            // p.single;
         in
-        lib.foldl' (acc: f: acc // f acc) applied c.overrides;
+        lib.foldl' (acc: f: acc // f acc) applied p.overrides;
     in
     {
       inherit
         config
+        settingsFor
+        byCrate
         touches
         hasBuildPlatformSettings
         warnings
@@ -958,8 +1157,8 @@ rec {
               "tests"
             else
               "normal";
-          c = (if usesBuildPackages then combined.build else combined.target).${packageId}.${variant};
+          prepared = preparedFor { inherit packageId variant usesBuildPackages; };
         in
-        builtins.seq checked (if c == null then attrs else applyCombined attrs c);
+        builtins.seq checked (if prepared.isEmpty then attrs else applyPrepared attrs prepared);
     };
 }

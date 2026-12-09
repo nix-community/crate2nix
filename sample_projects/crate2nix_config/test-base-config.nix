@@ -12,5 +12,5 @@ in
 assert config.featureUnification == "workspace";
 assert config.applyCargoProfiles == true;
 assert config.cargoProfileDefaults == false;
-assert config.localCrates.capLints == "warn";
+assert cargoNix.crate2nixConfigCrates."crate2nix_config_lib@0.1.0".normal.capLints == "warn";
 cargoNix.rootCrate.build

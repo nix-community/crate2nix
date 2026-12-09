@@ -322,6 +322,12 @@ rec {
   # `nix eval -f Cargo.nix crate2nixConfig.crates`.
   crate2nixConfig = internal.crate2nixConfigResolved.config;
 
+  # The settings of `crate2nixConfig` for each crate, merged from the layers
+  # that apply to it, by `"<name>@<version>"` and variant (`normal`,
+  # `buildPlatform`, `tests`, `buildPlatformTests`), e.g.
+  # `nix eval -f Cargo.nix 'crate2nixConfigCrates."serde@1.0.228".normal'`.
+  crate2nixConfigCrates = internal.crate2nixConfigResolved.byCrate;
+
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.
   #

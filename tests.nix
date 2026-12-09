@@ -498,8 +498,8 @@ let
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
-    # The crate2nixConfig argument is merged with crate2nix-config.nix; the
-    # more specific `<name>@<version>` key wins for single values.
+    # The crate2nixConfig argument is merged with crate2nix-config.nix; a
+    # priority resolves the conflict between their values of a variable.
     {
       name = "crate2nix_config_argument";
       src = ./sample_projects/crate2nix_config;

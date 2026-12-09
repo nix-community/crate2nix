@@ -100,12 +100,15 @@ it rejects what it can't honour.
 ```
 
 The file and the `crate2nixConfig` argument are both modules and are
-**merged**, they don't replace each other. Lists concatenate, and
-`lib.mkDefault`/`lib.mkForce` set priorities as in NixOS. The evaluated
-config can be inspected:
+**merged**, they don't replace each other. For each crate, the layers that
+apply to it (here `allCrates`, `localCrates` for local crates, and the
+`crates` keys that match it) are merged like the definitions of one NixOS
+option: lists concatenate, and two different values of a single setting are
+a conflict that `lib.mkDefault` or `lib.mkForce` resolves, see
+[Merging](#merging). The merged settings of each crate can be inspected:
 
 ```bash
-nix eval -f Cargo.nix crate2nixConfig.crates --apply builtins.attrNames
+nix eval -f Cargo.nix 'crate2nixConfigCrates."my_cli@0.1.0".normal'
 ```
 
 ### Defaults for local crates
@@ -423,22 +426,24 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `nativeBuildInputs`              | list of packages             | appended                         |
 | `propagatedBuildInputs`          | list of packages             | appended                         |
 | `patches`                        | list of paths                | appended                         |
-| `env`                            | attribute set                | merged by name, most specific wins |
+| `env`                            | attribute set                | merged by name; a variable set to different values conflicts |
 | `preConfigure`, `postConfigure`, `preBuild`, `postBuild`, `postInstall` | lines | concatenated |
-| `capLints`                       | `null` or `"allow"` … `"forbid"` | most specific wins           |
-| `lints`                          | `null`, `"cargo"` or a `[lints]` table | most specific wins     |
-| `src`                            | `null` or a path             | most specific wins               |
+| `capLints`                       | `null` or `"allow"` … `"forbid"` | single value                 |
+| `lints`                          | `null`, `"cargo"` or a `[lints]` table | single value           |
+| `src`                            | `null` or a path             | single value                     |
 | `overrideBuildRustCrateArgs`     | function or list of functions | all called, in layer order, last |
 | `dropDependencies`               | bool (only `crates.<key>`)   | any                              |
-| `buildPlatform`                  | the build options above      | applied after the layers         |
-| `test.build`                     | the build options above      | applied in the test graph, last  |
+| `buildPlatform`                  | the build options above      | merged for crates built for the build platform |
+| `test.build`                     | the build options above      | merged in the test graph         |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>` | run options | see below |
-| `checks.<name>.enable`           | `null` or bool               | most specific wins               |
+| `checks.<name>.enable`           | `null` or bool               | single value                     |
 | `checks.<name>.check`            | a check (`mkCheck`)          | for checks that aren't built in  |
 
-Run options: `enable` (bool, most specific wins), `inputs` (appended), `env`
-(merged), `flags` (appended), `preRun`/`postRun` (concatenated), `runner`
-(most specific wins).
+"Single value": different values in the layers that apply to a crate are a
+conflict unless a priority decides, see [Merging](#merging).
+
+Run options: `enable` (bool), `inputs` (appended), `env` (merged), `flags`
+(appended), `preRun`/`postRun` (concatenated), `runner` (single value).
 
 Top level:
 
@@ -462,11 +467,18 @@ from the module, e.g. for crate2nix's docs.
   call** and package set: once for the target's `pkgs`, and once more for
   `pkgs.buildPackages` only when cross-compiling (the `pkgs` module
   argument differs). Never per crate.
+* The layers (`allCrates`, `localCrates`, `crates.<key>`) are kept
+  unmerged, as modules (`types.deferredModule`), with the priorities and
+  files of their definitions. Each layer is evaluated once on its own,
+  which also validates it.
 * The generated per-crate data (dependencies, features, targets) stays out
-  of the module system. crate2nix resolves the evaluated config for each
-  crate in plain Nix: it groups the `crates` keys by name once, and computes
-  each crate's combined settings once per role (normal, build platform,
-  test graph) on first use.
+  of the module system. crate2nix groups the `crates` keys by name once
+  and, per crate and variant (normal, build platform, test graph, both),
+  merges the definitions of the layers that apply with the module system's
+  own `lib.modules.mergeDefinitions`, on first use. Crates without a
+  `crates.<key>` of their own share the merged defaults of `allCrates` (and
+  `localCrates`), at most 8 merges; only crates with keys get merges of
+  their own.
 * Without a `crate2nixConfig` argument and without a `crate2nix-config.nix`,
   nothing is evaluated and every derivation stays as it is.
 * A config that sets nothing for a crate leaves that crate's derivation as
@@ -476,31 +488,64 @@ from the module, e.g. for crate2nix's docs.
   the features and profiles that the graphs are built with. Without
   modules, the arguments are used directly.
 
-### Precedence
+### Merging
 
-For one crate, the layers apply in this order, from least to most specific:
+For one crate, the settings of these layers are merged, if they apply to it:
 
 1. `allCrates`
-2. `localCrates` (if the crate is local)
+2. `localCrates`, if the crate is local
 3. `crates.<name>`
 4. `crates."<name>@<partial version>"`, shorter versions first
-   (`ring@0` < `ring@0.17` < `ring@0.17.8`)
-5. for a crate built to run during the build: the `buildPlatform` blocks of
-   1–4, in the same order
-6. in the test graph: the `test.build` blocks of 1–4, in the same order.
-   `test.build` applies to a crate in both roles; it has no
-   `buildPlatform` block of its own.
+   (`ring@0`, `ring@0.17`, `ring@0.17.8`)
 
-Lists are appended in that order, so the more specific flags come later and
-win where `rustc` lets the last flag win. For single values, the most
-specific layer that sets one wins. Within one layer, the module system
-merges the definitions of all modules (the file's first, then the
-argument's), with `mkDefault`/`mkForce` priorities.
+plus, after each layer, its `buildPlatform` block for a crate built to run
+during the build and its `test.build` block in the test graph. `test.build`
+applies to a crate in both roles; it has no `buildPlatform` block of its
+own.
 
-The `crateConfig` argument, if still used, applies before these layers;
+They merge like the definitions of a NixOS option, there is no implicit
+"most specific wins":
+
+* **Lists** (flags, inputs, patches) concatenate in the order above, so the
+  flags of more specific layers come later and win where `rustc` lets the
+  last flag win. `lib.mkBefore`/`lib.mkAfter` order the definitions within a
+  layer.
+* **Single values** (`capLints`, `src`, `lints`, a variable of `env`):
+  equal values agree; different values are a **conflict** unless a priority
+  decides. Make the general setting a default, or force the specific one:
+
+  ```nix
+  { lib, ... }:
+  {
+    allCrates.capLints = lib.mkDefault "allow";
+    crates.my_macros.capLints = "warn"; # wins over the default
+  }
+  ```
+
+  Without `lib.mkDefault`, evaluation stops with the module system's error,
+  which names the crate, the role and where both values come from:
+
+  ```
+  error: The option `crates."my_macros@0.1.0".buildPlatform.capLints' has conflicting definition values:
+  - In `/…/crate2nix-config.nix, via option allCrates.buildPlatform': "allow"
+  - In `/…/crate2nix-config.nix, via option crates.my_macros': "warn"
+  Use `lib.mkForce value` or `lib.mkDefault value` to change the priority on any of these definitions.
+  ```
+
+* **Hooks** (`preBuild`, …) concatenate; `dropDependencies` is a bool;
+  `overrideBuildRustCrateArgs` functions concatenate and run after all other
+  settings.
+* **Base configs** define their settings with priority 1200, so any
+  definition beats them; see [Base configs](#base-configs-baseconfig).
+
+crate2nix merges every combination up front (the shared defaults and each
+crate with keys, in all four variants) when the config is first used, so
+that conflicts show up before anything is built, also in a role that a
+crate isn't built in.
+
+The `crateConfig` argument, if still used, applies before these settings;
 `defaultCrateOverrides` (nixpkgs' crate overrides, or yours) apply after
-them, inside `buildRustCrate`, as today. `overrideBuildRustCrateArgs`
-functions run after the other settings of all layers.
+them, inside `buildRustCrate`, as today.
 
 ### Keys
 
@@ -539,16 +584,17 @@ splits the build-time crates off into derivations of their own; the
 derivations of crates the setting doesn't touch stay the same (same store
 paths), only their evaluation is repeated.
 
-Precedence differs from cargo's profiles here: cargo applies
-`[profile.*.package.<name>]` after `build-override`, so a package setting
-beats the build override, while this proposal applies all `buildPlatform`
-blocks after all normal layers. See the [open questions](#open-questions).
+Cargo's profiles decide between a package setting and `build-override`
+by a fixed order (`[profile.*.package.<name>]` wins). Here, a setting for
+the crate and one for the role that disagree are a conflict that the user
+decides with a priority, see [Merging](#merging).
 
 ## Validation and warnings
 
 Errors stop the evaluation with all problems at once:
 
 * **Unknown options**: the module system's own error, with suggestions.
+* **Conflicting values** of a crate's settings, see [Merging](#merging).
 * **Keys that name no crate**: checked against all crates in `Cargo.nix`,
   not only those in the evaluated graph, so a key for a crate of another
   member isn't an error; with suggestions:
@@ -685,6 +731,17 @@ set of `buildRustCrate` arguments undersells tests and checks.
 clashes with nixpkgs' `config`). `crate2nixConfig` is greppable and matches
 the file name and a future flake-parts option `perSystem.crate2nix.config`.
 
+**"Most specific wins" instead of conflicts.** The first prototype merged
+the layers in plain Nix: lists appended, and for single values the most
+specific layer won, with a fixed order between crate keys and the
+`buildPlatform` role (where cargo's profiles and this proposal disagreed).
+It needs no priorities for the common "set it everywhere, change it for one
+crate" case, but every single value has an implicit order that users must
+know, and a setting can silently lose. Merging with the module system costs
+about the same ([Measurements](#measurements)), reports every disagreement
+with both locations, and uses the priorities NixOS users know. The price
+is a `lib.mkDefault` on general settings that crates override.
+
 **Plain Nix merging instead of the module system.** Smaller, but every
 feature the module system has (types, priorities, list merging, error
 locations, docs) would have to be reinvented. The cost is
@@ -724,41 +781,54 @@ entries with `env` and `nativeBuildInputs`, a `name@version` key,
 of three runs of `nix-instantiate --eval --strict` with `NIX_SHOW_STATS=1`,
 including importing nixpkgs; function calls and thunks are exact.
 
-| Workspace               | Evaluated                                 |                  master | prototype, no config        | + neutral config             | + full config                 |
-| :---------------------- | :---------------------------------------- | ----------------------: | --------------------------: | ---------------------------: | ----------------------------: |
-| 60 members, 103 crates  | the config alone (validation, resolution) |                       – | 55k calls                   | 200k calls                   | 242k calls                    |
-| 60 members, 103 crates  | `workspaceMembers.member_0.build`         |    0.54 s, 0.19M calls | 0.54 s, 0.19M calls (+0.0%) | 0.64 s, 0.31M calls (+60%)   | 0.63 s, 0.44M calls (+130%)   |
-| 60 members, 103 crates  | `allWorkspaceMembers`                     |    0.68 s, 0.52M calls | 0.76 s, 0.52M calls (+0.1%) | 0.81 s, 0.67M calls (+29%)   | 0.92 s, 0.80M calls (+55%)    |
-| 60 members, 103 crates  | every `workspaceMembers.<m>.build`        |    2.98 s, 2.02M calls | 3.28 s, 2.03M calls (+0.4%) | 3.58 s, 2.17M calls (+7.4%)  | 3.54 s, 2.37M calls (+17%)    |
-| 150 members, 303 crates | the config alone (validation, resolution) |                       – | 132k calls                  | 277k calls                   | 251k calls                    |
-| 150 members, 303 crates | `workspaceMembers.member_0.build`         |    0.74 s, 0.27M calls | 0.74 s, 0.27M calls (+0.1%) | 0.83 s, 0.39M calls (+46%)   | 0.86 s, 0.55M calls (+102%)   |
-| 150 members, 303 crates | `allWorkspaceMembers`                     |    2.42 s, 3.12M calls | 2.25 s, 3.12M calls (+0.0%) | 2.41 s, 3.29M calls (+5.4%)  | 2.67 s, 3.45M calls (+11%)    |
-| 150 members, 303 crates | every `workspaceMembers.<m>.build`        |  55.05 s, 21.5M calls | 55.32 s, 21.6M calls (+0.3%) | 57.82 s, 21.8M calls (+1.4%) | 57.21 s, 22.4M calls (+4.3%)  |
+| Workspace               | Evaluated                                 |               master | prototype, no config          | + neutral config              | + full config                  |
+| :---------------------- | :---------------------------------------- | -------------------: | ----------------------------: | ----------------------------: | -----------------------------: |
+| 60 members, 103 crates  | the config alone (validation, merging)    |                    – | 13k calls                     | 128k calls                    | 279k calls                     |
+| 60 members, 103 crates  | `workspaceMembers.member_0.build`         |  0.54 s, 0.19M calls | 0.63 s, 0.19M calls (+0.0%)   | 0.66 s, 0.32M calls (+66%)    | 0.70 s, 0.47M calls (+146%)    |
+| 60 members, 103 crates  | `allWorkspaceMembers`                     |  0.68 s, 0.52M calls | 0.94 s, 0.52M calls (+0.1%)   | 0.83 s, 0.64M calls (+25%)    | 0.98 s, 0.80M calls (+55%)     |
+| 60 members, 103 crates  | every `workspaceMembers.<m>.build`        |  2.98 s, 2.02M calls | 3.61 s, 2.03M calls (+0.4%)   | 3.42 s, 2.16M calls (+7.2%)   | 4.16 s, 2.36M calls (+17%)     |
+| 150 members, 303 crates | the config alone (validation, merging)    |                    – | 17k calls                     | 132k calls                    | 282k calls                     |
+| 150 members, 303 crates | `workspaceMembers.member_0.build`         |  0.74 s, 0.27M calls | 0.88 s, 0.27M calls (+0.1%)   | 0.88 s, 0.40M calls (+48%)    | 1.10 s, 0.55M calls (+105%)    |
+| 150 members, 303 crates | `allWorkspaceMembers`                     |  2.42 s, 3.12M calls | 2.66 s, 3.12M calls (+0.0%)   | 3.10 s, 3.25M calls (+4.2%)   | 2.83 s, 3.41M calls (+9.2%)    |
+| 150 members, 303 crates | every `workspaceMembers.<m>.build`        | 55.05 s, 21.5M calls | 62.78 s, 21.6M calls (+0.3%)  | 66.72 s, 21.8M calls (+1.4%)  | 58.39 s, 22.3M calls (+3.6%)   |
 
-Percentages are function calls relative to master. CPU times vary by about
-10% between identical runs on the machine used (e.g. 0.10 to 0.13 s for
-importing nixpkgs alone), so differences below that are noise; the function
-call counts are exact.
+Percentages are function calls relative to master. CPU times vary by 10–20%
+between runs on the machine used (e.g. 0.10 to 0.13 s for importing nixpkgs
+alone, and the "no config" column does exactly the work of master), so
+differences of that size are noise; the function call counts are exact.
+The numbers are for the prototype with per-crate merging as described
+above.
 
 * **Without a config, nothing changes**: +0.0 to +0.4% function calls (one
   check per crate whether there is a config). "The config alone" without
   modules is only evaluated when `cargoNix.crate2nixConfig` is inspected.
-* **The module evaluation is a constant**: about 150k function calls, a few
-  hundredths of a second, for 20 to 42 crate entries with test-target
-  submodules, independent of how many members are evaluated. It shows as a
-  large percentage for a single small member and as 1–5% for whole
+* **The config costs about the same for both workspaces**: 128k to 282k
+  function calls, a few hundredths of a second, for 20 to 42 crate entries
+  with test-target submodules. That covers evaluating the modules, each
+  layer on its own, and merging every crate with keys of its own in all four
+  variants (validation merges all of them up front). It depends on the
+  number of crate entries, not on the size of the workspace, and shows as a
+  large percentage for a single small member and as 1–4% for whole large
   workspaces.
-* **Per crate, the cost is a lookup**: each crate's combined settings are
-  computed once per role and memoized. A first version of the prototype
-  that combined the layers on every use cost 1.2M extra calls (+60%) for
-  "every member" of the small workspace; memoizing brought that to +7%.
+* **Per crate, the cost is a lookup**: the merged settings are computed once
+  per crate (or shared default) and variant, and split once into what is
+  appended, concatenated or replaced. A first version that combined the
+  layers on every use cost 1.2M extra calls (+60%) for "every member" of
+  the small workspace; memoizing brought that to +7%. Applying settings
+  that weren't pre-split cost another 1.6M calls (+7%) for "every member" of
+  the large workspace with the full config.
+* **Merging with the module system costs about the same as the first
+  prototype's "most specific wins"**: from −1% to +7% of its function calls
+  for the evaluated members (+7% for one member of the small workspace with
+  the full config, −1% for all members of the large one). The config alone is
+  cheaper for test-only settings (128k instead of 200k calls), as only the
+  build settings of each layer are read, and dearer for build settings
+  (279k instead of 242k), because of the merges.
 * **"Full" includes what the config asks for**: e.g. evaluating
   `pkg-config` for 20 crates' `nativeBuildInputs`, and derivations that
   differ from master's. It isn't overhead of the module system.
-* **Arguments as options** (added after these measurements) add under 1,000
-  function calls per `Cargo.nix` call with a config (e.g. 666.8k instead of
-  665.9k for `allWorkspaceMembers` with the neutral config) and change
-  nothing without one.
+* **Arguments as options** add under 1,000 function calls per `Cargo.nix`
+  call with a config and change nothing without one.
 
 To reproduce: generate `Cargo.nix` for
 `pkgs.callPackage ./sample_projects/many_members { }`, then
@@ -782,6 +852,12 @@ On the branch `crate2nix-config-prototype`:
   passed arguments from defaults, evaluates the modules once in a `let` and
   shadows the arguments with the config's values in a second `let`, so the
   rest of `Cargo.nix` is unchanged.
+* Layers as unmerged modules (`types.deferredModuleWith`), each evaluated
+  on its own; per crate and variant, their definitions merged with
+  `lib.modules.mergeDefinitions`, sharing the defaults of crates without
+  keys; all combinations merged up front to report conflicts.
+  `cargoNix.crate2nixConfigCrates."<name>@<version>".<variant>` shows the
+  merged settings.
 * Applied per crate, in `buildCrateDerivation`, after `crateConfig`:
   `extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
   `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`, `patches`,
@@ -805,42 +881,25 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
 
 ## Open questions
 
-* **`buildPlatform` precedence: does the crate or the role win?** When
-  two layers set the same thing for a crate built for the build platform,
-  which is more specific: naming the crate, or naming the role? With
-
-  ```nix
-  {
-    allCrates.buildPlatform.capLints = "allow";
-    crates.my_macros.capLints = "warn";
-  }
-  ```
-
-  the local proc-macro `my_macros` gets `"allow"` with the order
-  prototyped here (all `buildPlatform` blocks after all normal layers: the
-  role wins), and `"warn"` with cargo's order (`[profile.*.package.<name>]`
-  beats `[profile.*.build-override]`: the crate wins), which would apply the
-  layers as `allCrates`, `allCrates.buildPlatform`, `localCrates`,
-  `localCrates.buildPlatform`, `crates.<name>`,
-  `crates.<name>.buildPlatform`, … For lists both settings apply, and the
-  order only decides which flag comes last. Cargo's order is easier to
-  explain ("the more specific crate key wins, the role refines its own
-  key") and matches crate2nix's profiles; the prototype's order lets a
-  blanket `allCrates.buildPlatform` win over crate settings that weren't
-  written with the build platform in mind.
 * **A layer for the crates that aren't local.** `allCrates` and
   `localCrates` can't express "every crate except mine", e.g.
   `capLints = "allow"` and `-C debuginfo=0` for all third-party crates
   while local crates keep debug info. Today that means setting it in
-  `allCrates` and undoing it in `localCrates`, which works for single
-  values but not for flags that have no "off" form. Two shapes:
+  `allCrates` (with `lib.mkDefault`) and undoing it in `localCrates`, which
+  works for single values but not for flags that have no "off" form. Two shapes:
   `registryCrates`, the crates from crates.io or another registry, which
   leaves out git dependencies (neither local nor from a registry), or
   `dependencyCrates`, every crate that isn't local (registry and git).
   `dependencyCrates` covers the use case without a gap; `registryCrates`
   would only matter for settings that depend on how a crate is fetched.
-  Either way it is disjoint from `localCrates`, so it sits at the same
-  level, between `allCrates` and `crates.<name>`.
+  Either way it is disjoint from `localCrates`, so it merges at the same
+  level, after `allCrates` and before `crates.<name>`.
+* **List order across layers**: lists concatenate in layer order, with
+  `mkBefore`/`mkAfter` effective only within a layer (each layer is merged
+  on its own first). Is that enough for flags where the last one wins?
+* **Inspecting layers**: `cargoNix.crate2nixConfig.allCrates` is now a
+  module, not values; `crate2nixConfigCrates` shows merged results per
+  crate. Is a per-layer view needed too?
 * **Explicit file that doesn't exist**: the prototype ignores a missing
   `crate2nixConfigFile`, like the default. Now that `Cargo.nix` has its
   arguments as `@cargoNixArgs`, an explicitly passed missing file could be
@@ -852,7 +911,7 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
 * **Option suggestions**: the module system's "Did you mean" also suggests
   the hidden rejected options (`crates.dep.noSuchOption` → "did you mean
   `edition`?"). Acceptable, or declare them differently?
-* **Size of `Cargo.nix`**: the module adds about 880 lines (with option
+* **Size of `Cargo.nix`**: the module adds about 1,330 lines (with option
   descriptions) to every generated file. Alternatively `tools.nix` and the
   flake could ship it and `Cargo.nix` only pass the module through, at the
   cost of `Cargo.nix` no longer being self-contained.
