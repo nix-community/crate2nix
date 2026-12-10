@@ -75,6 +75,8 @@ let
   # passed arguments beat the module.
   crate2nixConfigArguments = { inherit buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig; };
   crate2nixConfigModules = crate2nixConfigUserModules ++ [
+    # Base configs leave out what JSON mode can't apply.
+    { format = "json"; }
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigArguments;
       passed = builtins.mapAttrs (name: _: jsonArgs ? ${name}) crate2nixConfigArguments // {

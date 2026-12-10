@@ -580,4 +580,30 @@ in
       ++ [ (rootFeaturesWith [{ rootFeatures = [ "a" ]; } ({ lib, ... }: { rootFeatures = lib.mkAfter [ "b" ]; })]) ];
     expected = [ [ "a" "b" ] [ "b" ] [ "a" "b" ] ];
   };
+
+  # In JSON mode, base configs leave out what it can't apply: profiles and
+  # feature unification.
+  testBaseConfigsInJsonMode = {
+    expr =
+      let
+        evaluated = baseConfig: format: configLib.evaluate {
+          inherit pkgs;
+          modules = [{ inherit baseConfig format; }];
+        };
+        summary = e: {
+          profiles = e.options.applyCargoProfiles.isDefined;
+          featureUnification = e.options.featureUnification.isDefined;
+          dotCargoConfig = e.config.dotCargoConfig;
+          capLints = (configLib.evaluateLayer pkgs e.config.localCrates).config.capLints;
+        };
+      in
+      map (args: summary (evaluated args.baseConfig args.format)) [
+        { baseConfig = "0.16-workspace"; format = "nix"; }
+        { baseConfig = "0.16-workspace"; format = "json"; }
+      ];
+    expected = [
+      { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; }
+      { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; }
+    ];
+  };
 }

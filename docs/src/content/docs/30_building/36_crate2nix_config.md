@@ -159,6 +159,9 @@ keeps the defaults of 0.15 and offers newer ones as named, versioned
 | `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.checks.tests.enable = true`; planned: `localCrates.lints = "cargo"` |
 | `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                   |
 
+In [JSON mode](#json-mode), base configs leave out what JSON mode can't
+apply.
+
 * **Priorities**: a base config's settings beat the defaults of the
   `Cargo.nix` arguments, every module beats the base config (also with
   `lib.mkDefault`), and arguments passed to `Cargo.nix` beat everything.
@@ -200,8 +203,18 @@ pkgs.callPackage ./Cargo.nix {
 * The library comes with the crate2nix version the project uses, together
   with its newer base configs, instead of with the `Cargo.nix`.
 * `appliedCargoNix` of `tools.nix` and the [flake-parts
-  module](#with-flake-parts) pass it automatically. Without it, evaluation
-  stops with an error that says what to pass.
+  module](#with-flake-parts) pass it automatically.
+* **Default: the generator's library.** A crate2nix built with Nix knows
+  the store path of its own library (`CRATE2NIX_CONFIG_LIB` at compile
+  time) and writes it into the `Cargo.nix` as the default of `crate2nixLib`:
+  the generated file then works on its own with the library of the
+  crate2nix version that generated it, like an embedded one. That works in
+  impure evaluation (`nix-build`, `nix-shell`, `callPackage` outside
+  flakes) while the path is in the store, e.g. on the machine that
+  generated it or after substituting crate2nix. Pure evaluation (flakes)
+  can't read a store path that isn't an input, so there, and when the path
+  is missing, evaluation stops with an error that says what to pass. A
+  crate2nix built with cargo writes no default.
 * A `Cargo.nix` generated without `--base-config` embeds the library, as
   before: nothing changes for existing users. `baseConfig` in a module
   works with both.
@@ -418,6 +431,21 @@ crate2nix's flake exports a flake-parts module, `perSystem.crate2nix`:
 (only if it has definitions, so that no modules are evaluated otherwise),
 `args`, and crate2nix's library if the `Cargo.nix` takes one. `cargoNix`
 can also be the result of `generatedCargoNix`.
+
+The module can also fill the flake's outputs, off by default:
+
+```nix
+perSystem = {
+  crate2nix.packages.enable = true; # packages.<member>, packages.default
+  crate2nix.checks.enable = true;   # checks."<member>-tests"
+};
+```
+
+* `packages.<member>` is each workspace member's `build`; `packages.default`
+  is the root crate's, or `allWorkspaceMembers` in a workspace without one.
+* `checks."<member>-tests"` runs each member's tests: its `checks.tests`
+  once `Cargo.nix` has [checks](#checks-in-a-flake), until then its build
+  with `runTests = true`.
 
 ### Arguments of `Cargo.nix`
 
@@ -769,9 +797,15 @@ with the same library, as similarly as feasible:
 * Its arguments `buildRustCrateForPkgs`, `defaultCrateOverrides` and
   `dotCargoConfig` are options. The other argument options (features,
   profiles) don't apply, as cargo resolved the features when generating the
-  JSON and JSON mode has no profiles: setting them warns. `baseConfig =
-  "0.16"` therefore warns about `applyCargoProfiles` and
-  `cargoProfileDefaults`.
+  JSON and JSON mode has no profiles: setting them warns.
+* **Base configs have JSON variants**: in JSON mode, a base config leaves
+  out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`,
+  `localCrates.capLints` and the tests check, but not the profile settings;
+  `"0.16-workspace"` is the same as `"0.16"`, since cargo resolves the
+  features of the JSON for the whole workspace anyway. (An internal option,
+  `format = "json"`, tells the base configs where they are used; the
+  settings are wrapped in `lib.mkIf`, so that the names don't depend on the
+  config.)
 * `buildPlatform` applies to the crates of its build-platform graph, which
   JSON mode already builds separately.
 * `test.build` applies only to the tested workspace member: JSON mode takes
@@ -1015,11 +1049,16 @@ On the branch `crate2nix-config-prototype`:
 * `baseConfig` with `"0.16"` and `"0.16-workspace"`; `crate2nix generate
   --base-config` (and `"baseConfig"` in `crate2nix.json`,
   `generatedCargoNix { baseConfig; }`); `appliedCargoNix { crate2nixConfig;
-  }` passes the library when needed.
+  }` passes the library when needed; a crate2nix built with Nix writes its
+  library's store path as the default of `crate2nixLib`
+  (`CRATE2NIX_CONFIG_LIB`, set by `crate2nix/default.nix`,
+  `default-json.nix` and `tools.nix`).
 * Validation of keys, names that aren't options (hints and suggestions),
   profile flags and conflicts; the cross-compilation warning.
-* JSON mode (`lib/build-from-json.nix`), see [JSON mode](#json-mode).
-* The flake-parts module `flakeModules.default` (`nix/flake-module.nix`).
+* JSON mode (`lib/build-from-json.nix`), see [JSON mode](#json-mode), with
+  JSON variants of the base configs (internal option `format`).
+* The flake-parts module `flakeModules.default` (`nix/flake-module.nix`),
+  with `packages.enable` and `checks.enable`.
 * `generatedCargoNix` with `manifestsOnly` keeps `crate2nix-config.nix`.
 * Tests: unit tests in
   `crate2nix/templates/nix/crate2nix/tests/crate2nixConfig.nix`;
@@ -1047,23 +1086,27 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
   `crate2nixConfigFile` that doesn't exist.
 * The library ships with crate2nix for a `Cargo.nix` generated with a base
   config, and stays embedded otherwise.
-* JSON mode as similar as feasible; a flake-parts option
-  `perSystem.crate2nix.config`.
+* JSON mode as similar as feasible, with JSON variants of the base configs;
+  a flake-parts option `perSystem.crate2nix.config`.
+* Lists concatenate in layer order across layers: the order per crate is
+  clear.
+* `crate2nixLib` defaults to the library of the crate2nix that generated
+  the file, where that is possible (a crate2nix built with Nix, impure
+  evaluation).
+* `--base-config` is validated at evaluation, not when generating.
+* The flake-parts module can fill `packages` and `checks`, off by default.
 
 ## Open questions
 
-* **List order across layers**: lists concatenate in layer order, with
-  `mkBefore`/`mkAfter` effective only within a layer (each layer is merged
-  on its own first). Is that enough for flags where the last one wins?
-* **`crate2nixLib` without a default**: a `Cargo.nix` generated with a base
-  config needs crate2nix's library passed. A default that fetches the
-  matching crate2nix release would make it work on its own again, but
-  needs a hash that the generator doesn't know, or impure evaluation.
-* **Validating `--base-config`** when generating: the generator knows its
-  own base configs, but a newer shipped library may know more. The
-  prototype leaves the check to evaluation.
-* **JSON mode and base configs**: `"0.16"` warns there about the profile
-  settings it can't apply. Should base configs leave out what JSON mode
-  can't do, or should there be JSON-specific ones?
-* **flake-parts outputs**: should the module also add the workspace members
-  to `packages` and their checks to `checks`, or leave that to the user?
+* **Store paths in `Cargo.nix`**: the default of `crate2nixLib` makes a
+  `Cargo.nix` generated with a base config depend on which crate2nix build
+  generated it (its store path), and nothing keeps that path from being
+  garbage-collected. Fine for generated-on-the-fly files
+  (`generatedCargoNix`); for a checked-in `Cargo.nix`, the regeneration
+  check sees a different file after every crate2nix rebuild. Should
+  `crate2nix generate` leave out the default for files it writes into a
+  repository, e.g. behind a flag?
+* **Checks in the flake-parts module**: until `Cargo.nix` has `checks`,
+  `checks."<member>-tests"` builds the member with `runTests = true`, which
+  is also the release build. Is that a good enough interim, or should the
+  option wait for `checks`?
