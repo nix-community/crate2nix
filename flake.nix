@@ -83,7 +83,11 @@
       config.lib = {
         tools = import ./tools.nix;
         inherit (import ./nix/build-rust-crate { }) buildRustCrateForPkgs;
+        crate2nixConfigLib = import ./crate2nix/templates/nix/crate2nix/config.nix;
       };
+
+      # A flake-parts module for projects: `perSystem.crate2nix`.
+      config.flakeModules.default = ./nix/flake-module.nix;
 
       options.lib = lib.mkOption {
         description = ''
@@ -104,6 +108,15 @@
                 '';
 
                 type = lib.types.functionTo lib.types.attrs;
+              };
+              options.crate2nixConfigLib = lib.mkOption {
+                description = ''
+                  The `crate2nixConfig` library (`{ lib }: { ... }`). A
+                  `Cargo.nix` generated with a base config takes it as
+                  `crate2nixLib.crate2nixConfigLib`: pass `crate2nixLib =
+                  crate2nix.lib;`.
+                '';
+                type = lib.types.raw;
               };
               options.buildRustCrateForPkgs = lib.mkOption {
                 description = ''

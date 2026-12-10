@@ -92,8 +92,18 @@
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ],
   # A file with a `crate2nixConfig` module, used if it exists; `null` for
-  # none.
+  # none. A file that is passed must exist.
   crate2nixConfigFile ? ./crate2nix-config.nix,
+{%- if config.base_config %}
+  # crate2nix's Nix library, with the `crate2nixConfig` library as
+  # `crate2nixConfigLib`: `crate2nix.lib` of crate2nix's flake, or its
+  # tools.nix (`import <crate2nix>/tools.nix { inherit pkgs; }`). This file
+  # was generated for the base config "{{ config.base_config | safe }}", so
+  # the library is shipped with crate2nix rather than embedded, and new base
+  # configs come with new crate2nix versions. `appliedCargoNix` of tools.nix
+  # and crate2nix's flake-parts module pass it.
+  crate2nixLib ? throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library: pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+{%- endif %}
   # Where the sources of local crates (workspace members and path
   # dependencies) come from: a function from the crate's directory relative to
   # the directory of this file, e.g. "/crates/foo" ("" for this directory), to
@@ -117,18 +127,44 @@
 }@cargoNixArgs:
 
 let
+{%- if config.base_config %}
+  # The `crate2nixConfig` library, shipped with crate2nix.
+  crate2nixConfigLib =
+    if lib.isFunction crate2nixLib.crate2nixConfigLib then
+      crate2nixLib.crate2nixConfigLib { inherit lib; }
+    else
+      crate2nixLib.crate2nixConfigLib;
+
+  # The base config that this file was generated for, unless a module
+  # chooses another.
+  crate2nixConfigGeneratedModules = [
+    { baseConfig = lib.mkDefault {{ config.base_config | json_encode() | safe }}; }
+  ];
+{%- else %}
   crate2nixConfigLib =
     (
 {% filter indent(width=6, first=true) %}{% include "nix/crate2nix/config.nix" %}{% endfilter %}    )
       { inherit lib; };
 
+  crate2nixConfigGeneratedModules = [ ];
+{%- endif %}
+
   # The modules of `crate2nixConfig` of users: the file's, then the
   # argument's.
   crate2nixConfigUserModules =
     lib.optional (
-      crate2nixConfigFile != null && builtins.pathExists crate2nixConfigFile
+      crate2nixConfigFile != null
+      && (
+        builtins.pathExists crate2nixConfigFile
+        # A missing default file is fine, a passed one isn't.
+        || (
+          cargoNixArgs ? crate2nixConfigFile
+          && throw "crate2nix: crate2nixConfigFile ${toString crate2nixConfigFile} does not exist."
+        )
+      )
     ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig)
+    ++ crate2nixConfigGeneratedModules;
 
   # Whether there are such modules. Without, nothing is evaluated.
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
@@ -327,6 +363,11 @@ rec {
   # `buildPlatform`, `tests`, `buildPlatformTests`), e.g.
   # `nix eval -f Cargo.nix 'crate2nixConfigCrates."serde@1.0.228".normal'`.
   crate2nixConfigCrates = internal.crate2nixConfigResolved.byCrate;
+
+  # The layers of `crate2nixConfig` (`allCrates`, `localCrates`,
+  # `dependencyCrates`, `crates.<key>`), each evaluated on its own: the
+  # settings as written, before merging them per crate.
+  crate2nixConfigLayers = internal.crate2nixConfigResolved.layers;
 
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.

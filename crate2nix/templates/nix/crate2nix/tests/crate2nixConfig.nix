@@ -510,4 +510,74 @@ in
     expr = fails (configLib.evaluate { inherit pkgs; modules = [{ baseConfig = "0.99"; }]; }).config.baseConfig;
     expected = true;
   };
+
+  # `dependencyCrates` applies to every crate that isn't local, and with
+  # `localCrates` covers each crate once.
+  testDependencyCrates = {
+    expr = attrOf "extraRustcOpts" (withModules [{
+      allCrates.extraRustcOpts = [ "all" ];
+      localCrates.extraRustcOpts = [ "local" ];
+      dependencyCrates.extraRustcOpts = [ "dependency" ];
+      dependencyCrates.buildPlatform.extraRustcOpts = [ "dependency.build" ];
+      crates.dep.extraRustcOpts = [ "dep" ];
+    }]);
+    expected = {
+      root = [ "all" "local" ];
+      pm = [ "all" "local" ];
+      dep = [ "all" "dependency" "dep" ];
+      dep2 = [ "all" "dependency" "dep" ];
+      build_dep = [ "all" "dependency" "dependency.build" ];
+    };
+  };
+
+  # A typical use: no lints for dependencies, warnings for local crates,
+  # without conflicts.
+  testDependencyCratesCapLints = {
+    expr = attrOf "capLints" (withModules [{
+      localCrates.capLints = "warn";
+      dependencyCrates.capLints = "allow";
+    }]);
+    expected = { root = "warn"; pm = "warn"; dep = "allow"; dep2 = "allow"; build_dep = "allow"; };
+  };
+
+  # Each layer on its own, before merging, for inspection.
+  testLayers = {
+    expr =
+      let
+        layers = (crate2nixWith {
+          crate2nixConfigModules = [{
+            allCrates.capLints = lib.mkDefault "allow";
+            crates."dep@1".env.A = "a";
+          }];
+        }).crate2nixConfigResolved.layers;
+      in
+      {
+        all = layers.allCrates.capLints;
+        local = layers.localCrates.capLints;
+        dep = layers.crates."dep@1".env;
+      };
+    expected = { all = "allow"; local = null; dep = { A = "a"; }; };
+  };
+
+  # Lists from several modules concatenate; a priority replaces them.
+  testRootFeaturesConcatenateOrReplace = {
+    expr =
+      let
+        rootFeaturesWith = modules: (configLib.evaluate {
+          inherit pkgs;
+          modules = modules ++ [
+            (configLib.argumentsModule { values.rootFeatures = [ "default" ]; passed = { }; })
+          ];
+        }).config.rootFeatures;
+      in
+      # The module system doesn't promise an order between modules: sorted.
+      map (fs: lib.sort (a: b: a < b) fs)
+        (map rootFeaturesWith [
+          [{ rootFeatures = [ "a" ]; } { rootFeatures = [ "b" ]; }]
+          [{ rootFeatures = [ "a" ]; } ({ lib, ... }: { rootFeatures = lib.mkForce [ "b" ]; })]
+        ])
+      # `mkBefore`/`mkAfter` order them.
+      ++ [ (rootFeaturesWith [{ rootFeatures = [ "a" ]; } ({ lib, ... }: { rootFeatures = lib.mkAfter [ "b" ]; })]) ];
+    expected = [ [ "a" "b" ] [ "b" ] [ "a" "b" ] ];
+  };
 }

@@ -438,4 +438,10 @@ pub struct GenerateConfig {
     /// (`description`, `license`, `repository`, `homepage`) into the output, e.g. for SBOM generators.
     #[serde(default)]
     pub crate_metadata: bool,
+    /// The `crate2nixConfig` base config to generate `Cargo.nix` for, e.g.
+    /// "0.16". With one, `Cargo.nix` doesn't embed the crate2nixConfig
+    /// library but takes it as the argument `crate2nixConfigLib`, shipped with
+    /// crate2nix, and uses this base config unless a module chooses another.
+    #[serde(default)]
+    pub base_config: Option<String>,
 }

@@ -90,6 +90,9 @@ it rejects what it can't honour.
   # The crates of the workspace: members and path dependencies.
   localCrates.env.GIT_REV = "nix";
 
+  # Every other crate: from crates.io, other registries and git.
+  dependencyCrates.capLints = "allow";
+
   # One crate, all its versions.
   crates.my_cli.extraRustcOpts = [ "--cfg" "nix_build" ];
 
@@ -167,6 +170,41 @@ keeps the defaults of 0.15 and offers newer ones as named, versioned
   isn't ready when 0.16 is released, such as `lints = "cargo"`, goes into a
   later base config.
 * Unknown names are an error that lists the known ones.
+
+### Shipped with crate2nix, or embedded
+
+`crate2nixConfig`'s library (the options, base configs, merging) is
+embedded in every generated `Cargo.nix`, so that a `Cargo.nix` works on its
+own, as today. That costs about 1,420 lines per file.
+
+A project that opts into a base config when generating gets a `Cargo.nix`
+without it:
+
+```bash
+crate2nix generate --base-config 0.16
+# or "baseConfig": "0.16" in crate2nix.json, or
+# generatedCargoNix { baseConfig = "0.16"; ... } in tools.nix
+```
+
+Such a `Cargo.nix` (about 200 lines more than today's instead of 1,420)
+takes crate2nix's library as an argument and uses that base config unless
+a module chooses another (it is defined with `lib.mkDefault`):
+
+```nix
+pkgs.callPackage ./Cargo.nix {
+  crate2nixLib = crate2nix.lib;  # crate2nix's flake
+  # or: crate2nixLib = import "${crate2nix}/tools.nix" { inherit pkgs; };
+}
+```
+
+* The library comes with the crate2nix version the project uses, together
+  with its newer base configs, instead of with the `Cargo.nix`.
+* `appliedCargoNix` of `tools.nix` and the [flake-parts
+  module](#with-flake-parts) pass it automatically. Without it, evaluation
+  stops with an error that says what to pass.
+* A `Cargo.nix` generated without `--base-config` embeds the library, as
+  before: nothing changes for existing users. `baseConfig` in a module
+  works with both.
 
 ### Native dependencies
 
@@ -348,6 +386,39 @@ Checks are separate attributes, never part of the release build:
   without a base config, there are none, as in crate2nix 0.15;
   `baseConfig = "0.16"` enables `checks.tests` for the workspace members.
 
+### With flake-parts
+
+crate2nix's flake exports a flake-parts module, `perSystem.crate2nix`:
+
+```nix
+{
+  inputs.crate2nix.url = "github:nix-community/crate2nix";
+
+  outputs = inputs@{ flake-parts, ... }:
+    flake-parts.lib.mkFlake { inherit inputs; } {
+      imports = [ inputs.crate2nix.flakeModules.default ];
+      perSystem = { config, ... }: {
+        crate2nix = {
+          cargoNix = ./Cargo.nix;
+          # A deferred module: definitions from several flake modules merge.
+          config = { pkgs, ... }: {
+            baseConfig = "0.16";
+            crates.openssl-sys.buildInputs = [ pkgs.openssl ];
+          };
+          # Other arguments of Cargo.nix; they win over `config`.
+          args = { };
+        };
+        packages.default = config.crate2nix.cargoNixResult.rootCrate.build;
+      };
+    };
+}
+```
+
+`cargoNixResult` is `Cargo.nix` called with `config` as `crate2nixConfig`
+(only if it has definitions, so that no modules are evaluated otherwise),
+`args`, and crate2nix's library if the `Cargo.nix` takes one. `cargoNix`
+can also be the result of `generatedCargoNix`.
+
 ### Arguments of `Cargo.nix`
 
 The arguments of `Cargo.nix` that only change how crates are resolved and
@@ -374,6 +445,21 @@ built are options, too, with the same names. A project can keep them in
 * Several modules merge as usual: lists concatenate (`rootFeatures`),
   `cargoProfiles`, `extraTargetFlags` and attribute sets of `dotCargoConfig`
   merge recursively, and conflicting single values are an error.
+* **Concatenate or replace**: the module system has both. Definitions of
+  the same priority concatenate; a higher priority replaces the others:
+
+  ```nix
+  { lib, ... }:
+  {
+    rootFeatures = [ "postgres" ];               # added to other modules' features
+    # rootFeatures = lib.mkForce [ "postgres" ]; # replaces them
+    # rootFeatures = lib.mkAfter [ "postgres" ]; # added, at the end
+  }
+  ```
+
+  The module system doesn't promise an order between the lists of
+  different modules; `lib.mkBefore`/`lib.mkAfter` set one where it matters.
+  A passed argument replaces all of them.
 * `callPackage` always passes `pkgs.defaultCrateOverrides` for
   `defaultCrateOverrides`, so nixpkgs' crate overrides count as not
   passed; any other value counts as passed.
@@ -414,7 +500,7 @@ shared across members. This is not part of this proposal's first step.
 
 ## Option reference
 
-Every **layer** (`allCrates`, `localCrates`, `crates.<key>`) has the same
+Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
 build options, plus `buildPlatform`, `test` and `checks`:
 
 | Option                           | Type                         | Combined                         |
@@ -451,10 +537,17 @@ Top level:
 | :------------ | :--------------------------------------------------------- |
 | `allCrates`   | every crate in `Cargo.nix`                                 |
 | `localCrates` | workspace members and path dependencies                    |
+| `dependencyCrates` | every crate that isn't local: registries and git      |
 | `crates`      | `crates.<name>` and `crates."<name>@<version>"`            |
 | `warnings`    | extra warnings, printed when the config is used            |
 | `baseConfig`  | pre-configured defaults, see [Base configs](#base-configs-baseconfig) |
 | `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | the arguments of `Cargo.nix` with the same names, see [Arguments](#arguments-of-cargonix) |
+
+For inspection, `Cargo.nix` (and JSON mode) also has
+`crate2nixConfigCrates."<name>@<version>".<variant>`, the merged settings of
+each crate, and `crate2nixConfigLayers.<layer>` (e.g.
+`crate2nixConfigLayers.crates."ring@0.17"`), each layer's settings as
+written, before merging.
 
 The options carry descriptions, so `nixosOptionsDoc` can render this table
 from the module, e.g. for crate2nix's docs.
@@ -467,7 +560,7 @@ from the module, e.g. for crate2nix's docs.
   call** and package set: once for the target's `pkgs`, and once more for
   `pkgs.buildPackages` only when cross-compiling (the `pkgs` module
   argument differs). Never per crate.
-* The layers (`allCrates`, `localCrates`, `crates.<key>`) are kept
+* The layers (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) are kept
   unmerged, as modules (`types.deferredModule`), with the priorities and
   files of their definitions. Each layer is evaluated once on its own,
   which also validates it.
@@ -476,9 +569,9 @@ from the module, e.g. for crate2nix's docs.
   and, per crate and variant (normal, build platform, test graph, both),
   merges the definitions of the layers that apply with the module system's
   own `lib.modules.mergeDefinitions`, on first use. Crates without a
-  `crates.<key>` of their own share the merged defaults of `allCrates` (and
-  `localCrates`), at most 8 merges; only crates with keys get merges of
-  their own.
+  `crates.<key>` of their own share the merged defaults of `allCrates` and
+  `localCrates` or `dependencyCrates`, at most 8 merges; only crates with
+  keys get merges of their own.
 * Without a `crate2nixConfig` argument and without a `crate2nix-config.nix`,
   nothing is evaluated and every derivation stays as it is.
 * A config that sets nothing for a crate leaves that crate's derivation as
@@ -493,7 +586,7 @@ from the module, e.g. for crate2nix's docs.
 For one crate, the settings of these layers are merged, if they apply to it:
 
 1. `allCrates`
-2. `localCrates`, if the crate is local
+2. `localCrates` if the crate is local, `dependencyCrates` otherwise
 3. `crates.<name>`
 4. `crates."<name>@<partial version>"`, shorter versions first
    (`ring@0`, `ring@0.17`, `ring@0.17.8`)
@@ -593,7 +686,11 @@ decides with a priority, see [Merging](#merging).
 
 Errors stop the evaluation with all problems at once:
 
-* **Unknown options**: the module system's own error, with suggestions.
+* **Names that aren't options** in a layer: crate2nix's own error (layers
+  accept any name and crate2nix checks them), which names the layer and the
+  files that define it, and suggests only options that exist; see the
+  example below. Elsewhere (e.g. a typo at the top level), the module
+  system's error.
 * **Conflicting values** of a crate's settings, see [Merging](#merging).
 * **Keys that name no crate**: checked against all crates in `Cargo.nix`,
   not only those in the evaluated graph, so a key for a crate of another
@@ -614,12 +711,19 @@ Errors stop the evaluation with all problems at once:
   | `release`, `codegenUnits`, `-C opt-level`, `-C codegen-units` in `extraRustcOpts` | [cargo profiles](/crate2nix/30_building/60_profiles/) |
   | `buildTests`, `useClippy`                       | `checks`                                                       |
 
+  All of them are reported together:
+
   ```
-  error: crate2nix: `crates.dep.features` is not an option of crate2nixConfig:
-  crate2nix resolves the features of all crates before building them. Set the
-  features of the workspace members with the `rootFeatures` argument, and those
-  of dependencies in Cargo.toml.
+  error: crate2nix: invalid crate2nixConfig:
+    * `allCrates.buildPlatform.useClippy` (in `/…/crate2nix-config.nix`) is not an option: clippy is a check: enable it with `checks.clippy.enable = true` and build `workspaceMembers.<name>.checks.clippy`.
+    * `dependencyCrates.noSuchThing` (in `/…/crate2nix-config.nix`) is not an option.
+    * `crates."my_macros".extraRustcOpt` (in `/…/crate2nix-config.nix`) is not an option. Did you mean `crates."my_macros".extraRustcOpts`?
+    * `crates."my_macros".features` (in `/…/crate2nix-config.nix`) is not an option: crate2nix resolves the features of all crates before building them. Set the features of the workspace members with the `rootFeatures` argument, and those of dependencies in Cargo.toml.
   ```
+
+  An earlier version declared these as hidden options that throw; the
+  module system's "Did you mean" then suggested them, e.g. `edition` for a
+  typo.
 
 * **Escape hatch**: `overrideBuildRustCrateArgs = attrs: { … }` changes any
   `buildRustCrate` argument, unchecked, as a crate override would. Its name
@@ -652,7 +756,26 @@ Unreleased, and reshaped by this proposal:
 | `buildTests` attribute                      | keep: the test build itself (`checks.tests` runs it)               |
 | `.override { cargoProfile }`                | `cargoProfile` argument, later `variants`                          |
 | `crateConfig` argument, `crate-config.nix` (#550) | deprecated alias, see below                                  |
-| JSON mode's `crateConfig` (#560)            | `crate2nixConfig` and `crate2nixConfigFile` for `lib/build-from-json.nix` |
+| JSON mode's `crateConfig` (#560)            | `crate2nixConfig` and `crate2nixConfigFile` for `lib/build-from-json.nix`, see [JSON mode](#json-mode) |
+
+### JSON mode
+
+`lib/build-from-json.nix` takes `crate2nixConfig` and
+`crate2nixConfigFile ? src + "/crate2nix-config.nix"` and evaluates them
+with the same library, as similarly as feasible:
+
+* The same layers, merging, validation, `baseConfig` and inspection
+  (`crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`).
+* Its arguments `buildRustCrateForPkgs`, `defaultCrateOverrides` and
+  `dotCargoConfig` are options. The other argument options (features,
+  profiles) don't apply, as cargo resolved the features when generating the
+  JSON and JSON mode has no profiles: setting them warns. `baseConfig =
+  "0.16"` therefore warns about `applyCargoProfiles` and
+  `cargoProfileDefaults`.
+* `buildPlatform` applies to the crates of its build-platform graph, which
+  JSON mode already builds separately.
+* `test.build` applies only to the tested workspace member: JSON mode takes
+  every dependency of a test build from its one shared graph.
 
 ### `crateConfig` and `crate-config.nix`
 
@@ -690,6 +813,18 @@ long-term fix, but means maintaining that list in crate2nix.
 | `build.override { runTests = true; testInputs = [ pkgs.jq ]; }`          | `crates.<m>.test.run."*".inputs = [ pkgs.jq ];` and `checks.tests` |
 | second `Cargo.nix` import with test overrides                           | `crates.<m>.test.build.src = …;`                        |
 | `useClippy = true` in a crate override (ignored)                       | `crates.<m>.checks.clippy.enable = true;`               |
+| `build.override { features = [ "sqlite" ]; }`                           | `rootFeatures = [ "sqlite" ];`                          |
+| `build.override { cargoProfile = "dev"; }`                              | `cargoProfile = "dev";`                                 |
+
+The sample projects whose tests use overrides keep those tests, for
+compatibility, and have a twin with the recommended syntax (named
+`*_crate2nix_config` in `tests.nix`) where the prototype supports it:
+`bin_with_NON_default_ROOT_features`, `workspace_feature_unification`,
+`cargo_profiles_lto_override`, `cargo_profiles_dev`, `cargo_config_true`,
+`bin_with_git_submodule_dep`, `dependency_issue_65_all_features`,
+`crate_config`, `workspace_hack` and `json_workspace_hack`. The tests that
+need `runTests`, `testInputs` or `testCrateFlags` get twins once `test.run`
+and `checks` are implemented.
 
 ## Relation to other proposals
 
@@ -829,6 +964,14 @@ above.
   differ from master's. It isn't overhead of the module system.
 * **Arguments as options** add under 1,000 function calls per `Cargo.nix`
   call with a config and change nothing without one.
+* **The current prototype is cheaper than the table**: with
+  `dependencyCrates`, and layers that check unknown names themselves
+  instead of declaring hidden options for the rejected ones, the 60-member
+  workspace needs, in function calls (relative to master): the config alone
+  89k (neutral) and 199k (full); `member_0` 0.28M (+46%) and 0.39M
+  (+105%); `allWorkspaceMembers` 0.61M (+18%) and 0.72M (+39%); every
+  member 2.13M (+5.3%) and 2.28M (+13%). Without a config, nothing
+  changed.
 
 To reproduce: generate `Cargo.nix` for
 `pkgs.callPackage ./sample_projects/many_members { }`, then
@@ -838,26 +981,30 @@ To reproduce: generate `Cargo.nix` for
 
 On the branch `crate2nix-config-prototype`:
 
-* `crate2nix/templates/nix/crate2nix/config.nix`, included into `Cargo.nix`
-  as `internal.crate2nixConfigLib`: the option skeleton with types and
-  descriptions for everything on this page (layers, `buildPlatform`,
-  `test.build`, `test.run`, `checks`, rejected settings), evaluation, key
-  matching and validation, and the per-crate resolution.
+* `crate2nix/templates/nix/crate2nix/config.nix`: the option skeleton with
+  types and descriptions for everything on this page (layers,
+  `buildPlatform`, `test.build`, `test.run`, `checks`), base configs,
+  evaluation, key matching, validation, and the per-crate merging. Embedded
+  into `Cargo.nix` as `internal.crate2nixConfigLib`, or, for a `Cargo.nix`
+  generated with `--base-config`, taken from crate2nix as
+  `crate2nixLib.crate2nixConfigLib` (exported by `tools.nix` and the
+  flake's `lib`).
 * `Cargo.nix` arguments `crate2nixConfig` (a module or a list) and
-  `crate2nixConfigFile ? ./crate2nix-config.nix` (`null` disables it, a
-  missing file is ignored); the file's module and the argument merge.
-  `cargoNix.crate2nixConfig` is the evaluated config.
+  `crate2nixConfigFile ? ./crate2nix-config.nix` (`null` disables it; a
+  missing default file is ignored, a missing passed one is an error); the
+  file's module and the argument merge. `cargoNix.crate2nixConfig`,
+  `crate2nixConfigCrates` and `crate2nixConfigLayers` for inspection.
 * The arguments listed under [Arguments](#arguments-of-cargonix) as
   options: `Cargo.nix` binds its arguments as `@cargoNixArgs` to tell
   passed arguments from defaults, evaluates the modules once in a `let` and
   shadows the arguments with the config's values in a second `let`, so the
   rest of `Cargo.nix` is unchanged.
-* Layers as unmerged modules (`types.deferredModuleWith`), each evaluated
-  on its own; per crate and variant, their definitions merged with
-  `lib.modules.mergeDefinitions`, sharing the defaults of crates without
-  keys; all combinations merged up front to report conflicts.
-  `cargoNix.crate2nixConfigCrates."<name>@<version>".<variant>` shows the
-  merged settings.
+* Layers (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`)
+  as unmerged modules (`types.deferredModuleWith`) that accept any name,
+  each evaluated on its own; per crate and variant, their definitions
+  merged with `lib.modules.mergeDefinitions`, sharing the defaults of
+  crates without keys; all combinations merged up front to report
+  conflicts.
 * Applied per crate, in `buildCrateDerivation`, after `crateConfig`:
   `extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
   `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`, `patches`,
@@ -865,57 +1012,58 @@ On the branch `crate2nix-config-prototype`:
   `dropDependencies`, `overrideBuildRustCrateArgs`, with `buildPlatform`
   (splitting build-time crates off when needed) and `test.build` in the test
   graphs (`runTests`, `buildTests`, `workspaceBuiltRustCrates.test`).
-* `baseConfig` with `"0.16"` and `"0.16-workspace"`.
-* Validation of keys, rejected settings and profile flags; the
-  cross-compilation warning.
+* `baseConfig` with `"0.16"` and `"0.16-workspace"`; `crate2nix generate
+  --base-config` (and `"baseConfig"` in `crate2nix.json`,
+  `generatedCargoNix { baseConfig; }`); `appliedCargoNix { crate2nixConfig;
+  }` passes the library when needed.
+* Validation of keys, names that aren't options (hints and suggestions),
+  profile flags and conflicts; the cross-compilation warning.
+* JSON mode (`lib/build-from-json.nix`), see [JSON mode](#json-mode).
+* The flake-parts module `flakeModules.default` (`nix/flake-module.nix`).
 * `generatedCargoNix` with `manifestsOnly` keeps `crate2nix-config.nix`.
-* Tests: `crate2nix/templates/nix/crate2nix/tests/crate2nixConfig.nix` (unit
-  tests) and `sample_projects/crate2nix_config` (built and run by
-  `tests.nix`: the file alone, file and argument merged, the file disabled,
-  `manifestsOnly`, `rootFeatures` from a module, a passed `rootFeatures`
-  beating `lib.mkForce`, `baseConfig = "0.16-workspace"`).
+* Tests: unit tests in
+  `crate2nix/templates/nix/crate2nix/tests/crate2nixConfig.nix`;
+  `sample_projects/crate2nix_config` built and run by `tests.nix` (the file,
+  file and argument merged, the file disabled or missing, `manifestsOnly`,
+  argument options, base configs, a `Cargo.nix` generated with a base
+  config, the flake-parts module); `toolsAppliedCargoNixBaseConfig`;
+  `json_workspace_hack_crate2nix_config`; and the new-syntax twins listed
+  under [Migrating](#migrating).
 
 Not in the prototype: `test.run`, runners, `checks` attributes and
-`cargoNix.checks`, `lints = "cargo"` (needs `[lints]` in `Cargo.nix`),
-`registryCrates`, JSON mode, the `crateConfig` alias, the flake-parts option.
+`cargoNix.checks`, `lints = "cargo"` (needs `[lints]` in `Cargo.nix`), the
+`crateConfig` alias.
+
+## Decided
+
+* No new defaults without a base config: without `baseConfig`, builds stay
+  as with crate2nix 0.15, and no checks exist unless enabled.
+* `test.build` has no `buildPlatform` block of its own.
+* A passed argument beats the modules, also `lib.mkForce`.
+* Lists from several modules concatenate; `lib.mkForce` (or any higher
+  priority) replaces them.
+* A layer for every crate that isn't local: `dependencyCrates`.
+* A per-layer view (`crate2nixConfigLayers`), and an error for a passed
+  `crate2nixConfigFile` that doesn't exist.
+* The library ships with crate2nix for a `Cargo.nix` generated with a base
+  config, and stays embedded otherwise.
+* JSON mode as similar as feasible; a flake-parts option
+  `perSystem.crate2nix.config`.
 
 ## Open questions
 
-* **A layer for the crates that aren't local.** `allCrates` and
-  `localCrates` can't express "every crate except mine", e.g.
-  `capLints = "allow"` and `-C debuginfo=0` for all third-party crates
-  while local crates keep debug info. Today that means setting it in
-  `allCrates` (with `lib.mkDefault`) and undoing it in `localCrates`, which
-  works for single values but not for flags that have no "off" form. Two shapes:
-  `registryCrates`, the crates from crates.io or another registry, which
-  leaves out git dependencies (neither local nor from a registry), or
-  `dependencyCrates`, every crate that isn't local (registry and git).
-  `dependencyCrates` covers the use case without a gap; `registryCrates`
-  would only matter for settings that depend on how a crate is fetched.
-  Either way it is disjoint from `localCrates`, so it merges at the same
-  level, after `allCrates` and before `crates.<name>`.
 * **List order across layers**: lists concatenate in layer order, with
   `mkBefore`/`mkAfter` effective only within a layer (each layer is merged
   on its own first). Is that enough for flags where the last one wins?
-* **Inspecting layers**: `cargoNix.crate2nixConfig.allCrates` is now a
-  module, not values; `crate2nixConfigCrates` shows merged results per
-  crate. Is a per-layer view needed too?
-* **Explicit file that doesn't exist**: the prototype ignores a missing
-  `crate2nixConfigFile`, like the default. Now that `Cargo.nix` has its
-  arguments as `@cargoNixArgs`, an explicitly passed missing file could be
-  an error.
-* **Arguments as options**: should a passed argument really beat
-  `lib.mkForce` in the file (as prototyped), or should `mkForce` in the
-  project's file win over callers? Should `rootFeatures` from several
-  modules concatenate (as now) or replace?
-* **Option suggestions**: the module system's "Did you mean" also suggests
-  the hidden rejected options (`crates.dep.noSuchOption` → "did you mean
-  `edition`?"). Acceptable, or declare them differently?
-* **Size of `Cargo.nix`**: the module adds about 1,330 lines (with option
-  descriptions) to every generated file. Alternatively `tools.nix` and the
-  flake could ship it and `Cargo.nix` only pass the module through, at the
-  cost of `Cargo.nix` no longer being self-contained.
-* **JSON mode**: same arguments, evaluated the same way; its single graph
-  makes `buildPlatform` and `test.build` cheaper to add there.
-* **flake-parts**: `perSystem.crate2nix.config` as a `deferredModule`
-  option, passed as `crate2nixConfig`.
+* **`crate2nixLib` without a default**: a `Cargo.nix` generated with a base
+  config needs crate2nix's library passed. A default that fetches the
+  matching crate2nix release would make it work on its own again, but
+  needs a hash that the generator doesn't know, or impure evaluation.
+* **Validating `--base-config`** when generating: the generator knows its
+  own base configs, but a newer shipped library may know more. The
+  prototype leaves the check to evaluation.
+* **JSON mode and base configs**: `"0.16"` warns there about the profile
+  settings it can't apply. Should base configs leave out what JSON mode
+  can't do, or should there be JSON-specific ones?
+* **flake-parts outputs**: should the module also add the workspace members
+  to `packages` and their checks to `checks`, or leave that to the user?

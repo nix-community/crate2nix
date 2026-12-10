@@ -89,7 +89,7 @@
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ],
   # A file with a `crate2nixConfig` module, used if it exists; `null` for
-  # none.
+  # none. A file that is passed must exist.
   crate2nixConfigFile ? ./crate2nix-config.nix,
   # Where the sources of local crates (workspace members and path
   # dependencies) come from: a function from the crate's directory relative to
@@ -126,47 +126,27 @@ let
       let
         inherit (lib) mkOption types;
 
-        # The value of an option that no definition sets, for the options that are
-        # rejected with a hint (`rejectedOption`).
-        unset = {
-          _crate2nixUnset = true;
-        };
-
-        # An option that exists only to explain why it is not an option: setting
-        # it is an error with `hint`, when the config is applied to a crate.
-        rejectedOption =
-          hint:
-          mkOption {
-            visible = false;
-            default = unset;
-            type = lib.mkOptionType {
-              name = "rejected";
-              description = "not an option";
-              check = _: true;
-              merge =
-                loc: defs:
-                if lib.all (def: def.value == unset) defs then
-                  unset
-                else
-                  throw "crate2nix: `${lib.showOption loc}` is not an option of crate2nixConfig: ${hint}";
-            };
-          };
-
-        rejectedOptions = {
-          features = rejectedOption "crate2nix resolves the features of all crates before building them. Set the features of the workspace members with the `rootFeatures` argument, and those of dependencies in Cargo.toml.";
-          dependencies = rejectedOption "dependencies come from Cargo.toml. To drop the dependencies of a workspace-hack crate, use `dropDependencies = true`, otherwise `overrideBuildRustCrateArgs`.";
-          buildDependencies = rejectedOption "dependencies come from Cargo.toml. To drop the dependencies of a workspace-hack crate, use `dropDependencies = true`, otherwise `overrideBuildRustCrateArgs`.";
-          devDependencies = rejectedOption "dev-dependencies come from Cargo.toml.";
-          crateName = rejectedOption "the name comes from Cargo.toml.";
-          version = rejectedOption "the version comes from Cargo.toml. Use the key `crates.\"<name>@<version>\"` to configure one version of a crate.";
-          edition = rejectedOption "the edition comes from Cargo.toml.";
-          crateBin = rejectedOption "the targets come from Cargo.toml. Use `overrideBuildRustCrateArgs` if you really need to change them.";
-          procMacro = rejectedOption "the targets come from Cargo.toml.";
-          type = rejectedOption "the crate types come from Cargo.toml.";
-          release = rejectedOption "use cargo profiles: the `cargoProfile` and `cargoProfiles` arguments, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
-          codegenUnits = rejectedOption "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
-          buildTests = rejectedOption "test builds are separate attributes: `workspaceMembers.<name>.checks.tests` and `buildTests`; configure them under `test.build`.";
-          useClippy = rejectedOption "clippy is a check: enable it with `checks.clippy.enable = true` and build `workspaceMembers.<name>.checks.clippy`.";
+        /*
+          Settings of `buildRustCrate` that aren't options of a layer, with a hint
+          what to do instead. Layers accept any name (`freeformType`), so that
+          `resolve` reports these, and names that are typos, with the layer and
+          the files that define it, and suggests only real options.
+        */
+        rejectedHints = {
+          features = "crate2nix resolves the features of all crates before building them. Set the features of the workspace members with the `rootFeatures` argument, and those of dependencies in Cargo.toml.";
+          dependencies = "dependencies come from Cargo.toml. To drop the dependencies of a workspace-hack crate, use `dropDependencies = true`, otherwise `overrideBuildRustCrateArgs`.";
+          buildDependencies = "dependencies come from Cargo.toml. To drop the dependencies of a workspace-hack crate, use `dropDependencies = true`, otherwise `overrideBuildRustCrateArgs`.";
+          devDependencies = "dev-dependencies come from Cargo.toml.";
+          crateName = "the name comes from Cargo.toml.";
+          version = "the version comes from Cargo.toml. Use the key `crates.\"<name>@<version>\"` to configure one version of a crate.";
+          edition = "the edition comes from Cargo.toml.";
+          crateBin = "the targets come from Cargo.toml. Use `overrideBuildRustCrateArgs` if you really need to change them.";
+          procMacro = "the targets come from Cargo.toml.";
+          type = "the crate types come from Cargo.toml.";
+          release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` arguments, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
+          codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
+          buildTests = "test builds are separate attributes: `workspaceMembers.<name>.checks.tests` and `buildTests`; configure them under `test.build`.";
+          useClippy = "clippy is a check: enable it with `checks.clippy.enable = true` and build `workspaceMembers.<name>.checks.clippy`.";
         };
 
         # Settings that change how a crate is compiled: the attributes that are
@@ -307,8 +287,7 @@ let
               here are not checked by crate2nix.
             '';
           };
-        }
-        // rejectedOptions;
+        };
 
         # The settings of one test target, kind or crate when the tests run. They
         # don't change the compiled test executables.
@@ -403,7 +382,8 @@ let
           };
         };
 
-        # The options of a layer: `allCrates`, `localCrates` or `crates.<key>`.
+        # The options of a layer: `allCrates`, `localCrates`, `dependencyCrates`
+        # or `crates.<key>`.
         # `crateKey` adds the options that only make sense for named crates.
         layerOptions =
           {
@@ -454,6 +434,9 @@ let
         layerModule = args: {
           _file = "crate2nix's options of crate2nixConfig layers";
           options = layerOptions args;
+          # Unknown names are collected rather than rejected by the module system,
+          # see `rejectedHints`.
+          config._module.freeformType = types.lazyAttrsOf types.raw;
         };
 
         /*
@@ -482,6 +465,15 @@ let
               description = ''
                 Settings for the crates of the workspace: its members and path
                 dependencies.
+              '';
+            };
+            dependencyCrates = mkOption {
+              type = layerType { };
+              default = { };
+              description = ''
+                Settings for every crate that isn't local: the dependencies from
+                crates.io, other registries and git repositories. Together with
+                `localCrates`, it covers every crate once.
               '';
             };
             crates = mkOption {
@@ -821,7 +813,8 @@ let
           != null;
 
         /*
-          Evaluates one layer (`allCrates`, `localCrates`, `crates.<key>`) on its
+          Evaluates one layer (`allCrates`, `localCrates`, `dependencyCrates`,
+          `crates.<key>`) on its
           own, with the package set `pkgs` as the module argument `pkgs`.
         */
         evaluateLayer =
@@ -834,9 +827,7 @@ let
           };
 
         # The names of the settings that change how a crate is compiled.
-        settingNames =
-          builtins.attrNames (builtins.removeAttrs buildOptions (builtins.attrNames rejectedOptions))
-          ++ [ "dropDependencies" ];
+        settingNames = builtins.attrNames buildOptions ++ [ "dropDependencies" ];
 
         # Whether an evaluated option has a definition, other than its default.
         isSet = option: option.highestPrio or 1500 < 1500;
@@ -849,7 +840,7 @@ let
         */
         blocksOf =
           variant:
-          { name, evaluation }:
+          { name, evaluation, ... }:
           let
             options = evaluation.options;
           in
@@ -1020,10 +1011,11 @@ let
           Each layer is evaluated once on its own. A crate's settings merge the
           definitions of the layers that apply to it (see `mergeBlocks`), once per
           variant: crates without a `crates.<key>` of their own share the merged
-          defaults of `allCrates` (and `localCrates`), only crates with keys get
+          defaults of `allCrates` and `localCrates` or `dependencyCrates`, only
+          crates with keys get
           merges of their own.
 
-          Returns `{ config; apply; settingsFor; byCrate; touches;
+          Returns `{ config; apply; settingsFor; byCrate; layers; touches;
           hasBuildPlatformSettings; warnings; }`, where `apply { packageId,
           forBuildPlatform, forTests, usesBuildPackages } attrs` applies the config
           to the `buildRustCrate` arguments `attrs` of a crate: `forBuildPlatform`
@@ -1056,26 +1048,35 @@ let
               evaluation:
               let
                 pkgs = evaluation.config._module.args.pkgs;
+                layer = name: {
+                  inherit name;
+                  evaluation = evaluateLayer pkgs evaluation.config.${name};
+                  files = evaluation.options.${name}.files;
+                };
               in
               {
-                allCrates = {
-                  name = "allCrates";
-                  evaluation = evaluateLayer pkgs evaluation.config.allCrates;
-                };
-                localCrates = {
-                  name = "localCrates";
-                  evaluation = evaluateLayer pkgs evaluation.config.localCrates;
-                };
-                crates = lib.mapAttrs (key: layer: {
+                allCrates = layer "allCrates";
+                localCrates = layer "localCrates";
+                dependencyCrates = layer "dependencyCrates";
+                crates = lib.mapAttrs (key: module: {
                   name = "crates.\"${key}\"";
-                  evaluation = evaluateLayer pkgs layer;
+                  evaluation = evaluateLayer pkgs module;
+                  # The files that define this key.
+                  files = lib.unique (
+                    map (def: def.file) (
+                      builtins.filter (
+                        def: builtins.isAttrs def.value && def.value ? ${key}
+                      ) evaluation.options.crates.definitionsWithLocations
+                    )
+                  );
                 }) evaluation.config.crates;
               };
 
             /*
               The merged settings for the layers `layers`, per variant, computed
               on first use: the defaults (`allCrates`, and `localCrates` for local
-              crates) and those of the crates with keys.
+              crates or `dependencyCrates` for the others) and those of the crates
+              with keys.
             */
             settingsTables =
               layers:
@@ -1088,12 +1089,15 @@ let
                   lib.mapAttrs (
                     _: variant: prepare (mergeBlocks (loc ++ variant.loc) (lib.concatMap (blocksOf variant) applying))
                   ) variants;
-                defaultLayers = isLocal: [ layers.allCrates ] ++ lib.optional isLocal layers.localCrates;
+                defaultLayers = isLocal: [
+                  layers.allCrates
+                  (if isLocal then layers.localCrates else layers.dependencyCrates)
+                ];
               in
               {
                 defaults = {
                   local = mergeVariants [ "localCrates" ] (defaultLayers true);
-                  other = mergeVariants [ "allCrates" ] (defaultLayers false);
+                  other = mergeVariants [ "dependencyCrates" ] (defaultLayers false);
                 };
                 crates = lib.mapAttrs (
                   packageId: keys:
@@ -1133,39 +1137,89 @@ let
             allLayers = [
               targetLayers.allCrates
               targetLayers.localCrates
+              targetLayers.dependencyCrates
             ]
             ++ builtins.attrValues targetLayers.crates;
 
-            # Errors in the layers themselves: unknown and rejected options throw
-            # when forced, profile flags are collected.
+            # Errors in the layers themselves: names that aren't options (with a
+            # hint for those of `rejectedHints`, suggestions for typos) and flags
+            # that belong in profiles.
             layerErrors = lib.concatMap (
-              { name, evaluation }:
+              {
+                name,
+                evaluation,
+                files,
+              }:
               let
-                c = evaluation.config;
+                where =
+                  lib.optionalString (files != [ ])
+                    " (in ${lib.concatMapStringsSep ", " (f: "`${f}`") files})";
+                # The names defined at `path` that aren't options there.
+                unknownAt =
+                  path:
+                  let
+                    declared = lib.attrByPath path { } evaluation.options;
+                    defined = lib.attrByPath path { } evaluation.config;
+                    candidates = builtins.filter (o: o != "_module" && !(declared.${o}.internal or false)) (
+                      builtins.attrNames declared
+                    );
+                    suggestions =
+                      unknown:
+                      lib.take 3 (
+                        lib.sortOn (lib.strings.levenshtein unknown) (
+                          builtins.filter (lib.strings.levenshteinAtMost 3 unknown) candidates
+                        )
+                      );
+                    settingPath = lib.concatMapStrings (p: ".${p}") path;
+                  in
+                  map (
+                    unknown:
+                    let
+                      option = "`${name}${settingPath}.${unknown}`${where}";
+                      found = suggestions unknown;
+                    in
+                    if rejectedHints ? ${unknown} && path != [ "test" ] then
+                      "${option} is not an option: ${rejectedHints.${unknown}}"
+                    else
+                      "${option} is not an option."
+                      +
+                        lib.optionalString (found != [ ])
+                          " Did you mean ${lib.concatMapStringsSep ", " (o: "`${name}${settingPath}.${o}`") found}?"
+                  ) (builtins.filter (n: !(declared ? ${n})) (builtins.attrNames defined));
                 blocks = [
                   {
                     label = name;
-                    settings = c;
+                    settings = evaluation.config;
                   }
                   {
                     label = "${name}.buildPlatform";
-                    settings = c.buildPlatform;
+                    settings = evaluation.config.buildPlatform;
                   }
                   {
                     label = "${name}.test.build";
-                    settings = c.test.build;
+                    settings = evaluation.config.test.build;
                   }
                 ];
+                unknown = lib.concatMap unknownAt [
+                  [ ]
+                  [ "buildPlatform" ]
+                  [ "test" ]
+                  [
+                    "test"
+                    "build"
+                  ]
+                ];
               in
-              lib.concatMap (
-                { label, settings }:
-                builtins.deepSeq (map (n: settings.${n}) (builtins.attrNames rejectedOptions)) (
+              if unknown != [ ] then
+                unknown
+              else
+                lib.concatMap (
+                  { label, settings }:
                   map (
                     flag:
                     "`${label}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
                   ) (profileFlags settings.extraRustcOpts)
-                )
-              ) blocks
+                ) blocks
             ) allLayers;
 
             errors = keyErrors { inherit config crates; } ++ layerErrors;
@@ -1248,6 +1302,20 @@ let
               lib.foldl' (acc: f: acc // f acc) applied p.overrides;
           in
           {
+            # Each layer evaluated on its own, for inspection: its settings before
+            # merging with other layers.
+            layers = {
+              inherit
+                (lib.mapAttrs (_: l: l.evaluation.config) {
+                  inherit (targetLayers) allCrates localCrates dependencyCrates;
+                })
+                allCrates
+                localCrates
+                dependencyCrates
+                ;
+              crates = lib.mapAttrs (_: l: l.evaluation.config) targetLayers.crates;
+            };
+
             inherit
               config
               settingsFor
@@ -1283,13 +1351,24 @@ let
     )
       { inherit lib; };
 
+  crate2nixConfigGeneratedModules = [ ];
+
   # The modules of `crate2nixConfig` of users: the file's, then the
   # argument's.
   crate2nixConfigUserModules =
     lib.optional (
-      crate2nixConfigFile != null && builtins.pathExists crate2nixConfigFile
+      crate2nixConfigFile != null
+      && (
+        builtins.pathExists crate2nixConfigFile
+        # A missing default file is fine, a passed one isn't.
+        || (
+          cargoNixArgs ? crate2nixConfigFile
+          && throw "crate2nix: crate2nixConfigFile ${toString crate2nixConfigFile} does not exist."
+        )
+      )
     ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig)
+    ++ crate2nixConfigGeneratedModules;
 
   # Whether there are such modules. Without, nothing is evaluated.
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
@@ -1463,6 +1542,11 @@ rec {
   # `buildPlatform`, `tests`, `buildPlatformTests`), e.g.
   # `nix eval -f Cargo.nix 'crate2nixConfigCrates."serde@1.0.228".normal'`.
   crate2nixConfigCrates = internal.crate2nixConfigResolved.byCrate;
+
+  # The layers of `crate2nixConfig` (`allCrates`, `localCrates`,
+  # `dependencyCrates`, `crates.<key>`), each evaluated on its own: the
+  # settings as written, before merging them per crate.
+  crate2nixConfigLayers = internal.crate2nixConfigResolved.layers;
 
   #
   # "internal" ("private") attributes that may change in every new version of crate2nix.

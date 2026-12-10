@@ -131,6 +131,15 @@ pub enum Opt {
         crate_metadata: bool,
 
         #[arg(
+            long = "base-config",
+            help = "The crate2nixConfig base config to generate Cargo.nix for, e.g. \"0.16\". \
+                    Cargo.nix then takes crate2nix's crate2nixConfig library as its \
+                    crate2nixConfigLib argument instead of embedding it. \
+                    Can also be set with \"baseConfig\" in crate2nix.json."
+        )]
+        base_config: Option<String>,
+
+        #[arg(
             long = "format",
             help = "Output format: 'nix' (default, generates Cargo.nix) or 'json' \
                     (pre-resolved JSON with platform conditions preserved as strings).",
@@ -417,6 +426,7 @@ fn main() -> anyhow::Result<()> {
             no_cargo_lock_checksums,
             dont_read_crate_hashes,
             crate_metadata,
+            base_config,
             format,
             help: _,
         } => {
@@ -512,6 +522,7 @@ fn main() -> anyhow::Result<()> {
                 use_cargo_lock_checksums: !no_cargo_lock_checksums,
                 read_crate_hashes: !dont_read_crate_hashes,
                 crate_metadata: crate_metadata || config.crate_metadata,
+                base_config: base_config.or(config.base_config),
             };
             let build_info = crate2nix::BuildInfo::for_config(&generate_info, &generate_config)?;
 
