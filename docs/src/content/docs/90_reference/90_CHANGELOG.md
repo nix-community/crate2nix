@@ -60,6 +60,17 @@ description: A list of all major changes per version.
 
 ### New features
 
+* [#588](https://github.com/nix-community/crate2nix/pull/588): Experimental:
+  `crate2nixConfig`, settings for crates as a module of the nixpkgs module
+  system. The new `Cargo.nix` arguments `crate2nixConfig` and
+  `crate2nixConfigFile` (default `./crate2nix-config.nix`) take settings for
+  all crates, the local ones, the dependencies, or crates by name and
+  (partial) version, also only for the build platform or the test graph.
+  Lists such as `extraRustcOpts` and `buildInputs` are appended, different
+  values are a conflict that `lib.mkDefault`/`lib.mkForce` resolve, and
+  unknown crates and settings are errors with suggestions. Without a config,
+  nothing changes. See
+  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/).
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's
