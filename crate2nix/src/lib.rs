@@ -446,8 +446,9 @@ pub struct GenerateConfig {
     pub crate_metadata: bool,
     /// The `crate2nixConfig` base config to generate `Cargo.nix` for, e.g.
     /// "0.16". With one, `Cargo.nix` doesn't embed the crate2nixConfig
-    /// library but takes it as the argument `crate2nixConfigLib`, shipped with
-    /// crate2nix, and uses this base config unless a module chooses another.
+    /// library but takes crate2nix's library as the argument `crate2nixLib`
+    /// (with `crate2nixConfigLib`), and uses this base config unless a module
+    /// chooses another.
     #[serde(default)]
     pub base_config: Option<String>,
     /// Whether a `Cargo.nix` generated with a base config gets the store path

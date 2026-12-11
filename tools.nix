@@ -11,16 +11,19 @@
 , strictDeprecation ? true
 }:
 let
-  cargoNix = pkgs.callPackage ./crate2nix/Cargo.nix {
-    inherit strictDeprecation;
-    # As in crate2nix/default.nix: the crate2nixConfig library in the store,
-    # the default for a Cargo.nix generated with a base config.
-    crate2nixConfig.crates.crate2nix.env.CRATE2NIX_CONFIG_LIB = "${builtins.path {
-      path = ./crate2nix/templates/nix/crate2nix/config.nix;
-      name = "crate2nix-config-lib.nix";
-    }}";
+  cargoNix = pkgs.callPackage ./crate2nix/Cargo.nix { inherit strictDeprecation; };
+  # As in crate2nix/default.nix: the crate2nixConfig library in the store,
+  # the default for a Cargo.nix generated with a base config.
+  crate2nix = cargoNix.rootCrate.build.override {
+    crateOverrides = pkgs.defaultCrateOverrides // {
+      crate2nix = _: {
+        CRATE2NIX_CONFIG_LIB = builtins.path {
+          path = ./crate2nix/templates/nix/crate2nix/config.nix;
+          name = "crate2nix-config-lib.nix";
+        };
+      };
+    };
   };
-  crate2nix = cargoNix.rootCrate.build;
 in
 rec {
 

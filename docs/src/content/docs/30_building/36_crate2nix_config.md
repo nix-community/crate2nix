@@ -1091,7 +1091,10 @@ Implemented, experimental:
   (crate2nix built with Nix, impure evaluation), and
   `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`);
   `crate2nix.lib.crate2nixConfigLib` of the flake and `crate2nixConfigLib`
-  of `tools.nix`.
+  of `tools.nix`. The generated file checks the library's
+  `interfaceVersion`; `crate2nix generate` checks the form of the name
+  (whether it exists is checked at evaluation) and rejects
+  `--base-config` with `--format json`.
 
 Next, in this order: the [flake-parts module](#with-flake-parts), and then the parts not
 prototyped yet: `lints = "cargo"`, `test.run` and runners, `checks`, and the

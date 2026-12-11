@@ -688,4 +688,11 @@ in
       { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; }
     ];
   };
+
+  # Cargo.nix.tera checks this version for a library shipped with crate2nix:
+  # change both together.
+  testInterfaceVersion = {
+    expr = configLib.interfaceVersion;
+    expected = 1;
+  };
 }

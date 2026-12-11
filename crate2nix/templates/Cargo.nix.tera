@@ -142,12 +142,22 @@
 
 let
 {%- if config.base_config %}
-  # The `crate2nixConfig` library, shipped with crate2nix.
+  # The `crate2nixConfig` library, shipped with crate2nix, if this file can
+  # use its interface.
   crate2nixConfigLib =
-    if lib.isFunction crate2nixLib.crate2nixConfigLib then
-      crate2nixLib.crate2nixConfigLib { inherit lib; }
+    let
+      loaded =
+        if lib.isFunction crate2nixLib.crate2nixConfigLib then
+          crate2nixLib.crate2nixConfigLib { inherit lib; }
+        else
+          crate2nixLib.crate2nixConfigLib;
+    in
+    if (loaded.interfaceVersion or null) == 1 then
+      loaded
     else
-      crate2nixLib.crate2nixConfigLib;
+      throw "crate2nix: this Cargo.nix needs a crate2nixConfig library with interface version 1, `crate2nixLib` has ${
+        toString (loaded.interfaceVersion or "none")
+      }: pass the library of a compatible crate2nix, or generate this file again with the crate2nix whose library you pass.";
 
   # The base config that this file was generated for, unless a module
   # chooses another.

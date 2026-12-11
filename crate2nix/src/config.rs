@@ -1,6 +1,6 @@
 //! Managing the `crate2nix.json` config.
 
-use anyhow::{Context, Error};
+use anyhow::{bail, Context, Error};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -32,6 +32,24 @@ impl Config {
         let writer = BufWriter::new(file);
         Ok(serde_json::to_writer_pretty(writer, self)?)
     }
+}
+
+/// Checks the name of a `crate2nixConfig` base config, e.g. "0.16", given to
+/// `crate2nix generate --base-config` or as "baseConfig" in `crate2nix.json`.
+/// Whether it exists is checked when `Cargo.nix` is evaluated, by the library
+/// it gets, which may be newer than this crate2nix.
+pub fn check_base_config_name(name: &str) -> Result<(), Error> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        bail!(
+            "Invalid base config {:?}: use the name of a crate2nixConfig base config, e.g. \"0.16\".",
+            name
+        );
+    }
+    Ok(())
 }
 
 /// The `crate2nix.json` config data.
@@ -279,6 +297,11 @@ fn crate_metadata_config() {
 
     let config: Config = serde_json::from_str(r#"{ "crate2nixLibDefault": false }"#).unwrap();
     assert_eq!(config.crate2nix_lib_default, Some(false));
+
+    assert!(check_base_config_name("0.16").is_ok());
+    assert!(check_base_config_name("0.16-workspace").is_ok());
+    assert!(check_base_config_name("").is_err());
+    assert!(check_base_config_name("0.16\n, x ? 1").is_err());
 
     let config: Config = serde_json::from_str(r#"{ "sources": {} }"#).unwrap();
     assert!(!config.crate_metadata);

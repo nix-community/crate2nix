@@ -10,6 +10,10 @@ let
   withoutLib = pkgs.callPackage generatedCargoNix { };
 in
 assert !(builtins.tryEval withoutLib.crate2nixConfig.baseConfig).success;
+# A library with another interface version is an error.
+assert !(builtins.tryEval (pkgs.callPackage generatedCargoNix {
+  crate2nixLib.crate2nixConfigLib = tools.crate2nixConfigLib { inherit (pkgs) lib; } // { interfaceVersion = 0; };
+}).crate2nixConfig.baseConfig).success;
 # (`builtins.split` rather than `lib.hasInfix`, which overflows the stack on
 # a file this size.)
 assert builtins.length (builtins.split "crate2nix-config-lib[.]nix" (builtins.readFile "${generatedCargoNix}/crate/Cargo-generated.nix")) == 1;
