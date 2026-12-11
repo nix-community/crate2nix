@@ -497,7 +497,14 @@ built are options, too, with the same names. A project can keep them in
   A passed argument replaces all of them.
 * `callPackage` always passes `pkgs.defaultCrateOverrides` for
   `defaultCrateOverrides`, so nixpkgs' crate overrides count as not
-  passed; any other value counts as passed.
+  passed (also those of another package set than the `pkgs` argument, if
+  they have the same crates); any other value counts as passed.
+* Defaults that crate2nix's wrappers pass, e.g. `localCratesSrc` of
+  `generatedCargoNix` with `manifestsOnly`, count as not passed.
+  `appliedCargoNix` passes the arguments whose default is null
+  (`cargoProfile`, `applyCargoProfiles`, `localCratesFileset`,
+  `dotCargoConfig`) on when they are null, so that they beat the modules,
+  too.
 * `cargoNix.crate2nixConfig` shows the values in effect, e.g.
   `nix eval -f Cargo.nix crate2nixConfig.rootFeatures`.
 

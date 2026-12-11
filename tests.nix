@@ -1474,6 +1474,48 @@ in
         "appliedCargoNix ignores crate2nixConfigFile = null";
       pkgs.runCommand "applied_cargo_nix_crate2nix_config_file" { } "touch $out";
 
+    # Defaults that the wrappers pass count as not passed, so that
+    # crate2nixConfig modules can set them; null arguments whose default is
+    # null are passed on and beat the modules; nixpkgs' crate overrides of
+    # another `pkgs` count as not passed.
+    crate2nixConfigWrapperArguments =
+      let
+        src = ./sample_projects/crate2nix_config;
+        manifestsOnly = pkgs.callPackage
+          (tools.generatedCargoNix {
+            name = "crate2nix_config_wrapper_arguments";
+            inherit src;
+            manifestsOnly = true;
+          })
+          {
+            crate2nixConfig.localCratesSrc = path: src + path;
+          };
+        applied = tools.appliedCargoNix {
+          name = "crate2nix_config_wrapper_arguments";
+          inherit src;
+          cargoProfile = null;
+          crate2nixConfig.cargoProfile = "dev";
+        };
+        otherPkgs = pkgs.extend (_: _: { });
+        withOtherPkgs = pkgs.callPackage
+          (tools.generatedCargoNix {
+            name = "crate2nix_config_wrapper_arguments";
+            inherit src;
+          })
+          {
+            pkgs = otherPkgs;
+            crate2nixConfig.defaultCrateOverrides = { };
+          };
+      in
+      assert lib.assertMsg (applied.crate2nixConfig.cargoProfile == null)
+        "appliedCargoNix doesn't pass cargoProfile = null on";
+      assert lib.assertMsg (withOtherPkgs.crate2nixConfig.defaultCrateOverrides == { })
+        "nixpkgs' crate overrides of another pkgs beat the modules";
+      pkgs.runCommand "crate2nix_config_wrapper_arguments" { } ''
+        ${manifestsOnly.rootCrate.build}/bin/crate2nix_config
+        touch $out
+      '';
+
     appliedCargoNixArgs =
       let
         cargoNixArgNames = builtins.attrNames (builtins.functionArgs (import ./crate2nix/Cargo.nix));

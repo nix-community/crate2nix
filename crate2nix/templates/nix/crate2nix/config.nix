@@ -447,6 +447,14 @@ rec {
     );
 
   /*
+    Whether `value`, passed as an argument of Cargo.nix, is a default of a
+    wrapper (e.g. `generatedCargoNix` with `manifestsOnly`) that counts as
+    not passed: an attribute set with `__crate2nixArgumentDefault = true`,
+    e.g. a functor.
+  */
+  isArgumentDefault = value: value.__crate2nixArgumentDefault or false;
+
+  /*
     The module that defines the argument options (`argumentOptions`) from
     the values of the arguments of Cargo.nix, `values`: with priority 10
     (stronger than `lib.mkForce`) for those in `passed` (the arguments that
@@ -456,6 +464,7 @@ rec {
   argumentsModule =
     { values, passed }:
     {
+      _file = "the arguments of Cargo.nix";
       config = lib.mapAttrs (
         name: value: if passed.${name} or false then lib.mkOverride 10 value else lib.mkOptionDefault value
       ) (builtins.intersectAttrs argumentOptions values);
