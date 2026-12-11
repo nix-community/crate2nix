@@ -408,6 +408,14 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
     }
 
+    # crate-config.nix as the recommended crate2nixConfig.
+    {
+      name = "crate_config_crate2nix_config";
+      src = ./sample_projects/crate_config;
+      customBuild = "sample_projects/crate_config/test-crate2nix-config.nix";
+      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
+    }
+
     # manifestsOnly keeps crate-config.nix next to the generated Cargo.nix.
     {
       name = "manifests_only_crate_config";
@@ -483,12 +491,54 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
     }
 
+    # crate2nix-config.nix next to Cargo.nix is a crate2nixConfig module.
+    {
+      name = "crate2nix_config";
+      src = ./sample_projects/crate2nix_config;
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
+    }
+
+    # manifestsOnly keeps crate2nix-config.nix next to the generated Cargo.nix.
+    {
+      name = "manifests_only_crate2nix_config";
+      src = ./sample_projects/crate2nix_config;
+      manifestsOnly = true;
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
+    }
+
+    # The crate2nixConfig argument is merged with crate2nix-config.nix; a
+    # priority resolves the conflict between their values of a variable.
+    {
+      name = "crate2nix_config_argument";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=true; env=from-argument; extra=false;";
+    }
+
+    # `crate2nixConfigFile = null` ignores crate2nix-config.nix, a missing
+    # file that is passed is an error.
+    {
+      name = "crate2nix_config_no_file";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-no-file.nix";
+      expectedOutput = "c2n_local: lib=false bin=false; c2n_root: lib=false bin=false; env=unset; extra=false;";
+    }
+
     # #479: `crateConfig` can drop the dependencies of a cargo-hakari
     # workspace-hack crate, the features it enables stay.
     {
       name = "workspace_hack";
       src = ./sample_projects/workspace_hack;
       customBuild = "sample_projects/workspace_hack/test.nix";
+      expectedOutput = "extra enabled";
+      derivationAttrPath = [ "workspaceMembers" "app" ];
+    }
+
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "workspace_hack_crate2nix_config";
+      src = ./sample_projects/workspace_hack;
+      customBuild = "sample_projects/workspace_hack/test-crate2nix-config.nix";
       expectedOutput = "extra enabled";
       derivationAttrPath = [ "workspaceMembers" "app" ];
     }
@@ -511,6 +561,15 @@ let
       expectedOutput = "from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-nix relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true";
     }
 
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "cargo_config_true_crate2nix_config";
+      src = ./sample_projects/cargo_config;
+      cargoToml = "workspace/Cargo.toml";
+      customBuild = "sample_projects/cargo_config/test-crate2nix-config.nix";
+      expectedOutput = "from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-nix relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true";
+    }
+
     # An attribute set is applied instead of .cargo/config.toml.
     {
       name = "cargo_config_attrset";
@@ -525,6 +584,15 @@ let
       src = ./sample_projects/bin_with_git_submodule_dep;
       pregeneratedBuild = "sample_projects/bin_with_git_submodule_dep/Cargo.nix";
       customBuild = "sample_projects/bin_with_git_submodule_dep/default.nix";
+      expectedOutput = "Hello world from with_git_submodule_dep!";
+    }
+
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "bin_with_git_submodule_dep_crate2nix_config";
+      src = ./sample_projects/bin_with_git_submodule_dep;
+      pregeneratedBuild = "sample_projects/bin_with_git_submodule_dep/Cargo.nix";
+      customBuild = "sample_projects/bin_with_git_submodule_dep/default-crate2nix-config.nix";
       expectedOutput = "Hello world from with_git_submodule_dep!";
     }
 
