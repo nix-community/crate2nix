@@ -71,6 +71,10 @@ description: A list of all major changes per version.
   unknown crates and settings are errors with suggestions. Without a config,
   nothing changes. See
   [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/).
+* [#589](https://github.com/nix-community/crate2nix/pull/589): Experimental:
+  the arguments of `Cargo.nix` (`rootFeatures`, `cargoProfile`,
+  `dotCargoConfig`, …) are options of `crate2nixConfig` too. A passed
+  argument beats the modules.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's
