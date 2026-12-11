@@ -11,7 +11,15 @@
 , strictDeprecation ? true
 }:
 let
-  cargoNix = pkgs.callPackage ./crate2nix/Cargo.nix { inherit strictDeprecation; };
+  cargoNix = pkgs.callPackage ./crate2nix/Cargo.nix {
+    inherit strictDeprecation;
+    # As in crate2nix/default.nix: the crate2nixConfig library in the store,
+    # the default for a Cargo.nix generated with a base config.
+    crate2nixConfig.crates.crate2nix.env.CRATE2NIX_CONFIG_LIB = "${builtins.path {
+      path = ./crate2nix/templates/nix/crate2nix/config.nix;
+      name = "crate2nix-config-lib.nix";
+    }}";
+  };
   crate2nix = cargoNix.rootCrate.build;
 in
 rec {
@@ -39,6 +47,11 @@ rec {
     generate `Cargo.nix` again. Then `Cargo.nix` must be called with
     `localCratesSrc = path: src + path`, which `appliedCargoNix` does.
     Requires `src` to be a path or a filtered source.
+    baseConfig: optional, the `crate2nixConfig` base config to generate
+    `Cargo.nix` for (`crate2nix generate --base-config`), e.g. "0.16". Such a
+    `Cargo.nix` takes crate2nix's library as its `crate2nixLib` argument
+    rather than embedding the `crate2nixConfig` library; `appliedCargoNix`
+    passes it.
   */
   generatedCargoNix =
     { name
@@ -52,6 +65,7 @@ rec {
       # Only used by appliedCargoNix, see there.
     , localCratesFileset ? null
     , manifestsOnly ? false
+    , baseConfig ? null
     }:
     let
       crateDir = dirOf (src + "/${cargoToml}");
@@ -139,7 +153,7 @@ rec {
           $crate2nix_options \
           -o "Cargo-generated.nix" \
           -h "$crate_hashes" \
-          ${lib.escapeShellArgs additionalCargoNixArgs} || {
+          ${lib.escapeShellArgs (lib.optionals (baseConfig != null) [ "--base-config" baseConfig ] ++ additionalCargoNixArgs)} || {
           { set +x; } 2>/dev/null
           echo "crate2nix failed." >&2
           echo "== cargo/config (BEGIN)" >&2
@@ -201,6 +215,9 @@ rec {
     With `manifestsOnly`, the local crates are built from `src`: it passes
     `localCratesSrc = path: src + path` unless you pass `localCratesSrc`.
 
+    With `baseConfig` (see `generatedCargoNix`), it passes crate2nix's
+    library as `crate2nixLib`.
+
     The result can also be changed with `.override { ... }`.
   */
   appliedCargoNix =
@@ -221,8 +238,20 @@ rec {
           __functor = _: path: cratesSrc + path;
         };
       };
+      generated = generatedCargoNix generationArgs;
+      # A Cargo.nix generated with a base config takes crate2nix's library.
+      crate2nixLibArgs = lib.optionalAttrs ((lib.functionArgs (import generated)) ? crate2nixLib) {
+        crate2nixLib = { inherit crate2nixConfigLib; };
+      };
     in
-    pkgs.callPackage (generatedCargoNix generationArgs) (manifestsOnlyArgs // cargoNixArgs);
+    pkgs.callPackage generated (crate2nixLibArgs // manifestsOnlyArgs // cargoNixArgs);
+
+  # The `crate2nixConfig` library (`{ lib }: { ... }`) that `Cargo.nix`
+  # embeds, shipped separately for a `Cargo.nix` generated with a base
+  # config (`crate2nix generate --base-config`), which takes it as
+  # `crate2nixLib.crate2nixConfigLib`. Newer crate2nix versions bring newer
+  # base configs.
+  crate2nixConfigLib = import ./crate2nix/templates/nix/crate2nix/config.nix;
 
   # crate2nix's variant of nixpkgs' `buildRustCrate`, see
   # ./nix/build-rust-crate/README.md.

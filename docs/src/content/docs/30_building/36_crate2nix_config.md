@@ -1083,10 +1083,17 @@ Implemented, experimental:
 * The library is `crate2nix/templates/nix/crate2nix/config.nix`, embedded
   into `Cargo.nix` as `internal.crate2nixConfigLib`, and imported by
   `lib/build-from-json.nix`.
+* Generating for a base config with the
+  [library shipped with crate2nix](#shipped-with-crate2nix-or-embedded):
+  `crate2nix generate --base-config` (or `"baseConfig"` in
+  `crate2nix.json`, or `baseConfig` of `generatedCargoNix`), the
+  `crate2nixLib` argument with the generator's library as its default
+  (crate2nix built with Nix, impure evaluation), and
+  `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`);
+  `crate2nix.lib.crate2nixConfigLib` of the flake and `crate2nixConfigLib`
+  of `tools.nix`.
 
-Next, in this order: generating for a base config with the
-[library shipped with crate2nix](#shipped-with-crate2nix-or-embedded),
-the [flake-parts module](#with-flake-parts), and then the parts not
+Next, in this order: the [flake-parts module](#with-flake-parts), and then the parts not
 prototyped yet: `lints = "cargo"`, `test.run` and runners, `checks`, and the
 `crateConfig` alias. The options for them (`lints`, `test.run`, `checks`)
 come with their implementation.

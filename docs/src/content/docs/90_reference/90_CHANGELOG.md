@@ -85,6 +85,15 @@ description: A list of all major changes per version.
   `.cargo/config.toml`) and show the warnings of the workspace's own crates.
   Every setting can still be changed; without a base config, nothing
   changes.
+* [#592](https://github.com/nix-community/crate2nix/pull/592): Experimental:
+  `crate2nix generate --base-config 0.16` (or `"baseConfig"` in
+  `crate2nix.json`, or `baseConfig` of `generatedCargoNix`) generates a
+  `Cargo.nix` for that base config, which takes crate2nix's
+  `crate2nixConfig` library as its `crate2nixLib` argument instead of
+  embedding it, so newer crate2nix versions bring newer base configs. By
+  default, it uses the library of the crate2nix that generated it if that
+  is in the store; `--no-crate2nix-lib-default` leaves the default out for
+  files kept in a repository.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

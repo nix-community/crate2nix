@@ -131,6 +131,25 @@ pub enum Opt {
         crate_metadata: bool,
 
         #[arg(
+            long = "base-config",
+            help = "The crate2nixConfig base config to generate Cargo.nix for, e.g. \"0.16\". \
+                    Cargo.nix then takes crate2nix's crate2nixConfig library as its \
+                    crate2nixConfigLib argument instead of embedding it. \
+                    Can also be set with \"baseConfig\" in crate2nix.json."
+        )]
+        base_config: Option<String>,
+
+        #[arg(
+            long = "no-crate2nix-lib-default",
+            help = "With --base-config: don't write the store path of this crate2nix's \
+                    crate2nixConfig library (if it was built with Nix) as the default of \
+                    the crate2nixLib argument, e.g. for a Cargo.nix kept in a repository, \
+                    which then doesn't depend on the crate2nix build. \
+                    Can also be set with \"crate2nixLibDefault\": false in crate2nix.json."
+        )]
+        no_crate2nix_lib_default: bool,
+
+        #[arg(
             long = "format",
             help = "Output format: 'nix' (default, generates Cargo.nix) or 'json' \
                     (pre-resolved JSON with platform conditions preserved as strings).",
@@ -417,6 +436,8 @@ fn main() -> anyhow::Result<()> {
             no_cargo_lock_checksums,
             dont_read_crate_hashes,
             crate_metadata,
+            base_config,
+            no_crate2nix_lib_default,
             format,
             help: _,
         } => {
@@ -512,6 +533,9 @@ fn main() -> anyhow::Result<()> {
                 use_cargo_lock_checksums: !no_cargo_lock_checksums,
                 read_crate_hashes: !dont_read_crate_hashes,
                 crate_metadata: crate_metadata || config.crate_metadata,
+                base_config: base_config.or(config.base_config),
+                crate2nix_lib_default: !no_crate2nix_lib_default
+                    && config.crate2nix_lib_default.unwrap_or(true),
             };
             let build_info = crate2nix::BuildInfo::for_config(&generate_info, &generate_config)?;
 

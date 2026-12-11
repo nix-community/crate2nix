@@ -26,6 +26,11 @@ There are two commands in the `tools.nix` file:
     `appliedCargoNix` passes it on to `Cargo.nix`.
   * `manifestsOnly`: optional, `false` by default. See
     [Faster IFD](#faster-ifd-manifestsonly) below.
+  * `baseConfig`: optional, experimental. Generates `Cargo.nix` for a
+    [`crate2nixConfig` base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
+    e.g. `"0.16"` (`crate2nix generate --base-config`). Such a `Cargo.nix`
+    takes crate2nix's library as its `crate2nixLib` argument, which
+    `appliedCargoNix` passes.
 * `appliedCargoNix` takes the same arguments as `generatedCargoNix`, but also calls the
   generated file with the `pkgs` provided when calling `tools.nix`. It passes
   all other arguments on to `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`,

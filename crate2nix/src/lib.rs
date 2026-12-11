@@ -402,6 +402,11 @@ pub struct GenerateInfo {
     pub crate2nix_version: String,
     /// The arguments that were passed to `crate2nix`.
     pub crate2nix_arguments: Vec<String>,
+    /// The store path of the `crate2nixConfig` library of this crate2nix, if
+    /// it was built with Nix (`CRATE2NIX_CONFIG_LIB` at compile time). A
+    /// `Cargo.nix` generated with a base config uses it by default.
+    #[serde(default)]
+    pub crate2nix_config_lib: Option<String>,
 }
 
 impl Default for GenerateInfo {
@@ -409,6 +414,7 @@ impl Default for GenerateInfo {
         GenerateInfo {
             crate2nix_version: env!("CARGO_PKG_VERSION").to_string(),
             crate2nix_arguments: env::args().skip(1).collect(),
+            crate2nix_config_lib: option_env!("CRATE2NIX_CONFIG_LIB").map(str::to_string),
         }
     }
 }
@@ -438,4 +444,20 @@ pub struct GenerateConfig {
     /// (`description`, `license`, `repository`, `homepage`) into the output, e.g. for SBOM generators.
     #[serde(default)]
     pub crate_metadata: bool,
+    /// The `crate2nixConfig` base config to generate `Cargo.nix` for, e.g.
+    /// "0.16". With one, `Cargo.nix` doesn't embed the crate2nixConfig
+    /// library but takes it as the argument `crate2nixConfigLib`, shipped with
+    /// crate2nix, and uses this base config unless a module chooses another.
+    #[serde(default)]
+    pub base_config: Option<String>,
+    /// Whether a `Cargo.nix` generated with a base config gets the store path
+    /// of this crate2nix's `crate2nixConfig` library (if it was built with
+    /// Nix) as the default of `crate2nixLib`. Off for files kept in a
+    /// repository, so that they don't depend on the crate2nix build.
+    #[serde(default = "default_true")]
+    pub crate2nix_lib_default: bool,
+}
+
+fn default_true() -> bool {
+    true
 }

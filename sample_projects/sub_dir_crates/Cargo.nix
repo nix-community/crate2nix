@@ -1417,6 +1417,8 @@ let
     )
       { inherit lib; };
 
+  crate2nixConfigGeneratedModules = [ ];
+
   # The modules of `crate2nixConfig` of users: the file's, then the
   # argument's.
   crate2nixConfigUserModules =
@@ -1431,7 +1433,8 @@ let
         )
       )
     ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig)
+    ++ crate2nixConfigGeneratedModules;
 
   # Whether there are such modules. Without, nothing is evaluated.
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
