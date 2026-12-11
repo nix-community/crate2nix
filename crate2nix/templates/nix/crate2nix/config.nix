@@ -526,6 +526,7 @@ rec {
   baseConfigModule =
     { config, ... }:
     {
+      _file = "crate2nix's base configs";
       options.baseConfig = mkOption {
         type = types.nullOr (types.enum baseConfigNames);
         default = null;
