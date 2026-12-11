@@ -1,6 +1,6 @@
 //! Managing the `crate2nix.json` config.
 
-use anyhow::{Context, Error};
+use anyhow::{bail, Context, Error};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -34,6 +34,24 @@ impl Config {
     }
 }
 
+/// Checks the name of a `crate2nixConfig` base config, e.g. "0.16", given to
+/// `crate2nix generate --base-config` or as "baseConfig" in `crate2nix.json`.
+/// Whether it exists is checked when `Cargo.nix` is evaluated, by the library
+/// it gets, which may be newer than this crate2nix.
+pub fn check_base_config_name(name: &str) -> Result<(), Error> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        bail!(
+            "Invalid base config {:?}: use the name of a crate2nixConfig base config, e.g. \"0.16\".",
+            name
+        );
+    }
+    Ok(())
+}
+
 /// The `crate2nix.json` config data.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
@@ -49,6 +67,23 @@ pub struct Config {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub crate_metadata: bool,
+    /// The `crate2nixConfig` base config to generate `Cargo.nix` for, as if
+    /// `--base-config` was given.
+    #[serde(
+        default,
+        rename = "baseConfig",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub base_config: Option<String>,
+    /// `false` as if `--no-crate2nix-lib-default` was given: a `Cargo.nix`
+    /// generated with a base config gets no store path as the default of
+    /// `crate2nixLib`, e.g. for files kept in a repository.
+    #[serde(
+        default,
+        rename = "crate2nixLibDefault",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub crate2nix_lib_default: Option<bool>,
 }
 
 impl Config {
@@ -254,6 +289,19 @@ fn crate_metadata_config() {
     let config: Config = serde_json::from_str(r#"{ "crateMetadata": true }"#).unwrap();
     assert!(config.crate_metadata);
     assert!(config.sources.is_empty());
+    assert_eq!(config.base_config, None);
+
+    let config: Config = serde_json::from_str(r#"{ "baseConfig": "0.16" }"#).unwrap();
+    assert_eq!(config.base_config.as_deref(), Some("0.16"));
+    assert_eq!(config.crate2nix_lib_default, None);
+
+    let config: Config = serde_json::from_str(r#"{ "crate2nixLibDefault": false }"#).unwrap();
+    assert_eq!(config.crate2nix_lib_default, Some(false));
+
+    assert!(check_base_config_name("0.16").is_ok());
+    assert!(check_base_config_name("0.16-workspace").is_ok());
+    assert!(check_base_config_name("").is_err());
+    assert!(check_base_config_name("0.16\n, x ? 1").is_err());
 
     let config: Config = serde_json::from_str(r#"{ "sources": {} }"#).unwrap();
     assert!(!config.crate_metadata);

@@ -96,6 +96,28 @@
   # A file with a `crate2nixConfig` module, used if it exists; `null` for
   # none. A file that is passed must exist.
   crate2nixConfigFile ? ./crate2nix-config.nix,
+{%- if config.base_config %}
+  # crate2nix's Nix library, with the `crate2nixConfig` library as
+  # `crate2nixConfigLib`: `crate2nix.lib` of crate2nix's flake, or its
+  # tools.nix (`import <crate2nix>/tools.nix { inherit pkgs; }`). This file
+  # was generated for a base config ("{{ config.base_config | safe }}"), so the
+  # library is shipped with crate2nix rather than embedded, and new base
+  # configs come with new crate2nix versions. `appliedCargoNix` of tools.nix
+  # passes it.
+{%- if info.crate2nix_config_lib and config.crate2nix_lib_default %}
+  # By default, the library of the crate2nix that generated this file, if
+  # it is in the store (and the evaluation may read it).
+  crate2nixLib ?
+    if builtins.pathExists "{{ info.crate2nix_config_lib | safe }}" then
+      {
+        crate2nixConfigLib = import "{{ info.crate2nix_config_lib | safe }}";
+      }
+    else
+      throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library, and the one of the crate2nix that generated it isn't available (not in the store, or the evaluation may not read it): pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+{%- else %}
+  crate2nixLib ? throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library: pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+{%- endif %}
+{%- endif %}
   # Where the sources of local crates (workspace members and path
   # dependencies) come from: a function from the crate's directory relative to
   # the directory of this file, e.g. "/crates/foo" ("" for this directory), to
@@ -119,10 +141,39 @@
 }@cargoNixArgs:
 
 let
+{%- if config.base_config %}
+  # The `crate2nixConfig` library, shipped with crate2nix, if this file can
+  # use its interface.
+  crate2nixConfigLib =
+    let
+      loaded =
+        if !(crate2nixLib ? crate2nixConfigLib) then
+          { }
+        else if lib.isFunction crate2nixLib.crate2nixConfigLib then
+          crate2nixLib.crate2nixConfigLib { inherit lib; }
+        else
+          crate2nixLib.crate2nixConfigLib;
+    in
+    if (loaded.interfaceVersion or null) == 1 then
+      loaded
+    else
+      throw "crate2nix: this Cargo.nix needs a crate2nixConfig library with interface version 1, `crate2nixLib` has ${
+        toString (loaded.interfaceVersion or "none")
+      }: pass the library of a compatible crate2nix, or generate this file again with the crate2nix whose library you pass.";
+
+  # The base config that this file was generated for, unless a module
+  # chooses another.
+  crate2nixConfigGeneratedModules = [
+    { baseConfig = lib.mkDefault {{ config.base_config | json_encode() | safe }}; }
+  ];
+{%- else %}
   crate2nixConfigLib =
     (
 {% filter indent(width=6, first=true) %}{% include "nix/crate2nix/config.nix" %}{% endfilter %}    )
       { inherit lib; };
+
+  crate2nixConfigGeneratedModules = [ ];
+{%- endif %}
 
   # The modules of `crate2nixConfig` of users: the file's, then the
   # argument's.
@@ -138,7 +189,8 @@ let
         )
       )
     ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig)
+    ++ crate2nixConfigGeneratedModules;
 
   # Whether there are such modules. Without, nothing is evaluated.
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];

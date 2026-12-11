@@ -17,6 +17,16 @@ let
     inherit pkgs lib stdenv;
     src = ./.;
     resolvedJson = ./Cargo.json;
+    # As in default.nix: the crate2nixConfig library in the store, the
+    # default for a Cargo.nix generated with a base config.
+    defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+      crate2nix = _: {
+        CRATE2NIX_CONFIG_LIB = builtins.path {
+          path = ./templates/nix/crate2nix/config.nix;
+          name = "crate2nix-config-lib.nix";
+        };
+      };
+    };
   };
 in
 import ./mk-crate2nix.nix {

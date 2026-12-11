@@ -415,6 +415,15 @@ let
         layerType = args: types.deferredModuleWith { staticModules = [ (layerModule args) ]; };
       in
       rec {
+        /*
+          The version of this library's interface to Cargo.nix (`resolve`,
+          `evaluate`, `argumentsModule`, ...). A Cargo.nix generated for a base
+          config takes the library from crate2nix and checks this version, so
+          that a library it can't use fails with a clear error. Increase it with
+          incompatible changes, together with the check in Cargo.nix.tera.
+        */
+        interfaceVersion = 1;
+
         # The module that declares the options of `crate2nixConfig`.
         optionsModule = {
           options = {
@@ -1417,6 +1426,8 @@ let
     )
       { inherit lib; };
 
+  crate2nixConfigGeneratedModules = [ ];
+
   # The modules of `crate2nixConfig` of users: the file's, then the
   # argument's.
   crate2nixConfigUserModules =
@@ -1431,7 +1442,8 @@ let
         )
       )
     ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig)
+    ++ crate2nixConfigGeneratedModules;
 
   # Whether there are such modules. Without, nothing is evaluated.
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];

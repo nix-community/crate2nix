@@ -898,6 +898,8 @@ mod tests {
             use_cargo_lock_checksums: true,
             read_crate_hashes: true,
             crate_metadata: false,
+            base_config: None,
+            crate2nix_lib_default: true,
         };
         let crates = [
             git_derivation(branch_id, "mypkg", "1.0.0", NEW_COMMIT),

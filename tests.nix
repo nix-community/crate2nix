@@ -66,6 +66,8 @@ let
           derivationAttrPath
           null
           (buildTestPkgs.callPackage generatedCargoNix ({ release = true; }
+            # A Cargo.nix generated with a base config takes crate2nix's library.
+            // lib.optionalAttrs ((lib.functionArgs (import generatedCargoNix)) ? crate2nixLib) { crate2nixLib = tools; }
             // lib.optionalAttrs manifestsOnly { localCratesSrc = path: src + path; }
             // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }));
       derivation =
@@ -574,6 +576,24 @@ let
       name = "crate2nix_config_base_config";
       src = ./sample_projects/crate2nix_config;
       customBuild = "sample_projects/crate2nix_config/test-base-config.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
+    }
+
+    # A Cargo.nix generated for a base config takes crate2nix's library.
+    {
+      name = "crate2nix_config_generated_base_config";
+      src = ./sample_projects/crate2nix_config;
+      additionalCargoNixArgs = [ "--base-config" "0.16-workspace" ];
+      customBuild = "sample_projects/crate2nix_config/test-generated-base-config.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
+    }
+
+    # The same without the default library (for files in a repository).
+    {
+      name = "crate2nix_config_generated_no_lib_default";
+      src = ./sample_projects/crate2nix_config;
+      additionalCargoNixArgs = [ "--base-config" "0.16" "--no-crate2nix-lib-default" ];
+      customBuild = "sample_projects/crate2nix_config/test-generated-no-lib-default.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
@@ -1517,6 +1537,21 @@ in
         ${manifestsOnly.rootCrate.build}/bin/crate2nix_config
         touch $out
       '';
+
+    # appliedCargoNix with `baseConfig` generates a Cargo.nix without the
+    # embedded crate2nixConfig library and passes crate2nix's.
+    toolsAppliedCargoNixBaseConfig =
+      let
+        cargoNix = tools.appliedCargoNix {
+          name = "crate2nix_config";
+          src = ./sample_projects/crate2nix_config;
+          baseConfig = "0.16";
+          crate2nixConfig.rootFeatures = [ "default" "extra" ];
+        };
+      in
+      assert cargoNix.crate2nixConfig.baseConfig == "0.16";
+      assert cargoNix.crate2nixConfig.rootFeatures == [ "default" "extra" ];
+      cargoNix.rootCrate.build;
 
     appliedCargoNixArgs =
       let
