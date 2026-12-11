@@ -40,8 +40,9 @@
 , # Optional: settings for crates as in the generated Cargo.nix, a module of
   # the nixpkgs module system or a list of modules, merged with the module in
   # `crate2nixConfigFile`. `buildRustCrateForPkgs`, `defaultCrateOverrides`
-  # and `dotCargoConfig` are options, too; the options for features and
-  # profiles don't apply in JSON mode and warn. Experimental, see
+  # and `dotCargoConfig` are options, too; the other argument options
+  # (features, profiles, `targetFeatures`, `localCratesSrc`, ...) don't apply
+  # in JSON mode and warn. Experimental, see
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ]
 , # Optional: a file with a crate2nixConfig module, used if it exists; `null`
@@ -93,7 +94,7 @@ let
   crate2nixConfigModules = crate2nixConfigUserModules ++ [
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigIgnoredDefaults // crate2nixConfigArguments;
-      passed = builtins.mapAttrs (name: _: jsonArgs ? ${name}) crate2nixConfigArguments // {
+      passed = builtins.mapAttrs (name: value: jsonArgs ? ${name} && !(crate2nixConfigLib.isArgumentDefault value)) crate2nixConfigArguments // {
         defaultCrateOverrides =
           jsonArgs ? defaultCrateOverrides
             && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
@@ -146,9 +147,9 @@ let
     isCross = isCrossCompiling;
   };
 
-  # The options for features and profiles don't apply in JSON mode, where
-  # cargo resolved the features and profiles aren't supported. Warns once,
-  # when the config is first used.
+  # The other argument options don't apply in JSON mode: cargo resolved the
+  # features, and profiles, target flags and local sources aren't supported.
+  # Warns once, when the config is first used or inspected.
   crate2nixConfigIgnoredChecked =
     let
       ignored = builtins.filter
@@ -732,9 +733,9 @@ in
 
   # As in the generated Cargo.nix: the evaluated crate2nixConfig, the merged
   # settings per crate and the layers on their own.
-  crate2nixConfig = crate2nixConfigResolved.config;
-  crate2nixConfigCrates = crate2nixConfigResolved.byCrate;
-  crate2nixConfigLayers = crate2nixConfigResolved.layers;
+  crate2nixConfig = builtins.seq crate2nixConfigIgnoredChecked crate2nixConfigResolved.config;
+  crate2nixConfigCrates = builtins.seq crate2nixConfigIgnoredChecked crate2nixConfigResolved.byCrate;
+  crate2nixConfigLayers = builtins.seq crate2nixConfigIgnoredChecked crate2nixConfigResolved.layers;
 
   # Whether a dependency's `target` (a target triple or `cfg(...)`) matches the
   # given platform, e.g. `stdenv.hostPlatform`. Exposed for tests.
