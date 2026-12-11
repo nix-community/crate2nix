@@ -79,6 +79,12 @@ description: A list of all major changes per version.
   JSON mode (`lib/build-from-json.nix`) takes `crate2nixConfig` and
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
+* [#591](https://github.com/nix-community/crate2nix/pull/591): Experimental:
+  `crate2nixConfig.baseConfig = "0.16"` (or `"0.16-workspace"`) opts into
+  new defaults: build like cargo (cargo profiles with cargo's defaults,
+  `.cargo/config.toml`) and show the warnings of the workspace's own crates.
+  Every setting can still be changed; without a base config, nothing
+  changes.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

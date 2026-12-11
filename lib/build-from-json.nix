@@ -92,6 +92,8 @@ let
     localCratesFileset = null;
   };
   crate2nixConfigModules = crate2nixConfigUserModules ++ [
+    # Base configs leave out what JSON mode can't apply.
+    { _file = "lib/build-from-json.nix"; format = "json"; }
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigIgnoredDefaults // crate2nixConfigArguments;
       passed = builtins.mapAttrs (name: value: jsonArgs ? ${name} && !(crate2nixConfigLib.isArgumentDefault value)) crate2nixConfigArguments // {
