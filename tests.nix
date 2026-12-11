@@ -224,6 +224,15 @@ let
       customBuild = "sample_projects/bin_with_default_features/override-root-features.nix";
     }
 
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "bin_with_NON_default_ROOT_features_crate2nix_config";
+      src = ./sample_projects;
+      cargoToml = "bin_with_default_features/Cargo.toml";
+      expectedOutput = "Hello, bin_with_default_features, do_not_activate!";
+      customBuild = "sample_projects/bin_with_default_features/override-root-features-crate2nix-config.nix";
+    }
+
     {
       name = "bin_required_features";
       src = ./sample_projects/bin_required_features;
@@ -386,6 +395,18 @@ let
       derivationAttrPath = [ "workspaceMembers" "member_b" ];
     }
 
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "workspace_feature_unification_crate2nix_config";
+      src = ./sample_projects/workspace_feature_unification;
+      customBuild = "sample_projects/workspace_feature_unification/test-crate2nix-config.nix";
+      expectedOutput = "member_b: shared features: a,b;";
+      expectedTestOutputs = [
+        "test tests::unified_features_in_tests ... ok"
+      ];
+      derivationAttrPath = [ "workspaceMembers" "member_b" ];
+    }
+
     {
       name = "undeclared_default_feature_with_defaults";
       src = ./sample_projects/undeclared_default_feature;
@@ -451,6 +472,14 @@ let
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
     }
 
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "cargo_profiles_lto_override_crate2nix_config";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-lto-override-crate2nix-config.nix";
+      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+    }
+
     # A custom profile with `panic = "abort"` and LTO: the crate needed by the
     # binary and by the build script is built twice; tests unwind.
     {
@@ -465,6 +494,14 @@ let
       name = "cargo_profiles_dev";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-dev.nix";
+      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug";
+    }
+
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "cargo_profiles_dev_crate2nix_config";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-dev-crate2nix-config.nix";
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug";
     }
 
@@ -513,6 +550,22 @@ let
       src = ./sample_projects/crate2nix_config;
       customBuild = "sample_projects/crate2nix_config/test.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=true; env=from-argument; extra=false;";
+    }
+
+    # Arguments of Cargo.nix are options: a module sets `rootFeatures`.
+    {
+      name = "crate2nix_config_arguments";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-arguments.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=true;";
+    }
+
+    # A passed argument beats the modules, also `lib.mkForce`.
+    {
+      name = "crate2nix_config_arguments_passed";
+      src = ./sample_projects/crate2nix_config;
+      customBuild = "sample_projects/crate2nix_config/test-arguments-passed.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
     # `crate2nixConfigFile = null` ignores crate2nix-config.nix, a missing
@@ -841,6 +894,14 @@ let
       # This will not work with only default features.
       # Therefore, it tests that the default is really --all-features.
       customBuild = "sample_projects/dependency_issue_65/default.nix";
+      expectedOutput = "Hello, dependency_issue_65!";
+    }
+
+    # The same with the recommended crate2nixConfig.
+    {
+      name = "dependency_issue_65_all_features_crate2nix_config";
+      src = ./sample_projects/dependency_issue_65;
+      customBuild = "sample_projects/dependency_issue_65/default-crate2nix-config.nix";
       expectedOutput = "Hello, dependency_issue_65!";
     }
 
@@ -1412,6 +1473,41 @@ in
       assert lib.assertMsg (keys (applied { crate2nixConfigFile = null; }) == [ ])
         "appliedCargoNix ignores crate2nixConfigFile = null";
       pkgs.runCommand "applied_cargo_nix_crate2nix_config_file" { } "touch $out";
+
+    # Defaults that the wrappers pass count as not passed, so that
+    # crate2nixConfig modules can set them; appliedCargoNix doesn't pass
+    # null arguments on (`lib.mkForce null` sets an option to null); a
+    # passed `release` beats a module's `cargoProfile`.
+    crate2nixConfigWrapperArguments =
+      let
+        src = ./sample_projects/crate2nix_config;
+        manifestsOnly = pkgs.callPackage
+          (tools.generatedCargoNix {
+            name = "crate2nix_config_wrapper_arguments";
+            inherit src;
+            manifestsOnly = true;
+          })
+          {
+            crate2nixConfig.localCratesSrc = path: src + path;
+          };
+        applied = args: (tools.appliedCargoNix ({
+          name = "crate2nix_config_wrapper_arguments";
+          inherit src;
+        } // args)).crate2nixConfig.cargoProfile;
+      in
+      assert lib.assertMsg
+        (applied { cargoProfile = null; crate2nixConfig.cargoProfile = "dev"; } == "dev")
+        "appliedCargoNix passes cargoProfile = null on";
+      assert lib.assertMsg
+        (applied { crate2nixConfig = { lib, ... }: { cargoProfile = lib.mkForce null; }; } == null)
+        "lib.mkForce null doesn't set cargoProfile to null";
+      assert lib.assertMsg
+        (applied { release = false; crate2nixConfig.cargoProfile = "release"; } == null)
+        "a passed `release` doesn't beat a module's cargoProfile";
+      pkgs.runCommand "crate2nix_config_wrapper_arguments" { } ''
+        ${manifestsOnly.rootCrate.build}/bin/crate2nix_config
+        touch $out
+      '';
 
     appliedCargoNixArgs =
       let
