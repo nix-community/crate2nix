@@ -86,6 +86,9 @@
         crate2nixConfigLib = import ./crate2nix/templates/nix/crate2nix/config.nix;
       };
 
+      # A flake-parts module for projects: `perSystem.crate2nix`.
+      config.flakeModules.default = ./nix/flake-module.nix;
+
       options.lib = lib.mkOption {
         description = ''
           nix libraries exported by crate2nix.

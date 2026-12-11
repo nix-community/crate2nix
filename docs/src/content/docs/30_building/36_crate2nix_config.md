@@ -1095,7 +1095,11 @@ Implemented, experimental:
   (whether it exists is checked at evaluation) and rejects
   `--base-config` with `--format json`.
 
-Next, in this order: the [flake-parts module](#with-flake-parts), and then the parts not
+* The [flake-parts module](#with-flake-parts) `crate2nix.flakeModules.default`:
+  `perSystem.crate2nix.{cargoNix, config, args}`, the result as
+  `cargoNixResult`, and `packages.enable` (off by default).
+
+Next: the parts not
 prototyped yet: `lints = "cargo"`, `test.run` and runners, `checks`, and the
 `crateConfig` alias. The options for them (`lints`, `test.run`, `checks`)
 come with their implementation.
