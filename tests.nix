@@ -2228,6 +2228,65 @@ in
         grep 'extra enabled' $out
       '';
 
+    # json_workspace_hack with crate2nixConfig instead of crateConfig: the
+    # same layers, merging and validation as in the generated Cargo.nix.
+    json_workspace_hack_crate2nix_config =
+      let
+        src = ./sample_projects/workspace_hack;
+        generated = tools.generatedCargoNix {
+          name = "json_workspace_hack_crate2nix_config";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        build = args: import ./lib/build-from-json.nix ({
+          inherit pkgs src;
+          resolvedJson = "${generated}/crate/Cargo-generated.nix";
+        } // args);
+        cargoNix = build {
+          crate2nixConfig.crates.workspace-hack.dropDependencies = true;
+        };
+        # The arguments of buildRustCrate instead of derivations.
+        argsOf = crate2nixConfig: build {
+          inherit crate2nixConfig;
+          buildRustCrateForPkgs = _: lib.id;
+        };
+        withLayers = argsOf ({ lib, ... }: {
+          allCrates.extraRustcOpts = [ "--cfg" "all" ];
+          allCrates.buildPlatform.extraRustcOpts = [ "--cfg" "build_platform" ];
+          localCrates.test.build.extraRustcOpts = [ "--cfg" "test" ];
+          allCrates.capLints = lib.mkDefault "allow";
+          crates.lib1.capLints = "warn";
+        });
+        checks = {
+          layers = withLayers.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "all" ];
+          build_platform_graph = withLayers.builtCrates.build.crates.lib1.extraRustcOpts
+            == [ "--cfg" "all" "--cfg" "build_platform" ];
+          test_root = withLayers.workspaceMembers.app.buildTests.extraRustcOpts
+            == [ "--cfg" "all" "--cfg" "test" ];
+          priorities = withLayers.builtCrates.crates.lib1.capLints == "warn"
+            && withLayers.builtCrates.crates.app.capLints == "allow";
+          inspection = withLayers.crate2nixConfigCrates."lib1@0.1.0".normal.capLints == "warn";
+          conflicts_fail = !(builtins.tryEval (argsOf {
+            allCrates.capLints = "allow";
+            crates.lib1.capLints = "warn";
+          }).builtCrates.crates.lib1.capLints).success;
+          # Modules shared with Cargo.nix can read the options that JSON
+          # mode ignores.
+          reads_ignored_options = (argsOf ({ config, ... }: {
+            allCrates.extraRustcOpts = lib.optional (config.cargoProfile == null && config.rootFeatures == [ "default" ]) "--cfg=shared";
+          })).builtCrates.crates.lib1.extraRustcOpts == [ "--cfg=shared" ];
+          stub_keeps_features = (argsOf {
+            crates.workspace-hack.dropDependencies = true;
+          }).builtCrates.crates.lib1.features == [ "extra" ];
+        };
+        failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+      in
+      assert lib.assertMsg (failed == [ ]) "JSON crate2nixConfig checks failed: ${toString failed}";
+      pkgs.runCommand "json_workspace_hack_crate2nix_config" { } ''
+        ${cargoNix.workspaceMembers.app.build}/bin/app | tee $out
+        grep 'extra enabled' $out
+      '';
+
     # generatedCargoNix with cargoLock: the sample has no Cargo.lock and each
     # lock file pins another version of nix-base32.
     override_cargo_lock =
