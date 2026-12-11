@@ -839,7 +839,10 @@ with the same library, as similarly as feasible:
 * `buildPlatform` applies to the crates of its build-platform graph, which
   JSON mode already builds separately.
 * `test.build` applies only to the tested workspace member: JSON mode takes
-  every dependency of a test build from its one shared graph.
+  every dependency of a test build from its one shared graph (in `Cargo.nix`,
+  it applies to every crate of the test graph).
+* The options that don't apply read as `Cargo.nix`'s defaults, so that
+  modules shared with `Cargo.nix` can read them.
 
 ### `crateConfig` and `crate-config.nix`
 

@@ -2270,6 +2270,11 @@ in
             allCrates.capLints = "allow";
             crates.lib1.capLints = "warn";
           }).builtCrates.crates.lib1.capLints).success;
+          # Modules shared with Cargo.nix can read the options that JSON
+          # mode ignores.
+          reads_ignored_options = (argsOf ({ config, ... }: {
+            allCrates.extraRustcOpts = lib.optional (config.cargoProfile == null && config.rootFeatures == [ "default" ]) "--cfg=shared";
+          })).builtCrates.crates.lib1.extraRustcOpts == [ "--cfg=shared" ];
           stub_keeps_features = (argsOf {
             crates.workspace-hack.dropDependencies = true;
           }).builtCrates.crates.lib1.features == [ "extra" ];

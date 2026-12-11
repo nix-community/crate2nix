@@ -74,9 +74,25 @@ let
   # The arguments that are options here; the module beats their defaults,
   # passed arguments beat the module.
   crate2nixConfigArguments = { inherit buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig; };
+  # The other argument options don't apply here (see
+  # `crate2nixConfigIgnoredWarnings`), but modules shared with Cargo.nix may
+  # read them: Cargo.nix's defaults.
+  crate2nixConfigIgnoredDefaults = {
+    rootFeatures = [ "default" ];
+    featureUnification = "package";
+    resolverVersion = "2";
+    cargoProfile = null;
+    cargoProfiles = { };
+    applyCargoProfiles = null;
+    cargoProfileDefaults = false;
+    targetFeatures = [ ];
+    extraTargetFlags = { };
+    localCratesSrc = path: src + path;
+    localCratesFileset = null;
+  };
   crate2nixConfigModules = crate2nixConfigUserModules ++ [
     (crate2nixConfigLib.argumentsModule {
-      values = crate2nixConfigArguments;
+      values = crate2nixConfigIgnoredDefaults // crate2nixConfigArguments;
       passed = builtins.mapAttrs (name: _: jsonArgs ? ${name}) crate2nixConfigArguments // {
         defaultCrateOverrides =
           jsonArgs ? defaultCrateOverrides
@@ -105,7 +121,7 @@ let
   # The crate2nixConfig modules resolved for the crates of the JSON, as in
   # the generated Cargo.nix. JSON mode has one graph: `test.build` applies
   # only to the tested workspace member, whose dependencies come from that
-  # graph.
+  # graph (in Cargo.nix, it applies to every crate of the test graph).
   crate2nixConfigResolved = crate2nixConfigLib.resolve {
     evaluations = {
       target = crate2nixConfigTargetEvaluation;
@@ -115,7 +131,12 @@ let
       (
         _: crateInfo:
           {
+            # Also what `resolve` needs to find the crates built for the
+            # build platform.
             inherit (crateInfo) crateName version;
+            procMacro = crateInfo.procMacro or false;
+            dependencies = crateInfo.dependencies or [ ];
+            buildDependencies = crateInfo.buildDependencies or [ ];
           }
           // lib.optionalAttrs ((crateInfo.source or null) == null || (crateInfo.source.type or "local") == "local") {
             localCrate = true;
@@ -126,21 +147,27 @@ let
   };
 
   # The options for features and profiles don't apply in JSON mode, where
-  # cargo resolved the features and profiles aren't supported.
-  crate2nixConfigIgnoredWarnings =
+  # cargo resolved the features and profiles aren't supported. Warns once,
+  # when the config is first used.
+  crate2nixConfigIgnoredChecked =
     let
       ignored = builtins.filter
-        (name: crate2nixConfigTargetEvaluation.options.${name}.isDefined)
-        (builtins.attrNames (builtins.removeAttrs crate2nixConfigLib.argumentOptions (builtins.attrNames crate2nixConfigArguments)));
+        (name: crate2nixConfigLib.isSet crate2nixConfigTargetEvaluation.options.${name})
+        (builtins.attrNames crate2nixConfigIgnoredDefaults);
+      features = lib.intersectLists [ "rootFeatures" "featureUnification" "resolverVersion" ] ignored;
     in
-    lib.optional (ignored != [ ])
-      "crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " ignored}. Pass the features to `crate2nix generate --format json`.";
+    if ignored == [ ] then
+      true
+    else
+      lib.warn
+        ("crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " ignored}."
+          + lib.optionalString (features != [ ]) " Pass the features to `crate2nix generate --format json`.")
+        true;
 
   applyCrate2nixConfig =
     args: attrs:
     if crate2nixConfigUsed then
-      builtins.seq (lib.foldl' (acc: w: lib.warn w acc) true crate2nixConfigIgnoredWarnings)
-        (crate2nixConfigResolved.apply args attrs)
+      builtins.seq crate2nixConfigIgnoredChecked (crate2nixConfigResolved.apply args attrs)
     else
       attrs;
 
