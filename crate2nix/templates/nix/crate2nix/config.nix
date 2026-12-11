@@ -15,7 +15,7 @@ let
     the files that define it, and suggests only real options.
   */
   rejectedHints = {
-    features = "crate2nix resolves the features of all crates before building them. Set the features of the workspace members with the `rootFeatures` argument, and those of dependencies in Cargo.toml.";
+    features = "crate2nix resolves the features of all crates before building them. Set the features of the workspace members with the `rootFeatures` option (or argument), and those of dependencies in Cargo.toml.";
     dependencies = "dependencies come from Cargo.toml. To drop the dependencies of a workspace-hack crate, use `dropDependencies = true`, otherwise `overrideBuildRustCrateArgs`.";
     buildDependencies = "dependencies come from Cargo.toml. To drop the dependencies of a workspace-hack crate, use `dropDependencies = true`, otherwise `overrideBuildRustCrateArgs`.";
     devDependencies = "dev-dependencies come from Cargo.toml.";
@@ -25,7 +25,7 @@ let
     crateBin = "the targets come from Cargo.toml. Use `overrideBuildRustCrateArgs` if you really need to change them.";
     procMacro = "the targets come from Cargo.toml.";
     type = "the crate types come from Cargo.toml.";
-    release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` arguments, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
+    release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     buildTests = "test builds are separate attributes (`buildTests` of the workspace members, `runTests`); configure them under `test.build`.";
     useClippy = "clippy isn't a setting of the build. crate2nix plans to run it as a check, see https://nix-community.github.io/crate2nix/30_building/50_checks/";

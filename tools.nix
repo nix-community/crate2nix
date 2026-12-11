@@ -190,10 +190,9 @@ rec {
     every argument that `generatedCargoNix` doesn't take is passed on to
     `Cargo.nix`, and so is `localCratesFileset`. An argument that is null is
     not passed on, so that `Cargo.nix` uses its default, except
-    `crate2nixConfigFile`, for which null means no file, and the arguments
-    whose default is null (`cargoProfile`, `applyCargoProfiles`,
-    `localCratesFileset`, `dotCargoConfig`): passed as null, they beat the
-    `crate2nixConfig` modules like other passed arguments.
+    `crate2nixConfigFile`, for which null means no file. To set an option
+    of `crate2nixConfig` to null over a module, e.g. `cargoProfile`, use
+    `crate2nixConfig = { lib, ... }: { cargoProfile = lib.mkForce null; }`.
 
     `Cargo.nix` uses `pkgs.buildRustCrate` by default. Pass
     `buildRustCrateForPkgs` (see below) to opt in to crate2nix's
@@ -211,9 +210,8 @@ rec {
     } @ args:
     let
       generationArgs = builtins.intersectAttrs (builtins.functionArgs generatedCargoNix) args;
-      # Null arguments mean the default, except where null means something
-      # (see `nullableCargoNixArgNames`).
-      cargoNixArgs = lib.filterAttrs (name: value: value != null || builtins.elem name internal.nullableCargoNixArgNames)
+      # Null arguments mean the default, except for `crate2nixConfigFile`.
+      cargoNixArgs = lib.filterAttrs (name: value: value != null || name == "crate2nixConfigFile")
         (builtins.removeAttrs args internal.generationOnlyArgNames);
       cratesSrc = internal.localCratesSrcFor src;
       # A default: crate2nixConfig modules can set `localCratesSrc`.
@@ -283,17 +281,6 @@ rec {
       if isPathSource src
       then lib.cleanSourceWith { inherit src; filter = cargoNix.internal.sourceFilter; }
       else src;
-
-    # The arguments of Cargo.nix for which null means something:
-    # `crate2nixConfigFile = null` disables the file, and the others, whose
-    # default is null, beat crate2nixConfig modules when passed.
-    nullableCargoNixArgNames = [
-      "crate2nixConfigFile"
-      "cargoProfile"
-      "applyCargoProfiles"
-      "localCratesFileset"
-      "dotCargoConfig"
-    ];
 
     # The `localCratesSrc` base for `appliedCargoNix` with `manifestsOnly`:
     # the path itself, so that `localCratesFileset` works, or the cleaned

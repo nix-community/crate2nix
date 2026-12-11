@@ -166,9 +166,10 @@ let
   # The modules, and the arguments as definitions: passed arguments beat
   # the modules, the modules beat the arguments' defaults. Defaults that
   # wrappers pass (see `crate2nixConfigLib.isArgumentDefault`) count as not
-  # passed, and so do nixpkgs' crate overrides, which `callPackage` always
-  # passes: those of `pkgs`, or, with another `pkgs`, any with the same
-  # crates.
+  # passed, and so do nixpkgs' crate overrides of `pkgs`, which
+  # `callPackage` always passes. The deprecated `release` decides the
+  # profile if `cargoProfile` is null: passed, it counts as passing
+  # `cargoProfile`.
   crate2nixConfigModules = crate2nixConfigUserModules ++ [
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigArguments;
@@ -177,13 +178,10 @@ let
           name: value: cargoNixArgs ? ${name} && !(crate2nixConfigLib.isArgumentDefault value)
         ) crate2nixConfigArguments
         // {
+          cargoProfile = cargoNixArgs ? cargoProfile || cargoNixArgs ? release;
           defaultCrateOverrides =
             cargoNixArgs ? defaultCrateOverrides
-            && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides)
-            && (
-              !builtins.isAttrs defaultCrateOverrides
-              || builtins.attrNames defaultCrateOverrides != builtins.attrNames pkgs.defaultCrateOverrides
-            );
+            && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
         };
     })
   ];
