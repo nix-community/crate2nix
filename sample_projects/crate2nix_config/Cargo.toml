@@ -1,0 +1,14 @@
+# Built with a crate2nix-config.nix module, and with a crate2nixConfig
+# argument merged with it, see tests.nix ("crate2nix_config").
+[package]
+name = "crate2nix_config"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+# Off unless the root features enable it; the binary prints whether it is.
+extra = []
+
+[dependencies]
+crate2nix_config_lib = { path = "lib" }

@@ -16,6 +16,14 @@ you define yourself, such as cargo-nextest
 questions at the end are still open.
 :::
 
+:::note[Configuration]
+The design of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/)
+selects checks in a module instead (`checks.<name>.enable`), exposes them as
+`workspaceMembers.<name>.checks.<check>` and `cargoNix.checks`, and drops the
+`build.override { checks = [ … ]; }` form described here, so that checks
+never hang off the release build.
+:::
+
 ## What checks have in common
 
 Running the unit tests, the integration tests, the doctests, clippy or rustfmt

@@ -2,6 +2,14 @@
 title: "Settings for all crates: crateConfig"
 ---
 
+:::note[crate2nixConfig]
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/)
+(experimental) configures single crates as well as all of them, merges
+lists instead of replacing them, and validates its settings. It is planned
+to replace `crateConfig` and `crate-config.nix`, which would become a
+deprecated alias.
+:::
+
 The `crateConfig` argument of the generated `Cargo.nix` adds
 [`buildRustCrate`](https://nixos.org/manual/nixpkgs/stable/#compiling-rust-crates-using-nix-instead-of-cargo)
 arguments to every crate that it builds, your own crates as well as all

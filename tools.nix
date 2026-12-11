@@ -189,7 +189,8 @@ rec {
     buildRustCrateForPkgs, cargoProfile, crateConfig, dotCargoConfig, ...):
     every argument that `generatedCargoNix` doesn't take is passed on to
     `Cargo.nix`, and so is `localCratesFileset`. An argument that is null is
-    not passed on, so that `Cargo.nix` uses its default.
+    not passed on, so that `Cargo.nix` uses its default, except
+    `crate2nixConfigFile`, for which null means no file.
 
     `Cargo.nix` uses `pkgs.buildRustCrate` by default. Pass
     `buildRustCrateForPkgs` (see below) to opt in to crate2nix's
@@ -207,7 +208,7 @@ rec {
     } @ args:
     let
       generationArgs = builtins.intersectAttrs (builtins.functionArgs generatedCargoNix) args;
-      cargoNixArgs = lib.filterAttrs (_: value: value != null)
+      cargoNixArgs = lib.filterAttrs (name: value: value != null || name == "crate2nixConfigFile")
         (builtins.removeAttrs args internal.generationOnlyArgNames);
       cratesSrc = internal.localCratesSrcFor src;
       manifestsOnlyArgs = lib.optionalAttrs manifestsOnly {
@@ -328,8 +329,8 @@ rec {
       * `src`: a `lib.fileset.toSource` with every Cargo.toml and Cargo.lock,
         crate2nix.json, crate-hashes.json and registry-hashes.json, the
         crate2nix-sources directories, .cargo/config(.toml) files, and
-        crate-config.nix and the files of `Nix` sources in crate2nix.json at
-        the root,
+        crate-config.nix, crate2nix-config.nix and the files of `Nix` sources
+        in crate2nix.json at the root,
       * `placeholders`: the files, relative to `src`, to create as empty
         files, so that `cargo metadata` finds the same targets and files:
         the `.rs` files that cargo discovers as targets (src/lib.rs,
@@ -357,8 +358,8 @@ rec {
           (root + "/crate2nix-sources")
           (dirOf (root + "/${cargoToml}") + "/crate2nix-sources")
         ];
-        # Files next to the generated Cargo.nix that it reads: crate-config.nix
-        # and the files of `Nix` sources in crate2nix.json.
+        # Files next to the generated Cargo.nix that it reads: crate-config.nix,
+        # crate2nix-config.nix and the files of `Nix` sources in crate2nix.json.
         crate2nixJson = root + "/crate2nix.json";
         nixSourceFiles = lib.optionals (builtins.pathExists crate2nixJson) (
           lib.concatMap
@@ -367,7 +368,7 @@ rec {
         );
         generatedFileInputs =
           map (path: root + "/${path}")
-            ([ "crate-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
+            ([ "crate-config.nix" "crate2nix-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
         fileset = lib.fileset.unions (
           [ (filesNamed generationInputNames) ]
           ++ cargoConfigs

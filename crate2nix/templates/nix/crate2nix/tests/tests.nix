@@ -7,6 +7,7 @@ let
     "builtRustCratesForRoots"
     "cargoProfiles"
     "crateConfig"
+    "crate2nixConfig"
     "defaultCrateOverrides"
     "dependencyDerivations"
     "dependencyFeatures"
