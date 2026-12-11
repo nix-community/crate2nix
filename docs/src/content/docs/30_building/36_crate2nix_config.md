@@ -673,7 +673,12 @@ crate isn't built in.
 
 The `crateConfig` argument, if still used, applies before these settings;
 `defaultCrateOverrides` (nixpkgs' crate overrides, or yours) apply after
-them, inside `buildRustCrate`, as today.
+them, inside `buildRustCrate`, as today. So a crate override that sets a
+list, e.g. `buildInputs = [ openssl ];` in nixpkgs' override of
+`openssl-sys`, replaces what the config added to it, and one that sets an
+attribute replaces a variable of `env` with the same name. For now, add to
+such crates in a crate override of your own. Passing the lists as arguments
+of `buildRustCrate`, which crate overrides don't replace, is planned.
 
 ### Keys
 

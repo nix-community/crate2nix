@@ -465,6 +465,85 @@ in
     expected = [ true true false ];
   };
 
+  # Nor names of attributes of the derivation.
+  testEnvDerivationAttributes = {
+    expr = map (module: fails (withModules [ module ])) [
+      { allCrates.env.name = "x"; }
+      { crates.dep.env.outputs = [ "out" ]; }
+      { allCrates.env.NAME = "x"; }
+    ];
+    expected = [ true true false ];
+  };
+
+  # `src = null` keeps the crate's source.
+  testSrcNull = {
+    expr = (attrOf "src" (withModules [
+      { allCrates.src = /fake/other; }
+      { crates.dep.src = lib.mkForce null; }
+    ])).dep;
+    expected = "/fake/src/dep";
+  };
+
+  # Keys of `crates` can depend on `pkgs`: when cross-compiling, the
+  # crates built for the build platform get those of its package set.
+  testCrossKeysDependOnPkgs =
+    let
+      evaluate = isBuild: configLib.evaluate {
+        modules = [
+          ({ pkgs, ... }: {
+            crates = if pkgs.isBuild then { build_dep.capLints = "warn"; } else { dep.capLints = "deny"; };
+          })
+        ];
+        pkgs = { inherit isBuild; };
+      };
+      resolved = configLib.resolve {
+        evaluations = { target = evaluate false; build = evaluate true; };
+        inherit crates;
+        isCross = true;
+      };
+      apply = packageId: usesBuildPackages: (resolved.apply
+        {
+          inherit packageId usesBuildPackages;
+          forBuildPlatform = usesBuildPackages;
+          forTests = false;
+        }
+        { }).capLints or null;
+    in
+    {
+      expr = [ (apply "pkg_dep" false) (apply "pkg_dep" true) (apply "pkg_build_dep" true) (apply "pkg_build_dep" false) ];
+      expected = [ "deny" null "warn" null ];
+    };
+
+  # Error messages: all problems of a layer, the `@` hint only for
+  # `<name>:<version>` (package ids with URLs aren't keys).
+  testErrorMessages =
+    let
+      errorsOf = modules: (configLib.resolve {
+        evaluations = rec {
+          target = configLib.evaluate { inherit modules pkgs; };
+          build = target;
+        };
+        inherit crates;
+        isCross = false;
+      }).errors;
+    in
+    {
+      expr = {
+        together = errorsOf [{ allCrates = { foo = 1; extraRustcOpts = [ "-C" "opt-level=3" ]; }; }];
+        colon = errorsOf [{ crates."dep:1.2.3" = { }; }];
+        # Not a valid key, without a hint about `@`.
+        url = fails (errorsOf [{ crates."registry+https://github.com/rust-lang/crates.io-index#dep@1.2.3" = { }; }]);
+      };
+      expected = {
+        together = [
+          "`allCrates.foo` (in `<unknown-file>`) is not an option. Did you mean `allCrates.env`, `allCrates.src`?"
+          "`allCrates.extraRustcOpts` sets `opt-level`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.opt-level`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
+        ];
+        colon = [ "`crates.\"dep:1.2.3\"`: use `@` between name and version, e.g. `crates.\"dep@1.2.3\"`." ];
+        url = true;
+      };
+    };
+
   # Unknown names under the same block from several modules are reported
   # as unknown, not as a conflict.
   testUnknownNamesFromSeveralModules = {

@@ -1522,6 +1522,27 @@ according to Unicode Standard Annex #11 rules.
             "workspace_member"
           ];
 
+          # Attributes of the derivation that `stdenv.mkDerivation` or
+          # `buildRustCrate` set and that `env` mustn't overwrite: they aren't
+          # environment variables of the build either.
+          derivationAttributes = [
+            "args"
+            "builder"
+            "configurePhase"
+            "buildPhase"
+            "checkPhase"
+            "installPhase"
+            "dontStrip"
+            "meta"
+            "name"
+            "outputs"
+            "passthru"
+            "phases"
+            "pname"
+            "stdenv"
+            "system"
+          ];
+
           # Settings that change how a crate is compiled: the attributes that are
           # passed on to `buildRustCrate`, and how they are combined.
           buildOptions = {
@@ -1588,7 +1609,7 @@ according to Unicode Standard Annex #11 rules.
                 name; different values of a variable in the layers that apply to a
                 crate are a conflict unless a priority (`lib.mkDefault`,
                 `lib.mkForce`) decides. Names of `buildRustCrate` arguments, e.g.
-                `src`, are errors.
+                `src`, and of attributes of the derivation, e.g. `name`, are errors.
               '';
             };
             capLints = mkOption {
@@ -1852,7 +1873,7 @@ according to Unicode Standard Annex #11 rules.
                   versions = versionsByName.${parsed.name} or null;
                   suggestions = similar parsed.name;
                 in
-                if lib.hasInfix ":" key then
+                if builtins.match "[^:/@]+:[^:/@]+" key != null then
                   "`crates.\"${key}\"`: use `@` between name and version, e.g. `crates.\"${
                     lib.replaceStrings [ ":" ] [ "@" ] key
                   }\"`."
@@ -2043,11 +2064,15 @@ according to Unicode Standard Annex #11 rules.
             lists = builtins.intersectAttrs appendedLists settings;
             hooks = builtins.intersectAttrs concatenatedHooks settings;
             env = settings.env or null;
+            # Without the settings defined as `null`, e.g. `src = lib.mkForce null`
+            # to undo another layer: they keep the crate's own value.
             single =
-              builtins.intersectAttrs {
-                capLints = null;
-                src = null;
-              } settings
+              lib.filterAttrs (_: value: value != null) (
+                builtins.intersectAttrs {
+                  capLints = null;
+                  src = null;
+                } settings
+              )
               // lib.optionalAttrs (settings.dropDependencies or false) {
                 dependencies = [ ];
                 buildDependencies = [ ];
@@ -2087,7 +2112,7 @@ according to Unicode Standard Annex #11 rules.
             crates with keys get
             merges of their own.
 
-            Returns `{ config; apply; settingsFor; byCrate; layers; touches;
+            Returns `{ config; errors; apply; settingsFor; byCrate; layers; touches;
             hasBuildPlatformSettings; warnings; }`, where `apply { packageId,
             forBuildPlatform, forTests, usesBuildPackages } attrs` applies the config
             to the `buildRustCrate` arguments `attrs` of a crate: `forBuildPlatform`
@@ -2122,16 +2147,6 @@ according to Unicode Standard Annex #11 rules.
                   if counts.${label} > 1 then "${label} (${packageId})" else label
                 ) crates;
 
-              keysByName = lib.groupBy (k: k.name) (
-                map (key: parseKey key // { inherit key; }) (builtins.attrNames config.crates)
-              );
-
-              # The keys of `crates` that apply to each crate, only for crates with
-              # any.
-              keysByPackageId = lib.filterAttrs (_: keys: keys != [ ]) (
-                lib.mapAttrs (_: crate: matchingKeys keysByName crate) crates
-              );
-
               # The layers, each evaluated on its own, for the package set of the
               # target or of the build platform.
               layersFor =
@@ -2163,14 +2178,23 @@ according to Unicode Standard Annex #11 rules.
                 };
 
               /*
-                The merged settings for the layers `layers`, per variant, computed
-                on first use: the defaults (`allCrates`, and `localCrates` for local
-                crates or `dependencyCrates` for the others) and those of the crates
-                with keys.
+                The merged settings for the layers `layers` (see `layersFor`), per
+                variant, computed on first use: the defaults (`allCrates`, and
+                `localCrates` for local crates or `dependencyCrates` for the others)
+                and those of the crates with keys. The keys of `crates` come from the
+                layers, they can depend on the package set.
               */
               settingsTables =
                 layers:
                 let
+                  keysByName = lib.groupBy (k: k.name) (
+                    map (key: parseKey key // { inherit key; }) (builtins.attrNames layers.crates)
+                  );
+                  # The keys of `crates` that apply to each crate, only for crates
+                  # with any.
+                  keysByPackageId = lib.filterAttrs (_: keys: keys != [ ]) (
+                    lib.mapAttrs (_: crate: matchingKeys keysByName crate) crates
+                  );
                   # In error messages, the option path is that of the layer (for
                   # the defaults) or of the crate, e.g.
                   # `crates."foo@1.2.3".buildPlatform.capLints`.
@@ -2301,25 +2325,30 @@ according to Unicode Standard Annex #11 rules.
                     ]
                   ];
                 in
-                if unknown != [ ] then
-                  unknown
-                else
-                  lib.concatMap (
-                    { label, settings }:
-                    map (
-                      flag:
-                      "`${label}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
-                    ) (profileFlags settings.extraRustcOpts)
-                    ++
-                      map
-                        (
-                          name:
-                          "`${label}.env.${name}` is an argument of buildRustCrate, not an environment variable: use the setting of that name, if there is one, or `overrideBuildRustCrateArgs`."
-                        )
-                        (
-                          builtins.filter (name: builtins.elem name buildRustCrateArguments) (builtins.attrNames settings.env)
-                        )
-                  ) blocks
+                unknown
+                ++ lib.concatMap (
+                  { label, settings }:
+                  map (
+                    flag:
+                    "`${label}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
+                  ) (profileFlags settings.extraRustcOpts)
+                  ++
+                    map
+                      (
+                        name:
+                        "`${label}.env.${name}` is an argument of buildRustCrate, not an environment variable: use the setting of that name, if there is one, or `overrideBuildRustCrateArgs`."
+                      )
+                      (
+                        builtins.filter (name: builtins.elem name buildRustCrateArguments) (builtins.attrNames settings.env)
+                      )
+                  ++
+                    map
+                      (
+                        name:
+                        "`${label}.env.${name}` is an attribute of the derivation, not an environment variable: use `overrideBuildRustCrateArgs` if you really need to change it."
+                      )
+                      (builtins.filter (name: builtins.elem name derivationAttributes) (builtins.attrNames settings.env))
+                ) blocks
               ) allLayers;
 
               errors = keyErrors { inherit config crates; } ++ layerErrors;
@@ -2327,15 +2356,22 @@ according to Unicode Standard Annex #11 rules.
               # Merges every combination up front, so that conflicts show up before
               # any crate is built, also in variants that a crate isn't built in.
               # The normal variant first, the one that most crates are built in.
-              conflictsChecked = lib.all (
-                perVariant:
-                lib.all (variant: forceSettings perVariant.${variant}.settings) [
-                  "normal"
-                  "tests"
-                  "buildPlatform"
-                  "buildPlatformTests"
-                ]
-              ) (builtins.attrValues tables.target.defaults ++ builtins.attrValues tables.target.crates);
+              conflictsChecked =
+                lib.all
+                  (
+                    perVariant:
+                    lib.all (variant: forceSettings perVariant.${variant}.settings) [
+                      "normal"
+                      "tests"
+                      "buildPlatform"
+                      "buildPlatformTests"
+                    ]
+                  )
+                  (
+                    lib.concatMap (table: builtins.attrValues table.defaults ++ builtins.attrValues table.crates) (
+                      [ tables.target ] ++ lib.optional isCross tables.build
+                    )
+                  );
 
               # The crates that can be built to run during the build: proc-macros,
               # build dependencies and everything they depend on (whatever the
@@ -2443,6 +2479,7 @@ according to Unicode Standard Annex #11 rules.
 
               inherit
                 config
+                errors
                 settingsFor
                 byCrate
                 touches
