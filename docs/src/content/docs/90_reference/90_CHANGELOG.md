@@ -94,6 +94,12 @@ description: A list of all major changes per version.
   default, it uses the library of the crate2nix that generated it if that
   is in the store; `--no-crate2nix-lib-default` leaves the default out for
   files kept in a repository.
+* [#593](https://github.com/nix-community/crate2nix/pull/593): Experimental:
+  a flake-parts module, `crate2nix.flakeModules.default`:
+  `perSystem.crate2nix.cargoNix` and `perSystem.crate2nix.config` call a
+  generated `Cargo.nix` with a `crate2nixConfig` (and crate2nix's library);
+  `perSystem.crate2nix.packages.enable` adds packages for the workspace
+  members.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

@@ -1,0 +1,54 @@
+# crate2nix's flake-parts module (nix/flake-module.nix): `perSystem.crate2nix`
+# calls the Cargo.nix with `crate2nix.config` and crate2nix's library.
+# Evaluated without flake-parts: `perSystem` is a module of its own.
+{ pkgs ? import ../../nix/nixpkgs.nix { config = { }; }
+, lib ? pkgs.lib
+, generatedCargoNix
+}:
+let
+  perSystem = (import ../../nix/flake-module.nix { }).perSystem;
+  evaluateWith = module: lib.evalModules {
+    modules = [
+      perSystem
+      { _module.args.pkgs = pkgs; }
+      # Declared by flake-parts.
+      {
+        options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; };
+      }
+      module
+      { crate2nix.cargoNix = generatedCargoNix; }
+      # Two definitions merge as modules.
+      { crate2nix.config.rootFeatures = [ "default" ]; }
+      { crate2nix.config.rootFeatures = [ "extra" ]; }
+    ];
+  };
+  evaluated = evaluateWith { };
+  # Packages are off by default.
+  enabled = evaluateWith {
+    crate2nix.packages.enable = true;
+  };
+  cargoNix = evaluated.config.crate2nix.cargoNixResult;
+  # Without `crate2nix.config`, no crate2nixConfig is passed: only the
+  # generated base config applies.
+  withoutConfig = (lib.evalModules {
+    modules = [
+      perSystem
+      { _module.args.pkgs = pkgs; }
+      { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      { crate2nix.cargoNix = generatedCargoNix; }
+    ];
+  }).config.crate2nix.cargoNixResult;
+  # The flake's own packages win over the module's.
+  overridden = evaluateWith {
+    crate2nix.packages.enable = true;
+    packages.default = pkgs.hello;
+  };
+in
+assert withoutConfig.crate2nixConfig.baseConfig == "0.16";
+assert withoutConfig.crate2nixConfig.rootFeatures == [ "default" ];
+assert overridden.config.packages.default == pkgs.hello;
+assert cargoNix.crate2nixConfig.baseConfig == "0.16";
+assert evaluated.config.packages == { };
+assert builtins.attrNames enabled.config.packages == [ "crate2nix_config" "default" ];
+assert enabled.config.packages.default.drvPath == cargoNix.rootCrate.build.drvPath;
+cargoNix.rootCrate.build

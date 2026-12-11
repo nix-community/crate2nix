@@ -597,6 +597,15 @@ let
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
+    # crate2nix's flake-parts module.
+    {
+      name = "crate2nix_config_flake_module";
+      src = ./sample_projects/crate2nix_config;
+      additionalCargoNixArgs = [ "--base-config" "0.16" ];
+      customBuild = "sample_projects/crate2nix_config/test-flake-module.nix";
+      expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=true;";
+    }
+
     # `crate2nixConfigFile = null` ignores crate2nix-config.nix, a missing
     # file that is passed is an error.
     {
