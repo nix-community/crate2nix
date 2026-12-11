@@ -597,6 +597,87 @@ let
         argumentValues = config: builtins.intersectAttrs argumentOptions config;
 
         /*
+          The settings of the base configs that `baseConfig` chooses, by name.
+          Defined with priority 1200: they beat the defaults of the arguments of
+          Cargo.nix (`lib.mkOptionDefault`, 1500), and any definition in a module
+          beats them, also with `lib.mkDefault` (1000).
+
+          A base config doesn't change once it is released: new defaults go into
+          a base config with a new name.
+        */
+        baseConfigs =
+          { format }:
+          let
+            base = lib.mkOverride 1200;
+            # Settings that only the generated Cargo.nix can apply: JSON mode has
+            # no profiles, and cargo resolved its features for the whole workspace
+            # already. Wrapped in `mkIf` rather than left out, so that the names of
+            # the settings don't depend on the config.
+            forCargoNix = lib.mkIf (format == "nix");
+            v0_16 = {
+              # Build with the cargo profile and cargo's defaults for it, and
+              # with the settings of .cargo/config.toml, like cargo.
+              applyCargoProfiles = forCargoNix (base true);
+              cargoProfileDefaults = forCargoNix (base true);
+              dotCargoConfig = base true;
+              # Warnings of the workspace's own crates show in the build log.
+              localCrates.capLints = base "warn";
+              # Planned before 0.16 is released: `localCrates.lints = "cargo"`
+              # once Cargo.nix carries `[lints]`, and the tests check, with the
+              # checks of Cargo.nix.
+            };
+          in
+          {
+            "0.16" = v0_16;
+            # Plus one feature resolution for all workspace members, which also
+            # lets them share one evaluation of their dependencies. In JSON mode,
+            # the same as "0.16".
+            "0.16-workspace" = v0_16 // {
+              featureUnification = forCargoNix (base "workspace");
+            };
+          };
+
+        # The names of the base configs.
+        baseConfigNames = builtins.attrNames (baseConfigs {
+          format = "nix";
+        });
+
+        # The module with the `baseConfig` option and the settings it chooses.
+        baseConfigModule =
+          { config, ... }:
+          {
+            options.baseConfig = mkOption {
+              type = types.nullOr (types.enum baseConfigNames);
+              default = null;
+              description = ''
+                Pre-configured defaults, by the crate2nix release that introduced
+                them, e.g. "0.16" or "0.16-workspace". `null` keeps the defaults
+                of crate2nix 0.15. Every setting can still be changed by a module,
+                and arguments passed to Cargo.nix win. In JSON mode, a base
+                config leaves out the settings that JSON mode can't apply.
+              '';
+            };
+            options.format = mkOption {
+              type = types.enum [
+                "nix"
+                "json"
+              ];
+              default = "nix";
+              internal = true;
+              description = ''
+                Where the config is used: the generated Cargo.nix ("nix") or JSON
+                mode ("json"), like `crate2nix generate --format`. Set by them,
+                for the base configs.
+              '';
+            };
+            config = lib.mkMerge (
+              lib.mapAttrsToList (name: settings: lib.mkIf (config.baseConfig == name) settings) (baseConfigs {
+                inherit (config) format;
+              })
+            );
+          };
+
+        /*
           Evaluates `modules` (a list of modules) with `lib.evalModules`, with the
           package set `pkgs` as the module argument `pkgs`.
         */
@@ -605,6 +686,7 @@ let
           lib.evalModules {
             modules = [
               optionsModule
+              baseConfigModule
               { _module.args.pkgs = lib.mkDefault pkgs; }
             ]
             ++ modules;

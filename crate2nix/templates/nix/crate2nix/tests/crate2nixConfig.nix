@@ -567,4 +567,125 @@ in
     }).crate2nixConfigResolved.byCrate;
     expected = [ "a@1.0.0 (a 1.0.0 (git))" "a@1.0.0 (a 1.0.0 (registry))" "b@1.0.0" ];
   };
+
+  # `baseConfig` chooses defaults: they beat the arguments' defaults, any
+  # module beats them (also `mkDefault`), and passed arguments win.
+  testBaseConfig = {
+    expr =
+      let
+        configWith = { passed ? { }, modules }: (configLib.evaluate {
+          inherit pkgs;
+          modules = modules ++ [
+            (configLib.argumentsModule {
+              values = {
+                featureUnification = "package";
+                applyCargoProfiles = null;
+                cargoProfileDefaults = false;
+                dotCargoConfig = null;
+              };
+              inherit passed;
+            })
+          ];
+        }).config;
+        select = c: {
+          inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults dotCargoConfig;
+          # The layers are unmerged modules: evaluate `localCrates` on its own.
+          capLints = (configLib.evaluateLayer pkgs c.localCrates).config.capLints;
+        };
+      in
+      map select [
+        (configWith { modules = [ ]; })
+        (configWith { modules = [{ baseConfig = "0.16"; }]; })
+        (configWith { modules = [{ baseConfig = "0.16-workspace"; }]; })
+        (configWith {
+          modules = [
+            ({ lib, ... }: {
+              baseConfig = "0.16-workspace";
+              featureUnification = lib.mkDefault "package";
+              localCrates.capLints = "deny";
+            })
+          ];
+        })
+        (configWith {
+          passed = { dotCargoConfig = true; };
+          modules = [{ baseConfig = "0.16"; }];
+        })
+      ];
+    expected = [
+      {
+        featureUnification = "package";
+        applyCargoProfiles = null;
+        cargoProfileDefaults = false;
+        dotCargoConfig = null;
+        capLints = null;
+      }
+      {
+        featureUnification = "package";
+        applyCargoProfiles = true;
+        cargoProfileDefaults = true;
+        dotCargoConfig = true;
+        capLints = "warn";
+      }
+      {
+        featureUnification = "workspace";
+        applyCargoProfiles = true;
+        cargoProfileDefaults = true;
+        dotCargoConfig = true;
+        capLints = "warn";
+      }
+      {
+        featureUnification = "package";
+        applyCargoProfiles = true;
+        cargoProfileDefaults = true;
+        dotCargoConfig = true;
+        capLints = "deny";
+      }
+      # An explicitly passed argument (here `dotCargoConfig = null`) beats
+      # the base config.
+      {
+        featureUnification = "package";
+        applyCargoProfiles = true;
+        cargoProfileDefaults = true;
+        dotCargoConfig = null;
+        capLints = "warn";
+      }
+    ];
+  };
+
+  # The crate settings of a base config reach the crates.
+  testBaseConfigAppliesToCrates = {
+    expr = attrOf "capLints" (withModules [{ baseConfig = "0.16"; }]);
+    expected = { root = "warn"; pm = "warn"; dep = null; dep2 = null; build_dep = null; };
+  };
+
+  testUnknownBaseConfig = {
+    expr = fails (configLib.evaluate { inherit pkgs; modules = [{ baseConfig = "0.99"; }]; }).config.baseConfig;
+    expected = true;
+  };
+
+  # In JSON mode, base configs leave out what it can't apply: profiles and
+  # feature unification.
+  testBaseConfigsInJsonMode = {
+    expr =
+      let
+        evaluated = baseConfig: format: configLib.evaluate {
+          inherit pkgs;
+          modules = [{ inherit baseConfig format; }];
+        };
+        summary = e: {
+          profiles = e.options.applyCargoProfiles.isDefined;
+          featureUnification = e.options.featureUnification.isDefined;
+          dotCargoConfig = e.config.dotCargoConfig;
+          capLints = (configLib.evaluateLayer pkgs e.config.localCrates).config.capLints;
+        };
+      in
+      map (args: summary (evaluated args.baseConfig args.format)) [
+        { baseConfig = "0.16-workspace"; format = "nix"; }
+        { baseConfig = "0.16-workspace"; format = "json"; }
+      ];
+    expected = [
+      { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; }
+      { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; }
+    ];
+  };
 }
