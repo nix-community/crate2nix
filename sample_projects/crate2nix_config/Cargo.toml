@@ -7,7 +7,7 @@ edition = "2021"
 
 [features]
 default = []
-# A feature that the tests enable with `rootFeatures`, see tests.nix.
+# Off unless the root features enable it; the binary prints whether it is.
 extra = []
 
 [dependencies]

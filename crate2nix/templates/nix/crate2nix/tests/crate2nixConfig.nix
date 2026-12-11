@@ -202,8 +202,10 @@ in
   };
 
   # Environment variables merge by name.
+  # Environment variables are attributes of the derivation, like crate
+  # overrides set them.
   testEnv = {
-    expr = attrOf "env" (withModules [{
+    expr = lib.mapAttrs (_: c: { inherit (c) A B; }) (withModules [{
       allCrates.env = { A = "all"; B = lib.mkDefault "all"; };
       crates.root.env.B = "root";
     }]);
@@ -440,4 +442,50 @@ in
   };
 
 
+
+  # Variables can be paths, and replace attributes that crate2nix sets.
+  testEnvValues = {
+    expr =
+      let
+        root = (withModules [{
+          crates.root.env = { SOME_PATH = /fake/path; CARGO_CRATE_NAME = "other"; };
+        }]).root;
+      in
+      { inherit (root) SOME_PATH CARGO_CRATE_NAME; };
+    expected = { SOME_PATH = /fake/path; CARGO_CRATE_NAME = "other"; };
+  };
+
+  # Arguments of buildRustCrate aren't environment variables.
+  testEnvArguments = {
+    expr = map (module: fails (withModules [ module ])) [
+      { allCrates.env.src = "x"; }
+      { crates.dep.buildPlatform.env.crateName = "x"; }
+      { allCrates.env.SRC = "x"; }
+    ];
+    expected = [ true true false ];
+  };
+
+  # Unknown names under the same block from several modules are reported
+  # as unknown, not as a conflict.
+  testUnknownNamesFromSeveralModules = {
+    expr = fails (withModules [
+      { allCrates.test.buildx = 1; }
+      { allCrates.test.foo = 2; }
+    ]);
+    expected = true;
+  };
+
+  # Crates with the same name and version (e.g. from crates.io and git)
+  # get the package id in their name.
+  testDuplicateNamesAndVersions = {
+    expr = builtins.attrNames (pkgs.callPackage ../default.nix {
+      crates = {
+        "a 1.0.0 (registry)" = crate "a" { };
+        "a 1.0.0 (git)" = crate "a" { };
+        "b 1.0.0" = crate "b" { };
+      };
+      crate2nixConfigModules = [{ allCrates.capLints = "warn"; }];
+    }).crate2nixConfigResolved.byCrate;
+    expected = [ "a@1.0.0 (a 1.0.0 (git))" "a@1.0.0 (a 1.0.0 (registry))" "b@1.0.0" ];
+  };
 }

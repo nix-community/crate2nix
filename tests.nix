@@ -1397,6 +1397,22 @@ in
     # * Cargo.nix arguments (rootFeatures, cargoProfile, crateConfig)
     #   build the same as when calling the generated Cargo.nix with them;
     # * null arguments are not passed on.
+    # appliedCargoNix passes `crate2nixConfigFile = null` on: no
+    # crate2nix-config.nix, while other null arguments mean the default.
+    appliedCargoNixCrate2nixConfigFile =
+      let
+        applied = args: tools.appliedCargoNix ({
+          name = "applied_cargo_nix_crate2nix_config_file";
+          src = ./sample_projects/crate2nix_config;
+        } // args);
+        keys = cargoNix: builtins.attrNames cargoNix.crate2nixConfigLayers.crates;
+      in
+      assert lib.assertMsg (keys (applied { }) == [ "crate2nix_config_lib" ])
+        "appliedCargoNix doesn't use crate2nix-config.nix";
+      assert lib.assertMsg (keys (applied { crate2nixConfigFile = null; }) == [ ])
+        "appliedCargoNix ignores crate2nixConfigFile = null";
+      pkgs.runCommand "applied_cargo_nix_crate2nix_config_file" { } "touch $out";
+
     appliedCargoNixArgs =
       let
         cargoNixArgNames = builtins.attrNames (builtins.functionArgs (import ./crate2nix/Cargo.nix));

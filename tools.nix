@@ -189,7 +189,8 @@ rec {
     buildRustCrateForPkgs, cargoProfile, crateConfig, dotCargoConfig, ...):
     every argument that `generatedCargoNix` doesn't take is passed on to
     `Cargo.nix`, and so is `localCratesFileset`. An argument that is null is
-    not passed on, so that `Cargo.nix` uses its default.
+    not passed on, so that `Cargo.nix` uses its default, except
+    `crate2nixConfigFile`, for which null means no file.
 
     `Cargo.nix` uses `pkgs.buildRustCrate` by default. Pass
     `buildRustCrateForPkgs` (see below) to opt in to crate2nix's
@@ -207,7 +208,7 @@ rec {
     } @ args:
     let
       generationArgs = builtins.intersectAttrs (builtins.functionArgs generatedCargoNix) args;
-      cargoNixArgs = lib.filterAttrs (_: value: value != null)
+      cargoNixArgs = lib.filterAttrs (name: value: value != null || name == "crate2nixConfigFile")
         (builtins.removeAttrs args internal.generationOnlyArgNames);
       cratesSrc = internal.localCratesSrcFor src;
       manifestsOnlyArgs = lib.optionalAttrs manifestsOnly {
