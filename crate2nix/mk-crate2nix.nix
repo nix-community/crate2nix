@@ -17,7 +17,7 @@
 }:
 let
   crate2nix = rootCrate.overrideAttrs (attrs: {
-    postInstall = lib.optionalString stdenv.isLinux ''
+    postInstall = lib.optionalString stdenv.hostPlatform.isLinux ''
       patchelf --add-needed ${libsecret}/lib/libsecret-1.so.0 $out/bin/crate2nix
     '';
   });
