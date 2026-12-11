@@ -106,14 +106,14 @@
   # passes it.
 {%- if info.crate2nix_config_lib and config.crate2nix_lib_default %}
   # By default, the library of the crate2nix that generated this file, if
-  # it is in the store; not in pure evaluation (flakes).
+  # it is in the store (and the evaluation may read it).
   crate2nixLib ?
     if builtins.pathExists "{{ info.crate2nix_config_lib | safe }}" then
       {
         crate2nixConfigLib = import "{{ info.crate2nix_config_lib | safe }}";
       }
     else
-      throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library, and the one of the crate2nix that generated it isn't available (pure evaluation, or not in the store): pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+      throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library, and the one of the crate2nix that generated it isn't available (not in the store, or the evaluation may not read it): pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
 {%- else %}
   crate2nixLib ? throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library: pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
 {%- endif %}

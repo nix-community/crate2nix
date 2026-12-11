@@ -211,13 +211,12 @@ pkgs.callPackage ./Cargo.nix {
   the store path of its own library (`CRATE2NIX_CONFIG_LIB` at compile
   time) and writes it into the `Cargo.nix` as the default of `crate2nixLib`:
   the generated file then works on its own with the library of the
-  crate2nix version that generated it, like an embedded one. That works in
-  impure evaluation (`nix-build`, `nix-shell`, `callPackage` outside
-  flakes) while the path is in the store, e.g. on the machine that
-  generated it or after substituting crate2nix. Pure evaluation (flakes)
-  can't read a store path that isn't an input, so there, and when the path
-  is missing, evaluation stops with an error that says what to pass. A
-  crate2nix built with cargo writes no default.
+  crate2nix version that generated it, like an embedded one. That works
+  while the path is in the store, e.g. on the machine that generated it,
+  after substituting crate2nix, or for a `Cargo.nix` generated during the
+  build (`generatedCargoNix`). When the path is missing (or the evaluation
+  may not read it), evaluation stops with an error that says what to pass.
+  A crate2nix built with cargo writes no default.
 * **For files kept in a repository**, leave the default out with
   `crate2nix generate --no-crate2nix-lib-default` or
   `"crate2nixLibDefault": false` in `crate2nix.json`: the file then doesn't
@@ -1088,7 +1087,7 @@ Implemented, experimental:
   `crate2nix generate --base-config` (or `"baseConfig"` in
   `crate2nix.json`, or `baseConfig` of `generatedCargoNix`), the
   `crate2nixLib` argument with the generator's library as its default
-  (crate2nix built with Nix, impure evaluation), and
+  (crate2nix built with Nix, while the path is in the store), and
   `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`);
   `crate2nix.lib.crate2nixConfigLib` of the flake and `crate2nixConfigLib`
   of `tools.nix`. The generated file checks the library's
