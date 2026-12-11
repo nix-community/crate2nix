@@ -215,6 +215,12 @@ pkgs.callPackage ./Cargo.nix {
   can't read a store path that isn't an input, so there, and when the path
   is missing, evaluation stops with an error that says what to pass. A
   crate2nix built with cargo writes no default.
+* **For files kept in a repository**, leave the default out with
+  `crate2nix generate --no-crate2nix-lib-default` or
+  `"crate2nixLibDefault": false` in `crate2nix.json`: the file then doesn't
+  depend on which crate2nix build generated it (its regeneration check stays
+  stable) and refers to no store path that may be garbage-collected. Such a
+  `Cargo.nix` always needs `crate2nixLib` passed.
 * A `Cargo.nix` generated without `--base-config` embeds the library, as
   before: nothing changes for existing users. `baseConfig` in a module
   works with both.
@@ -432,20 +438,20 @@ crate2nix's flake exports a flake-parts module, `perSystem.crate2nix`:
 `args`, and crate2nix's library if the `Cargo.nix` takes one. `cargoNix`
 can also be the result of `generatedCargoNix`.
 
-The module can also fill the flake's outputs, off by default:
+The module can also fill the flake's packages, off by default:
 
 ```nix
 perSystem = {
   crate2nix.packages.enable = true; # packages.<member>, packages.default
-  crate2nix.checks.enable = true;   # checks."<member>-tests"
 };
 ```
 
-* `packages.<member>` is each workspace member's `build`; `packages.default`
-  is the root crate's, or `allWorkspaceMembers` in a workspace without one.
-* `checks."<member>-tests"` runs each member's tests: its `checks.tests`
-  once `Cargo.nix` has [checks](#checks-in-a-flake), until then its build
-  with `runTests = true`.
+`packages.<member>` is each workspace member's `build`; `packages.default`
+is the root crate's, or `allWorkspaceMembers` in a workspace without one.
+The corresponding `crate2nix.checks.enable` (filling `checks` with
+`cargoNix.checks`) comes with the [checks](#checks-in-a-flake) of
+`Cargo.nix`, which are planned for the same release: no interim form based
+on `runTests`.
 
 ### Arguments of `Cargo.nix`
 
@@ -1058,7 +1064,9 @@ On the branch `crate2nix-config-prototype`:
 * JSON mode (`lib/build-from-json.nix`), see [JSON mode](#json-mode), with
   JSON variants of the base configs (internal option `format`).
 * The flake-parts module `flakeModules.default` (`nix/flake-module.nix`),
-  with `packages.enable` and `checks.enable`.
+  with `packages.enable`.
+* `--no-crate2nix-lib-default` (and `"crate2nixLibDefault": false`) for a
+  `Cargo.nix` without store paths.
 * `generatedCargoNix` with `manifestsOnly` keeps `crate2nix-config.nix`.
 * Tests: unit tests in
   `crate2nix/templates/nix/crate2nix/tests/crate2nixConfig.nix`;
@@ -1094,19 +1102,16 @@ Not in the prototype: `test.run`, runners, `checks` attributes and
   the file, where that is possible (a crate2nix built with Nix, impure
   evaluation).
 * `--base-config` is validated at evaluation, not when generating.
-* The flake-parts module can fill `packages` and `checks`, off by default.
+* The flake-parts module can fill `packages`, off by default; filling
+  `checks` comes with the checks of `Cargo.nix`, without an interim API.
+* `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`) leaves
+  the store path out, for files kept in a repository.
 
 ## Open questions
 
-* **Store paths in `Cargo.nix`**: the default of `crate2nixLib` makes a
-  `Cargo.nix` generated with a base config depend on which crate2nix build
-  generated it (its store path), and nothing keeps that path from being
-  garbage-collected. Fine for generated-on-the-fly files
-  (`generatedCargoNix`); for a checked-in `Cargo.nix`, the regeneration
-  check sees a different file after every crate2nix rebuild. Should
-  `crate2nix generate` leave out the default for files it writes into a
-  repository, e.g. behind a flag?
-* **Checks in the flake-parts module**: until `Cargo.nix` has `checks`,
-  `checks."<member>-tests"` builds the member with `runTests = true`, which
-  is also the release build. Is that a good enough interim, or should the
-  option wait for `checks`?
+The decisions above settle the questions raised while prototyping. What
+remains open is the part that isn't prototyped yet and is planned before
+the release: `test.run` and runners, the `checks` attributes (and with them
+`cargoNix.checks` and the flake-parts module's `checks.enable`),
+`lints = "cargo"` (which needs `[lints]` in `Cargo.nix`), and the
+`crateConfig` alias.

@@ -450,4 +450,14 @@ pub struct GenerateConfig {
     /// crate2nix, and uses this base config unless a module chooses another.
     #[serde(default)]
     pub base_config: Option<String>,
+    /// Whether a `Cargo.nix` generated with a base config gets the store path
+    /// of this crate2nix's `crate2nixConfig` library (if it was built with
+    /// Nix) as the default of `crate2nixLib`. Off for files kept in a
+    /// repository, so that they don't depend on the crate2nix build.
+    #[serde(default = "default_true")]
+    pub crate2nix_lib_default: bool,
+}
+
+fn default_true() -> bool {
+    true
 }

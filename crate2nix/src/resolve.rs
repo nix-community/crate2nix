@@ -462,6 +462,7 @@ pub fn crate_metadata_is_only_forwarded_when_requested() {
         let config = crate::GenerateConfig {
             crate_metadata,
             base_config: None,
+            crate2nix_lib_default: true,
             ..test::generate_config()
         };
         CrateDerivation::resolve(

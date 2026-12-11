@@ -57,6 +57,15 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub base_config: Option<String>,
+    /// `false` as if `--no-crate2nix-lib-default` was given: a `Cargo.nix`
+    /// generated with a base config gets no store path as the default of
+    /// `crate2nixLib`, e.g. for files kept in a repository.
+    #[serde(
+        default,
+        rename = "crate2nixLibDefault",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub crate2nix_lib_default: Option<bool>,
 }
 
 impl Config {
@@ -266,6 +275,10 @@ fn crate_metadata_config() {
 
     let config: Config = serde_json::from_str(r#"{ "baseConfig": "0.16" }"#).unwrap();
     assert_eq!(config.base_config.as_deref(), Some("0.16"));
+    assert_eq!(config.crate2nix_lib_default, None);
+
+    let config: Config = serde_json::from_str(r#"{ "crate2nixLibDefault": false }"#).unwrap();
+    assert_eq!(config.crate2nix_lib_default, Some(false));
 
     let config: Config = serde_json::from_str(r#"{ "sources": {} }"#).unwrap();
     assert!(!config.crate_metadata);

@@ -11,9 +11,8 @@
 #       };
 #     };
 #     packages.default = config.crate2nix.cargoNixResult.rootCrate.build;
-#     # Or let the module add packages and checks (off by default):
+#     # Or let the module add the packages (off by default):
 #     # crate2nix.packages.enable = true;
-#     # crate2nix.checks.enable = true;
 #   };
 #
 # Status: prototype, see
@@ -56,11 +55,6 @@
           `packages.default` for the root crate or, in a workspace without
           one, all members
         '';
-        checks.enable = lib.mkEnableOption ''
-          the tests of each workspace member as a check
-          (`checks."<member>-tests"`): the member's `checks` of `Cargo.nix`
-          where it has them, otherwise its build with `runTests = true`
-        '';
         cargoNixResult = mkOption {
           type = types.raw;
           readOnly = true;
@@ -82,14 +76,6 @@
             default = if cargoNix ? rootCrate then cargoNix.rootCrate.build else cargoNix.allWorkspaceMembers;
           }
         );
-
-      config.checks = lib.mkIf cfg.checks.enable (
-        lib.concatMapAttrs
-          (name: member: {
-            "${name}-tests" = member.checks.tests or (member.build.override { runTests = true; });
-          })
-          (cfg.cargoNixResult.workspaceMembers or { })
-      );
 
       config.crate2nix.cargoNixResult =
         let
