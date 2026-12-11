@@ -103,7 +103,7 @@
   # was generated for a base config ("{{ config.base_config | safe }}"), so the
   # library is shipped with crate2nix rather than embedded, and new base
   # configs come with new crate2nix versions. `appliedCargoNix` of tools.nix
-  # and crate2nix's flake-parts module pass it.
+  # passes it.
 {%- if info.crate2nix_config_lib and config.crate2nix_lib_default %}
   # By default, the library of the crate2nix that generated this file, if
   # it is in the store; not in pure evaluation (flakes).
@@ -147,7 +147,9 @@ let
   crate2nixConfigLib =
     let
       loaded =
-        if lib.isFunction crate2nixLib.crate2nixConfigLib then
+        if !(crate2nixLib ? crate2nixConfigLib) then
+          { }
+        else if lib.isFunction crate2nixLib.crate2nixConfigLib then
           crate2nixLib.crate2nixConfigLib { inherit lib; }
         else
           crate2nixLib.crate2nixConfigLib;

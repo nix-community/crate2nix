@@ -70,63 +70,65 @@ rec {
     , manifestsOnly ? false
     , baseConfig ? null
     }:
-    let
-      crateDir = dirOf (src + "/${cargoToml}");
-      vendor = internal.vendorSupport rec {
-        inherit crateDir;
-        lockFiles =
-          let
-            gathered = internal.gatherLockFiles crateDir;
-            fromCrateDir = crateDir + "/Cargo.lock";
-          in
-          if cargoLock == null
-          then gathered
-          # Replace the Cargo.lock from src, keep those of crate2nix-sources.
-          else [ cargoLock ] ++ lib.remove fromCrateDir gathered;
-        hashes = internal.gatherHashes (lockFiles) // additionalCrateHashes;
-      };
-      cleanedSrc = internal.cleanGenerationSrc src;
-      manifests =
-        if manifestsOnly
-        then
-          assert lib.assertMsg (internal.isPathSource src)
-            "generatedCargoNix: manifestsOnly requires src to be a path or a filtered source of a path (lib.cleanSourceWith, lib.fileset.toSource)";
-          internal.manifestsOnlySrc { src = cleanedSrc; inherit cargoToml; }
-        else null;
-      inputSrc = if manifestsOnly then manifests.src else cleanedSrc;
-    in
-    stdenv.mkDerivation {
-      name = "${name}-crate2nix";
+      assert lib.assertMsg (baseConfig == null || !(builtins.elem "--base-config" additionalCargoNixArgs))
+        "generatedCargoNix: pass the base config either as `baseConfig` or in `additionalCargoNixArgs`, not both.";
+      let
+        crateDir = dirOf (src + "/${cargoToml}");
+        vendor = internal.vendorSupport rec {
+          inherit crateDir;
+          lockFiles =
+            let
+              gathered = internal.gatherLockFiles crateDir;
+              fromCrateDir = crateDir + "/Cargo.lock";
+            in
+            if cargoLock == null
+            then gathered
+            # Replace the Cargo.lock from src, keep those of crate2nix-sources.
+            else [ cargoLock ] ++ lib.remove fromCrateDir gathered;
+          hashes = internal.gatherHashes (lockFiles) // additionalCrateHashes;
+        };
+        cleanedSrc = internal.cleanGenerationSrc src;
+        manifests =
+          if manifestsOnly
+          then
+            assert lib.assertMsg (internal.isPathSource src)
+              "generatedCargoNix: manifestsOnly requires src to be a path or a filtered source of a path (lib.cleanSourceWith, lib.fileset.toSource)";
+            internal.manifestsOnlySrc { src = cleanedSrc; inherit cargoToml; }
+          else null;
+        inputSrc = if manifestsOnly then manifests.src else cleanedSrc;
+      in
+      stdenv.mkDerivation {
+        name = "${name}-crate2nix";
 
-      buildInputs = [ cargo crate2nix pkgs.jq ];
-      preferLocalBuild = true;
+        buildInputs = [ cargo crate2nix pkgs.jq ];
+        preferLocalBuild = true;
 
-      src = inputSrc;
-      phases = [ "unpackPhase" "buildPhase" ];
+        src = inputSrc;
+        phases = [ "unpackPhase" "buildPhase" ];
 
-      ${if manifestsOnly then "placeholders" else null} =
-        lib.concatMapStrings (path: path + "\n") manifests.placeholders;
-      ${if manifestsOnly then "passAsFile" else null} = [ "placeholders" ];
+        ${if manifestsOnly then "placeholders" else null} =
+          lib.concatMapStrings (path: path + "\n") manifests.placeholders;
+        ${if manifestsOnly then "passAsFile" else null} = [ "placeholders" ];
 
-      buildPhase = ''
-        set -e
+        buildPhase = ''
+          set -e
 
-        ${lib.optionalString manifestsOnly ''
-          # Empty placeholders for the target roots and other files that
-          # cargo metadata reads.
-          while IFS= read -r placeholder; do
-            mkdir -p "$(dirname "$placeholder")"
-            [ -e "$placeholder" ] || touch "$placeholder"
-          done < "$placeholdersPath"
-        ''}
+          ${lib.optionalString manifestsOnly ''
+            # Empty placeholders for the target roots and other files that
+            # cargo metadata reads.
+            while IFS= read -r placeholder; do
+              mkdir -p "$(dirname "$placeholder")"
+              [ -e "$placeholder" ] || touch "$placeholder"
+            done < "$placeholdersPath"
+          ''}
 
-        mkdir -p "$out/cargo"
+          mkdir -p "$out/cargo"
 
-        export CARGO_HOME="$out/cargo"
-        export HOME="$out"
+          export CARGO_HOME="$out/cargo"
+          export HOME="$out"
 
-        cp ${vendor.cargoConfig} $out/cargo/config
-      '' + lib.optionalString (cargoLock != null) ''
+          cp ${vendor.cargoConfig} $out/cargo/config
+        '' + lib.optionalString (cargoLock != null) ''
 
         install -m 644 ${cargoLock} ${lib.escapeShellArg (dirOf cargoToml)}/Cargo.lock
       '' + ''
@@ -196,7 +198,7 @@ rec {
         ''}
       '';
 
-    };
+      };
 
   /* Generates `Cargo.nix` with `generatedCargoNix` and calls it with
     `pkgs.callPackage`.

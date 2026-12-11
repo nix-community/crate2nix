@@ -78,6 +78,10 @@ pub struct BuildInfo {
 impl BuildInfo {
     /// Return the `NixBuildInfo` data ready for rendering the nix build file.
     pub fn for_config(info: &GenerateInfo, config: &GenerateConfig) -> Result<BuildInfo, Error> {
+        // The name is written into the generated file.
+        if let Some(base_config) = &config.base_config {
+            crate::config::check_base_config_name(base_config)?;
+        }
         let merged = {
             let mut metadatas = Vec::new();
             for cargo_toml in &config.cargo_toml {

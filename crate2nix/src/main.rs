@@ -536,7 +536,7 @@ fn main() -> anyhow::Result<()> {
                         );
                     }
                 }
-                None if no_crate2nix_lib_default || config.crate2nix_lib_default.is_some() => {
+                None if no_crate2nix_lib_default || config.crate2nix_lib_default == Some(false) => {
                     eprintln!(
                         "warning: --no-crate2nix-lib-default (or \"crate2nixLibDefault\" in \
                          crate2nix.json) has no effect without --base-config."
