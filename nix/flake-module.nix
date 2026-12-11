@@ -50,6 +50,20 @@
             Arguments passed here win over the same settings in `config`.
           '';
         };
+        crate2nixLib = mkOption {
+          type = types.nullOr types.raw;
+          default = {
+            crate2nixConfigLib = import ../crate2nix/templates/nix/crate2nix/config.nix;
+          };
+          defaultText = lib.literalExpression "crate2nix.lib";
+          description = ''
+            crate2nix's library, passed as `crate2nixLib` to a `Cargo.nix`
+            generated with a base config: by default the one of this flake
+            input, which must know the base config and interface of the
+            `Cargo.nix`. `null` leaves the file's own default, the library of
+            the crate2nix that generated it, if that is in the store.
+          '';
+        };
         packages.enable = lib.mkEnableOption ''
           a package for each workspace member (`packages.<member>`), and
           `packages.default` for the root crate or, in a workspace without
@@ -65,16 +79,21 @@
         };
       };
 
+      # Defaults, so that the flake's own definitions win.
       config.packages =
         let
           cargoNix = cfg.cargoNixResult;
-          members = lib.mapAttrs (_: member: member.build) (cargoNix.workspaceMembers or { });
+          # `allWorkspaceMembers.members` share the derivations of their
+          # common crates (older Cargo.nix files don't have them).
+          members = cargoNix.allWorkspaceMembers.members or (lib.mapAttrs (_: member: member.build) (cargoNix.workspaceMembers or { }));
         in
         lib.mkIf cfg.packages.enable (
-          members
-          // {
-            default = if cargoNix ? rootCrate then cargoNix.rootCrate.build else cargoNix.allWorkspaceMembers;
-          }
+          lib.mapAttrs (_: lib.mkDefault) (
+            members
+            // {
+              default = if cargoNix ? rootCrate then cargoNix.rootCrate.build else cargoNix.allWorkspaceMembers;
+            }
+          )
         );
 
       config.crate2nix.cargoNixResult =
@@ -88,10 +107,7 @@
           throw "crate2nix: set `perSystem.crate2nix.cargoNix` to the generated Cargo.nix."
         else
           pkgs.callPackage cfg.cargoNix (
-            lib.optionalAttrs (takes ? crate2nixLib)
-              {
-                crate2nixLib.crate2nixConfigLib = import ../crate2nix/templates/nix/crate2nix/config.nix;
-              }
+            lib.optionalAttrs (takes ? crate2nixLib && cfg.crate2nixLib != null) { inherit (cfg) crate2nixLib; }
             // lib.optionalAttrs configIsSet { crate2nixConfig = cfg.config; }
             // cfg.args
           );

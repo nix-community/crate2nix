@@ -28,7 +28,25 @@ let
     crate2nix.packages.enable = true;
   };
   cargoNix = evaluated.config.crate2nix.cargoNixResult;
+  # Without `crate2nix.config`, no crate2nixConfig is passed: only the
+  # generated base config applies.
+  withoutConfig = (lib.evalModules {
+    modules = [
+      perSystem
+      { _module.args.pkgs = pkgs; }
+      { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      { crate2nix.cargoNix = generatedCargoNix; }
+    ];
+  }).config.crate2nix.cargoNixResult;
+  # The flake's own packages win over the module's.
+  overridden = evaluateWith {
+    crate2nix.packages.enable = true;
+    packages.default = pkgs.hello;
+  };
 in
+assert withoutConfig.crate2nixConfig.baseConfig == "0.16";
+assert withoutConfig.crate2nixConfig.rootFeatures == [ "default" ];
+assert overridden.config.packages.default == pkgs.hello;
 assert cargoNix.crate2nixConfig.baseConfig == "0.16";
 assert evaluated.config.packages == { };
 assert builtins.attrNames enabled.config.packages == [ "crate2nix_config" "default" ];
