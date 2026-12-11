@@ -154,11 +154,11 @@ keeps the defaults of 0.15 and offers newer ones as named, versioned
 }
 ```
 
-| `baseConfig`       | Settings                                                                                                                                                                                                                  |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                            |
+| `baseConfig`       | Settings                                                                                                                                                                                                                     |
+| :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                               |
 | `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.checks.tests.enable = true`; planned: `localCrates.lints = "cargo"` |
-| `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                   |
+| `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                          |
 
 In [JSON mode](#json-mode), base configs leave out what JSON mode can't
 apply.
@@ -345,17 +345,17 @@ returns any derivation, e.g. a NixOS VM test:
 
 The runner's argument:
 
-| Attribute         | Content                                                                                                     |
-| :---------------- | :---------------------------------------------------------------------------------------------------------- |
-| `runScript`       | an executable script that runs the test like the default runner, with everything it needs in its closure    |
-| `testExecutable`  | the test executable in the test build (`tests/<name>-<hash>`)                                               |
-| `testName`, `kind` | the target name and kind, as in [`tests.json`](/crate2nix/30_building/40_tests/#the-test-targets-file-testsjson) |
-| `env`, `flags`, `inputs` | the merged `test.run` settings of the target                                                         |
-| `src`             | the crate's source in the test graph (with `test.build.src`)                                                |
-| `build`           | the crate's normal build                                                                                    |
-| `testBinaries`    | the test build (`tests/`, `bin/`, `tests.json`)                                                             |
-| `pkgs`            | the package set the crate is built with                                                                     |
-| `defaultRunner`   | the default runner, to wrap it                                                                              |
+| Attribute                | Content                                                                                                          |
+| :----------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `runScript`              | an executable script that runs the test like the default runner, with everything it needs in its closure         |
+| `testExecutable`         | the test executable in the test build (`tests/<name>-<hash>`)                                                    |
+| `testName`, `kind`       | the target name and kind, as in [`tests.json`](/crate2nix/30_building/40_tests/#the-test-targets-file-testsjson) |
+| `env`, `flags`, `inputs` | the merged `test.run` settings of the target                                                                     |
+| `src`                    | the crate's source in the test graph (with `test.build.src`)                                                     |
+| `build`                  | the crate's normal build                                                                                         |
+| `testBinaries`           | the test build (`tests/`, `bin/`, `tests.json`)                                                                  |
+| `pkgs`                   | the package set the crate is built with                                                                          |
+| `defaultRunner`          | the default runner, to wrap it                                                                                   |
 
 The runner is a hook, not a feature for services: a database, a VM, a
 Docker-less integration environment or a test on another machine are all
@@ -538,27 +538,27 @@ shared across members. This is not part of this proposal's first step.
 Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
 build options, plus `buildPlatform`, `test` and `checks`:
 
-| Option                           | Type                         | Combined                         |
-| :------------------------------- | :--------------------------- | :------------------------------- |
-| `extraRustcOpts`                 | list of strings              | appended                         |
-| `extraRustcOptsForBuildRs`       | list of strings              | appended                         |
-| `extraLinkFlags`                 | list of strings              | appended                         |
-| `buildInputs`                    | list of packages             | appended                         |
-| `nativeBuildInputs`              | list of packages             | appended                         |
-| `propagatedBuildInputs`          | list of packages             | appended                         |
-| `patches`                        | list of paths                | appended                         |
-| `env`                            | attribute set                | merged by name; a variable set to different values conflicts |
-| `preConfigure`, `postConfigure`, `preBuild`, `postBuild`, `postInstall` | lines | concatenated |
-| `capLints`                       | `null` or `"allow"` … `"forbid"` | single value                 |
-| `lints`                          | `null`, `"cargo"` or a `[lints]` table | single value           |
-| `src`                            | `null` or a path             | single value                     |
-| `overrideBuildRustCrateArgs`     | function or list of functions | all called, in layer order, last |
-| `dropDependencies`               | bool (only `crates.<key>`)   | any                              |
-| `buildPlatform`                  | the build options above      | merged for crates built for the build platform |
-| `test.build`                     | the build options above      | merged in the test graph         |
-| `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>` | run options | see below |
-| `checks.<name>.enable`           | `null` or bool               | single value                     |
-| `checks.<name>.check`            | a check (`mkCheck`)          | for checks that aren't built in  |
+| Option                                                                  | Type                                   | Combined                                                     |
+| :---------------------------------------------------------------------- | :------------------------------------- | :----------------------------------------------------------- |
+| `extraRustcOpts`                                                        | list of strings                        | appended                                                     |
+| `extraRustcOptsForBuildRs`                                              | list of strings                        | appended                                                     |
+| `extraLinkFlags`                                                        | list of strings                        | appended                                                     |
+| `buildInputs`                                                           | list of packages                       | appended                                                     |
+| `nativeBuildInputs`                                                     | list of packages                       | appended                                                     |
+| `propagatedBuildInputs`                                                 | list of packages                       | appended                                                     |
+| `patches`                                                               | list of paths                          | appended                                                     |
+| `env`                                                                   | attribute set                          | merged by name; a variable set to different values conflicts |
+| `preConfigure`, `postConfigure`, `preBuild`, `postBuild`, `postInstall` | lines                                  | concatenated                                                 |
+| `capLints`                                                              | `null` or `"allow"` … `"forbid"`       | single value                                                 |
+| `lints`                                                                 | `null`, `"cargo"` or a `[lints]` table | single value                                                 |
+| `src`                                                                   | `null` or a path                       | single value                                                 |
+| `overrideBuildRustCrateArgs`                                            | function or list of functions          | all called, in layer order, last                             |
+| `dropDependencies`                                                      | bool (only `crates.<key>`)             | any                                                          |
+| `buildPlatform`                                                         | the build options above                | merged for crates built for the build platform               |
+| `test.build`                                                            | the build options above                | merged in the test graph                                     |
+| `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
+| `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
+| `checks.<name>.check`                                                   | a check (`mkCheck`)                    | for checks that aren't built in                              |
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging).
@@ -568,14 +568,14 @@ Run options: `enable` (bool), `inputs` (appended), `env` (merged), `flags`
 
 Top level:
 
-| Option        | Content                                                    |
-| :------------ | :--------------------------------------------------------- |
-| `allCrates`   | every crate in `Cargo.nix`                                 |
-| `localCrates` | workspace members and path dependencies                    |
-| `dependencyCrates` | every crate that isn't local: registries and git      |
-| `crates`      | `crates.<name>` and `crates."<name>@<version>"`            |
-| `warnings`    | extra warnings, printed when the config is used            |
-| `baseConfig`  | pre-configured defaults, see [Base configs](#base-configs-baseconfig) |
+| Option                                                                                                                                                                                                                                                                                   | Content                                                                                   |
+| :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
+| `allCrates`                                                                                                                                                                                                                                                                              | every crate in `Cargo.nix`                                                                |
+| `localCrates`                                                                                                                                                                                                                                                                            | workspace members and path dependencies                                                   |
+| `dependencyCrates`                                                                                                                                                                                                                                                                       | every crate that isn't local: registries and git                                          |
+| `crates`                                                                                                                                                                                                                                                                                 | `crates.<name>` and `crates."<name>@<version>"`                                           |
+| `warnings`                                                                                                                                                                                                                                                                               | extra warnings, printed when the config is used                                           |
+| `baseConfig`                                                                                                                                                                                                                                                                             | pre-configured defaults, see [Base configs](#base-configs-baseconfig)                     |
 | `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | the arguments of `Cargo.nix` with the same names, see [Arguments](#arguments-of-cargonix) |
 
 For inspection, `Cargo.nix` (and JSON mode) also has
@@ -653,7 +653,7 @@ They merge like the definitions of a NixOS option, there is no implicit
   Without `lib.mkDefault`, evaluation stops with the module system's error,
   which names the crate, the role and where both values come from:
 
-  ```
+  ```text
   error: The option `crates."my_macros@0.1.0".buildPlatform.capLints' has conflicting definition values:
   - In `/…/crate2nix-config.nix, via option allCrates.buildPlatform': "allow"
   - In `/…/crate2nix-config.nix, via option crates.my_macros': "warn"
@@ -731,7 +731,7 @@ Errors stop the evaluation with all problems at once:
   not only those in the evaluated graph, so a key for a crate of another
   member isn't an error; with suggestions:
 
-  ```
+  ```text
   error: crate2nix: invalid crate2nixConfig:
     * `crates."dep@9"`: no version of `dep` in Cargo.nix matches `9`, it has 1.2.3.
     * `crates."depp"`: there is no crate `depp` in Cargo.nix. Did you mean `dep`?
@@ -739,22 +739,29 @@ Errors stop the evaluation with all problems at once:
 
 * **Settings that aren't options**, each with a hint:
 
-  | Setting                                         | Instead                                                        |
-  | :---------------------------------------------- | :------------------------------------------------------------- |
-  | `features`, `dependencies`, `buildDependencies` | `rootFeatures`, `Cargo.toml`; `dropDependencies` for a workspace-hack |
-  | `crateName`, `version`, `edition`, `crateBin`, `procMacro`, `type` | they come from `Cargo.toml`; `crates."<name>@<version>"` for one version |
-  | `release`, `codegenUnits`, `-C opt-level`, `-C codegen-units` in `extraRustcOpts` | [cargo profiles](/crate2nix/30_building/60_profiles/) |
-  | `buildTests`, `useClippy`                       | `checks`                                                       |
+  | Setting                                                                           | Instead                                                                  |
+  | :-------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
+  | `features`, `dependencies`, `buildDependencies`                                   | `rootFeatures`, `Cargo.toml`; `dropDependencies` for a workspace-hack    |
+  | `crateName`, `version`, `edition`, `crateBin`, `procMacro`, `type`                | they come from `Cargo.toml`; `crates."<name>@<version>"` for one version |
+  | `release`, `codegenUnits`, `-C opt-level`, `-C codegen-units` in `extraRustcOpts` | [cargo profiles](/crate2nix/30_building/60_profiles/)                    |
+  | `buildTests`, `useClippy`                                                         | `checks`                                                                 |
 
   All of them are reported together:
 
-  ```
+  ```text
   error: crate2nix: invalid crate2nixConfig:
-    * `allCrates.buildPlatform.useClippy` (in `/…/crate2nix-config.nix`) is not an option: clippy is a check: enable it with `checks.clippy.enable = true` and build `workspaceMembers.<name>.checks.clippy`.
+    * `allCrates.buildPlatform.useClippy` (in `/…/crate2nix-config.nix`) is not an option:
+      clippy isn't a setting of the build. crate2nix plans to run it as a check, see …
     * `dependencyCrates.noSuchThing` (in `/…/crate2nix-config.nix`) is not an option.
-    * `crates."my_macros".extraRustcOpt` (in `/…/crate2nix-config.nix`) is not an option. Did you mean `crates."my_macros".extraRustcOpts`?
-    * `crates."my_macros".features` (in `/…/crate2nix-config.nix`) is not an option: crate2nix resolves the features of all crates before building them. Set the features of the workspace members with the `rootFeatures` argument, and those of dependencies in Cargo.toml.
+    * `crates."my_macros".extraRustcOpt` (in `/…/crate2nix-config.nix`) is not an option.
+      Did you mean `crates."my_macros".extraRustcOpts`?
+    * `crates."my_macros".features` (in `/…/crate2nix-config.nix`) is not an option:
+      crate2nix resolves the features of all crates before building them. Set the features of
+      the workspace members with the `rootFeatures` argument, and those of dependencies in
+      Cargo.toml.
   ```
+
+  (Wrapped here; each problem is one line.)
 
   An earlier version declared these as hidden options that throw; the
   module system's "Did you mean" then suggested them, e.g. `edition` for a
@@ -785,13 +792,13 @@ They are not deprecated in the first step. `runTests = true` with
 
 Unreleased, and reshaped by this proposal:
 
-| Unreleased                                  | Proposal                                                           |
-| :------------------------------------------ | :----------------------------------------------------------------- |
-| `runTests` as a list, `"doc"`               | keep as `.override` sugar for the same kinds, or drop in favour of `checks`/`test.run.<kind>.enable` |
-| `buildTests` attribute                      | keep: the test build itself (`checks.tests` runs it)               |
-| `.override { cargoProfile }`                | `cargoProfile` argument, later `variants`                          |
-| `crateConfig` argument, `crate-config.nix` (#550) | deprecated alias, see below                                  |
-| JSON mode's `crateConfig` (#560)            | `crate2nixConfig` and `crate2nixConfigFile` for `lib/build-from-json.nix`, see [JSON mode](#json-mode) |
+| Unreleased                                        | Proposal                                                                                               |
+| :------------------------------------------------ | :----------------------------------------------------------------------------------------------------- |
+| `runTests` as a list, `"doc"`                     | keep as `.override` sugar for the same kinds, or drop in favour of `checks`/`test.run.<kind>.enable`   |
+| `buildTests` attribute                            | keep: the test build itself (`checks.tests` runs it)                                                   |
+| `.override { cargoProfile }`                      | `cargoProfile` argument, later `variants`                                                              |
+| `crateConfig` argument, `crate-config.nix` (#550) | deprecated alias, see below                                                                            |
+| JSON mode's `crateConfig` (#560)                  | `crate2nixConfig` and `crate2nixConfigFile` for `lib/build-from-json.nix`, see [JSON mode](#json-mode) |
 
 ### JSON mode
 
@@ -845,17 +852,17 @@ long-term fix, but means maintaining that list in crate2nix.
 
 ### Migrating
 
-| Before                                                                 | After                                                  |
-| :--------------------------------------------------------------------- | :----------------------------------------------------- |
-| `defaultCrateOverrides = pkgs.defaultCrateOverrides // { foo = attrs: { buildInputs = [ pkgs.openssl ]; }; }` | `crates.foo.buildInputs = [ pkgs.openssl ];` |
-| `foo = attrs: { extraRustcOpts = attrs.extraRustcOpts ++ [ "x" ]; }`    | `crates.foo.extraRustcOpts = [ "x" ];`                 |
-| `crateConfig = { extraRustcOpts = [ "x" ]; }`                           | `allCrates.extraRustcOpts = [ "x" ];`                  |
-| `crateConfig = crate: lib.optionalAttrs (crate.crateName == "workspace-hack") { dependencies = [ ]; buildDependencies = [ ]; }` | `crates.workspace-hack.dropDependencies = true;` |
-| `build.override { runTests = true; testInputs = [ pkgs.jq ]; }`          | `crates.<m>.test.run."*".inputs = [ pkgs.jq ];` and `checks.tests` |
-| second `Cargo.nix` import with test overrides                           | `crates.<m>.test.build.src = …;`                        |
-| `useClippy = true` in a crate override (ignored)                       | `crates.<m>.checks.clippy.enable = true;`               |
-| `build.override { features = [ "sqlite" ]; }`                           | `rootFeatures = [ "sqlite" ];`                          |
-| `build.override { cargoProfile = "dev"; }`                              | `cargoProfile = "dev";`                                 |
+| Before                                                                                                                          | After                                                              |
+| :------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------- |
+| `defaultCrateOverrides = pkgs.defaultCrateOverrides // { foo = attrs: { buildInputs = [ pkgs.openssl ]; }; }`                   | `crates.foo.buildInputs = [ pkgs.openssl ];`                       |
+| `foo = attrs: { extraRustcOpts = attrs.extraRustcOpts ++ [ "x" ]; }`                                                            | `crates.foo.extraRustcOpts = [ "x" ];`                             |
+| `crateConfig = { extraRustcOpts = [ "x" ]; }`                                                                                   | `allCrates.extraRustcOpts = [ "x" ];`                              |
+| `crateConfig = crate: lib.optionalAttrs (crate.crateName == "workspace-hack") { dependencies = [ ]; buildDependencies = [ ]; }` | `crates.workspace-hack.dropDependencies = true;`                   |
+| `build.override { runTests = true; testInputs = [ pkgs.jq ]; }`                                                                 | `crates.<m>.test.run."*".inputs = [ pkgs.jq ];` and `checks.tests` |
+| second `Cargo.nix` import with test overrides                                                                                   | `crates.<m>.test.build.src = …;`                                   |
+| `useClippy = true` in a crate override (ignored)                                                                                | `crates.<m>.checks.clippy.enable = true;`                          |
+| `build.override { features = [ "sqlite" ]; }`                                                                                   | `rootFeatures = [ "sqlite" ];`                                     |
+| `build.override { cargoProfile = "dev"; }`                                                                                      | `cargoProfile = "dev";`                                            |
 
 The sample projects whose tests use overrides keep those tests, for
 compatibility, and get a twin with the recommended syntax (named
@@ -956,16 +963,16 @@ entries with `env` and `nativeBuildInputs`, a `name@version` key,
 of three runs of `nix-instantiate --eval --strict` with `NIX_SHOW_STATS=1`,
 including importing nixpkgs; function calls and thunks are exact.
 
-| Workspace               | Evaluated                                 |               master | prototype, no config          | + neutral config              | + full config                  |
-| :---------------------- | :---------------------------------------- | -------------------: | ----------------------------: | ----------------------------: | -----------------------------: |
-| 60 members, 103 crates  | the config alone (validation, merging)    |                    – | 13k calls                     | 128k calls                    | 279k calls                     |
-| 60 members, 103 crates  | `workspaceMembers.member_0.build`         |  0.54 s, 0.19M calls | 0.63 s, 0.19M calls (+0.0%)   | 0.66 s, 0.32M calls (+66%)    | 0.70 s, 0.47M calls (+146%)    |
-| 60 members, 103 crates  | `allWorkspaceMembers`                     |  0.68 s, 0.52M calls | 0.94 s, 0.52M calls (+0.1%)   | 0.83 s, 0.64M calls (+25%)    | 0.98 s, 0.80M calls (+55%)     |
-| 60 members, 103 crates  | every `workspaceMembers.<m>.build`        |  2.98 s, 2.02M calls | 3.61 s, 2.03M calls (+0.4%)   | 3.42 s, 2.16M calls (+7.2%)   | 4.16 s, 2.36M calls (+17%)     |
-| 150 members, 303 crates | the config alone (validation, merging)    |                    – | 17k calls                     | 132k calls                    | 282k calls                     |
-| 150 members, 303 crates | `workspaceMembers.member_0.build`         |  0.74 s, 0.27M calls | 0.88 s, 0.27M calls (+0.1%)   | 0.88 s, 0.40M calls (+48%)    | 1.10 s, 0.55M calls (+105%)    |
-| 150 members, 303 crates | `allWorkspaceMembers`                     |  2.42 s, 3.12M calls | 2.66 s, 3.12M calls (+0.0%)   | 3.10 s, 3.25M calls (+4.2%)   | 2.83 s, 3.41M calls (+9.2%)    |
-| 150 members, 303 crates | every `workspaceMembers.<m>.build`        | 55.05 s, 21.5M calls | 62.78 s, 21.6M calls (+0.3%)  | 66.72 s, 21.8M calls (+1.4%)  | 58.39 s, 22.3M calls (+3.6%)   |
+| Workspace               | Evaluated                              |               master |         prototype, no config |             + neutral config |                + full config |
+| :---------------------- | :------------------------------------- | -------------------: | ---------------------------: | ---------------------------: | ---------------------------: |
+| 60 members, 103 crates  | the config alone (validation, merging) |                    – |                    13k calls |                   128k calls |                   279k calls |
+| 60 members, 103 crates  | `workspaceMembers.member_0.build`      |  0.54 s, 0.19M calls |  0.63 s, 0.19M calls (+0.0%) |   0.66 s, 0.32M calls (+66%) |  0.70 s, 0.47M calls (+146%) |
+| 60 members, 103 crates  | `allWorkspaceMembers`                  |  0.68 s, 0.52M calls |  0.94 s, 0.52M calls (+0.1%) |   0.83 s, 0.64M calls (+25%) |   0.98 s, 0.80M calls (+55%) |
+| 60 members, 103 crates  | every `workspaceMembers.<m>.build`     |  2.98 s, 2.02M calls |  3.61 s, 2.03M calls (+0.4%) |  3.42 s, 2.16M calls (+7.2%) |   4.16 s, 2.36M calls (+17%) |
+| 150 members, 303 crates | the config alone (validation, merging) |                    – |                    17k calls |                   132k calls |                   282k calls |
+| 150 members, 303 crates | `workspaceMembers.member_0.build`      |  0.74 s, 0.27M calls |  0.88 s, 0.27M calls (+0.1%) |   0.88 s, 0.40M calls (+48%) |  1.10 s, 0.55M calls (+105%) |
+| 150 members, 303 crates | `allWorkspaceMembers`                  |  2.42 s, 3.12M calls |  2.66 s, 3.12M calls (+0.0%) |  3.10 s, 3.25M calls (+4.2%) |  2.83 s, 3.41M calls (+9.2%) |
+| 150 members, 303 crates | every `workspaceMembers.<m>.build`     | 55.05 s, 21.5M calls | 62.78 s, 21.6M calls (+0.3%) | 66.72 s, 21.8M calls (+1.4%) | 58.39 s, 22.3M calls (+3.6%) |
 
 Percentages are function calls relative to master. CPU times vary by 10–20%
 between runs on the machine used (e.g. 0.10 to 0.13 s for importing nixpkgs
