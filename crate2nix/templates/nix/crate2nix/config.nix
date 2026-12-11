@@ -339,9 +339,138 @@ rec {
         default = [ ];
         description = "Warnings to print when the config is used.";
       };
+    }
+    // argumentOptions;
+  };
+
+  /*
+    The arguments of Cargo.nix that are also options, with the same names
+    and meanings. Their values come from `argumentsModule`: the argument if
+    it is passed, which beats every module, else what the modules set, else
+    the argument's default.
+  */
+  argumentOptions = {
+    rootFeatures = mkOption {
+      type = types.listOf types.str;
+      description = "The features to enable for the root crate or the workspace members.";
+    };
+    featureUnification = mkOption {
+      type = types.enum [
+        "package"
+        "workspace"
+      ];
+      description = ''
+        How the features of dependencies are unified between workspace
+        members: "package" separately for each member, "workspace" across
+        all of them.
+      '';
+    };
+    resolverVersion = mkOption {
+      type = types.enum [
+        "1"
+        "2"
+        "3"
+      ];
+      description = "Cargo's feature resolver version; the default is read from Cargo.toml.";
+    };
+    cargoProfile = mkOption {
+      type = types.nullOr types.str;
+      description = "The cargo profile to build with, like `cargo build --profile`.";
+    };
+    cargoProfiles = mkOption {
+      type = types.attrsOf types.anything;
+      description = ''
+        Changes to the profiles of Cargo.toml, with the structure of its
+        `[profile]` table, e.g. `{ release.debug = 1; }`. The definitions of
+        several modules are merged.
+      '';
+    };
+    applyCargoProfiles = mkOption {
+      type = types.nullOr types.bool;
+      description = "Whether to build with the settings of the cargo profile; `null` decides automatically.";
+    };
+    cargoProfileDefaults = mkOption {
+      type = types.bool;
+      description = "Whether profiles start with cargo's built-in defaults.";
+    };
+    targetFeatures = mkOption {
+      type = types.listOf types.str;
+      description = "Elements for the `-C target-feature=` argument of `rustc` (prefixed with `+`).";
+    };
+    extraTargetFlags = mkOption {
+      type = types.attrsOf types.anything;
+      description = "Additional target attributes for conditional dependencies, e.g. `{ tracing_unstable = true; }`.";
+    };
+    dotCargoConfig = mkOption {
+      type = types.nullOr (types.either types.bool (types.attrsOf types.anything));
+      description = "Whether, or with which settings, to apply `.cargo/config.toml`.";
+    };
+    localCratesSrc = mkOption {
+      type = types.raw;
+      description = "A function from a local crate's directory relative to Cargo.nix to its source.";
+    };
+    localCratesFileset = mkOption {
+      type = types.nullOr types.raw;
+      description = "A function from information about a local crate to the `lib.fileset` of its source.";
+    };
+    buildRustCrateForPkgs = mkOption {
+      type = types.raw;
+      description = "A function from a package set to the `buildRustCrate` to build crates with.";
+    };
+    defaultCrateOverrides = mkOption {
+      type = types.raw;
+      description = ''
+        The crate overrides of `buildRustCrate`. Setting it replaces
+        nixpkgs' `pkgs.defaultCrateOverrides`; extend them with
+        `pkgs.defaultCrateOverrides // { … }`.
+      '';
     };
   };
 
+  /*
+    Whether `crateOverrides` are nixpkgs' `defaultCrateOverrides` of
+    `pkgs`, as `callPackage` passes them, also when the package set is
+    spliced (cross-compiling with nixpkgs up to 25.05). Wrapped, so that
+    `==` compares the sets by identity first instead of forcing every
+    override.
+  */
+  isNixpkgsDefaultCrateOverrides =
+    pkgs: crateOverrides:
+    {
+      o = crateOverrides;
+    } == {
+      o = pkgs.defaultCrateOverrides;
+    }
+    || (
+      pkgs ? __splicedPackages.defaultCrateOverrides
+      && { o = crateOverrides; } == { o = pkgs.__splicedPackages.defaultCrateOverrides; }
+    );
+
+  /*
+    The module that defines the argument options (`argumentOptions`) from
+    the values of the arguments of Cargo.nix, `values`: with priority 10
+    (stronger than `lib.mkForce`) for those in `passed` (the arguments that
+    the caller passed), so that they beat the modules, otherwise as option
+    defaults (`lib.mkOptionDefault`), so that any module beats them.
+  */
+  argumentsModule =
+    { values, passed }:
+    {
+      config = lib.mapAttrs (
+        name: value: if passed.${name} or false then lib.mkOverride 10 value else lib.mkOptionDefault value
+      ) (builtins.intersectAttrs argumentOptions values);
+    };
+
+  /*
+    The arguments of Cargo.nix with the values of the evaluated config
+    `config`, for those that are options.
+  */
+  argumentValues = config: builtins.intersectAttrs argumentOptions config;
+
+  /*
+    Evaluates `modules` (a list of modules) with `lib.evalModules`, with the
+    package set `pkgs` as the module argument `pkgs`.
+  */
   evaluate =
     { modules, pkgs }:
     lib.evalModules {

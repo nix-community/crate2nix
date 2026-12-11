@@ -7,7 +7,7 @@ edition = "2021"
 
 [features]
 default = []
-# Off unless the root features enable it; the binary prints whether it is.
+# Enabled by `rootFeatures` in a crate2nixConfig module, see test-arguments.nix.
 extra = []
 
 [dependencies]
