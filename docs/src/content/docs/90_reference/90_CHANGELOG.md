@@ -75,6 +75,10 @@ description: A list of all major changes per version.
   the arguments of `Cargo.nix` (`rootFeatures`, `cargoProfile`,
   `dotCargoConfig`, …) are options of `crate2nixConfig` too. A passed
   argument beats the modules.
+* [#590](https://github.com/nix-community/crate2nix/pull/590): Experimental:
+  JSON mode (`lib/build-from-json.nix`) takes `crate2nixConfig` and
+  `crate2nixConfigFile` too, with the same layers, merging and validation
+  as the generated `Cargo.nix`.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

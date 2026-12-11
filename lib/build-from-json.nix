@@ -37,11 +37,112 @@
   # `false` does not apply them, `null` does not either but warns if they
   # exist. See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
   dotCargoConfig ? null
+, # Optional: settings for crates as in the generated Cargo.nix, a module of
+  # the nixpkgs module system or a list of modules, merged with the module in
+  # `crate2nixConfigFile`. `buildRustCrateForPkgs`, `defaultCrateOverrides`
+  # and `dotCargoConfig` are options, too; the options for features and
+  # profiles don't apply in JSON mode and warn. Experimental, see
+  # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+  crate2nixConfig ? [ ]
+, # Optional: a file with a crate2nixConfig module, used if it exists; `null`
+  # for none. A file that is passed must exist.
+  crate2nixConfigFile ? src + "/crate2nix-config.nix"
 ,
-}:
+}@jsonArgs:
 
 let
+  # Shared with the generated Cargo.nix, which includes it.
+  crate2nixConfigLib = import ../crate2nix/templates/nix/crate2nix/config.nix { inherit lib; };
+
+  # As in the generated Cargo.nix: the modules of the file, then those of the
+  # argument.
+  crate2nixConfigUserModules =
+    lib.optional
+      (
+        crate2nixConfigFile != null
+        && (
+          builtins.pathExists crate2nixConfigFile
+          # A missing default file is fine, a passed one isn't.
+          || (jsonArgs ? crate2nixConfigFile
+          && throw "crate2nix: crate2nixConfigFile ${toString crate2nixConfigFile} does not exist.")
+        )
+      )
+      crate2nixConfigFile
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
+  crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
+
+  # The arguments that are options here; the module beats their defaults,
+  # passed arguments beat the module.
+  crate2nixConfigArguments = { inherit buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig; };
+  crate2nixConfigModules = crate2nixConfigUserModules ++ [
+    (crate2nixConfigLib.argumentsModule {
+      values = crate2nixConfigArguments;
+      passed = builtins.mapAttrs (name: _: jsonArgs ? ${name}) crate2nixConfigArguments // {
+        defaultCrateOverrides =
+          jsonArgs ? defaultCrateOverrides
+            && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
+      };
+    })
+  ];
+  crate2nixConfigEvaluate = evaluationPkgs: crate2nixConfigLib.evaluate {
+    modules = crate2nixConfigModules;
+    pkgs = evaluationPkgs;
+  };
+  crate2nixConfigTargetEvaluation = crate2nixConfigEvaluate pkgs;
+  crate2nixConfigArgumentValues =
+    if crate2nixConfigUsed then
+      builtins.intersectAttrs crate2nixConfigArguments crate2nixConfigTargetEvaluation.config
+    else
+      crate2nixConfigArguments;
+in
+let
+  inherit (crate2nixConfigArgumentValues) buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig;
+
   resolved = builtins.fromJSON (builtins.readFile resolvedJson);
+
+  isCrossCompiling = stdenv.buildPlatform.config != stdenv.hostPlatform.config;
+
+  # The crate2nixConfig modules resolved for the crates of the JSON, as in
+  # the generated Cargo.nix. JSON mode has one graph: `test.build` applies
+  # only to the tested workspace member, whose dependencies come from that
+  # graph.
+  crate2nixConfigResolved = crate2nixConfigLib.resolve {
+    evaluations = {
+      target = crate2nixConfigTargetEvaluation;
+      build = if isCrossCompiling then crate2nixConfigEvaluate pkgs.buildPackages else crate2nixConfigTargetEvaluation;
+    };
+    crates = lib.mapAttrs
+      (
+        _: crateInfo:
+          {
+            inherit (crateInfo) crateName version;
+          }
+          // lib.optionalAttrs ((crateInfo.source or null) == null || (crateInfo.source.type or "local") == "local") {
+            localCrate = true;
+          }
+      )
+      resolved.crates;
+    isCross = isCrossCompiling;
+  };
+
+  # The options for features and profiles don't apply in JSON mode, where
+  # cargo resolved the features and profiles aren't supported.
+  crate2nixConfigIgnoredWarnings =
+    let
+      ignored = builtins.filter
+        (name: crate2nixConfigTargetEvaluation.options.${name}.isDefined)
+        (builtins.attrNames (builtins.removeAttrs crate2nixConfigLib.argumentOptions (builtins.attrNames crate2nixConfigArguments)));
+    in
+    lib.optional (ignored != [ ])
+      "crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " ignored}. Pass the features to `crate2nix generate --format json`.";
+
+  applyCrate2nixConfig =
+    args: attrs:
+    if crate2nixConfigUsed then
+      builtins.seq (lib.foldl' (acc: w: lib.warn w acc) true crate2nixConfigIgnoredWarnings)
+        (crate2nixConfigResolved.apply args attrs)
+    else
+      attrs;
 
   # Shared with the generated Cargo.nix, which includes it.
   dotCargoConfigLib = import ../crate2nix/templates/nix/crate2nix/cargo-config.nix { inherit lib; };
@@ -395,7 +496,7 @@ let
   # platform, `build` is the graph for its build platform (proc-macros and
   # build dependencies).
   mkBuiltByPackageIdByPkgs =
-    cratePkgs:
+    cratePkgs: forBuildPlatform:
     let
       buildRustCrate = buildRustCrateFor cratePkgs;
       self = {
@@ -404,7 +505,10 @@ let
             packageId: _: buildCrate self cratePkgs buildRustCrate false packageId
           )
           resolved.crates;
-        build = mkBuiltByPackageIdByPkgs cratePkgs.buildPackages;
+        build = mkBuiltByPackageIdByPkgs cratePkgs.buildPackages true;
+        # Whether these crates run during the build (crate2nixConfig's
+        # `buildPlatform`).
+        inherit forBuildPlatform;
       };
     in
     self;
@@ -486,66 +590,73 @@ let
         else
           drv;
     in
-    addCargoEnvHook (buildRustCrate (applyCrateConfig (
+    addCargoEnvHook (buildRustCrate (applyCrate2nixConfig
       {
-        # Environment variables that cargo sets but buildRustCrate does not.
-        # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
-        # name for all targets of the package, since buildRustCrate builds
-        # them in one derivation.
-        CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateInfo.libName or crateInfo.crateName);
-        crateName = crateInfo.crateName;
-        version = crateInfo.version;
-        edition = crateInfo.edition or "2021";
-        sha256 = crateInfo.sha256 or "";
-        src = crateSrc;
-        authors = crateInfo.authors or [ ];
-        inherit dependencies buildDependencies crateRenames;
-        features = crateInfo.resolvedDefaultFeatures or [ ];
-        procMacro = crateInfo.procMacro or false;
-        crateBin = crateInfo.crateBin or [ ];
+        inherit packageId;
+        inherit (self) forBuildPlatform;
+        forTests = isTestRoot;
+        usesBuildPackages = self.forBuildPlatform && isCrossCompiling;
       }
-      // lib.optionalAttrs isGit {
-        # The whole repository is the source, like cargo builds a git
-        # dependency inside its checkout. Build in the crate's directory if
-        # known, otherwise let buildRustCrate search for its Cargo.toml.
-        workspace_member = source.path or null;
-      }
-      // lib.optionalAttrs isTestRoot {
-        buildTests = true;
-      }
-      // lib.optionalAttrs ((crateInfo.build or null) != null) {
-        build = crateInfo.build;
-      }
-      // lib.optionalAttrs ((crateInfo.libPath or null) != null) {
-        libPath = crateInfo.libPath;
-      }
-      // lib.optionalAttrs ((crateInfo.libName or null) != null) {
-        libName = crateInfo.libName;
-      }
-      // lib.optionalAttrs ((crateInfo.links or null) != null) {
-        links = crateInfo.links;
-      }
-      // lib.optionalAttrs ((crateInfo.readme or null) != null) {
-        readme = crateInfo.readme;
-      }
-      # Only in the JSON with --crate-metadata; buildRustCrate sets
-      # CARGO_PKG_DESCRIPTION, CARGO_PKG_LICENSE, ... from them. It pastes
-      # them into `export VAR="<value>"` without escaping, so escape the
-      # characters that are special in double quotes.
-      // lib.mapAttrs (_name: lib.escape [ "\\" "\"" "$" "`" ]) (lib.filterAttrs (_name: value: value != null) {
-        description = crateInfo.description or null;
-        license = crateInfo.license or null;
-        repository = crateInfo.repository or null;
-        homepage = crateInfo.homepage or null;
-      })
-      // lib.optionalAttrs (crateInfo.libCrateTypes or [ ] != [ ]) {
-        type = crateInfo.libCrateTypes;
-      }
-      # The rustflags from .cargo/config.toml; crate overrides append to them.
-      // dotCargoConfigCrateAttrs cratePkgs
-    )));
+      (applyCrateConfig (
+        {
+          # Environment variables that cargo sets but buildRustCrate does not.
+          # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
+          # name for all targets of the package, since buildRustCrate builds
+          # them in one derivation.
+          CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateInfo.libName or crateInfo.crateName);
+          crateName = crateInfo.crateName;
+          version = crateInfo.version;
+          edition = crateInfo.edition or "2021";
+          sha256 = crateInfo.sha256 or "";
+          src = crateSrc;
+          authors = crateInfo.authors or [ ];
+          inherit dependencies buildDependencies crateRenames;
+          features = crateInfo.resolvedDefaultFeatures or [ ];
+          procMacro = crateInfo.procMacro or false;
+          crateBin = crateInfo.crateBin or [ ];
+        }
+        // lib.optionalAttrs isGit {
+          # The whole repository is the source, like cargo builds a git
+          # dependency inside its checkout. Build in the crate's directory if
+          # known, otherwise let buildRustCrate search for its Cargo.toml.
+          workspace_member = source.path or null;
+        }
+        // lib.optionalAttrs isTestRoot {
+          buildTests = true;
+        }
+        // lib.optionalAttrs ((crateInfo.build or null) != null) {
+          build = crateInfo.build;
+        }
+        // lib.optionalAttrs ((crateInfo.libPath or null) != null) {
+          libPath = crateInfo.libPath;
+        }
+        // lib.optionalAttrs ((crateInfo.libName or null) != null) {
+          libName = crateInfo.libName;
+        }
+        // lib.optionalAttrs ((crateInfo.links or null) != null) {
+          links = crateInfo.links;
+        }
+        // lib.optionalAttrs ((crateInfo.readme or null) != null) {
+          readme = crateInfo.readme;
+        }
+        # Only in the JSON with --crate-metadata; buildRustCrate sets
+        # CARGO_PKG_DESCRIPTION, CARGO_PKG_LICENSE, ... from them. It pastes
+        # them into `export VAR="<value>"` without escaping, so escape the
+        # characters that are special in double quotes.
+        // lib.mapAttrs (_name: lib.escape [ "\\" "\"" "$" "`" ]) (lib.filterAttrs (_name: value: value != null) {
+          description = crateInfo.description or null;
+          license = crateInfo.license or null;
+          repository = crateInfo.repository or null;
+          homepage = crateInfo.homepage or null;
+        })
+        // lib.optionalAttrs (crateInfo.libCrateTypes or [ ] != [ ]) {
+          type = crateInfo.libCrateTypes;
+        }
+        # The rustflags from .cargo/config.toml; crate overrides append to them.
+        // dotCargoConfigCrateAttrs cratePkgs
+      ))));
 
-  builtCrates = mkBuiltByPackageIdByPkgs pkgs;
+  builtCrates = mkBuiltByPackageIdByPkgs pkgs false;
 
   # Builds the tests of one workspace member. Only the member itself is
   # built differently from the normal build, so all its dependencies, dev
@@ -591,6 +702,13 @@ in
     };
 
   inherit resolved;
+
+  # As in the generated Cargo.nix: the evaluated crate2nixConfig, the merged
+  # settings per crate and the layers on their own.
+  crate2nixConfig = crate2nixConfigResolved.config;
+  crate2nixConfigCrates = crate2nixConfigResolved.byCrate;
+  crate2nixConfigLayers = crate2nixConfigResolved.layers;
+
   # Whether a dependency's `target` (a target triple or `cfg(...)`) matches the
   # given platform, e.g. `stdenv.hostPlatform`. Exposed for tests.
   inherit platformMatches;

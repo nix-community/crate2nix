@@ -7,7 +7,8 @@ sidebar:
 :::caution[Experimental, partly implemented]
 The crate settings are implemented: the `crate2nixConfig` and
 `crate2nixConfigFile` arguments, the layers, merging per crate, validation,
-inspection and the arguments of `Cargo.nix` as options (see [Implementation status](#implementation-status)). The
+inspection, the arguments of `Cargo.nix` as options and JSON mode (see
+[Implementation status](#implementation-status)). The
 rest of this page is the approved design that follows in the next pull
 requests before the release; until then, names and details may change. It
 replaces [`crateConfig`](/crate2nix/30_building/35_crate_config/)
@@ -1067,10 +1068,16 @@ Implemented, experimental:
   (`rootFeatures`, `cargoProfile`, `dotCargoConfig`, …): a passed argument
   beats the modules, also `lib.mkForce`, and the modules beat the
   arguments' defaults.
+* [JSON mode](#json-mode): `lib/build-from-json.nix` takes
+  `crate2nixConfig` and `crate2nixConfigFile`, with the same layers,
+  merging, validation and inspection; `buildRustCrateForPkgs`,
+  `defaultCrateOverrides` and `dotCargoConfig` are options there, the other
+  argument options warn.
 * The library is `crate2nix/templates/nix/crate2nix/config.nix`, embedded
-  into `Cargo.nix` as `internal.crate2nixConfigLib`.
+  into `Cargo.nix` as `internal.crate2nixConfigLib`, and imported by
+  `lib/build-from-json.nix`.
 
-Next, in this order: [JSON mode](#json-mode), [base configs](#base-configs-baseconfig)
+Next, in this order: [base configs](#base-configs-baseconfig)
 with the [library shipped with crate2nix](#shipped-with-crate2nix-or-embedded),
 the [flake-parts module](#with-flake-parts), and then the parts not
 prototyped yet: `lints = "cargo"`, `test.run` and runners, `checks`, and the
