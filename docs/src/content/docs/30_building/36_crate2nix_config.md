@@ -377,7 +377,7 @@ Checks are separate attributes, never part of the release build:
         crate2nixConfig = { lib, ... }: {
           localCrates.checks = {
             tests.enable = lib.mkDefault true;
-            doc.enable = lib.mkDefault true;
+            doctests.enable = lib.mkDefault true;
             clippy.enable = lib.mkDefault true;
           };
           crates.my_bindings.checks.clippy.enable = false;
