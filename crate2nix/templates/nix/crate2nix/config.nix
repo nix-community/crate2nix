@@ -1613,7 +1613,7 @@ rec {
           applied =
             attrs
             // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) (
-              if listsAsArguments then removeAttrs p.lists (builtins.attrNames argumentLists) else p.lists
+              removeAttrs p.lists listsAsArguments
             )
             // lib.mapAttrs (
               name: value:
@@ -1674,7 +1674,7 @@ rec {
           forBuildPlatform,
           forTests,
           usesBuildPackages ? false,
-          listsAsArguments ? false,
+          listsAsArguments ? [ ],
         }:
         attrs:
         let
@@ -1687,8 +1687,8 @@ rec {
 
       # The lists of the config that are arguments of `buildRustCrate`
       # (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `buildInputs`,
-      # `nativeBuildInputs`) for a crate, for `apply { listsAsArguments =
-      # true; }`: `{ }` if none is set.
+      # `nativeBuildInputs`) for a crate: `{ }` if none is set. `apply {
+      # listsAsArguments = <names>; }` leaves the lists `names` out.
       argumentListsFor =
         {
           packageId,

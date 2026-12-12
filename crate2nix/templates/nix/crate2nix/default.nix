@@ -2355,7 +2355,7 @@ rec {
       forBuildPlatform,
       forTests,
       usesBuildPackages,
-      listsAsArguments ? false,
+      listsAsArguments ? [ ],
     }:
     attrs:
     if usesCrate2nixConfig then
@@ -2708,10 +2708,20 @@ rec {
       # as arguments with `extraNativeBuildInputs`, so that crate overrides
       # (which change the crate's attributes) don't replace them. They come
       # before other arguments, e.g. those of the `clippy` check.
+      # A proc macro keeps `extraRustcOpts` as an attribute, so that an
+      # `extraRustcOptsForProcMacro` of the crate (or of a crate override)
+      # still replaces it.
       argumentLists =
-        if usesCrate2nixConfig then crate2nixConfigResolved.argumentListsFor configArgs else { };
+        if usesCrate2nixConfig then
+          removeAttrs (crate2nixConfigResolved.argumentListsFor configArgs) (
+            lib.optional (crateAttrs.procMacro or false) "extraRustcOpts"
+          )
+        else
+          { };
       drv = context.buildRustCrate (
-        applyCrate2nixConfig (configArgs // { listsAsArguments = argumentLists != { }; }) crateAttrs
+        applyCrate2nixConfig (
+          configArgs // { listsAsArguments = builtins.attrNames argumentLists; }
+        ) crateAttrs
       );
     in
     if drv ? override then

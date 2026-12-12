@@ -722,7 +722,8 @@ one that sets an attribute replaces a variable of `env` with the same
 name; add to such crates in a crate override of your own.
 `overrideBuildRustCrateArgs` functions don't see the four lists passed as
 arguments. (With a `buildRustCrate` without `override`, they are
-attributes, as the others.)
+attributes, as the others.) A proc macro keeps `extraRustcOpts` as an attribute,
+so that an `extraRustcOptsForProcMacro` of the crate still replaces it.
 
 ### Keys
 

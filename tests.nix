@@ -1953,6 +1953,24 @@ in
       in
       assert survives nixBuild;
       assert survives jsonBuild;
+      # A proc macro keeps `extraRustcOpts` as an attribute, which its
+      # `extraRustcOptsForProcMacro` replaces.
+      assert
+      let
+        generated = tools.generatedCargoNix {
+          name = "split_host_features";
+          src = ./sample_projects/split_host_features;
+        };
+        deps = (pkgs.callPackage generated {
+          defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+            macros = _: { extraRustcOptsForProcMacro = [ ]; };
+          };
+          crate2nixConfig.allCrates.extraRustcOpts = [ "--cfg" "from_config" ];
+        }).rootCrate.build.completeDeps;
+        withConfigFlags = map (d: { inherit (d) name; flags = lib.hasInfix "--cfg from_config" d.buildPhase; }) deps;
+      in
+      lib.elem { name = "rust_macros-0.1.0"; flags = false; } withConfigFlags
+        && lib.elem { name = "rust_shared-0.1.0"; flags = true; } withConfigFlags;
       pkgs.runCommand "crate2nix_config_lists_survive_overrides" { } ''
         ${nixBuild}/bin/cargo_lints | grep 'Hello, cargo_lints!'
         ${jsonBuild}/bin/cargo_lints | grep 'Hello, cargo_lints!'
@@ -2262,7 +2280,7 @@ in
       test_kinds_tests_json = pkgs.runCommand "test_kinds_tests_json"
         {
           testBuild = testBuild pkgs.defaultCrateOverrides;
-          nativeBuildInputs = [ pkgs.cowsay ];
+          nativeBuildInputs = [ pkgs.jq ];
         } ''
         cat $testBuild/tests.json
         # The executables are named <target name>-<hash>.
@@ -2296,7 +2314,7 @@ in
               postInstall = "touch $out/marker";
             };
           });
-          nativeBuildInputs = [ pkgs.cowsay ];
+          nativeBuildInputs = [ pkgs.jq ];
         } ''
         test -e $actual/marker
         test ! -e $actual/bin
