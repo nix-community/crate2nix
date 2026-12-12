@@ -84,7 +84,7 @@ in
         in
         [ crate.drvPath ] ++ map (d: d.drvPath) (crate.dependencies ++ crate.buildDependencies)
         # Test builds, too, as long as they don't build doctests.
-        ++ [ rootCrate.buildTests.drvPath ];
+        ++ [ rootCrate.testBuildOnly.drvPath ];
       # Native and cross-compiled (which also uses buildPackages for build
       # dependencies and proc-macros).
       drvPaths = buildRustCrateForPkgs:

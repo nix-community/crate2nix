@@ -303,7 +303,7 @@ rec {
     # The test executables of your root crate, built with its dev-dependencies
     # but not run, in tests/, and tests.json with their targets.
     # Overridable like `build`.
-    buildTests = internal.buildRustCrateWithFeatures {
+    testBuildOnly = internal.buildRustCrateWithFeatures {
       inherit packageId;
       buildTests = true;
     };
@@ -312,7 +312,7 @@ rec {
     # `checks.tests`: derivations of their own, never part of `build`.
     checks = internal.memberChecks packageId;
 
-    # A derivation that runs selected tests of `buildTests` with the default
+    # A derivation that runs selected tests of `testBuildOnly` with the default
     # runner: `runTests { kinds ? [ "lib" "bins" "integration" ]; targets ?
     # null; inputs; env; flags; preRun; postRun; name; }`, with the
     # settings of crate2nixConfig's `test.run` and then these.
@@ -336,13 +336,13 @@ rec {
         packageId = {{pkg_id}};
       };
       # The test executables, not run. Overridable like `build`.
-      buildTests = internal.buildRustCrateWithFeatures {
+      testBuildOnly = internal.buildRustCrateWithFeatures {
         packageId = {{pkg_id}};
         buildTests = true;
       };
       # The checks that crate2nixConfig enables, e.g. `checks.tests`.
       checks = internal.memberChecks packageId;
-      # Runs selected tests of `buildTests`, e.g.
+      # Runs selected tests of `testBuildOnly`, e.g.
       # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
       runTests = internal.memberRunTests packageId;
 

@@ -27,7 +27,7 @@ let
     type = "the crate types come from Cargo.toml.";
     release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
-    buildTests = "test builds are separate attributes (`buildTests` of the workspace members, `runTests`); configure them under `test.build`.";
+    buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
     useClippy = "clippy isn't a setting of the build. crate2nix plans to run it as a check, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
   };
 
@@ -337,7 +337,7 @@ let
       buildPlatform = buildOptions;
       test = {
         # Settings for compiling the crate in the test graph only (the test
-        # builds of `runTests` and `buildTests`), never for `build`. Merged
+        # builds of `runTests` and `testBuildOnly`), never for `build`. Merged
         # with the other settings; no `buildPlatform` of its own.
         build = buildOptions;
         # How the compiled tests run, which never recompiles them.

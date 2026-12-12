@@ -162,7 +162,7 @@ let
           type = "the crate types come from Cargo.toml.";
           release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
           codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
-          buildTests = "test builds are separate attributes (`buildTests` of the workspace members, `runTests`); configure them under `test.build`.";
+          buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
           useClippy = "clippy isn't a setting of the build. crate2nix plans to run it as a check, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
         };
 
@@ -472,7 +472,7 @@ let
             buildPlatform = buildOptions;
             test = {
               # Settings for compiling the crate in the test graph only (the test
-              # builds of `runTests` and `buildTests`), never for `build`. Merged
+              # builds of `runTests` and `testBuildOnly`), never for `build`. Merged
               # with the other settings; no `buildPlatform` of its own.
               build = buildOptions;
               # How the compiled tests run, which never recompiles them.
@@ -1955,13 +1955,13 @@ rec {
         packageId = "greeting";
       };
       # The test executables, not run. Overridable like `build`.
-      buildTests = internal.buildRustCrateWithFeatures {
+      testBuildOnly = internal.buildRustCrateWithFeatures {
         packageId = "greeting";
         buildTests = true;
       };
       # The checks that crate2nixConfig enables, e.g. `checks.tests`.
       checks = internal.memberChecks packageId;
-      # Runs selected tests of `buildTests`, e.g.
+      # Runs selected tests of `testBuildOnly`, e.g.
       # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
       runTests = internal.memberRunTests packageId;
 
@@ -1975,13 +1975,13 @@ rec {
         packageId = "local_crates_src";
       };
       # The test executables, not run. Overridable like `build`.
-      buildTests = internal.buildRustCrateWithFeatures {
+      testBuildOnly = internal.buildRustCrateWithFeatures {
         packageId = "local_crates_src";
         buildTests = true;
       };
       # The checks that crate2nixConfig enables, e.g. `checks.tests`.
       checks = internal.memberChecks packageId;
-      # Runs selected tests of `buildTests`, e.g.
+      # Runs selected tests of `testBuildOnly`, e.g.
       # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
       runTests = internal.memberRunTests packageId;
 
@@ -3560,7 +3560,7 @@ rec {
           buildInputs = testInputs;
 
           passthru = {
-            # The test executables, as `buildTests` builds them (with
+            # The test executables, as `testBuildOnly` builds them (with
             # `"doc"`, plus the `doctest` output).
             testCrate = drv;
           };
@@ -4259,7 +4259,7 @@ rec {
 
     /*
       The testing attributes of the workspace member `packageId`, sharing one
-      test build (that of `buildTests`, with the `doctest` output if the
+      test build (that of `testBuildOnly`, with the `doctest` output if the
       `doctests` check is enabled):
 
       * `checks`: see `memberChecks`.

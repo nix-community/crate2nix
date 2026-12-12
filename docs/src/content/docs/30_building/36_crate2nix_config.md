@@ -845,7 +845,7 @@ Unreleased, and reshaped by this proposal:
 | Unreleased                                        | Proposal                                                                                               |
 | :------------------------------------------------ | :----------------------------------------------------------------------------------------------------- |
 | `runTests` as a list, `"doc"`                     | keep as `.override` sugar for the same kinds, or drop in favour of `checks`/`test.run.<kind>.enable`   |
-| `buildTests` attribute                            | keep: the test build itself (`checks.tests` runs it)                                                   |
+| `testBuildOnly` attribute                         | keep: the test build itself (`checks.tests` runs it)                                                   |
 | `.override { cargoProfile }`                      | `cargoProfile` argument, later `variants`                                                              |
 | `crateConfig` argument, `crate-config.nix` (#550) | deprecated with a warning, see below                                                                   |
 | JSON mode's `crateConfig` (#560)                  | `crate2nixConfig` and `crate2nixConfigFile` for `lib/build-from-json.nix`, see [JSON mode](#json-mode) |
@@ -1172,9 +1172,9 @@ Implemented, experimental:
   outside the package is left out with a warning.
 * `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags;
   preRun; postRun; name; }` (and `rootCrate.runTests`): a derivation that
-  runs selected tests of `buildTests` with the default runner, with the
+  runs selected tests of `testBuildOnly` with the default runner, with the
   `test.run` settings and then these; the selected targets run whatever
-  `test.run` enables. The `tests` check runs the same `buildTests` (with the
+  `test.run` enables. The `tests` check runs the same `testBuildOnly` (with the
   `doctest` output when the `doctests` check is enabled). See [Running
   selected tests](/crate2nix/30_building/40_tests/#running-selected-tests-runtests).
 

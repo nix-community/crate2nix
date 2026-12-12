@@ -54,14 +54,14 @@ integration tests in a NixOS VM test or against a database service, to run
 them on another machine, or to get the equivalent of `cargo build --tests` or
 `cargo test --no-run`.
 
-### `buildTests` on workspace members and the root crate
+### `testBuildOnly` on workspace members and the root crate
 
 Next to `build`, `rootCrate` and every entry of `workspaceMembers` have a
-`buildTests` attribute. It builds the crate's test targets with its
+`testBuildOnly` attribute. It builds the crate's test targets with its
 `dev-dependencies` but doesn't run them:
 
 ```bash
-nix build -f Cargo.nix workspaceMembers.my_server.buildTests
+nix build -f Cargo.nix workspaceMembers.my_server.testBuildOnly
 ls result/tests
 # my_server-1f0c9a2e5d  my-cli-7b3d1e0412  api-c2a95f1123  (one executable per test target)
 ```
@@ -70,7 +70,7 @@ ls result/tests
 let
   cargoNix = pkgs.callPackage ./Cargo.nix { };
 in
-cargoNix.workspaceMembers.my_server.buildTests
+cargoNix.workspaceMembers.my_server.testBuildOnly
 ```
 
 The output contains:
@@ -81,14 +81,14 @@ The output contains:
 | `bin/`       | The crate's normal binaries, so that integration tests can find them through `CARGO_BIN_EXE_<name>`, as with cargo (with a recent nixpkgs).                                             |
 | `tests.json` | The target name and kind of each executable in `tests/`, see [below](#the-test-targets-file-testsjson).                                                                                 |
 
-The JSON output (`lib/build-from-json.nix`) also has a `buildTests` attribute,
+The JSON output (`lib/build-from-json.nix`) also has a `testBuildOnly` attribute,
 but without `tests.json`, and its executables keep the names that
 `buildRustCrate` gives them.
 
-`buildTests` is overridable like `build`, with the same arguments:
+`testBuildOnly` is overridable like `build`, with the same arguments:
 
 ```nix
-cargoNix.workspaceMembers.my_server.buildTests.override {
+cargoNix.workspaceMembers.my_server.testBuildOnly.override {
   features = [ "default" "postgres" ];
   crateOverrides = pkgs.defaultCrateOverrides // {
     my_server = attrs: { buildInputs = [ pkgs.openssl ]; };
@@ -107,7 +107,7 @@ To get the equivalent of `cargo build --bins --lib --tests`
 ```nix
 {
   packages.my_server = cargoNix.workspaceMembers.my_server.build;
-  packages.my_server-tests = cargoNix.workspaceMembers.my_server.buildTests;
+  packages.my_server-tests = cargoNix.workspaceMembers.my_server.testBuildOnly;
 }
 ```
 
@@ -115,7 +115,7 @@ To get the equivalent of `cargo build --bins --lib --tests`
 
 ```nix
 let
-  tests = cargoNix.rootCrate.buildTests;
+  tests = cargoNix.rootCrate.testBuildOnly;
 in
 pkgs.testers.runNixOSTest {
   name = "my-server-integration";
@@ -135,7 +135,7 @@ pkgs.testers.runNixOSTest {
 
 ### Running selected tests: `runTests`
 
-To run some tests of `buildTests` in a derivation of their own, e.g. an
+To run some tests of `testBuildOnly` in a derivation of their own, e.g. an
 integration test that needs a service, while the `tests` check of
 [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/) leaves it out,
 call `runTests` of a workspace member (or of the root crate). It runs them with
@@ -188,7 +188,7 @@ in
 }
 ```
 
-`tested.test.testCrate` and `rootCrate.buildTests` are the same derivation when
+`tested.test.testCrate` and `rootCrate.testBuildOnly` are the same derivation when
 called with the same arguments, so nothing is built twice.
 
 ### Semantics
@@ -202,7 +202,7 @@ called with the same arguments, so nothing is built twice.
   the [cargo profile](/crate2nix/30_building/60_profiles/): `test` instead of
   `dev`, and tests always unwind.
 * With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
-  `buildTests` shares the test feature set and the dependency builds of all
+  `testBuildOnly` shares the test feature set and the dependency builds of all
   members, exactly like `runTests`.
 * Cross-compilation: the executables are built for the host platform, even when
   the build platform can't execute them, e.g. to copy them to a device or into
@@ -281,11 +281,11 @@ end of the file name. With older nixpkgs, `buildRustCrate` names the
 integration test `tests/<dir>/main.rs` `<dir>_main` instead of `<dir>`.
 `runTests` uses `tests.json` to pick the executables to run, and you can use it
 in your own scripts, e.g. to run only the integration tests of
-[`buildTests`](#buildtests-on-workspace-members-and-the-root-crate) in a VM:
+[`testBuildOnly`](#testbuildonly-on-workspace-members-and-the-root-crate) in a VM:
 
 ```nix
 let
-  tests = cargoNix.rootCrate.buildTests;
+  tests = cargoNix.rootCrate.testBuildOnly;
 in
 pkgs.testers.runNixOSTest {
   name = "my-server-integration";
@@ -369,6 +369,7 @@ cargoNix.rootCrate.build.override { runTests = [ "lib" "doc" ]; }
   opt-in. For `"doc"`, the test build (`test.testCrate`) is built with its
   `buildDoctests` argument, which adds an output, `doctest`, with a script
   `bin/run-doctests` that runs `rustdoc --test` with everything it needs.
-  Other test builds, e.g. `buildTests`, don't have it. With nixpkgs' `buildRustCrate`, `"lib"`, `"bins"` and `"tests"` work,
+  Other test builds, e.g. `testBuildOnly`, don't have it. With nixpkgs'
+  `buildRustCrate`, `"lib"`, `"bins"` and `"tests"` work,
   and `"doc"` is an evaluation error that explains how to switch, also for
   crates without doctests.

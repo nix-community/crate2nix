@@ -27,7 +27,7 @@ of cargo's target selection flags:
 
 The default is `[ "lib" "bins" ]`, i.e. `cargo build`, so `build` doesn't
 change. Test executables are built by
-[`buildTests`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them),
+[`testBuildOnly`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them),
 as with `cargo test --no-run`.
 
 ## Building examples
@@ -139,9 +139,9 @@ pkgs.runCommand "benches-smoke-test" { } ''
   to use crate2nix's.
 * `"tests"` is not a build kind, because `cargo build --tests` (test
   executables of the library, binaries and integration tests) differs from
-  `"tests"` in `runTests` (integration tests only). `buildTests` covers it.
+  `"tests"` in `runTests` (integration tests only). `testBuildOnly` covers it.
 * Should `runTests = true` also build (but not run) the examples, like
   `cargo test` does? That would catch broken examples in existing checks but
   makes them slower.
 * Convenience attributes (`buildExamples`, `buildBenches`) next to `build`
-  and `buildTests`?
+  and `testBuildOnly`?
