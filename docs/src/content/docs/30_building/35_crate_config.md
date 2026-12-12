@@ -179,7 +179,7 @@ different settings yet.
 | `{ extraRustcOpts = [ … ]; }` (also the other lists)        | `allCrates.extraRustcOpts = [ … ];`                                                |
 | `attrs: lib.optionalAttrs (attrs.crateName == "foo") { … }` | `crates.foo = { … };`                                                              |
 | settings for your own crates only                           | `localCrates = { … };`                                                             |
-| `codegenUnits = 16;`                                        | `cargoProfiles.release.codegen-units = 16;`                                        |
+| `codegenUnits = 16;`                                        | `cargoProfiles.<profile>.codegen-units = 16;`, in each profile used                |
 | a workspace-hack stub (`dependencies = [ ];` …)             | `crates.workspace-hack.dropDependencies = true;`                                   |
 | any other `buildRustCrate` argument                         | `allCrates.overrideBuildRustCrateArgs = attrs: { … };`                             |
 | `crate-config.nix` next to `Cargo.nix`                      | `crate2nix-config.nix` with a module, e.g. `{ pkgs, ... }: { allCrates = { … }; }` |

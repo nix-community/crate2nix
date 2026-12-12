@@ -476,9 +476,13 @@ let
   # Merges `crateConfig` into `attrs`, the buildRustCrate arguments of one
   # crate. Keep in sync with `applyCrateConfig` in
   # crate2nix/templates/nix/crate2nix/default.nix.
-  # Prints the deprecation warning of `crateConfig` once.
-  crateConfigWarned = crateConfig == { }
-    || lib.warn "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig" true;
+  # Prints the deprecation warning of `crateConfig` once. Keep in sync with
+  # `crateConfigWarning` in crate2nix/templates/Cargo.nix.tera and
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  crateConfigWarning =
+    if crateConfig == { } then null
+    else "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig";
+  crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
 
   applyCrateConfig =
     attrs:
@@ -737,6 +741,9 @@ in
     };
 
   inherit resolved;
+
+  # The deprecation warning of `crateConfig`, or null.
+  inherit crateConfigWarning;
 
   # As in the generated Cargo.nix: the evaluated crate2nixConfig, the merged
   # settings per crate and the layers on their own.

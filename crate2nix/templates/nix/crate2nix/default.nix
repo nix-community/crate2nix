@@ -35,7 +35,8 @@
   crateConfig ? { },
   # The deprecation warning for `crateConfig`, printed once when it is
   # applied; `null` for none. Cargo.nix names the argument or
-  # crate-config.nix.
+  # crate-config.nix. Keep in sync with `crateConfigWarning` in
+  # Cargo.nix.tera and `crateConfigWarned` in lib/build-from-json.nix.
   crateConfigWarning ?
     if crateConfig == { } then
       null

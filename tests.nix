@@ -1562,6 +1562,36 @@ in
       assert cargoNix.crate2nixConfig.rootFeatures == [ "default" "extra" ];
       cargoNix.rootCrate.build;
 
+    # The deprecation warning of `crateConfig` names its source: the
+    # argument or crate-config.nix; none without either.
+    crateConfigDeprecationWarning =
+      let
+        warningOf = name: src: args: (pkgs.callPackage
+          (tools.generatedCargoNix { inherit name src; })
+          args).internal.crateConfigWarning;
+        withFile = warningOf "crate_config_warning" ./sample_projects/crate_config;
+        withoutFile = warningOf "crate2nix_config_warning" ./sample_projects/crate2nix_config;
+        mentions = text: warning: warning != null && lib.hasInfix text warning;
+      in
+      assert lib.assertMsg (mentions "crate-config.nix is deprecated" (withFile { }))
+        "crate-config.nix doesn't warn";
+      assert lib.assertMsg (mentions "the `crateConfig` argument" (withFile { crateConfig = { extraRustcOpts = [ "-g" ]; }; }))
+        "the crateConfig argument doesn't warn";
+      assert lib.assertMsg (withFile { crateConfig = { }; } == null)
+        "crateConfig = { } warns";
+      assert lib.assertMsg (withoutFile { } == null)
+        "a Cargo.nix without crateConfig warns";
+      assert lib.assertMsg
+        (mentions "the `crateConfig` argument"
+          (import ./lib/build-from-json.nix {
+            inherit pkgs;
+            src = ./sample_projects/crate2nix_config;
+            resolvedJson = "${tools.generatedCargoNix { name = "crate_config_warning_json"; src = ./sample_projects/crate2nix_config; additionalCargoNixArgs = [ "--format" "json" ]; }}/crate/Cargo-generated.nix";
+            crateConfig = { extraRustcOpts = [ "-g" ]; };
+          }).crateConfigWarning)
+        "JSON mode's crateConfig doesn't warn";
+      pkgs.runCommand "crate_config_deprecation_warning" { } "touch $out";
+
     appliedCargoNixArgs =
       let
         cargoNixArgNames = builtins.attrNames (builtins.functionArgs (import ./crate2nix/Cargo.nix));

@@ -117,14 +117,20 @@
 }@cargoNixArgs:
 
 let
-  # The deprecation warning for `crateConfig` or crate-config.nix, if used.
+  # The deprecation warning for `crateConfig` (if not `{ }`) or for an
+  # existing crate-config.nix (also an empty one). Keep in sync with
+  # `crateConfigWarning` in nix/crate2nix/default.nix and
+  # `crateConfigWarned` in lib/build-from-json.nix.
   crateConfigWarning =
-    if crateConfig == { } then
-      null
-    else if cargoNixArgs ? crateConfig then
-      "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
+    if cargoNixArgs ? crateConfig then
+      if crateConfig == { } then
+        null
+      else
+        "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
+    else if builtins.pathExists ./crate-config.nix then
+      "crate2nix: crate-config.nix is deprecated and will be removed after crate2nix 0.16: move its settings to a `crate2nixConfig` module in crate2nix-config.nix, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
     else
-      "crate2nix: crate-config.nix is deprecated and will be removed after crate2nix 0.16: move its settings to a `crate2nixConfig` module in crate2nix-config.nix, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig";
+      null;
   crate2nixConfigLib =
     (
       # The `crate2nixConfig` module of the generated Cargo.nix: its options, and
