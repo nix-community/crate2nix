@@ -1760,7 +1760,7 @@ in
       '';
 
     # crate2nixConfig's `test.run`: settings for all tests, a kind or a
-    # target, in the `tests` and `doc` checks. The more specific wins.
+    # target, in the `tests` and `doctests` checks. The more specific wins.
     test_run =
       let
         generated = tools.generatedCargoNix {
@@ -1790,7 +1790,7 @@ in
         };
         member = withConfig {
           localCrates.checks.tests.enable = true;
-          localCrates.checks.doc.enable = true;
+          localCrates.checks.doctests.enable = true;
           crates.test_run.test.run = run;
         };
         # Only the unit tests of the library: `"*".enable = false` and
@@ -1820,7 +1820,7 @@ in
       assert drvPath member.checks.tests.testCrate
         == drvPath (withConfig {
         localCrates.checks.tests.enable = true;
-        localCrates.checks.doc.enable = true;
+        localCrates.checks.doctests.enable = true;
       }).checks.tests.testCrate;
       pkgs.runCommand "test_run" { } ''
         log=${member.checks.tests}
@@ -1832,7 +1832,7 @@ in
         grep -x 'post-specific' $log
         grep 'Skipping the test test disabled: not enabled in test.run' $log
         ! grep 'test disabled ...' $log
-        grep 'test src/lib.rs - level (line 3) ... ok' ${member.checks.doc}
+        grep 'test src/lib.rs - level (line 3) ... ok' ${member.checks.doctests}
 
         log=${onlyLib.checks.tests}
         grep 'test tests::greeting ... ok' $log
@@ -2431,7 +2431,7 @@ in
           touch $out
         '';
 
-      # crate2nixConfig's `doc` check: the documentation tests in a derivation
+      # crate2nixConfig's `doctests` check: the documentation tests in a derivation
       # of their own, which needs crate2nix's buildRustCrate. With `tests`,
       # both share one test build.
       doctests_check =
@@ -2440,30 +2440,30 @@ in
             inherit (tools) buildRustCrateForPkgs;
             crate2nixConfig.localCrates.checks = checks;
           };
-          withDoc = withChecks { doc.enable = true; };
-          withBoth = withChecks { doc.enable = true; tests.enable = true; };
+          withDoc = withChecks { doctests.enable = true; };
+          withBoth = withChecks { doctests.enable = true; tests.enable = true; };
           testsOnly = withChecks { tests.enable = true; };
           member = cargoNix: cargoNix.workspaceMembers.doctests.checks;
           withNixpkgsBuilder = (pkgs.callPackage generated {
-            crate2nixConfig.localCrates.checks.doc.enable = true;
+            crate2nixConfig.localCrates.checks.doctests.enable = true;
           }).workspaceMembers.doctests.checks;
           withNixpkgsBuilderBoth = (pkgs.callPackage generated {
-            crate2nixConfig.localCrates.checks = { doc.enable = true; tests.enable = true; };
+            crate2nixConfig.localCrates.checks = { doctests.enable = true; tests.enable = true; };
           }).workspaceMembers.doctests.checks;
           drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
           # `skipped` panics unless it is skipped.
-          doc = (member withDoc).doc.overrideAttrs (_: {
+          doc = (member withDoc).doctests.overrideAttrs (_: {
             doctestFlags = [ "--test-args" "--skip" "--test-args" "skipped" ];
           });
-          failure = pkgs.testers.testBuildFailure (member withDoc).doc;
+          failure = pkgs.testers.testBuildFailure (member withDoc).doctests;
         in
-        assert builtins.attrNames withDoc.checks == [ "bin_only-doc" "dev_dep-doc" "doctests-doc" ];
-        assert drvPath (member withBoth).tests.testCrate == drvPath (member withBoth).doc.testCrate;
-        assert lib.elem "doctest" (member withBoth).doc.testCrate.outputs;
+        assert builtins.attrNames withDoc.checks == [ "bin_only-doctests" "dev_dep-doctests" "doctests-doctests" ];
+        assert drvPath (member withBoth).tests.testCrate == drvPath (member withBoth).doctests.testCrate;
+        assert lib.elem "doctest" (member withBoth).doctests.testCrate.outputs;
         assert !(lib.elem "doctest" (member testsOnly).tests.testCrate.outputs);
         # With pkgs.buildRustCrate, the check exists but doesn't evaluate.
-        assert withNixpkgsBuilder ? doc;
-        assert fails withNixpkgsBuilder.doc.drvPath;
+        assert withNixpkgsBuilder ? doctests;
+        assert fails withNixpkgsBuilder.doctests.drvPath;
         # `tests` still evaluates then, with a test build without doctests.
         assert !fails withNixpkgsBuilderBoth.tests.drvPath;
         assert !(lib.elem "doctest" withNixpkgsBuilderBoth.tests.testCrate.outputs);

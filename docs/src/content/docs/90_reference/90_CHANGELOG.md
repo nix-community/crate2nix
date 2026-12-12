@@ -125,9 +125,10 @@ description: A list of all major changes per version.
   local crates; the flake-parts module adds the checks with
   `crate2nix.checks.enable = true`. Without a config, there are no checks.
 * [#600](https://github.com/nix-community/crate2nix/pull/600): Experimental:
-  the `doc` check (`checks.doc.enable`): the documentation tests of a
-  workspace member's library in a derivation of its own, like `"doc"` in
-  `runTests`. It needs crate2nix's `buildRustCrate`; with `tests`, both
+  the `doctests` check (`checks.doctests.enable`; named `doc` until
+  [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM)): the
+  documentation tests of a workspace member's library in a derivation of
+  its own, like `"doc"` in `runTests`. It needs crate2nix's `buildRustCrate`; with `tests`, both
   checks share one test build.
 * [#601](https://github.com/nix-community/crate2nix/pull/601): Experimental:
   the `clippy` check (`checks.clippy.enable`): the workspace member compiled

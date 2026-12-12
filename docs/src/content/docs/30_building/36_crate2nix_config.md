@@ -130,7 +130,7 @@ use `lib.mkDefault`:
     lints = lib.mkDefault "cargo";
     capLints = lib.mkDefault "warn";
     # Doctests for every library of the workspace.
-    checks.doc.enable = lib.mkDefault true;
+    checks.doctests.enable = lib.mkDefault true;
   };
   # Except for generated code.
   crates.my_bindings.capLints = "allow";
@@ -386,7 +386,7 @@ Checks are separate attributes, never part of the release build:
     in
     {
       packages.x86_64-linux.default = cargoNix.workspaceMembers.my_server.build;
-      # { "my_server-tests" = …; "my_server-doc" = …; "my_server-clippy" = …; … }
+      # { "my_server-tests" = …; "my_server-doctests" = …; "my_server-clippy" = …; … }
       checks.x86_64-linux = cargoNix.checks;
     };
 }
@@ -396,7 +396,7 @@ Checks are separate attributes, never part of the release build:
   artifact: no config makes it run tests.
 * `workspaceMembers.<m>.checks.<check>` are the enabled checks of a member:
   `tests` (all test targets with the default runner, in one derivation),
-  `doc`, `clippy`, `fmt` and custom ones.
+  `doctests`, `clippy`, `fmt` and custom ones.
 * `workspaceMembers.<m>.checks.testTargets.<kind>.<target>` runs one test
   target, with its runner: one derivation per target, e.g. to run them in
   parallel or to retry one.
@@ -593,7 +593,7 @@ and `test.run.<kind>.<target>` combine from the general to the specific:
 the most specific `enable` that isn't `null` and the most specific value
 of each variable of `env` win, lists and lines come in that order. With
 no `enable`, a check runs all tests of its kinds (`tests`: `lib`, `bins`
-and `integration`; `doc`: `doc`); a check never runs other kinds. `flags`
+and `integration`; `doctests`: `doc`); a check never runs other kinds. `flags`
 go to the test executables, for `doc` as `rustdoc --test-args`; `preRun`
 and `postRun` run around each test executable, in a subshell with `env`.
 The targets are named as in `tests.json`; `doc` has one, the library.
@@ -1147,7 +1147,7 @@ Implemented, experimental:
   flake-parts module, and `localCrates.checks.tests.enable = true` in
   `"0.16"`. Not yet: checks in JSON mode (which has no `runTests` either),
   `checks.testTargets` and runners.
-* The `doc` check: the documentation tests of a member's library, in the
+* The `doctests` check: the documentation tests of a member's library, in the
   same way, with crate2nix's `buildRustCrate` (evaluating it with another
   one is an error that says how to switch); with `tests`, both share one
   test build. Not in `"0.16"`, whose default `buildRustCrate` is still
@@ -1162,7 +1162,7 @@ Implemented, experimental:
   `rustcWrapper` stays internal, and clippy has no `targets` option yet.
 * `test.run`: `enable`, `inputs`, `env`, `flags`, `preRun` and `postRun`
   at `test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>`,
-  in every layer, for the `tests` and `doc` checks. Not yet: runners, and
+  in every layer, for the `tests` and `doctests` checks. Not yet: runners, and
   the warning for settings of targets that `tests.json` doesn't list.
 
 Next: the open questions (a kind level in `checks`, `rustcWrapper`,
@@ -1197,7 +1197,7 @@ nextest), then 0.16.
   warning, until after 0.16.
 * `lints = "cargo"` uses the `[lints]` that the generator writes into
   `Cargo.nix`; off by default, on for local crates in `"0.16"`.
-* The `tests`, `doc` and `clippy` checks are part of 0.16; `fmt` follows.
+* The `tests`, `doctests` and `clippy` checks are part of 0.16; `fmt` follows.
 
 ## Open questions
 
