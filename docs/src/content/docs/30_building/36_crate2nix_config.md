@@ -1170,6 +1170,13 @@ Implemented, experimental:
   doesn't run) into `Cargo.nix` and the JSON output, so that they are known
   without building, e.g. for per-target checks. A target whose path is
   outside the package is left out with a warning.
+* `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags;
+  preRun; postRun; name; }` (and `rootCrate.runTests`): a derivation that
+  runs selected tests of `buildTests` with the default runner, with the
+  `test.run` settings and then these; the selected targets run whatever
+  `test.run` enables. The `tests` check runs the same `buildTests` (with the
+  `doctest` output when the `doctests` check is enabled). See [Running
+  selected tests](/crate2nix/30_building/40_tests/#running-selected-tests-runtests).
 
 Next: the open questions (a kind level in `checks`, `rustcWrapper`,
 nextest), then 0.16.
