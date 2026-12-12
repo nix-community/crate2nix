@@ -1,0 +1,18 @@
+# The test targets that `crate2nix generate` records, see tests.nix
+# ("test_targets_generated").
+[package]
+name = "test_targets"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+extra = []
+
+# Not run by `cargo test`: not recorded.
+[[test]]
+name = "manual"
+test = false
+
+[[test]]
+name = "gated"
+required-features = ["extra"]

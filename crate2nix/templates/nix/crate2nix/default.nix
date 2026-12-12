@@ -2585,6 +2585,8 @@ rec {
         # The `[lints]` of Cargo.toml, applied by crate2nixConfig's
         # `lints = "cargo"` only.
         "cargoLints"
+        # The integration tests, as `cargo metadata` lists them.
+        "testTargets"
       ];
       dependencies = map (
         dependency:

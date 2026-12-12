@@ -2005,6 +2005,51 @@ in
     # #494: in JSON mode, a dev-dependency that depends back on the tested
     # member gets the member's normal build, as with cargo, not its test
     # build (with real derivations, that recursed infinitely).
+    # `crate2nix generate` writes the integration tests of workspace members
+    # (from `cargo metadata`) into Cargo.nix and the JSON output, so that
+    # they are known without building; they don't reach buildRustCrate.
+    test_targets_generated =
+      let
+        src = ./sample_projects/integration_test;
+        generated = tools.generatedCargoNix {
+          name = "integration_test";
+          inherit src;
+        };
+        cargoJson = tools.generatedCargoNix {
+          name = "integration_test";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        cargoNix = pkgs.callPackage generated { };
+        json = lib.importJSON "${cargoJson}/crate/Cargo-generated.nix";
+        expected = [{ name = "cli"; path = "tests/cli.rs"; requiredFeatures = [ ]; }];
+      in
+      assert cargoNix.internal.crates.integration_test.testTargets == expected;
+      # Only for workspace members.
+      assert lib.all (crate: !(crate ? testTargets))
+        (builtins.attrValues (removeAttrs cargoNix.internal.crates [ "integration_test" ]));
+      assert lib.any (crate: (crate.testTargets or [ ]) == [{ name = "cli"; path = "tests/cli.rs"; }])
+        (builtins.attrValues json.crates);
+      assert !(cargoNix.rootCrate.build.drvAttrs ? testTargets);
+      # `test = false` isn't recorded; `required-features` is, in both.
+      assert
+      let
+        src = ./sample_projects/test_targets;
+        nix = (pkgs.callPackage (tools.generatedCargoNix { name = "test_targets"; inherit src; }) { }).internal.crates.test_targets.testTargets;
+        json = lib.importJSON "${tools.generatedCargoNix { name = "test_targets"; inherit src; additionalCargoNixArgs = [ "--format" "json" ]; }}/crate/Cargo-generated.nix";
+      in
+      nix == [
+        { name = "auto"; path = "tests/auto.rs"; requiredFeatures = [ ]; }
+        { name = "gated"; path = "tests/gated.rs"; requiredFeatures = [ "extra" ]; }
+      ]
+        && lib.any
+        (crate: (crate.testTargets or [ ]) == [
+          { name = "auto"; path = "tests/auto.rs"; }
+          { name = "gated"; path = "tests/gated.rs"; requiredFeatures = [ "extra" ]; }
+        ])
+        (builtins.attrValues json.crates);
+      pkgs.runCommand "test_targets_generated" { } "touch $out";
+
     json_test_build_dev_dep_cycle =
       let
         resolved = lib.importJSON ./sample_projects/integration_test/Cargo.json;

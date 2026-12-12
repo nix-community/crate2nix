@@ -581,6 +581,7 @@ mod tests {
             build: None,
             lib: None,
             binaries: vec![],
+            test_targets: vec![],
             proc_macro: false,
             is_root_or_workspace_member: false,
             lints: None,

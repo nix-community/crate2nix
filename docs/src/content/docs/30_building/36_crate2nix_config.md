@@ -1164,6 +1164,12 @@ Implemented, experimental:
   at `test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>`,
   in every layer, for the `tests` and `doctests` checks. Not yet: runners, and
   the warning for settings of targets that `tests.json` doesn't list.
+* `crate2nix generate` writes the integration tests of workspace members
+  (`testTargets`, from `cargo metadata`: `name`, `path`,
+  `requiredFeatures`; without those with `test = false`, which `cargo test`
+  doesn't run) into `Cargo.nix` and the JSON output, so that they are known
+  without building, e.g. for per-target checks. A target whose path is
+  outside the package is left out with a warning.
 
 Next: the open questions (a kind level in `checks`, `rustcWrapper`,
 nextest), then 0.16.
