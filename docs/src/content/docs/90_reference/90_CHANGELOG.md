@@ -129,7 +129,7 @@ description: A list of all major changes per version.
   workspace member's library in a derivation of its own, like `"doc"` in
   `runTests`. It needs crate2nix's `buildRustCrate`; with `tests`, both
   checks share one test build.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+* [#601](https://github.com/nix-community/crate2nix/pull/601): Experimental:
   the `clippy` check (`checks.clippy.enable`): the workspace member compiled
   once more with `clippy-driver`, against the dependencies of `build`, with
   its lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`).
