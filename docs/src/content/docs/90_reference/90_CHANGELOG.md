@@ -105,7 +105,7 @@ description: A list of all major changes per version.
   `crate2nixConfig`: they keep working and print a warning, and will be
   removed after 0.16. See
   [Migrating to crate2nixConfig](/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig).
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+* [#598](https://github.com/nix-community/crate2nix/pull/598): Experimental:
   the `[lints]` of Cargo.toml. `crate2nix generate` writes the `[lints]` of
   local crates (with `lints.workspace = true` resolved) into `Cargo.nix` and
   the JSON output, and the new `crate2nixConfig` option `lints = "cargo"`
