@@ -515,6 +515,14 @@ description: A list of all major changes per version.
   instead of `lib.unique`, which takes quadratic time. This makes evaluating
   large crate graphs faster. The derivations are unchanged (patch
   `nix/build-rust-crate/patches/0005-unique-complete-deps.patch`).
+* [#597](https://github.com/nix-community/crate2nix/pull/597): Evaluating
+  a `Cargo.nix` is faster: it gets the `buildRustCrate` of a package set
+  (`buildRustCrateForPkgs pkgs`) and the setup hooks that every crate gets
+  once per package set instead of once per crate. Each call of crate2nix's
+  `buildRustCrateForPkgs` instantiates the builder anew, and the hooks are
+  derivations. For a graph of about 700 crates, this takes a quarter off the
+  evaluation time with crate2nix's `buildRustCrate`, and a sixth with
+  `pkgs.buildRustCrate`. The derivations are unchanged.
 
 ### Internal
 

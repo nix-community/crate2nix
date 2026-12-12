@@ -4252,7 +4252,7 @@ according to Unicode Standard Annex #11 rules.
           crates = shared.crates // {
             ${packageId} = buildCrateInGraph {
               graph = shared;
-              inherit packageId buildRustCrateForPkgsFunc;
+              inherit packageId;
               withDevDependencies = true;
             };
           };
@@ -4308,8 +4308,8 @@ according to Unicode Standard Annex #11 rules.
       The memoized derivations of all `crateConfigs` with the resolved features
       `mergedFeatures` (`{ target; host; }`, see `mergePackageFeaturesByKind`),
       built for `pkgs` with the cargo profile `profile` (see
-      `graphCargoProfile`): `{ crates; target; features; build; pkgs; forHost;
-      profile; }`, where `build` is the same for the crates built for the build
+      `graphCargoProfile`): `{ crates; target; features; build; pkgs; context;
+      forHost; profile; }` (`context` is the `cratePkgsContext` of `pkgs`), where `build` is the same for the crates built for the build
       platform (proc-macros, build dependencies and their dependencies), with
       the `host` features. `withDevDependencies packageId` tells whether that
       crate gets its dev-dependencies (only in the graph for the target).
@@ -4324,31 +4324,43 @@ according to Unicode Standard Annex #11 rules.
         profile,
       }:
       let
+        # `context` is the `cratePkgsContext` of the package set: within this
+        # call, the graphs for the same package set share it.
         mkBuiltByPackageIdByPkgs =
-          pkgs: forHost:
+          context: forHost:
           let
+            inherit (context) pkgs;
             self = {
               crates = lib.mapAttrs (
                 packageId: _value:
                 buildCrateInGraph {
                   graph = self;
-                  inherit crateConfigs buildRustCrateForPkgsFunc packageId;
+                  inherit crateConfigs packageId;
                   withDevDependencies = !forHost && withDevDependencies packageId;
                 }
               ) crateConfigs;
-              inherit pkgs forHost profile;
+              inherit
+                pkgs
+                context
+                forHost
+                profile
+                ;
               target = makeTarget pkgs.stdenv.hostPlatform;
               features = if forHost then mergedFeatures.host else mergedFeatures.target;
               build = buildTimeGraph {
                 inherit pkgs forHost self;
                 separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
-                mkGraph = _toBuildPackages: mkBuiltByPackageIdByPkgs;
+                mkGraph =
+                  toBuildPackages: buildPkgs:
+                  mkBuiltByPackageIdByPkgs (
+                    if toBuildPackages then cratePkgsContext buildRustCrateForPkgsFunc buildPkgs else context
+                  );
               };
             };
           in
           self;
       in
-      mkBuiltByPackageIdByPkgs pkgs false;
+      mkBuiltByPackageIdByPkgs (cratePkgsContext buildRustCrateForPkgsFunc pkgs) false;
 
     /*
       The build-time crate graph (for proc-macros and build dependencies) of
@@ -4385,7 +4397,6 @@ according to Unicode Standard Annex #11 rules.
       {
         graph,
         crateConfigs ? crates,
-        buildRustCrateForPkgsFunc,
         packageId,
         withDevDependencies,
       }:
@@ -4395,11 +4406,10 @@ according to Unicode Standard Annex #11 rules.
       buildCrateDerivation {
         inherit
           crateConfigs
-          buildRustCrateForPkgsFunc
           packageId
           features
           ;
-        inherit (graph) pkgs profile forHost;
+        inherit (graph) context profile forHost;
         isTestRoot = withDevDependencies;
         enabled = enabledCrateDependencies {
           inherit
@@ -4476,6 +4486,16 @@ according to Unicode Standard Annex #11 rules.
           apply = cargoProfilesApply (args ? cargoProfile);
         };
         separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
+        # The `cratePkgsContext` of `pkgs`, with that of its `buildPackages`
+        # as `build` (and so on, lazily): shared by the graphs of all roots.
+        contexts =
+          let
+            mk = pkgs: {
+              context = cratePkgsContext buildRustCrateForPkgsFunc pkgs;
+              build = mk pkgs.buildPackages;
+            };
+          in
+          mk pkgs;
         # The per-root counterpart of `builtByPackageIdByPkgs` in
         # `builtRustCratesWithFeatures`, with crate keys in place of crate
         # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
@@ -4490,8 +4510,9 @@ according to Unicode Standard Annex #11 rules.
               builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
             );
             mkKeyedGraph =
-              depth: pkgs: forHost:
+              depth: contexts: forHost:
               let
+                inherit (contexts.context) pkgs;
                 self = {
                   inherit
                     pkgs
@@ -4499,6 +4520,7 @@ according to Unicode Standard Annex #11 rules.
                     forHost
                     profile
                     ;
+                  inherit (contexts) context;
                   target = makeTarget pkgs.stdenv.hostPlatform;
                   build = buildTimeGraph {
                     inherit
@@ -4507,7 +4529,11 @@ according to Unicode Standard Annex #11 rules.
                       self
                       separateHost
                       ;
-                    mkGraph = toBuildPackages: mkKeyedGraph (if toBuildPackages then depth + 1 else depth);
+                    # `contexts.build` is the context of `pkgs.buildPackages`,
+                    # the package set that `buildTimeGraph` passes.
+                    mkGraph =
+                      toBuildPackages: _pkgs:
+                      if toBuildPackages then mkKeyedGraph (depth + 1) contexts.build else mkKeyedGraph depth contexts;
                   };
                   features =
                     packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
@@ -4560,7 +4586,7 @@ according to Unicode Standard Annex #11 rules.
               in
               self;
           in
-          mkKeyedGraph 0 pkgs false;
+          mkKeyedGraph 0 contexts false;
 
         graphs = map keyedGraphForRoot packageIds;
 
@@ -4593,8 +4619,8 @@ according to Unicode Standard Annex #11 rules.
             {
               name = key;
               value = buildCrateDerivation {
-                inherit crateConfigs buildRustCrateForPkgsFunc packageId;
-                inherit (graph) pkgs profile forHost;
+                inherit crateConfigs packageId;
+                inherit (graph) context profile forHost;
                 isTestRoot = graph.withDevDependencies packageId;
                 features = graph.features packageId;
                 enabled = graph.enabled.${packageId};
@@ -4926,7 +4952,27 @@ according to Unicode Standard Annex #11 rules.
         );
 
     /*
-      Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`.
+      What `buildCrateDerivation` needs of the package set `pkgs` that is the
+      same for all of its crates: `{ pkgs; buildRustCrate; envHooks;
+      fromCargoConfig; }`. The crate graphs compute it once per package set,
+      not once per crate: `buildRustCrateForPkgsFunc pkgs` instantiates
+      crate2nix's `buildRustCrate` anew with each call (`pkgs.buildRustCrate`
+      is only looked up), and the hooks are derivations. That saves a good
+      part of the evaluation time of large crate graphs, and the derivations
+      stay the same.
+    */
+    cratePkgsContext = buildRustCrateForPkgsFunc: pkgs: {
+      inherit pkgs;
+      buildRustCrate = buildRustCrateForPkgsFunc pkgs;
+      # The setup hooks for `nativeBuildInputs` that all crates get.
+      envHooks = [ (cargoEnvHook pkgs) ] ++ dotCargoConfigEnvHooks pkgs;
+      fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
+    };
+
+    /*
+      Calls `buildRustCrateForPkgsFunc pkgs` for the crate `packageId`, as
+      `context.buildRustCrate`, where `context` is the `cratePkgsContext` of
+      `pkgs`.
 
       This is the one place that turns a crate config into a `buildRustCrate`
       call. `builtRustCratesWithFeatures` and `builtRustCratesForRoots` both
@@ -4943,8 +4989,7 @@ according to Unicode Standard Annex #11 rules.
     buildCrateDerivation =
       {
         crateConfigs,
-        buildRustCrateForPkgsFunc,
-        pkgs,
+        context,
         packageId,
         features,
         enabled,
@@ -4954,6 +4999,7 @@ according to Unicode Standard Annex #11 rules.
         isTestRoot,
       }:
       let
+        inherit (context) pkgs;
         crateConfig' = crateConfigs."${packageId}";
         crateConfig = builtins.removeAttrs crateConfig' [
           "resolvedDefaultFeatures"
@@ -5011,13 +5057,11 @@ according to Unicode Standard Annex #11 rules.
         buildsDynamicLibrary = lib.any (crateType: crateType == "cdylib" || crateType == "dylib") (
           crateConfig.type or [ ]
         );
-        extraNativeBuildInputs = [
-          (cargoEnvHook pkgs)
-        ]
-        ++ dotCargoConfigEnvHooks pkgs
-        ++ lib.optional (
-          pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary
-        ) pkgs.buildPackages.fixDarwinDylibNames;
+        extraNativeBuildInputs =
+          context.envHooks
+          ++ lib.optional (
+            pkgs.stdenv.hostPlatform.isDarwin && buildsDynamicLibrary
+          ) pkgs.buildPackages.fixDarwinDylibNames;
         profileAttrs = crateCargoProfileAttrs {
           inherit
             profile
@@ -5035,12 +5079,12 @@ according to Unicode Standard Annex #11 rules.
             })
           else
             drv;
-        fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
+        inherit (context) fromCargoConfig;
         extraRustcOptsForBuildRs =
           profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
       in
       addNativeBuildInputs (
-        buildRustCrateForPkgsFunc pkgs (
+        context.buildRustCrate (
           applyCrate2nixConfig
             {
               inherit packageId;
