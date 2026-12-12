@@ -953,6 +953,9 @@ rec {
       in
       if name == "env" then
         lib.all (v: builtins.seq v true) (builtins.attrValues value)
+      # Each lint and its level, too.
+      else if name == "lints" then
+        builtins.deepSeq value true
       else
         builtins.seq value true
     ) (builtins.attrNames settings);
@@ -1329,10 +1332,18 @@ rec {
             ) p.hooks
             # As attributes of the derivation, like crate overrides set them.
             // (if p.env != null then p.env else { })
-            // p.single
-            // lib.optionalAttrs ((p.single.lints or null) == "cargo") {
-              lints = cargoLintsFor packageId;
-            };
+            // single;
+          single =
+            if (p.single.lints or null) == "cargo" then
+              let
+                lints = cargoLintsFor packageId;
+              in
+              # Without lints, no `lints` at all: a `buildRustCrate` that
+              # doesn't know `lints` would make it an attribute of the
+              # derivation.
+              builtins.removeAttrs p.single [ "lints" ] // lib.optionalAttrs (lints != { }) { inherit lints; }
+            else
+              p.single;
         in
         lib.foldl' (acc: f: acc // f acc) applied p.overrides;
     in

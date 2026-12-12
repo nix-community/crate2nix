@@ -11,8 +11,23 @@ use std::path::{Path, PathBuf};
 /// With `lints.workspace = true`, the lints are the `[workspace.lints]` of
 /// the package's workspace: the manifest named by `package.workspace`, or
 /// else the first manifest with a `[workspace]` table in the directories
-/// above, as cargo finds it.
-pub fn read_lints(manifest_path: &Path) -> Result<Option<toml::Table>, Error> {
+/// above that doesn't exclude it (`workspace.exclude`), as cargo finds it.
+///
+/// Errors are warnings and give `None`: the lints apply only with
+/// crate2nixConfig's `lints = "cargo"`, and generating mustn't fail for
+/// projects that don't use them.
+pub fn read_lints(manifest_path: &Path) -> Option<toml::Table> {
+    try_read_lints(manifest_path).unwrap_or_else(|e| {
+        eprintln!(
+            "warning: ignoring the `[lints]` of {}: {:#}",
+            manifest_path.display(),
+            e
+        );
+        None
+    })
+}
+
+fn try_read_lints(manifest_path: &Path) -> Result<Option<toml::Table>, Error> {
     // `cargo metadata` reports existing manifests only: this is for
     // metadata made up in tests.
     if !manifest_path.exists() {
@@ -94,7 +109,7 @@ fn find_workspace_manifest(
         let path = dir.join("Cargo.toml");
         if path.is_file() {
             let content = read_manifest(&path)?;
-            if content.contains_key("workspace") {
+            if content.contains_key("workspace") && !excludes(dir, &content, package_dir) {
                 return Ok((path, content));
             }
         }
@@ -103,6 +118,20 @@ fn find_workspace_manifest(
         "{} has `lints.workspace = true`, but no workspace manifest was found above it",
         manifest_path.display()
     )
+}
+
+/// Whether the workspace at `workspace_dir` with the manifest `workspace`
+/// excludes the package in `package_dir` (`workspace.exclude`), so that
+/// cargo looks further up for its workspace.
+fn excludes(workspace_dir: &Path, workspace: &toml::Table, package_dir: &Path) -> bool {
+    workspace
+        .get("workspace")
+        .and_then(|w| w.get("exclude"))
+        .and_then(|e| e.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.as_str())
+        .any(|excluded| package_dir.starts_with(workspace_dir.join(excluded)))
 }
 
 #[cfg(test)]
@@ -179,7 +208,43 @@ mod tests {
             "[package]\nname = \"a\"\n[lints]\nworkspace = true",
         )
         .unwrap();
-        let table = read_lints(&manifest).unwrap().unwrap();
+        let table = read_lints(&manifest).unwrap();
         assert_eq!(table["rust"]["unsafe_code"].as_str(), Some("forbid"));
+    }
+
+    #[test]
+    fn skips_workspace_that_excludes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[workspace]\n[workspace.lints.rust]\nunsafe_code = \"forbid\"",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("inner/a")).unwrap();
+        std::fs::write(
+            dir.path().join("inner/Cargo.toml"),
+            "[workspace]\nexclude = [\"a\"]",
+        )
+        .unwrap();
+        let manifest = dir.path().join("inner/a/Cargo.toml");
+        std::fs::write(
+            &manifest,
+            "[package]\nname = \"a\"\n[lints]\nworkspace = true",
+        )
+        .unwrap();
+        let table = read_lints(&manifest).unwrap();
+        assert_eq!(table["rust"]["unsafe_code"].as_str(), Some("forbid"));
+    }
+
+    #[test]
+    fn unresolvable_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join("Cargo.toml");
+        std::fs::write(
+            &manifest,
+            "[package]\nname = \"a\"\n[lints]\nworkspace = true",
+        )
+        .unwrap();
+        assert_eq!(read_lints(&manifest), None);
     }
 }

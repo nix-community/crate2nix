@@ -169,7 +169,8 @@ in
         rust.unsafe_code = "forbid";
         clippy.all = { level = "warn"; priority = -1; };
       };
-      pm = { };
+      # No `lints` at all, not `{ }`.
+      pm = null;
       dep = null;
       dep2 = null;
       build_dep = null;
@@ -197,6 +198,16 @@ in
       { crates.root.lints.rust.unused = "loud"; }
     ];
     expected = [ true false true ];
+  };
+
+  # Conflicts within lints tables and unknown levels are errors up front,
+  # like those of other settings, not only when the lints are read.
+  testLintsConflictsUpFront = {
+    expr = map (module: !(builtins.tryEval (withModules [ module ]).root.crateName).success) [
+      { allCrates.lints.rust.unused = "allow"; crates.root.lints.rust.unused = "deny"; }
+      { crates.dep.buildPlatform.lints.rust.unused = "loud"; }
+    ];
+    expected = [ true true ];
   };
 
   # The `[lints]` of Cargo.nix never reach `buildRustCrate` themselves, and

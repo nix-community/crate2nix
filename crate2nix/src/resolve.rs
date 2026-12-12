@@ -145,7 +145,7 @@ impl CrateDerivation {
         // cargo applies `[lints]` only to the crates without a source: those
         // of the workspace and path dependencies.
         let lints = if package.source.is_none() {
-            crate::lints::read_lints(package.manifest_path.as_std_path())?
+            crate::lints::read_lints(package.manifest_path.as_std_path())
         } else {
             None
         };
