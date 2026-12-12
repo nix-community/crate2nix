@@ -2418,12 +2418,28 @@ in
               src = ./sample_projects/test_kinds;
             })
             { inherit (tools) buildRustCrateForPkgs; };
-          tested = runTests: allowed: (c2nCargoNix.rootCrate.build.override {
+          # A crate override adds a binary that only buildRustCrate knows
+          # about: its test executable must still be recorded as a binary's.
+          c2nCargoNixExtraBin = pkgs.callPackage
+            (tools.generatedCargoNix {
+              name = "test_kinds";
+              src = ./sample_projects/test_kinds;
+            })
+            {
+              inherit (tools) buildRustCrateForPkgs;
+              defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+                test_kinds = attrs: {
+                  crateBin = attrs.crateBin ++ [{ name = "extra-bin"; path = "src/bin/other.rs"; }];
+                };
+              };
+            };
+          testedWith = cargoNix: runTests: allowed: (cargoNix.rootCrate.build.override {
             inherit runTests;
             testPreRun = "export TEST_KINDS_ALLOWED=${lib.escapeShellArg allowed}";
           }).test;
-          check = runTests: allowed: kinds: hasBins: tests:
-            let log = tested runTests allowed; in ''
+          check = checkWith c2nCargoNix;
+          checkWith = cargoNix: runTests: allowed: kinds: hasBins: tests:
+            let log = testedWith cargoNix runTests allowed; in ''
               cat ${log}
               grep -o 'test [a-z_:]* \.\.\. ok' ${log} | sed 's/tests:://' | sort > ran
               printf 'test %s ... ok\n' ${lib.escapeShellArgs tests} | sort > expected
@@ -2456,6 +2472,12 @@ in
               "integration_test"
               "nested_integration_test"
               "needs_feature_integration_test"
+            ]
+              + checkWith c2nCargoNixExtraBin [ "bins" ] "bin" [ "bin" ] false [
+              "bin_unit_test"
+              "other_bin_unit_test"
+              "other_bin_unit_test"
+              "my_tool_unit_test"
             ]
               + "touch $out\n"
           );

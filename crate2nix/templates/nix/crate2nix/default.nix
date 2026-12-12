@@ -505,6 +505,9 @@ rec {
       doctests ? false,
       testKinds ? null,
     }:
+    let
+      passTestKinds = testKinds != null && buildRustCrateSupports "testKinds" testCrate;
+    in
     (testCrate.override (
       _:
       {
@@ -513,7 +516,7 @@ rec {
       // lib.optionalAttrs doctests {
         buildDoctests = true;
       }
-      // lib.optionalAttrs (testKinds != null && buildRustCrateSupports "testKinds" testCrate) {
+      // lib.optionalAttrs passTestKinds {
         inherit testKinds;
       }
     )).overrideAttrs
@@ -546,6 +549,16 @@ rec {
                   crate2nixAddBin "$(basename "$i" .rs)"
                 done
               '';
+          # With `testKinds`, crate2nix's buildRustCrate builds
+          # target/cargo-bin-exe only for integration tests, and records the
+          # binaries whose tests it built in target/test-bins, also with crate
+          # overrides.
+          testBinsFromBuild = lib.optionalString passTestKinds ''
+            elif [ -e target/test-bins ]; then
+              while IFS= read -r bin; do
+                [ -z "$bin" ] || crate2nixAddBin "$bin"
+              done <target/test-bins
+          '';
         in
         {
           nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.buildPackages.jq ];
@@ -572,7 +585,7 @@ rec {
                   [ -x "$i" ] || continue
                   crate2nixAddBin "$(basename "$i")"
                 done
-              else
+              ${testBinsFromBuild}else
                 : # crateBin may be empty
                 ${configuredBins}
               fi

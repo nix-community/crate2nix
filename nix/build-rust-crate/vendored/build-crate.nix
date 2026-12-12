@@ -394,7 +394,15 @@ in
       # testKinds: not the tests of the binaries.
       BINS=()
     ''
-  }if [[ ''${#BINS[@]} -gt 0 ]]; then
+  }${lib.optionalString selectedTestKinds ''
+    # testKinds: record the binaries whose tests are built, one name per
+    # line, for callers that tell the test executables apart
+    # (target/cargo-bin-exe exists only with integration tests).
+    mkdir -p target
+    for _n in "''${!BINS[@]}"; do
+      printf '%s\n' "$_n"
+    done >target/test-bins
+  ''}if [[ ''${#BINS[@]} -gt 0 ]]; then
     export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
            BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
     export -f build_bin build_bin_test echo_build_heading noisily echo_colored echo_error
