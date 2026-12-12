@@ -65,6 +65,9 @@ pub struct CrateDerivation {
     /// The build target for the library.
     pub lib: Option<BuildTarget>,
     pub binaries: Vec<BuildTarget>,
+    /// The integration tests (`tests/`, `[[test]]`) of a workspace member, as
+    /// `cargo metadata` lists them; empty for other crates.
+    pub test_targets: Vec<BuildTarget>,
     pub proc_macro: bool,
     /// This derivation builds the root crate or a workspace member.
     pub is_root_or_workspace_member: bool,
@@ -205,6 +208,20 @@ impl CrateDerivation {
             })
             .collect();
 
+        // Only for the crates whose tests run: Cargo.nix stays small, and
+        // crate2nix knows the test targets without building.
+        let test_targets = if is_root_or_workspace_member {
+            package
+                .targets
+                .iter()
+                .filter(|t| t.kind.contains(&TargetKind::Test))
+                .filter_map(|t| BuildTarget::new(t, &package_path).ok())
+                .sorted_by(|a, b| a.name.cmp(&b.name))
+                .collect()
+        } else {
+            vec![]
+        };
+
         Ok(CrateDerivation {
             crate_name: package.name.to_string(),
             edition: package.edition.to_string(),
@@ -249,6 +266,7 @@ impl CrateDerivation {
             lib,
             proc_macro,
             binaries,
+            test_targets,
             is_root_or_workspace_member,
             lints,
         })

@@ -476,6 +476,17 @@ rec {
         {%- endfor %}
         ];
         {%- endif -%}
+        {%- if crate.test_targets|length > 0 %}
+        testTargets = [
+        {%- for test in crate.test_targets %}
+          {
+            name = {{ test.name }};
+            path = {{ test.src_path }};
+            {{ test.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+          }
+        {%- endfor %}
+        ];
+        {%- endif -%}
 
         {%- if crate.source.CratesIo?.sha256 is string %}
         sha256 = {{crate.source.CratesIo.sha256}};
