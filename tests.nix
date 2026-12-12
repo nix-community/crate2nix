@@ -1906,6 +1906,77 @@ in
     # The JSON output carries the `[lints]` of local crates, and JSON mode
     # applies them with `lints = "cargo"`, as Cargo.nix does (see
     # sample_projects/cargo_lints/test.nix).
+    # crate2nixConfig's `buildInputs`, `nativeBuildInputs`, `extraRustcOpts`
+    # and `extraRustcOptsForBuildRs` are arguments of buildRustCrate: a crate
+    # override that sets these lists, like nixpkgs' override of
+    # `openssl-sys`, doesn't replace them. In Cargo.nix and JSON mode.
+    crate2nix_config_lists_survive_overrides =
+      let
+        src = ./sample_projects/cargo_lints;
+        generated = tools.generatedCargoNix {
+          name = "cargo_lints";
+          inherit src;
+        };
+        cargoJson = tools.generatedCargoNix {
+          name = "cargo_lints";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+          cargo_lints = _: {
+            buildInputs = [ pkgs.zlib ];
+            nativeBuildInputs = [ pkgs.hello ];
+            extraRustcOpts = [ "--cfg" "from_override" ];
+          };
+        };
+        crate2nixConfig.crates.cargo_lints = {
+          buildInputs = [ pkgs.openssl ];
+          nativeBuildInputs = [ pkgs.cowsay ];
+          extraRustcOpts = [ "--cfg" "from_config" ];
+        };
+        nixBuild = (pkgs.callPackage generated {
+          inherit defaultCrateOverrides crate2nixConfig;
+        }).workspaceMembers.cargo_lints.build;
+        jsonBuild = (import ./lib/build-from-json.nix {
+          inherit pkgs src crate2nixConfig defaultCrateOverrides;
+          resolvedJson = "${cargoJson}/crate/Cargo-generated.nix";
+        }).workspaceMembers.cargo_lints.build;
+        # By name: mkDerivation takes the `dev` outputs.
+        has = list: pkg: lib.elem pkg.name (map (p: p.name) list);
+        survives = drv:
+          has drv.buildInputs pkgs.zlib
+            && has drv.buildInputs pkgs.openssl
+            && has drv.nativeBuildInputs pkgs.hello
+            && has drv.nativeBuildInputs pkgs.cowsay
+            # The config's flags after those of the crate overrides.
+            && lib.hasInfix "--cfg from_override --cfg from_config" drv.buildPhase;
+      in
+      assert survives nixBuild;
+      assert survives jsonBuild;
+      # A proc macro keeps `extraRustcOpts` as an attribute, which its
+      # `extraRustcOptsForProcMacro` replaces.
+      assert
+      let
+        generated = tools.generatedCargoNix {
+          name = "split_host_features";
+          src = ./sample_projects/split_host_features;
+        };
+        deps = (pkgs.callPackage generated {
+          defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+            macros = _: { extraRustcOptsForProcMacro = [ ]; };
+          };
+          crate2nixConfig.allCrates.extraRustcOpts = [ "--cfg" "from_config" ];
+        }).rootCrate.build.completeDeps;
+        withConfigFlags = map (d: { inherit (d) name; flags = lib.hasInfix "--cfg from_config" d.buildPhase; }) deps;
+      in
+      lib.elem { name = "rust_macros-0.1.0"; flags = false; } withConfigFlags
+        && lib.elem { name = "rust_shared-0.1.0"; flags = true; } withConfigFlags;
+      pkgs.runCommand "crate2nix_config_lists_survive_overrides" { } ''
+        ${nixBuild}/bin/cargo_lints | grep 'Hello, cargo_lints!'
+        ${jsonBuild}/bin/cargo_lints | grep 'Hello, cargo_lints!'
+        touch $out
+      '';
+
     json_cargo_lints =
       let
         src = ./sample_projects/cargo_lints;

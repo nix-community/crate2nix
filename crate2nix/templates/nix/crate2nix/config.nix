@@ -301,7 +301,10 @@ let
         Escape hatch: functions from the `buildRustCrate` arguments of the
         crate to the attributes to replace, like a crate override. Called
         after all other settings, in the order of the layers. Changes made
-        here are not checked by crate2nix.
+        here are not checked by crate2nix. They don't see the config's
+        `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
+        `extraRustcOptsForBuildRs`, which are passed as arguments of
+        `buildRustCrate`.
       '';
     };
   };
@@ -1074,6 +1077,15 @@ rec {
     "propagatedBuildInputs"
     "patches"
   ] (_: null);
+  # The lists that are also arguments of `buildRustCrate`: passed as
+  # arguments (see `apply`), so that crate overrides, which only change the
+  # crate's attributes, don't replace them.
+  argumentLists = lib.genAttrs [
+    "extraRustcOpts"
+    "extraRustcOptsForBuildRs"
+    "buildInputs"
+    "nativeBuildInputs"
+  ] (_: null);
   concatenatedHooks = lib.genAttrs [
     "preConfigure"
     "postConfigure"
@@ -1334,6 +1346,18 @@ rec {
         table.crates.${packageId}.${variant}
           or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"}.${variant};
 
+      # The name of the variant (see `variants`) of a crate.
+      variantName =
+        { forBuildPlatform, forTests }:
+        if forBuildPlatform && forTests then
+          "buildPlatformTests"
+        else if forBuildPlatform then
+          "buildPlatform"
+        else if forTests then
+          "tests"
+        else
+          "normal";
+
       # The merged settings of a crate in a variant.
       settingsFor = args: (preparedFor args).settings;
 
@@ -1584,11 +1608,13 @@ rec {
       # Applies prepared settings (see `prepare`) to `attrs`, the
       # `buildRustCrate` arguments of the crate `packageId`.
       applyPrepared =
-        packageId: attrs: p:
+        packageId: listsAsArguments: attrs: p:
         let
           applied =
             attrs
-            // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) p.lists
+            // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) (
+              removeAttrs p.lists listsAsArguments
+            )
             // lib.mapAttrs (
               name: value:
               lib.concatStringsSep "\n" (
@@ -1648,20 +1674,34 @@ rec {
           forBuildPlatform,
           forTests,
           usesBuildPackages ? false,
+          listsAsArguments ? [ ],
         }:
         attrs:
         let
-          variant =
-            if forBuildPlatform && forTests then
-              "buildPlatformTests"
-            else if forBuildPlatform then
-              "buildPlatform"
-            else if forTests then
-              "tests"
-            else
-              "normal";
+          variant = variantName { inherit forBuildPlatform forTests; };
           prepared = preparedFor { inherit packageId variant usesBuildPackages; };
         in
-        builtins.seq checked (if prepared.isEmpty then attrs else applyPrepared packageId attrs prepared);
+        builtins.seq checked (
+          if prepared.isEmpty then attrs else applyPrepared packageId listsAsArguments attrs prepared
+        );
+
+      # The lists of the config that are arguments of `buildRustCrate`
+      # (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `buildInputs`,
+      # `nativeBuildInputs`) for a crate: `{ }` if none is set. `apply {
+      # listsAsArguments = <names>; }` leaves the lists `names` out.
+      argumentListsFor =
+        {
+          packageId,
+          forBuildPlatform,
+          forTests,
+          usesBuildPackages ? false,
+        }:
+        builtins.seq checked (
+          builtins.intersectAttrs argumentLists
+            (preparedFor {
+              inherit packageId usesBuildPackages;
+              variant = variantName { inherit forBuildPlatform forTests; };
+            }).lists
+        );
     };
 }
