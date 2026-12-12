@@ -254,6 +254,50 @@ in
       };
     };
 
+  # `test.run`: merged across the layers like the settings: lists in layer
+  # order, single values by priority; unknown kinds are errors.
+  testTestRunFor =
+    let
+      runFor = modules: (crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.testRunFor "pkg_root";
+      merged = runFor [{
+        allCrates.test.run."*".flags = [ "--a" ];
+        localCrates.test.run."*".flags = [ "--b" ];
+        localCrates.test.run.lib."*".env.X = lib.mkDefault "default";
+        crates.root.test.run.lib."*".env.X = "root";
+        crates.root.test.run.integration.api.enable = false;
+      }];
+    in
+    {
+      expr = {
+        none = runFor [ ];
+        flags = merged."*".flags;
+        env = merged.lib."*".env;
+        api = merged.integration.api.enable;
+        otherCrate = ((crate2nixWith { crate2nixConfigModules = [{ crates.root.test.run."*".flags = [ "--x" ]; }]; }).crate2nixConfigResolved.testRunFor "pkg_dep")."*".flags;
+        conflict = (builtins.tryEval (builtins.deepSeq (runFor [{
+          localCrates.test.run."*".env.X = "a";
+          crates.root.test.run."*".env.X = "b";
+        }])."*".env
+          null)).success;
+        unknownKind = (builtins.tryEval (withModules [{ localCrates.test.run.unit."*".flags = [ ]; }]).root.crateName).success;
+      };
+      expected = {
+        none = {
+          "*" = { enable = null; inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; };
+          lib = { };
+          bins = { };
+          integration = { };
+          doc = { };
+        };
+        flags = [ "--a" "--b" ];
+        env = { X = "root"; };
+        api = false;
+        otherCrate = [ ];
+        conflict = false;
+        unknownKind = false;
+      };
+    };
+
   # `checks.clippy.args`: `-Dwarnings` by default, replaced by a definition.
   testClippyArgs =
     let

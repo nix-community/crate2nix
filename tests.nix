@@ -1759,6 +1759,88 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `test.run`: settings for all tests, a kind or a
+    # target, in the `tests` and `doc` checks. The more specific wins.
+    test_run =
+      let
+        generated = tools.generatedCargoNix {
+          name = "test_run";
+          src = ./sample_projects/test_run;
+        };
+        withConfig = config: (pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        }).rootCrate;
+        run = {
+          "*".env = {
+            GREETING = "hello";
+            LEVEL = "all";
+          };
+          lib."*".flags = [ "--skip" "slow" ];
+          bins."*".env.LEVEL = "bins";
+          integration."*".env.LEVEL = "integration";
+          integration.specific = {
+            env.LEVEL = "specific";
+            inputs = [ pkgs.hello ];
+            preRun = "echo pre-specific >> $out";
+            postRun = "echo post-specific >> $out";
+          };
+          integration.disabled.enable = false;
+          doc."*".env.DOC_VAR = "doc";
+        };
+        member = withConfig {
+          localCrates.checks.tests.enable = true;
+          localCrates.checks.doc.enable = true;
+          crates.test_run.test.run = run;
+        };
+        # Only the unit tests of the library: `"*".enable = false` and
+        # `lib."*".enable = true`.
+        onlyLib = withConfig {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.run."*".enable = false;
+          localCrates.test.run.lib."*".enable = true;
+          localCrates.test.run.lib."*".flags = [ "--skip" "slow" ];
+          localCrates.test.run."*".env.GREETING = "hello";
+          localCrates.test.run."*".env.LEVEL = "all";
+        };
+        fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+      in
+      # Conflicts between layers, and unknown kinds, are errors.
+      assert fails (withConfig {
+        localCrates.checks.tests.enable = true;
+        localCrates.test.run."*".env.LEVEL = "a";
+        crates.test_run.test.run."*".env.LEVEL = "b";
+      }).checks.tests.drvPath;
+      assert fails (withConfig {
+        localCrates.checks.tests.enable = true;
+        localCrates.test.run.unit."*".flags = [ ];
+      }).checks.tests.drvPath;
+      # `test.run` doesn't change the builds.
+      assert drvPath member.checks.tests.testCrate
+        == drvPath (withConfig {
+        localCrates.checks.tests.enable = true;
+        localCrates.checks.doc.enable = true;
+      }).checks.tests.testCrate;
+      pkgs.runCommand "test_run" { } ''
+        log=${member.checks.tests}
+        grep 'test tests::greeting ... ok' $log
+        ! grep 'tests::slow' $log
+        grep 'test tests::kind_level ... ok' $log
+        grep 'test target_level ... ok' $log
+        grep -x 'pre-specific' $log
+        grep -x 'post-specific' $log
+        grep 'Skipping the test test disabled: not enabled in test.run' $log
+        ! grep 'test disabled ...' $log
+        grep 'test src/lib.rs - level (line 3) ... ok' ${member.checks.doc}
+
+        log=${onlyLib.checks.tests}
+        grep 'test tests::greeting ... ok' $log
+        grep 'Skipping the bin test test_run: not enabled in test.run' $log
+        grep 'Skipping the test test specific: not enabled in test.run' $log
+        touch $out
+      '';
+
     # crate2nixConfig's `clippy` check: the member compiled once more with
     # clippy-driver, lints uncapped, against the dependencies of `build`. A
     # lint fails the check, never `build`; `[lints]` apply with

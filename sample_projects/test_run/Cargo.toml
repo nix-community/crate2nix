@@ -1,0 +1,5 @@
+# crate2nixConfig's `test.run` options, see tests.nix ("test_run").
+[package]
+name = "test_run"
+version = "0.1.0"
+edition = "2021"

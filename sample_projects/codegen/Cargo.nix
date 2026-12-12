@@ -472,6 +472,8 @@ let
               # builds of `runTests` and `buildTests`), never for `build`. Merged
               # with the other settings; no `buildPlatform` of its own.
               build = buildOptions;
+              # How the compiled tests run, which never recompiles them.
+              run = testRunOption;
             };
             # The checks of the crate, if it is a workspace member: derivations of
             # their own (`workspaceMembers.<name>.checks.<check>` and
@@ -479,6 +481,104 @@ let
             # per crate like the settings.
             checks = checkOptions;
           };
+
+        # The options of how tests run, at `test.run."*"`, `test.run.<kind>."*"`
+        # and `test.run.<kind>.<target>`. Where several apply to a target, the
+        # more specific one wins (`enable`, the variables of `env`) or comes
+        # last (`flags`, `inputs`, `preRun`, `postRun`).
+        runOptions = {
+          enable = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = ''
+              Whether the tests run. The most specific setting that isn't `null`
+              decides; with none, the tests of the kinds that the check runs do
+              (`tests`: `lib`, `bins` and `integration`; `doc`: `doc`).
+            '';
+          };
+          inputs = mkOption {
+            type = types.listOf types.package;
+            default = [ ];
+            description = ''
+              Packages for running the tests, e.g. `[ pkgs.postgresql
+              pkgs.postgresqlTestHook ]`: inputs of the derivation that runs
+              them, so setup hooks apply to all its tests. Appended.
+            '';
+          };
+          env = mkOption {
+            type = types.attrsOf (
+              types.oneOf [
+                types.str
+                types.path
+                types.package
+                types.int
+                types.bool
+              ]
+            );
+            default = { };
+            description = ''
+              Environment variables for running the tests. Merged by name; the
+              more specific setting wins, different values in the layers that
+              apply to a crate are a conflict unless a priority decides.
+            '';
+          };
+          flags = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            description = ''
+              Arguments for the test executables, e.g. `[ "--skip" "slow" ]`
+              (for the doctests: `rustdoc --test-args`). Appended.
+            '';
+          };
+          preRun = mkOption {
+            type = types.lines;
+            default = "";
+            description = "Shell commands before each test executable runs. Concatenated.";
+          };
+          postRun = mkOption {
+            type = types.lines;
+            default = "";
+            description = "Shell commands after each test executable ran. Concatenated.";
+          };
+        };
+
+        runOptionsType = types.submodule { options = runOptions; };
+
+        # The kinds of tests in `test.run.<kind>`, with the kinds of `tests.json`.
+        runKinds = {
+          lib = "lib";
+          bins = "bin";
+          integration = "test";
+          doc = "doc";
+        };
+
+        testRunOption = mkOption {
+          type = types.submodule {
+            options = {
+              "*" = mkOption {
+                type = runOptionsType;
+                default = { };
+                description = "How all tests of the crate run.";
+              };
+            }
+            // lib.mapAttrs (
+              kind: _:
+              mkOption {
+                type = types.attrsOf runOptionsType;
+                default = { };
+                description = ''
+                  How the `${kind}` tests run: `"*"` for all of them, or by target
+                  name, as in `tests.json`.
+                '';
+              }
+            ) runKinds;
+          };
+          default = { };
+          description = ''
+            How the compiled tests run, in the checks `tests` and `doc`; never
+            recompiles them.
+          '';
+        };
 
         # The options of each check in `checks`.
         checkOptions = lib.mapAttrs (
@@ -1161,6 +1261,30 @@ let
               builtins.seq value true
           ) (builtins.attrNames settings);
 
+        # Forces the merged `test.run` settings `testRun` (see `mergeVariants`)
+        # so that conflicts and unknown names show up: everything but the
+        # derivations of `inputs`.
+        forceTestRun =
+          testRun:
+          lib.all (
+            run:
+            lib.all
+              (
+                options:
+                builtins.deepSeq [
+                  options.enable
+                  options.flags
+                  options.preRun
+                  options.postRun
+                  (map (v: if lib.isDerivation v then null else v) (builtins.attrValues options.env))
+                ] (lib.all (input: builtins.seq input true) options.inputs)
+              )
+              (
+                [ run."*" ]
+                ++ lib.concatMap builtins.attrValues (map (kind: run.${kind}) (builtins.attrNames runKinds))
+              )
+          ) (lib.optional (testRun ? run) testRun.run);
+
         /*
           Resolves the evaluated config for the crates of Cargo.nix:
 
@@ -1288,6 +1412,15 @@ let
                           }) applying
                         )
                     ) checkOptions;
+                    # How the tests run: `{ run = { "*" = ...; lib = ...; ... }; }`,
+                    # or `{ }` if no layer sets `test.run`.
+                    testRun = mergeOptions [ "run" ] (loc ++ [ "test" ]) (
+                      map (layer: {
+                        inherit (layer) name;
+                        block = ".test";
+                        options = layer.evaluation.options.test;
+                      }) applying
+                    );
                   };
                 defaultLayers = isLocal: [
                   layers.allCrates
@@ -1353,6 +1486,21 @@ let
                     enable = (entry.checks.${name}.enable or null) == true;
                   }
                 ) checkOptions
+              );
+
+            # How the tests of the crate `packageId` run (see `runOptions`):
+            # `{ "*" = { enable; inputs; env; flags; preRun; postRun; }; lib =
+            # { <target or "*"> = ...; }; bins = ...; integration = ...; doc = ...; }`.
+            testRunFor =
+              packageId:
+              let
+                entry =
+                  tables.target.crates.${packageId}
+                    or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+              in
+              builtins.seq checked (
+                entry.testRun.run
+                  or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
               );
 
             allLayers = [
@@ -1480,6 +1628,7 @@ let
                     "buildPlatformTests"
                   ]
                   && builtins.deepSeq perVariant.checks true
+                  && forceTestRun perVariant.testRun
                 )
                 (
                   lib.concatMap (table: builtins.attrValues table.defaults ++ builtins.attrValues table.crates) (
@@ -1617,6 +1766,7 @@ let
               errors
               settingsFor
               checksFor
+              testRunFor
               byCrate
               touches
               hasBuildPlatformSettings
@@ -3628,6 +3778,9 @@ according to Unicode Standard Annex #11 rules.
       testBuild: the test build of `testCrate` (see `crateTestBuild`), if it is
         shared with other derivations, e.g. by the `tests` and `doc` checks;
         with doctests if "doc" is in `testKinds`.
+      run: crate2nixConfig's `test.run` settings of the crate (see
+        `testRunFor`): each test executable runs with the settings of its
+        target, and those that aren't enabled are skipped.
     */
     testRun =
       {
@@ -3642,6 +3795,7 @@ according to Unicode Standard Annex #11 rules.
         name ? "run-tests-${testCrate.name}",
         inCheckPhase ? false,
         testBuild ? null,
+        run ? null,
       }:
       let
         # The documentation tests of the library, unless it has
@@ -3672,11 +3826,98 @@ according to Unicode Standard Annex #11 rules.
         # .cargo/config.toml (but not its rustflags, which cargo only
         # passes to rustc).
         dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
-        doctestCommand =
+        doctestCommandWith =
+          args:
           if dotCargoConfigEnv == { } then
-            "$f $doctestFlags"
+            "$f $doctestFlags${args}"
           else
-            "(source ${pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags)";
+            "(source ${pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags${args})";
+        doctestCommand = doctestCommandWith "";
+        # With `run` (crate2nixConfig's `test.run`, see `testRunFor`): the
+        # settings of each test target, from the most general to the most
+        # specific of `run."*"`, `run.<kind>."*"` and `run.<kind>.<target>`.
+        configKinds = lib.mapAttrs' (kind: jsonKind: lib.nameValuePair jsonKind kind) runKinds;
+        runKinds = {
+          lib = "lib";
+          bins = "bin";
+          integration = "test";
+          doc = "doc";
+        };
+        # The settings of the target `name` (`"*"` for one without settings of
+        # its own) of the kind `jsonKind`, as in tests.json.
+        targetSettings =
+          jsonKind: name:
+          let
+            kind = run.${configKinds.${jsonKind}} or { };
+            levels = [
+              run."*"
+            ]
+            ++ lib.optional (kind ? "*") kind."*"
+            ++ lib.optional (name != "*" && kind ? ${name}) kind.${name};
+            enables = builtins.filter (e: e != null) (map (l: l.enable) levels);
+            envValue =
+              v:
+              if builtins.isBool v then
+                (if v then "1" else "")
+              else if builtins.isInt v then
+                toString v
+              else
+                "${v}";
+          in
+          {
+            enable = if enables == [ ] then lib.elem jsonKind testKinds else lib.last enables;
+            env = lib.mapAttrs (_: envValue) (lib.foldl' (env: l: env // l.env) { } levels);
+            flags = lib.concatMap (l: l.flags) levels;
+            preRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.preRun) levels));
+            postRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.postRun) levels));
+          };
+        # A shell command that runs the test `$f` of the kind `jsonKind` and
+        # with the name `name` with its settings; `command flags` is the
+        # command with the flags of the settings.
+        runTargetWith =
+          command: jsonKind: name:
+          let
+            s = targetSettings jsonKind name;
+          in
+          if !s.enable then
+            ''echo "Skipping the $kind test $name: not enabled in test.run" | tee -a $out''
+          else
+            ''
+              (
+                ${
+                  lib.concatStrings (lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n") s.env)
+                }${s.preRun}
+                ${command s.flags} 2>&1 | tee -a $out
+                ${s.postRun}
+              )'';
+        # The shell `case` that runs the test executable `$f` of the kind
+        # `$kind` and the name `$name` with its settings.
+        runTargetCase =
+          command:
+          let
+            branch = pattern: body: "  ${pattern})\n${body}\n  ;;\n";
+            jsonKinds = builtins.filter (k: lib.elem k testKinds) (builtins.attrValues runKinds);
+            named = lib.concatMap (
+              jsonKind:
+              map (
+                name: branch (lib.escapeShellArg "${jsonKind}/${name}") (runTargetWith command jsonKind name)
+              ) (builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { })))
+            ) jsonKinds;
+            general = map (
+              jsonKind: branch "${lib.escapeShellArg jsonKind}/*" (runTargetWith command jsonKind "*")
+            ) jsonKinds;
+          in
+          ''
+            case "$kind/$name" in
+            ${lib.concatStrings (named ++ general)}esac
+          '';
+        # The `inputs` of the settings of the selected kinds.
+        runInputs = lib.optionals (run != null) (
+          run."*".inputs
+          ++ lib.concatMap (
+            jsonKind: lib.concatMap (s: s.inputs) (builtins.attrValues (run.${configKinds.${jsonKind}} or { }))
+          ) testKinds
+        );
         script = ''
           set -e
           export RUST_BACKTRACE=1
@@ -3695,29 +3936,70 @@ according to Unicode Standard Annex #11 rules.
           done
           chmod +w -R .
 
-          # The test executables of the selected kinds, see tests.json.
-          selected=$(jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
-            'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | .key' \
-            ${drv}/tests.json)
-
-          # The test executables are named <name>-<hash>, like cargo
-          # names them, so they don't collide with the executables of
-          # the crate.
-          for file in $selected; do
-            f=$testRoot/$file
-            cp ${drv}/tests/$file $f
-            ${testCommand}
-          done
         ''
-        + lib.optionalString runDoctests ''
+        + (
+          if run == null then
+            ''
+              # The test executables of the selected kinds, see tests.json.
+              selected=$(jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
+                'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | .key' \
+                ${drv}/tests.json)
 
-          # The documentation tests, with rustdoc --test. Without a
-          # library, there is no runner.
-          f=${drv.doctest}/bin/run-doctests
-          if [ -x "$f" ]; then
-            ${testCommandFor doctestCommand}
-          fi
-        '';
+              # The test executables are named <name>-<hash>, like cargo
+              # names them, so they don't collide with the executables of
+              # the crate.
+              for file in $selected; do
+                f=$testRoot/$file
+                cp ${drv}/tests/$file $f
+                ${testCommand}
+              done
+            ''
+          else
+            ''
+              # The test executables of the selected kinds, see tests.json,
+              # each with the settings of its target.
+              selected=$(jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
+                'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | "\(.key) \(.value.kind) \(.value.name)"' \
+                ${drv}/tests.json)
+
+              # On file descriptor 3, so that the tests don't read it.
+              while read -r file kind name <&3; do
+                [ -n "$file" ] || continue
+                f=$testRoot/$file
+                cp ${drv}/tests/$file $f
+                ${runTargetCase (flags: "$f $testCrateFlags ${lib.escapeShellArgs flags}")}
+              done 3<<<"$selected"
+            ''
+        )
+        + lib.optionalString runDoctests (
+          if run == null then
+            ''
+
+              # The documentation tests, with rustdoc --test. Without a
+              # library, there is no runner.
+              f=${drv.doctest}/bin/run-doctests
+              if [ -x "$f" ]; then
+                ${testCommandFor doctestCommand}
+              fi
+            ''
+          else
+            ''
+
+              # The documentation tests, with rustdoc --test. Without a
+              # library, there is no runner.
+              f=${drv.doctest}/bin/run-doctests
+              kind=doc
+              name=${
+                lib.escapeShellArg (lib.replaceStrings [ "-" ] [ "_" ] (testCrate.libName or testCrate.crateName))
+              }
+              if [ -x "$f" ]; then
+                ${runTargetCase (
+                  flags:
+                  doctestCommandWith (lib.concatMapStrings (flag: " --test-args ${lib.escapeShellArg flag}") flags)
+                )}
+              fi
+            ''
+        );
       in
       pkgs.stdenvNoCC.mkDerivation (
         {
@@ -3729,7 +4011,7 @@ according to Unicode Standard Annex #11 rules.
 
           dontInstall = true;
 
-          nativeBuildInputs = [ pkgs.buildPackages.jq ];
+          nativeBuildInputs = [ pkgs.buildPackages.jq ] ++ runInputs;
 
           buildInputs = testInputs;
 
@@ -4472,6 +4754,7 @@ according to Unicode Standard Annex #11 rules.
             testBuild = testBuilds.${name};
             name = "${crate.name}-${name}";
             inCheckPhase = true;
+            run = crate2nixConfigResolved.testRunFor packageId;
           };
         # The member compiled once more with clippy-driver, in the graph of
         # `build`: the dependencies are those of `build`.

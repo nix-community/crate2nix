@@ -337,6 +337,8 @@ let
         # builds of `runTests` and `buildTests`), never for `build`. Merged
         # with the other settings; no `buildPlatform` of its own.
         build = buildOptions;
+        # How the compiled tests run, which never recompiles them.
+        run = testRunOption;
       };
       # The checks of the crate, if it is a workspace member: derivations of
       # their own (`workspaceMembers.<name>.checks.<check>` and
@@ -344,6 +346,104 @@ let
       # per crate like the settings.
       checks = checkOptions;
     };
+
+  # The options of how tests run, at `test.run."*"`, `test.run.<kind>."*"`
+  # and `test.run.<kind>.<target>`. Where several apply to a target, the
+  # more specific one wins (`enable`, the variables of `env`) or comes
+  # last (`flags`, `inputs`, `preRun`, `postRun`).
+  runOptions = {
+    enable = mkOption {
+      type = types.nullOr types.bool;
+      default = null;
+      description = ''
+        Whether the tests run. The most specific setting that isn't `null`
+        decides; with none, the tests of the kinds that the check runs do
+        (`tests`: `lib`, `bins` and `integration`; `doc`: `doc`).
+      '';
+    };
+    inputs = mkOption {
+      type = types.listOf types.package;
+      default = [ ];
+      description = ''
+        Packages for running the tests, e.g. `[ pkgs.postgresql
+        pkgs.postgresqlTestHook ]`: inputs of the derivation that runs
+        them, so setup hooks apply to all its tests. Appended.
+      '';
+    };
+    env = mkOption {
+      type = types.attrsOf (
+        types.oneOf [
+          types.str
+          types.path
+          types.package
+          types.int
+          types.bool
+        ]
+      );
+      default = { };
+      description = ''
+        Environment variables for running the tests. Merged by name; the
+        more specific setting wins, different values in the layers that
+        apply to a crate are a conflict unless a priority decides.
+      '';
+    };
+    flags = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = ''
+        Arguments for the test executables, e.g. `[ "--skip" "slow" ]`
+        (for the doctests: `rustdoc --test-args`). Appended.
+      '';
+    };
+    preRun = mkOption {
+      type = types.lines;
+      default = "";
+      description = "Shell commands before each test executable runs. Concatenated.";
+    };
+    postRun = mkOption {
+      type = types.lines;
+      default = "";
+      description = "Shell commands after each test executable ran. Concatenated.";
+    };
+  };
+
+  runOptionsType = types.submodule { options = runOptions; };
+
+  # The kinds of tests in `test.run.<kind>`, with the kinds of `tests.json`.
+  runKinds = {
+    lib = "lib";
+    bins = "bin";
+    integration = "test";
+    doc = "doc";
+  };
+
+  testRunOption = mkOption {
+    type = types.submodule {
+      options = {
+        "*" = mkOption {
+          type = runOptionsType;
+          default = { };
+          description = "How all tests of the crate run.";
+        };
+      }
+      // lib.mapAttrs (
+        kind: _:
+        mkOption {
+          type = types.attrsOf runOptionsType;
+          default = { };
+          description = ''
+            How the `${kind}` tests run: `"*"` for all of them, or by target
+            name, as in `tests.json`.
+          '';
+        }
+      ) runKinds;
+    };
+    default = { };
+    description = ''
+      How the compiled tests run, in the checks `tests` and `doc`; never
+      recompiles them.
+    '';
+  };
 
   # The options of each check in `checks`.
   checkOptions = lib.mapAttrs (
@@ -1026,6 +1126,30 @@ rec {
         builtins.seq value true
     ) (builtins.attrNames settings);
 
+  # Forces the merged `test.run` settings `testRun` (see `mergeVariants`)
+  # so that conflicts and unknown names show up: everything but the
+  # derivations of `inputs`.
+  forceTestRun =
+    testRun:
+    lib.all (
+      run:
+      lib.all
+        (
+          options:
+          builtins.deepSeq [
+            options.enable
+            options.flags
+            options.preRun
+            options.postRun
+            (map (v: if lib.isDerivation v then null else v) (builtins.attrValues options.env))
+          ] (lib.all (input: builtins.seq input true) options.inputs)
+        )
+        (
+          [ run."*" ]
+          ++ lib.concatMap builtins.attrValues (map (kind: run.${kind}) (builtins.attrNames runKinds))
+        )
+    ) (lib.optional (testRun ? run) testRun.run);
+
   /*
     Resolves the evaluated config for the crates of Cargo.nix:
 
@@ -1153,6 +1277,15 @@ rec {
                     }) applying
                   )
               ) checkOptions;
+              # How the tests run: `{ run = { "*" = ...; lib = ...; ... }; }`,
+              # or `{ }` if no layer sets `test.run`.
+              testRun = mergeOptions [ "run" ] (loc ++ [ "test" ]) (
+                map (layer: {
+                  inherit (layer) name;
+                  block = ".test";
+                  options = layer.evaluation.options.test;
+                }) applying
+              );
             };
           defaultLayers = isLocal: [
             layers.allCrates
@@ -1218,6 +1351,21 @@ rec {
               enable = (entry.checks.${name}.enable or null) == true;
             }
           ) checkOptions
+        );
+
+      # How the tests of the crate `packageId` run (see `runOptions`):
+      # `{ "*" = { enable; inputs; env; flags; preRun; postRun; }; lib =
+      # { <target or "*"> = ...; }; bins = ...; integration = ...; doc = ...; }`.
+      testRunFor =
+        packageId:
+        let
+          entry =
+            tables.target.crates.${packageId}
+              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+        in
+        builtins.seq checked (
+          entry.testRun.run
+            or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
         );
 
       allLayers = [
@@ -1345,6 +1493,7 @@ rec {
               "buildPlatformTests"
             ]
             && builtins.deepSeq perVariant.checks true
+            && forceTestRun perVariant.testRun
           )
           (
             lib.concatMap (table: builtins.attrValues table.defaults ++ builtins.attrValues table.crates) (
@@ -1482,6 +1631,7 @@ rec {
         errors
         settingsFor
         checksFor
+        testRunFor
         byCrate
         touches
         hasBuildPlatformSettings
