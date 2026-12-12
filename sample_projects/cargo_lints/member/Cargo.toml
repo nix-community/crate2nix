@@ -1,0 +1,8 @@
+[package]
+name = "cargo_lints_member"
+version = "0.1.0"
+edition = "2021"
+
+# Its own lints, not the workspace's.
+[lints.rust]
+dead_code = "allow"

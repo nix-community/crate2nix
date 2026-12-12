@@ -106,6 +106,45 @@ let
     "system"
   ];
 
+  # A `[lints]` table of Cargo.toml: lints by tool, each a level or
+  # `{ level; priority; }`.
+  lintsTableType =
+    let
+      level = types.enum [
+        "allow"
+        "warn"
+        "force-warn"
+        "deny"
+        "forbid"
+      ];
+    in
+    types.attrsOf (
+      types.attrsOf (
+        types.either level (
+          types.submodule {
+            options = {
+              level = mkOption {
+                type = level;
+                description = "The level of the lint.";
+              };
+              priority = mkOption {
+                type = types.int;
+                default = 0;
+                description = "Lints with a lower priority come first, so that the others override them.";
+              };
+            };
+          }
+        )
+      )
+    );
+
+  # The tools of the `[lints]` of Cargo.toml whose lints cargo passes to
+  # `rustc` (it passes those of `rustdoc` to rustdoc only).
+  rustcLintTools = [
+    "rust"
+    "clippy"
+  ];
+
   # Settings that change how a crate is compiled: the attributes that are
   # passed on to `buildRustCrate`, and how they are combined.
   buildOptions = {
@@ -190,6 +229,32 @@ let
         have. `null` leaves it to `buildRustCrate` ("allow" without `lints`).
         Different values in the layers that apply to a crate are a conflict
         unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+      '';
+    };
+    lints = mkOption {
+      type = types.nullOr (types.either (types.enum [ "cargo" ]) lintsTableType);
+      default = null;
+      example = lib.literalExpression ''
+        {
+          rust.unsafe_code = "forbid";
+          clippy.all = { level = "warn"; priority = -1; };
+        }
+      '';
+      description = ''
+        The lints of the crate, passed to `buildRustCrate`'s `lints`, which
+        turns them into `rustc` flags as cargo does. `"cargo"`: the `[lints]`
+        table of the crate's Cargo.toml (`lints.workspace = true` resolved),
+        which the generator writes into Cargo.nix for local crates; its
+        `rust` and `clippy` lints, as cargo passes only these to `rustc`.
+        A table: these lints, in the structure of `[lints]`. `null`: none,
+        as in crate2nix 0.15 (cargo's `[lints]` are ignored).
+
+        With lints and `capLints` left at `null`, `buildRustCrate` doesn't
+        cap them: `deny` lints fail the build. Tables of several layers
+        merge by tool and lint; a table and `"cargo"` are a conflict unless
+        a priority (`lib.mkDefault`, `lib.mkForce`) decides. Needs a
+        `buildRustCrate` that knows `lints` (crate2nix's, or nixpkgs' since
+        it got it).
       '';
     };
     src = mkOption {
@@ -511,9 +576,11 @@ rec {
         dotCargoConfig = base true;
         # Warnings of the workspace's own crates show in the build log.
         localCrates.capLints = base "warn";
-        # Planned before 0.16 is released: `localCrates.lints = "cargo"`
-        # once Cargo.nix carries `[lints]`, and the tests check, with the
-        # checks of Cargo.nix.
+        # With the lints of their Cargo.toml, as cargo builds them (capped
+        # at "warn" above: lints don't fail the build).
+        localCrates.lints = base "cargo";
+        # Planned before 0.16 is released: the tests check, with the checks
+        # of Cargo.nix.
       };
     in
     {
@@ -863,6 +930,7 @@ rec {
       lib.filterAttrs (_: value: value != null) (
         builtins.intersectAttrs {
           capLints = null;
+          lints = null;
           src = null;
         } settings
       )
@@ -885,6 +953,9 @@ rec {
       in
       if name == "env" then
         lib.all (v: builtins.seq v true) (builtins.attrValues value)
+      # Each lint and its level, too.
+      else if name == "lints" then
+        builtins.deepSeq value true
       else
         builtins.seq value true
     ) (builtins.attrNames settings);
@@ -1233,9 +1304,19 @@ rec {
         )
       ) crates;
 
-      # Applies prepared settings (see `prepare`) to `attrs`.
+      # The lints of `lints = "cargo"` for the crate `packageId`: those of
+      # its `[lints]` (`cargoLints` of Cargo.nix, only for local crates)
+      # that cargo passes to rustc.
+      cargoLintsFor =
+        packageId:
+        builtins.intersectAttrs (lib.genAttrs rustcLintTools (_: null)) (
+          crates.${packageId}.cargoLints or { }
+        );
+
+      # Applies prepared settings (see `prepare`) to `attrs`, the
+      # `buildRustCrate` arguments of the crate `packageId`.
       applyPrepared =
-        attrs: p:
+        packageId: attrs: p:
         let
           applied =
             attrs
@@ -1251,7 +1332,18 @@ rec {
             ) p.hooks
             # As attributes of the derivation, like crate overrides set them.
             // (if p.env != null then p.env else { })
-            // p.single;
+            // single;
+          single =
+            if (p.single.lints or null) == "cargo" then
+              let
+                lints = cargoLintsFor packageId;
+              in
+              # Without lints, no `lints` at all: a `buildRustCrate` that
+              # doesn't know `lints` would make it an attribute of the
+              # derivation.
+              builtins.removeAttrs p.single [ "lints" ] // lib.optionalAttrs (lints != { }) { inherit lints; }
+            else
+              p.single;
         in
         lib.foldl' (acc: f: acc // f acc) applied p.overrides;
     in
@@ -1300,6 +1392,6 @@ rec {
               "normal";
           prepared = preparedFor { inherit packageId variant usesBuildPackages; };
         in
-        builtins.seq checked (if prepared.isEmpty then attrs else applyPrepared attrs prepared);
+        builtins.seq checked (if prepared.isEmpty then attrs else applyPrepared packageId attrs prepared);
     };
 }

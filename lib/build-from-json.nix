@@ -145,6 +145,10 @@ let
           // lib.optionalAttrs ((crateInfo.source or null) == null || (crateInfo.source.type or "local") == "local") {
             localCrate = true;
           }
+          # For `lints = "cargo"`.
+          // lib.optionalAttrs (crateInfo ? lints) {
+            cargoLints = crateInfo.lints;
+          }
       )
       resolved.crates;
     isCross = isCrossCompiling;

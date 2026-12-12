@@ -68,6 +68,9 @@ pub struct CrateDerivation {
     pub proc_macro: bool,
     /// This derivation builds the root crate or a workspace member.
     pub is_root_or_workspace_member: bool,
+    /// The `[lints]` table of a local crate (one without a source in
+    /// `cargo metadata`), with `lints.workspace = true` resolved.
+    pub lints: Option<toml::Table>,
 }
 
 impl CrateDerivation {
@@ -137,6 +140,14 @@ impl CrateDerivation {
             configured.into()
         } else {
             ResolvedSource::new(config, package, package_path)?
+        };
+
+        // cargo applies `[lints]` only to the crates without a source: those
+        // of the workspace and path dependencies.
+        let lints = if package.source.is_none() {
+            crate::lints::read_lints(package.manifest_path.as_std_path())
+        } else {
+            None
         };
 
         let git_subdirectory = match (&source, &package.source) {
@@ -239,6 +250,7 @@ impl CrateDerivation {
             proc_macro,
             binaries,
             is_root_or_workspace_member,
+            lints,
         })
     }
 }

@@ -11,6 +11,12 @@ let
   } // attrs);
   crates = {
     "pkg_root" = local "root" {
+      # The `[lints]` of its Cargo.toml, for `lints = "cargo"`.
+      cargoLints = {
+        rust.unsafe_code = "forbid";
+        clippy.all = { level = "warn"; priority = -1; };
+        rustdoc.broken_intra_doc_links = "deny";
+      };
       dependencies = [
         { name = "dep"; packageId = "pkg_dep"; }
         { name = "pm"; packageId = "pkg_pm"; }
@@ -152,6 +158,71 @@ in
       dep2 = "deny";
       build_dep = "allow";
     };
+  };
+
+  # `lints = "cargo"`: the rust and clippy lints of the crate's `[lints]`;
+  # local crates without them get none.
+  testLintsCargo = {
+    expr = attrOf "lints" (withModules [{ localCrates.lints = "cargo"; }]);
+    expected = {
+      root = {
+        rust.unsafe_code = "forbid";
+        clippy.all = { level = "warn"; priority = -1; };
+      };
+      # No `lints` at all, not `{ }`.
+      pm = null;
+      dep = null;
+      dep2 = null;
+      build_dep = null;
+    };
+  };
+
+  # Tables of several layers merge by tool and lint.
+  testLintsTables = {
+    expr = (withModules [{
+      allCrates.lints.rust.unused = "allow";
+      crates.root.lints.clippy.all = { level = "warn"; priority = -1; };
+    }]).root.lints;
+    expected = {
+      rust.unused = "allow";
+      clippy.all = { level = "warn"; priority = -1; };
+    };
+  };
+
+  # A table and "cargo" conflict unless a priority decides; an unknown
+  # level is an error.
+  testLintsConflicts = {
+    expr = map (module: fails (withModules [ module ])) [
+      { localCrates.lints = "cargo"; crates.root.lints.rust.unused = "allow"; }
+      { localCrates.lints = lib.mkDefault "cargo"; crates.root.lints.rust.unused = "allow"; }
+      { crates.root.lints.rust.unused = "loud"; }
+    ];
+    expected = [ true false true ];
+  };
+
+  # Conflicts within lints tables and unknown levels are errors up front,
+  # like those of other settings, not only when the lints are read.
+  testLintsConflictsUpFront = {
+    expr = map (module: !(builtins.tryEval (withModules [ module ]).root.crateName).success) [
+      { allCrates.lints.rust.unused = "allow"; crates.root.lints.rust.unused = "deny"; }
+      { crates.dep.buildPlatform.lints.rust.unused = "loud"; }
+    ];
+    expected = [ true true ];
+  };
+
+  # The `[lints]` of Cargo.nix never reach `buildRustCrate` themselves, and
+  # without `lints` there are none.
+  testLintsNotByDefault = {
+    expr = map (built: { cargoLints = built.root ? cargoLints; lints = built.root ? lints; }) [
+      (builtWith { })
+      (withModules [{ localCrates.capLints = "warn"; }])
+      (withModules [{ localCrates.lints = "cargo"; }])
+    ];
+    expected = [
+      { cargoLints = false; lints = false; }
+      { cargoLints = false; lints = false; }
+      { cargoLints = false; lints = true; }
+    ];
   };
 
   # Equal values don't conflict.

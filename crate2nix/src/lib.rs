@@ -33,6 +33,7 @@ mod cargo_config;
 mod command;
 pub mod config;
 pub mod json_output;
+mod lints;
 mod lock;
 mod metadata;
 pub mod nix_build;

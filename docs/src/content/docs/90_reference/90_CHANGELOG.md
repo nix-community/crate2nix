@@ -105,6 +105,14 @@ description: A list of all major changes per version.
   `crate2nixConfig`: they keep working and print a warning, and will be
   removed after 0.16. See
   [Migrating to crate2nixConfig](/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig).
+* [#598](https://github.com/nix-community/crate2nix/pull/598): Experimental:
+  the `[lints]` of Cargo.toml. `crate2nix generate` writes the `[lints]` of
+  local crates (with `lints.workspace = true` resolved) into `Cargo.nix` and
+  the JSON output, and the new `crate2nixConfig` option `lints = "cargo"`
+  passes their `rust` and `clippy` lints to `buildRustCrate`, as cargo
+  does; `lints` also takes a table of its own. The base configs `"0.16"`
+  and `"0.16-workspace"` set `localCrates.lints = "cargo"`. Without it,
+  `[lints]` are ignored as before.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's
