@@ -395,10 +395,12 @@ description: A list of all major changes per version.
   of tests compiles the integration tests in parallel, as `buildRustCrate`
   already does for the binaries.
 * [#610](https://github.com/nix-community/crate2nix/pull/610): With
-  crate2nix's `buildRustCrate`, running all kinds of tests (`runTests = true`,
-  the `tests` and `doctests` checks) no longer needs the normal build of the
-  crate: the binaries next to the test executables come from the test build,
-  which builds them for `CARGO_BIN_EXE_<name>` anyway.
+  crate2nix's `buildRustCrate`, running tests from a test build of all kinds
+  of tests (`runTests = true` or with `"lib"`, `"bins"` and `"tests"`, the
+  `tests` and `doctests` checks, `workspaceMembers.<m>.runTests { … }`) no
+  longer needs the normal build of the crate: the binaries next to the test
+  executables come from the test build, which builds them for
+  `CARGO_BIN_EXE_<name>` anyway.
 
 ### Fixes
 
