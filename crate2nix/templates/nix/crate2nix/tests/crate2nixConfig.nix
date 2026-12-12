@@ -246,11 +246,11 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none.tests = false;
-        local.tests = true;
-        dependency.tests = false;
-        byKey.tests = false;
-        otherLocal.tests = true;
+        none = { tests = false; doc = false; };
+        local = { tests = true; doc = false; };
+        dependency = { tests = false; doc = false; };
+        byKey = { tests = false; doc = false; };
+        otherLocal = { tests = true; doc = false; };
       };
     };
 

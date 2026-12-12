@@ -501,6 +501,14 @@ let
             of the binaries, and the integration tests) in one derivation, in its
             `checkPhase` (setup hooks such as `postgresqlTestHook` work).
           '';
+          doc = ''
+            it runs the documentation tests of its library (`rustdoc --test`),
+            unless the library has `doctest = false`, in the same way. Needs
+            crate2nix's `buildRustCrate` (`buildRustCrateForPkgs` of crate2nix's
+            `tools.nix` or flake); with another one, evaluating the check is an
+            error that says how to switch. With `tests`, both share one test
+            build.
+          '';
         };
 
         # The module that declares the options of a layer.
@@ -3026,6 +3034,9 @@ rec {
         preCheck` and `runHook postCheck`, so that setup hooks such as nixpkgs'
         `postgresqlTestHook` work, as the `tests` check does. `runTests` runs
         them in the `buildPhase`, so that its derivations don't change.
+      testBuild: the test build of `testCrate` (see `crateTestBuild`), if it is
+        shared with other derivations, e.g. by the `tests` and `doc` checks;
+        with doctests if "doc" is in `testKinds`.
     */
     testRun =
       {
@@ -3039,15 +3050,20 @@ rec {
         testPostRun ? "",
         name ? "run-tests-${testCrate.name}",
         inCheckPhase ? false,
+        testBuild ? null,
       }:
       let
         # The documentation tests of the library, unless it has
         # `doctest = false`.
         runDoctests = lib.elem "doc" testKinds && (crateConfig.libDoctest or true);
-        drv = crateTestBuild {
-          inherit testCrate crateConfig;
-          doctests = runDoctests;
-        };
+        drv =
+          if testBuild != null then
+            testBuild
+          else
+            crateTestBuild {
+              inherit testCrate crateConfig;
+              doctests = runDoctests;
+            };
         # If the user hasn't set any pre/post commands, we don't want to
         # insert empty lines. This means that any existing users of crate2nix
         # don't get a spurious rebuild unless they set these explicitly.
@@ -3808,6 +3824,9 @@ rec {
       * `tests`: all its test executables (the unit tests of the library and
         the binaries, and the integration tests), run in one derivation, in
         its `checkPhase` (see `testRun`).
+      * `doc`: the documentation tests of its library (`rustdoc --test`), in
+        the same way; needs crate2nix's buildRustCrate. With `tests`, both
+        share one test build.
 
       Never part of the member's `build`. Checks that run executables of the
       host platform are left out if the build platform can't run them. None
@@ -3825,17 +3844,37 @@ rec {
             features = rootFeatures;
           }).crates.${packageId};
         crate = builtWith false;
-      in
-      lib.optionalAttrs ((enabled.tests or false) && canRun) {
-        tests = testRun {
-          inherit crate;
-          testCrate = builtWith true;
-          crateConfig = crates.${packageId} or { };
-          testKinds = selectedTestKinds true;
-          name = "${crate.name}-tests";
-          inCheckPhase = true;
+        crateConfig = crates.${packageId} or { };
+        doc = enabled.doc or false;
+        testCrate =
+          if doc then
+            requireBuildRustCrateFeature "the `doc` check (doctests)" "doctests" (builtWith true)
+          else
+            builtWith true;
+        # One test build for both `tests` and `doc`: with doctests if `doc`
+        # is enabled, so that the test executables compile once.
+        testBuild = crateTestBuild {
+          inherit testCrate crateConfig;
+          doctests = doc && (crateConfig.libDoctest or true);
         };
-      };
+        check =
+          name: testKinds:
+          testRun {
+            inherit
+              crate
+              testCrate
+              crateConfig
+              testKinds
+              testBuild
+              ;
+            name = "${crate.name}-${name}";
+            inCheckPhase = true;
+          };
+      in
+      lib.optionalAttrs canRun (
+        lib.optionalAttrs (enabled.tests or false) { tests = check "tests" (selectedTestKinds true); }
+        // lib.optionalAttrs doc { doc = check "doc" [ "doc" ]; }
+      );
 
     /*
       The checks of the workspace members `members` (`{ <name> = { checks;

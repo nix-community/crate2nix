@@ -1119,9 +1119,14 @@ Implemented, experimental:
   flake-parts module, and `localCrates.checks.tests.enable = true` in
   `"0.16"`. Not yet: checks in JSON mode (which has no `runTests` either),
   `checks.testTargets` and runners.
+* The `doc` check: the documentation tests of a member's library, in the
+  same way, with crate2nix's `buildRustCrate` (evaluating it with another
+  one is an error that says how to switch); with `tests`, both share one
+  test build. Not in `"0.16"`, whose default `buildRustCrate` is still
+  nixpkgs'.
 
-Next: the `doc` and `clippy` checks, and the `test.run` options without
-runners, before 0.16. The `test.run` options come with their implementation.
+Next: the `clippy` check, and the `test.run` options without runners,
+before 0.16. The `test.run` options come with their implementation.
 
 ## Decided
 

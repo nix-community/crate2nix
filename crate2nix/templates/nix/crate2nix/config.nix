@@ -366,6 +366,14 @@ let
       of the binaries, and the integration tests) in one derivation, in its
       `checkPhase` (setup hooks such as `postgresqlTestHook` work).
     '';
+    doc = ''
+      it runs the documentation tests of its library (`rustdoc --test`),
+      unless the library has `doctest = false`, in the same way. Needs
+      crate2nix's `buildRustCrate` (`buildRustCrateForPkgs` of crate2nix's
+      `tools.nix` or flake); with another one, evaluating the check is an
+      error that says how to switch. With `tests`, both share one test
+      build.
+    '';
   };
 
   # The module that declares the options of a layer.

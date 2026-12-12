@@ -2216,6 +2216,46 @@ in
           touch $out
         '';
 
+      # crate2nixConfig's `doc` check: the documentation tests in a derivation
+      # of their own, which needs crate2nix's buildRustCrate. With `tests`,
+      # both share one test build.
+      doctests_check =
+        let
+          withChecks = checks: pkgs.callPackage generated {
+            inherit (tools) buildRustCrateForPkgs;
+            crate2nixConfig.localCrates.checks = checks;
+          };
+          withDoc = withChecks { doc.enable = true; };
+          withBoth = withChecks { doc.enable = true; tests.enable = true; };
+          testsOnly = withChecks { tests.enable = true; };
+          member = cargoNix: cargoNix.workspaceMembers.doctests.checks;
+          withNixpkgsBuilder = (pkgs.callPackage generated {
+            crate2nixConfig.localCrates.checks.doc.enable = true;
+          }).workspaceMembers.doctests.checks;
+          drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+          # `skipped` panics unless it is skipped.
+          doc = (member withDoc).doc.overrideAttrs (_: {
+            doctestFlags = [ "--test-args" "--skip" "--test-args" "skipped" ];
+          });
+          failure = pkgs.testers.testBuildFailure (member withDoc).doc;
+        in
+        assert builtins.attrNames withDoc.checks == [ "bin_only-doc" "dev_dep-doc" "doctests-doc" ];
+        assert drvPath (member withBoth).tests.testCrate == drvPath (member withBoth).doc.testCrate;
+        assert lib.elem "doctest" (member withBoth).doc.testCrate.outputs;
+        assert !(lib.elem "doctest" (member testsOnly).tests.testCrate.outputs);
+        # With pkgs.buildRustCrate, the check exists but doesn't evaluate.
+        assert withNixpkgsBuilder ? doc;
+        assert fails withNixpkgsBuilder.doc.drvPath;
+        pkgs.runCommand "doctests_check" { } ''
+          cat ${doc}
+          grep -F 'test src/lib.rs - answer (line 14) ... ok' ${doc}
+          grep -F 'test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out' ${doc}
+          # Only the documentation tests ran.
+          ! grep -F 'lib_unit_test' ${doc}
+          grep -F 'test src/lib.rs - skipped (line 52) ... FAILED' ${failure}/testBuildFailure.log
+          touch $out
+        '';
+
       # With other kinds, all of them run.
       doctests_with_lib = pkgs.runCommand "doctests_with_lib"
         {
