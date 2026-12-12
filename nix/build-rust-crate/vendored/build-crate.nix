@@ -370,17 +370,40 @@ in
           # make's shells don't inherit arrays: CARGO_BIN_EXE_ENV as code.
           CARGO_BIN_EXE_ENV_DECL=$(declare -p CARGO_BIN_EXE_ENV 2>/dev/null || true)
           export CARGO_BIN_EXE_ENV_DECL
-          # As for the binaries below: synthetic .PHONY targets.
+          # rustc writes a test executable to target/bin/<name with `_` for
+          # `-`> before build_bin renames it, so tests whose names only differ
+          # in `-` and `_` are built one after the other, in the same order
+          # as without testKinds.
+          declare -A _testGroup=()
+          _testGroups=()
+          for _f in "''${TEST_FILES[@]}"; do
+            # The name, as in build_bin_test_file.
+            _n=''${_f//\//_}
+            _n=''${_n#tests_}
+            _n=''${_n%.rs}
+            if [[ "$_f" == */main.rs ]]; then
+              _n=''${_n%_main}
+            fi
+            _n=''${_n//-/_}
+            # Quoted for the shell, then `$` escaped for make.
+            printf -v _q '%q' "$_f"
+            _q=''${_q//\$/\$\$}
+            if [[ -z "''${_testGroup[$_n]+set}" ]]; then
+              _testGroups+=("$_n")
+              _testGroup[$_n]="build_bin_test_file $_q"
+            else
+              _testGroup[$_n]+=" && build_bin_test_file $_q"
+            fi
+          done
+          # As for the binaries below: synthetic .PHONY targets. The output of
+          # each target in one piece.
           {
             printf 'SHELL = %s\n' "$BASH"
-            for _i in "''${!TEST_FILES[@]}"; do
-              # Quoted for the shell, then `$` escaped for make.
-              printf -v _q '%q' "''${TEST_FILES[$_i]}"
-              _q=''${_q//\$/\$\$}
-              printf '.PHONY: t%d\nall: t%d\nt%d:\n\teval "$$CARGO_BIN_EXE_ENV_DECL"; build_bin_test_file %s\n' \
-                "$_i" "$_i" "$_i" "$_q"
+            for _i in "''${!_testGroups[@]}"; do
+              printf '.PHONY: t%d\nall: t%d\nt%d:\n\teval "$$CARGO_BIN_EXE_ENV_DECL"; %s\n' \
+                "$_i" "$_i" "$_i" "''${_testGroup[''${_testGroups[$_i]}]}"
             done
-          } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
+          } | make --no-print-directory --output-sync=target -j"''${NIX_BUILD_CORES:-1}" -f -
         fi
       ''
     else

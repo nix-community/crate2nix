@@ -17,7 +17,7 @@ Upstream status: not proposed yet
 diff -ruN a/build-crate.nix b/build-crate.nix
 --- a/build-crate.nix
 +++ b/build-crate.nix
-@@ -356,25 +356,54 @@
+@@ -356,25 +356,77 @@
      ) crateBin
    )}
  
@@ -44,17 +44,40 @@ diff -ruN a/build-crate.nix b/build-crate.nix
 +          # make's shells don't inherit arrays: CARGO_BIN_EXE_ENV as code.
 +          CARGO_BIN_EXE_ENV_DECL=$(declare -p CARGO_BIN_EXE_ENV 2>/dev/null || true)
 +          export CARGO_BIN_EXE_ENV_DECL
-+          # As for the binaries below: synthetic .PHONY targets.
++          # rustc writes a test executable to target/bin/<name with `_` for
++          # `-`> before build_bin renames it, so tests whose names only differ
++          # in `-` and `_` are built one after the other, in the same order
++          # as without testKinds.
++          declare -A _testGroup=()
++          _testGroups=()
++          for _f in "''${TEST_FILES[@]}"; do
++            # The name, as in build_bin_test_file.
++            _n=''${_f//\//_}
++            _n=''${_n#tests_}
++            _n=''${_n%.rs}
++            if [[ "$_f" == */main.rs ]]; then
++              _n=''${_n%_main}
++            fi
++            _n=''${_n//-/_}
++            # Quoted for the shell, then `$` escaped for make.
++            printf -v _q '%q' "$_f"
++            _q=''${_q//\$/\$\$}
++            if [[ -z "''${_testGroup[$_n]+set}" ]]; then
++              _testGroups+=("$_n")
++              _testGroup[$_n]="build_bin_test_file $_q"
++            else
++              _testGroup[$_n]+=" && build_bin_test_file $_q"
++            fi
++          done
++          # As for the binaries below: synthetic .PHONY targets. The output of
++          # each target in one piece.
 +          {
 +            printf 'SHELL = %s\n' "$BASH"
-+            for _i in "''${!TEST_FILES[@]}"; do
-+              # Quoted for the shell, then `$` escaped for make.
-+              printf -v _q '%q' "''${TEST_FILES[$_i]}"
-+              _q=''${_q//\$/\$\$}
-+              printf '.PHONY: t%d\nall: t%d\nt%d:\n\teval "$$CARGO_BIN_EXE_ENV_DECL"; build_bin_test_file %s\n' \
-+                "$_i" "$_i" "$_i" "$_q"
++            for _i in "''${!_testGroups[@]}"; do
++              printf '.PHONY: t%d\nall: t%d\nt%d:\n\teval "$$CARGO_BIN_EXE_ENV_DECL"; %s\n' \
++                "$_i" "$_i" "$_i" "''${_testGroup[''${_testGroups[$_i]}]}"
 +            done
-+          } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
++          } | make --no-print-directory --output-sync=target -j"''${NIX_BUILD_CORES:-1}" -f -
 +        fi
 +      ''
 +    else
@@ -106,7 +129,7 @@ diff -ruN a/default.nix b/default.nix
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -659,6 +659,55 @@
+@@ -659,6 +659,91 @@
            ];
            expectedTestOutputs = [ "test lib_test ... ok" ];
          };
@@ -140,6 +163,10 @@ diff -ruN a/test/default.nix b/test/default.nix
 +                (mkFile "tests/fourth/main.rs" (integrationTest "fourth"))
 +                # Also matches tests/*/main.rs; built once.
 +                (mkFile "tests/main.rs" (integrationTest "fifth"))
++                # rustc writes both to target/bin/sixth_test: built one after
++                # the other.
++                (mkFile "tests/sixth-test.rs" (integrationTest "sixth_dash"))
++                (mkFile "tests/sixth_test.rs" (integrationTest "sixth_underscore"))
 +              ];
 +            };
 +            buildTests = true;
@@ -150,6 +177,8 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              "third_main"
 +              "fourth"
 +              "main"
++              "sixth-test"
++              "sixth_test"
 +            ];
 +            expectedTestOutputs = [
 +              "test first ... ok"
@@ -157,8 +186,38 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              "test third ... ok"
 +              "test fourth ... ok"
 +              "test fifth ... ok"
++              "test sixth_dash ... ok"
++              "test sixth_underscore ... ok"
 +            ];
 +          };
++        # Integration tests without binaries: no CARGO_BIN_EXE_<name>.
++        rustTestKindsParallelIntegrationTestsWithoutBinaries = {
++          crateName = "kinds";
++          src = symlinkJoin {
++            name = "rust-test-kinds-parallel-integration-tests-without-binaries";
++            paths = [
++              (mkFile "src/lib.rs" "pub fn answer() -> i32 { 23 }")
++              (mkFile "tests/first.rs" ''
++                #[test]
++                fn first() { assert_eq!(kinds::answer(), 23); }
++              '')
++              (mkFile "tests/second.rs" ''
++                #[test]
++                fn second() { assert_eq!(kinds::answer(), 23); }
++              '')
++            ];
++          };
++          buildTests = true;
++          testKinds = [ "test" ];
++          expectedTestBinaries = [
++            "first"
++            "second"
++          ];
++          expectedTestOutputs = [
++            "test first ... ok"
++            "test second ... ok"
++          ];
++        };
          # Without integration tests, neither the library itself nor the
          # binaries (for CARGO_BIN_EXE_<name>) are needed.
          rustTestKindsNoIntegrationTests = {

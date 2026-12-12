@@ -689,6 +689,10 @@ rec {
                 (mkFile "tests/fourth/main.rs" (integrationTest "fourth"))
                 # Also matches tests/*/main.rs; built once.
                 (mkFile "tests/main.rs" (integrationTest "fifth"))
+                # rustc writes both to target/bin/sixth_test: built one after
+                # the other.
+                (mkFile "tests/sixth-test.rs" (integrationTest "sixth_dash"))
+                (mkFile "tests/sixth_test.rs" (integrationTest "sixth_underscore"))
               ];
             };
             buildTests = true;
@@ -699,6 +703,8 @@ rec {
               "third_main"
               "fourth"
               "main"
+              "sixth-test"
+              "sixth_test"
             ];
             expectedTestOutputs = [
               "test first ... ok"
@@ -706,8 +712,38 @@ rec {
               "test third ... ok"
               "test fourth ... ok"
               "test fifth ... ok"
+              "test sixth_dash ... ok"
+              "test sixth_underscore ... ok"
             ];
           };
+        # Integration tests without binaries: no CARGO_BIN_EXE_<name>.
+        rustTestKindsParallelIntegrationTestsWithoutBinaries = {
+          crateName = "kinds";
+          src = symlinkJoin {
+            name = "rust-test-kinds-parallel-integration-tests-without-binaries";
+            paths = [
+              (mkFile "src/lib.rs" "pub fn answer() -> i32 { 23 }")
+              (mkFile "tests/first.rs" ''
+                #[test]
+                fn first() { assert_eq!(kinds::answer(), 23); }
+              '')
+              (mkFile "tests/second.rs" ''
+                #[test]
+                fn second() { assert_eq!(kinds::answer(), 23); }
+              '')
+            ];
+          };
+          buildTests = true;
+          testKinds = [ "test" ];
+          expectedTestBinaries = [
+            "first"
+            "second"
+          ];
+          expectedTestOutputs = [
+            "test first ... ok"
+            "test second ... ok"
+          ];
+        };
         # Without integration tests, neither the library itself nor the
         # binaries (for CARGO_BIN_EXE_<name>) are needed.
         rustTestKindsNoIntegrationTests = {
