@@ -148,7 +148,7 @@ description: A list of all major changes per version.
   so that crate overrides that set these lists, like nixpkgs' override of
   `openssl-sys`, no longer replace them. The config's flags now come after
   those of the crate overrides.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): `crate2nix
+* [#605](https://github.com/nix-community/crate2nix/pull/605): `crate2nix
   generate` writes the integration tests of workspace members (from `cargo
   metadata`) into `Cargo.nix` (`testTargets`) and the JSON output, so that
   they are known without building. The derivations stay the same.
