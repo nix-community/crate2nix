@@ -380,7 +380,7 @@ description: A list of all major changes per version.
   as from the sources of local crates, e.g. also directories named `target`
   at any depth, so `crate2nix generate` doesn't find crates in such
   directories anymore.
-* [#PR](https://github.com/nix-community/crate2nix/pull/PR): Faster test
+* [#608](https://github.com/nix-community/crate2nix/pull/608): Faster test
   builds for `runTests` with some kinds of tests (e.g. `[ "lib" ]`) with
   crate2nix's `buildRustCrate`: the test build compiles only the test
   executables of the selected kinds, and only what they need, like cargo: the
