@@ -1805,6 +1805,24 @@ in
         };
         fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # `runTests`: selected targets of the test build that the checks run,
+        # with the config's settings and then its own.
+        withRun = withConfig { crates.test_run.test.run = run; };
+        onlyGeneral = withRun.runTests {
+          kinds = [ "integration" ];
+          targets = [ "general" ];
+          env.EXTRA = "from-run-tests";
+          preRun = "echo extra=\$EXTRA >> \$out";
+        };
+        # A selected target runs even if `test.run` disables it.
+        disabledLib = (withConfig { localCrates.test.run.lib."*".enable = false; }).runTests {
+          kinds = [ "lib" ];
+          targets = [ "test_run" ];
+          flags = [ "--skip" "slow" ];
+          env = { GREETING = "hello"; LEVEL = "all"; };
+        };
+        onlyTests = withConfig { localCrates.checks.tests.enable = true; };
+        outPath = drv: builtins.unsafeDiscardStringContext drv.outPath;
       in
       # Conflicts between layers, and unknown kinds, are errors.
       assert fails (withConfig {
@@ -1816,6 +1834,12 @@ in
         localCrates.checks.tests.enable = true;
         localCrates.test.run.unit."*".flags = [ ];
       }).checks.tests.drvPath;
+      # Unknown targets and kinds are errors.
+      assert fails (withRun.runTests { targets = [ "nope" ]; }).drvPath;
+      assert fails (withRun.runTests { kinds = [ "unit" ]; }).drvPath;
+      # The `tests` check (and `runTests`) run `buildTests`.
+      assert lib.hasInfix (outPath onlyTests.buildTests) onlyTests.checks.tests.checkPhase;
+      assert lib.hasInfix (outPath withRun.buildTests) (withRun.runTests { }).checkPhase;
       # `test.run` doesn't change the builds.
       assert drvPath member.checks.tests.testCrate
         == drvPath (withConfig {
@@ -1833,6 +1857,14 @@ in
         grep 'Skipping the test test disabled: not enabled in test.run' $log
         ! grep 'test disabled ...' $log
         grep 'test src/lib.rs - level (line 3) ... ok' ${member.checks.doctests}
+
+        grep 'test tests::greeting ... ok' ${disabledLib}
+
+        log=${onlyGeneral}
+        grep 'test kind_level ... ok' $log
+        grep -x 'extra=from-run-tests' $log
+        grep 'Skipping the test test specific: not selected' $log
+        ! grep 'tests::greeting' $log
 
         log=${onlyLib.checks.tests}
         grep 'test tests::greeting ... ok' $log

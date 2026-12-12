@@ -1966,6 +1966,12 @@ rec {
     # `checks.tests`: derivations of their own, never part of `build`.
     checks = internal.memberChecks packageId;
 
+    # A derivation that runs selected tests of `buildTests` with the default
+    # runner: `runTests { kinds ? [ "lib" "bins" "integration" ]; targets ?
+    # null; inputs; env; flags; preRun; postRun; name; }`, with the
+    # settings of crate2nixConfig's `test.run` and then these.
+    runTests = internal.memberRunTests packageId;
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -1987,6 +1993,9 @@ rec {
       };
       # The checks that crate2nixConfig enables, e.g. `checks.tests`.
       checks = internal.memberChecks packageId;
+      # Runs selected tests of `buildTests`, e.g.
+      # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
+      runTests = internal.memberRunTests packageId;
 
       # Debug support which might change between releases.
       # File a bug if you depend on any for non-debug work!
@@ -5368,6 +5377,28 @@ rec {
           }
         );
 
+    # The kinds of tests of crate2nixConfig's `test.run` (and `runTests`),
+    # with the kinds of tests.json.
+    testRunKinds = {
+      lib = "lib";
+      bins = "bin";
+      integration = "test";
+      doc = "doc";
+    };
+
+    # `test.run` without settings, see `testRunFor`.
+    emptyTestRun = {
+      "*" = {
+        enable = null;
+        inputs = [ ];
+        env = { };
+        flags = [ ];
+        preRun = "";
+        postRun = "";
+      };
+    }
+    // lib.mapAttrs (_: _: { }) testRunKinds;
+
     /*
       The derivation that runs the test executables of the kinds `testKinds`
       ("lib", "bin", "test", "doc", see selectedTestKinds) of `testCrate`, the
@@ -5387,6 +5418,9 @@ rec {
       run: crate2nixConfig's `test.run` settings of the crate (see
         `testRunFor`): each test executable runs with the settings of its
         target, and those that aren't enabled are skipped.
+      only: with `run`, the names of the targets to run, whatever `run`
+        enables, or `null`.
+      extraRun: with `run`, settings (as `run."*"`) after all of `run`'s.
     */
     testRun =
       {
@@ -5402,6 +5436,8 @@ rec {
         inCheckPhase ? false,
         testBuild ? null,
         run ? null,
+        only ? null,
+        extraRun ? null,
       }:
       let
         # The documentation tests of the library, unless it has
@@ -5442,13 +5478,7 @@ rec {
         # With `run` (crate2nixConfig's `test.run`, see `testRunFor`): the
         # settings of each test target, from the most general to the most
         # specific of `run."*"`, `run.<kind>."*"` and `run.<kind>.<target>`.
-        configKinds = lib.mapAttrs' (kind: jsonKind: lib.nameValuePair jsonKind kind) runKinds;
-        runKinds = {
-          lib = "lib";
-          bins = "bin";
-          integration = "test";
-          doc = "doc";
-        };
+        configKinds = lib.mapAttrs' (kind: jsonKind: lib.nameValuePair jsonKind kind) testRunKinds;
         # The settings of the target `name` (`"*"` for one without settings of
         # its own) of the kind `jsonKind`, as in tests.json.
         targetSettings =
@@ -5459,7 +5489,8 @@ rec {
               run."*"
             ]
             ++ lib.optional (kind ? "*") kind."*"
-            ++ lib.optional (name != "*" && kind ? ${name}) kind.${name};
+            ++ lib.optional (name != "*" && kind ? ${name}) kind.${name}
+            ++ lib.optional (extraRun != null) extraRun;
             enables = builtins.filter (e: e != null) (map (l: l.enable) levels);
             envValue =
               v:
@@ -5471,7 +5502,13 @@ rec {
                 "${v}";
           in
           {
-            enable = if enables == [ ] then lib.elem jsonKind testKinds else lib.last enables;
+            enable =
+              if only != null then
+                lib.elem jsonKind testKinds && lib.elem name only
+              else if enables == [ ] then
+                lib.elem jsonKind testKinds
+              else
+                lib.last enables;
             env = lib.mapAttrs (_: envValue) (lib.foldl' (env: l: env // l.env) { } levels);
             flags = lib.concatMap (l: l.flags) levels;
             preRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.preRun) levels));
@@ -5486,7 +5523,9 @@ rec {
             s = targetSettings jsonKind name;
           in
           if !s.enable then
-            ''echo "Skipping the $kind test $name: not enabled in test.run" | tee -a $out''
+            ''echo "Skipping the $kind test $name: ${
+              if only != null then "not selected" else "not enabled in test.run"
+            }" | tee -a $out''
           else
             ''
               (
@@ -5502,12 +5541,16 @@ rec {
           command:
           let
             branch = pattern: body: "  ${pattern})\n${body}\n  ;;\n";
-            jsonKinds = builtins.filter (k: lib.elem k testKinds) (builtins.attrValues runKinds);
+            jsonKinds = builtins.filter (k: lib.elem k testKinds) (builtins.attrValues testRunKinds);
             named = lib.concatMap (
               jsonKind:
-              map (
-                name: branch (lib.escapeShellArg "${jsonKind}/${name}") (runTargetWith command jsonKind name)
-              ) (builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { })))
+              map (name: branch (lib.escapeShellArg "${jsonKind}/${name}") (runTargetWith command jsonKind name))
+                (
+                  lib.unique (
+                    builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { }))
+                    ++ (if only == null then [ ] else only)
+                  )
+                )
             ) jsonKinds;
             general = map (
               jsonKind: branch "${lib.escapeShellArg jsonKind}/*" (runTargetWith command jsonKind "*")
@@ -5520,6 +5563,7 @@ rec {
         # The `inputs` of the settings of the selected kinds.
         runInputs = lib.optionals (run != null) (
           run."*".inputs
+          ++ lib.optionals (extraRun != null) extraRun.inputs
           ++ lib.concatMap (
             jsonKind: lib.concatMap (s: s.inputs) (builtins.attrValues (run.${configKinds.${jsonKind}} or { }))
           ) testKinds
@@ -6314,7 +6358,26 @@ rec {
       host platform are left out if the build platform can't run them. None
       without a crate2nixConfig, as in crate2nix 0.15.
     */
-    memberChecks =
+    memberChecks = packageId: (memberTesting packageId).checks;
+
+    # `memberTesting packageId`'s `runTests`.
+    memberRunTests = packageId: (memberTesting packageId).runTests;
+
+    /*
+      The testing attributes of the workspace member `packageId`, sharing one
+      test build (that of `buildTests`, with the `doctest` output if the
+      `doctests` check is enabled):
+
+      * `checks`: see `memberChecks`.
+      * `runTests { kinds ? [ "lib" "bins" "integration" ], targets ? null,
+        inputs ? [ ], env ? { }, flags ? [ ], preRun ? "", postRun ? "",
+        name ? "<crate>-run-tests" }`: a derivation that runs the selected
+        tests of the test build with the default runner: those of the kinds
+        `kinds` (`lib`, `bins`, `integration`, `doc`), only the targets
+        `targets` if given (whether `test.run` enables them or not), with
+        the `test.run` settings and then these.
+    */
+    memberTesting =
       packageId:
       let
         enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
@@ -6360,8 +6423,71 @@ rec {
             testBuild = testBuilds.${name};
             name = "${crate.name}-${name}";
             inCheckPhase = true;
-            run = crate2nixConfigResolved.testRunFor packageId;
+            run = configRun;
           };
+        configRun =
+          if usesCrate2nixConfig then crate2nixConfigResolved.testRunFor packageId else emptyTestRun;
+        # The names of the targets of each kind, as in tests.json.
+        knownTargets =
+          let
+            libName = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
+          in
+          {
+            lib = [ libName ];
+            bins = map (b: b.name) (crateConfig.crateBin or [ ]);
+            integration = map (t: t.name) (crateConfig.testTargets or [ ]);
+            doc = [ libName ];
+          };
+        runTests =
+          {
+            kinds ? [
+              "lib"
+              "bins"
+              "integration"
+            ],
+            targets ? null,
+            inputs ? [ ],
+            env ? { },
+            flags ? [ ],
+            preRun ? "",
+            postRun ? "",
+            name ? "${crate.name}-run-tests",
+          }:
+          let
+            kindOf =
+              kind:
+              testRunKinds.${kind}
+                or (throw "crate2nix: runTests: unknown kind `${toString kind}`, expected one of ${lib.concatStringsSep ", " (builtins.attrNames testRunKinds)}");
+            known = lib.concatMap (kind: knownTargets.${kind} or [ ]) kinds;
+            unknown = builtins.filter (t: !(lib.elem t known)) (if targets == null then [ ] else targets);
+            testKinds = map kindOf kinds;
+          in
+          if unknown != [ ] then
+            throw "crate2nix: runTests: ${crate.crateName} has no targets ${lib.concatStringsSep ", " unknown} of the kinds ${lib.concatStringsSep ", " kinds}; it has: ${lib.concatStringsSep ", " known}"
+          else
+            testRun {
+              inherit
+                crate
+                testCrate
+                crateConfig
+                testKinds
+                name
+                ;
+              testBuild = if lib.elem "doc" testKinds then testBuilds.doctests else testBuilds.tests;
+              inCheckPhase = true;
+              run = configRun;
+              only = targets;
+              extraRun = {
+                enable = null;
+                inherit
+                  inputs
+                  env
+                  flags
+                  preRun
+                  postRun
+                  ;
+              };
+            };
         # The member compiled once more with clippy-driver, in the graph of
         # `build`: the dependencies are those of `build`.
         clippy =
@@ -6412,13 +6538,17 @@ rec {
             name = "${old.name}-clippy";
           });
       in
-      lib.optionalAttrs canRun (
-        lib.optionalAttrs (enabled.tests.enable or false) {
-          tests = check "tests" (selectedTestKinds true);
-        }
-        // lib.optionalAttrs doc { doctests = check "doctests" [ "doc" ]; }
-      )
-      // lib.optionalAttrs (enabled.clippy.enable or false) { inherit clippy; };
+      {
+        checks =
+          lib.optionalAttrs canRun (
+            lib.optionalAttrs (enabled.tests.enable or false) {
+              tests = check "tests" (selectedTestKinds true);
+            }
+            // lib.optionalAttrs doc { doctests = check "doctests" [ "doc" ]; }
+          )
+          // lib.optionalAttrs (enabled.clippy.enable or false) { inherit clippy; };
+        inherit runTests;
+      };
 
     /*
       The rustc flags of a `[lints]` table, as buildRustCrate's

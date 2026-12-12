@@ -152,6 +152,11 @@ description: A list of all major changes per version.
   generate` writes the integration tests of workspace members (from `cargo
   metadata`) into `Cargo.nix` (`testTargets`) and the JSON output, so that
   they are known without building. The derivations stay the same.
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+  `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags; … }`
+  (and `rootCrate.runTests`) runs selected tests of `buildTests` with the
+  default runner, e.g. an integration test that needs a service, in a
+  derivation of its own; with crate2nixConfig's `test.run` settings.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

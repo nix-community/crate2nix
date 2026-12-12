@@ -133,6 +133,39 @@ pkgs.testers.runNixOSTest {
 }
 ```
 
+### Running selected tests: `runTests`
+
+To run some tests of `buildTests` in a derivation of their own, e.g. an
+integration test that needs a service, while the `tests` check of
+[crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/) leaves it out,
+call `runTests` of a workspace member (or of the root crate). It runs them with
+the default runner, like the checks: the crate's binaries in `target/debug`
+(for `CARGO_BIN_EXE_<name>`), a writable copy of the source, the log as the
+output, in the `checkPhase` with `runHook preCheck` and `runHook postCheck`.
+
+```nix
+{ pkgs, cargoNix }:
+cargoNix.workspaceMembers.my_server.runTests {
+  # The kinds of tests: "lib", "bins", "integration", "doc". Default: the
+  # first three.
+  kinds = [ "integration" ];
+  # Only these targets (default: all of the kinds), also ones that the
+  # config's `test.run` disables.
+  targets = [ "api" ];
+  inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+  env.PGDATABASE = "api_test";
+  flags = [ "--test-threads=1" ];
+  # Also: preRun, postRun, name.
+}
+```
+
+The settings of crate2nixConfig's `test.run` apply first, then these. Unknown
+kinds and targets are errors: the targets of `integration` are the integration
+tests that `crate2nix generate` writes into `Cargo.nix` (`testTargets`), those
+of `bins` the binaries, those of `lib` and `doc` the library. `runTests` runs
+the same test build as the checks, so nothing compiles again; `"doc"` needs
+crate2nix's `buildRustCrate`. Not yet in JSON mode.
+
 ### The test binaries of a tested build
 
 When you build with `runTests`, the derivation that runs the tests is
