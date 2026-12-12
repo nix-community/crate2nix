@@ -709,12 +709,20 @@ crate isn't built in.
 
 The `crateConfig` argument, if still used, applies before these settings;
 `defaultCrateOverrides` (nixpkgs' crate overrides, or yours) apply after
-them, inside `buildRustCrate`, as today. So a crate override that sets a
-list, e.g. `buildInputs = [ openssl ];` in nixpkgs' override of
-`openssl-sys`, replaces what the config added to it, and one that sets an
-attribute replaces a variable of `env` with the same name. For now, add to
-such crates in a crate override of your own. Passing the lists as arguments
-of `buildRustCrate`, which crate overrides don't replace, is planned.
+them, inside `buildRustCrate`, as today. `buildInputs`,
+`nativeBuildInputs`, `extraRustcOpts` and `extraRustcOptsForBuildRs` are
+arguments of `buildRustCrate`, too: the config passes them as arguments,
+which crate overrides don't change. So a crate override that sets one of
+these lists, e.g. `buildInputs = [ openssl ];` in nixpkgs' override of
+`openssl-sys`, keeps what the config adds, and the config's flags come
+after those of the crate overrides. The other lists (`extraLinkFlags`,
+`propagatedBuildInputs`, `patches`) and the hooks are attributes of the
+crate: a crate override that sets one replaces what the config added, and
+one that sets an attribute replaces a variable of `env` with the same
+name; add to such crates in a crate override of your own.
+`overrideBuildRustCrateArgs` functions don't see the four lists passed as
+arguments. (With a `buildRustCrate` without `override`, they are
+attributes, as the others.)
 
 ### Keys
 
@@ -1083,7 +1091,9 @@ Implemented, experimental:
   `extraLinkFlags`, `buildInputs`, `nativeBuildInputs`,
   `propagatedBuildInputs`, `patches`, `env`, `capLints`, `src`, the hooks,
   `dropDependencies` and `overrideBuildRustCrateArgs`, applied after
-  `crateConfig` and before the crate overrides.
+  `crateConfig` and before the crate overrides. `buildInputs`,
+  `nativeBuildInputs`, `extraRustcOpts` and `extraRustcOptsForBuildRs` as
+  arguments of `buildRustCrate`, which crate overrides don't replace.
 * Validation: crate keys, names that aren't options (with hints and
   suggestions), profile flags in `extraRustcOpts`, conflicts; the
   cross-compilation warning.
@@ -1154,7 +1164,8 @@ Implemented, experimental:
   in every layer, for the `tests` and `doc` checks. Not yet: runners, and
   the warning for settings of targets that `tests.json` doesn't list.
 
-Next before 0.16: config lists that survive crate overrides.
+Next: the open questions (a kind level in `checks`, `rustcWrapper`,
+nextest), then 0.16.
 
 ## Decided
 

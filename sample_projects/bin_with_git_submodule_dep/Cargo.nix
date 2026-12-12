@@ -436,7 +436,10 @@ let
               Escape hatch: functions from the `buildRustCrate` arguments of the
               crate to the attributes to replace, like a crate override. Called
               after all other settings, in the order of the layers. Changes made
-              here are not checked by crate2nix.
+              here are not checked by crate2nix. They don't see the config's
+              `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
+              `extraRustcOptsForBuildRs`, which are passed as arguments of
+              `buildRustCrate`.
             '';
           };
         };
@@ -1209,6 +1212,15 @@ let
           "propagatedBuildInputs"
           "patches"
         ] (_: null);
+        # The lists that are also arguments of `buildRustCrate`: passed as
+        # arguments (see `apply`), so that crate overrides, which only change the
+        # crate's attributes, don't replace them.
+        argumentLists = lib.genAttrs [
+          "extraRustcOpts"
+          "extraRustcOptsForBuildRs"
+          "buildInputs"
+          "nativeBuildInputs"
+        ] (_: null);
         concatenatedHooks = lib.genAttrs [
           "preConfigure"
           "postConfigure"
@@ -1469,6 +1481,18 @@ let
               table.crates.${packageId}.${variant}
                 or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"}.${variant};
 
+            # The name of the variant (see `variants`) of a crate.
+            variantName =
+              { forBuildPlatform, forTests }:
+              if forBuildPlatform && forTests then
+                "buildPlatformTests"
+              else if forBuildPlatform then
+                "buildPlatform"
+              else if forTests then
+                "tests"
+              else
+                "normal";
+
             # The merged settings of a crate in a variant.
             settingsFor = args: (preparedFor args).settings;
 
@@ -1719,11 +1743,13 @@ let
             # Applies prepared settings (see `prepare`) to `attrs`, the
             # `buildRustCrate` arguments of the crate `packageId`.
             applyPrepared =
-              packageId: attrs: p:
+              packageId: listsAsArguments: attrs: p:
               let
                 applied =
                   attrs
-                  // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) p.lists
+                  // lib.mapAttrs (name: value: (attrs.${name} or [ ]) ++ value) (
+                    if listsAsArguments then removeAttrs p.lists (builtins.attrNames argumentLists) else p.lists
+                  )
                   // lib.mapAttrs (
                     name: value:
                     lib.concatStringsSep "\n" (
@@ -1783,21 +1809,35 @@ let
                 forBuildPlatform,
                 forTests,
                 usesBuildPackages ? false,
+                listsAsArguments ? false,
               }:
               attrs:
               let
-                variant =
-                  if forBuildPlatform && forTests then
-                    "buildPlatformTests"
-                  else if forBuildPlatform then
-                    "buildPlatform"
-                  else if forTests then
-                    "tests"
-                  else
-                    "normal";
+                variant = variantName { inherit forBuildPlatform forTests; };
                 prepared = preparedFor { inherit packageId variant usesBuildPackages; };
               in
-              builtins.seq checked (if prepared.isEmpty then attrs else applyPrepared packageId attrs prepared);
+              builtins.seq checked (
+                if prepared.isEmpty then attrs else applyPrepared packageId listsAsArguments attrs prepared
+              );
+
+            # The lists of the config that are arguments of `buildRustCrate`
+            # (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `buildInputs`,
+            # `nativeBuildInputs`) for a crate, for `apply { listsAsArguments =
+            # true; }`: `{ }` if none is set.
+            argumentListsFor =
+              {
+                packageId,
+                forBuildPlatform,
+                forTests,
+                usesBuildPackages ? false,
+              }:
+              builtins.seq checked (
+                builtins.intersectAttrs argumentLists
+                  (preparedFor {
+                    inherit packageId usesBuildPackages;
+                    variant = variantName { inherit forBuildPlatform forTests; };
+                  }).lists
+              );
           };
       }
     )
@@ -5758,23 +5798,41 @@ rec {
         clippy =
           let
             graph = graphWith false;
-            clippyAttrs = args: {
-              useClippy = true;
-              # Lints fire and `deny` fails: no cap, whatever the crate's
-              # `capLints` (e.g. "warn" of the base config "0.16").
-              capLints = "forbid";
-              # The `args` after the crate's lints, so that they override them
-              # (buildRustCrate would put the `lints` after `extraRustcOpts`).
-              # The same profile as `build`: an opt-level of its own would
-              # change `cfg(debug_assertions)`.
-              lints = { };
-              extraRustcOpts =
-                (args.extraRustcOpts or [ ]) ++ lintsToRustcFlags (args.lints or { }) ++ enabled.clippy.args;
-            };
+            # The same profile as `build`: an opt-level of its own would change
+            # `cfg(debug_assertions)`.
+            buildRustCrate =
+              args:
+              let
+                d = graph.context.buildRustCrate (
+                  args
+                  // {
+                    useClippy = true;
+                    # Lints fire and `deny` fails: no cap, whatever the
+                    # crate's `capLints` (e.g. "warn" of the base config
+                    # "0.16").
+                    capLints = "forbid";
+                    # As flags, before the `args`.
+                    lints = { };
+                  }
+                );
+                # After all other flags, also crate2nixConfig's
+                # `extraRustcOpts` (arguments of buildRustCrate, too), so that
+                # the `args` override them. buildRustCrate would put the
+                # `lints` after `extraRustcOpts`.
+                flags = lintsToRustcFlags (args.lints or { }) ++ enabled.clippy.args;
+              in
+              # Without `override`, not crate2nix's buildRustCrate: the check
+              # fails with `requireBuildRustCrateFeature`.
+              if d ? override then
+                d.override (a: {
+                  extraRustcOpts = (a.extraRustcOpts or [ ]) ++ flags;
+                })
+              else
+                d;
             drv = buildCrateInGraph {
               graph = graph // {
                 context = graph.context // {
-                  buildRustCrate = args: graph.context.buildRustCrate (args // clippyAttrs args);
+                  inherit buildRustCrate;
                 };
               };
               inherit packageId;
@@ -6485,6 +6543,7 @@ rec {
         forBuildPlatform,
         forTests,
         usesBuildPackages,
+        listsAsArguments ? false,
       }:
       attrs:
       if usesCrate2nixConfig then
@@ -6494,6 +6553,7 @@ rec {
             forBuildPlatform
             forTests
             usesBuildPackages
+            listsAsArguments
             ;
         } attrs
       else
@@ -6777,77 +6837,87 @@ rec {
             isTestRoot
             ;
         };
-        addNativeBuildInputs =
-          drv:
-          if drv ? override then
-            drv.override (args: {
-              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ extraNativeBuildInputs;
-            })
-          else
-            drv;
         inherit (context) fromCargoConfig;
         extraRustcOptsForBuildRs =
           profileAttrs.extraRustcOptsForBuildRs ++ fromCargoConfig.extraRustcOptsForBuildRs;
-      in
-      addNativeBuildInputs (
-        context.buildRustCrate (
-          applyCrate2nixConfig
-            {
-              inherit packageId;
-              forBuildPlatform = forHost;
-              # Test graphs, and only they, unwind (see `graphCargoProfile`).
-              forTests = profile.unwind or false;
-              usesBuildPackages = forHost && isCrossCompiling;
-            }
-            (
-              applyCrateConfig (
-                cargoEnvVars crateConfig
-                // crateConfig
-                // escapedPackageMetadata crateConfig
-                // {
-                  src =
-                    if localCratesFileset != null && crateConfig' ? localCrate then
-                      filesetLocalCrateSrc {
-                        crateConfig = crateConfig';
-                        inherit packageId features;
-                      }
-                    else
-                      crateConfig.src or (fetchurl rec {
-                        name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
-                        # https://www.pietroalbini.org/blog/downloading-crates-io/
-                        # Not rate-limited, CDN URL.
-                        url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
-                        sha256 =
-                          assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
-                          crateConfig.sha256;
-                      });
-                  # The profile's flags come first, then the rustflags from
-                  # .cargo/config.toml (as cargo passes them after the profile's), so
-                  # that flags of the crate config and of crate overrides that append
-                  # to them win.
-                  extraRustcOpts =
-                    profileAttrs.extraRustcOpts
-                    ++ fromCargoConfig.extraRustcOpts
-                    ++
-                      lib.lists.optional (targetFeatures != [ ])
-                        "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
-                  inherit (profileAttrs) release;
-                  inherit
-                    features
-                    dependencies
-                    buildDependencies
-                    crateRenames
-                    ;
+        configArgs = {
+          inherit packageId;
+          forBuildPlatform = forHost;
+          # Test graphs, and only they, unwind (see `graphCargoProfile`).
+          forTests = profile.unwind or false;
+          usesBuildPackages = forHost && isCrossCompiling;
+        };
+        crateAttrs = applyCrateConfig (
+          cargoEnvVars crateConfig
+          // crateConfig
+          // escapedPackageMetadata crateConfig
+          // {
+            src =
+              if localCratesFileset != null && crateConfig' ? localCrate then
+                filesetLocalCrateSrc {
+                  crateConfig = crateConfig';
+                  inherit packageId features;
                 }
-                # Unless the profile leaves it to buildRustCrate.
-                // builtins.intersectAttrs { codegenUnits = null; } profileAttrs
-                # Only if there are any, so that the derivations are the same as
-                # without profile support when profiles don't apply.
-                // lib.optionalAttrs (extraRustcOptsForBuildRs != [ ]) { inherit extraRustcOptsForBuildRs; }
-              )
-            )
+              else
+                crateConfig.src or (fetchurl rec {
+                  name = "${crateConfig.crateName}-${crateConfig.version}.tar.gz";
+                  # https://www.pietroalbini.org/blog/downloading-crates-io/
+                  # Not rate-limited, CDN URL.
+                  url = "https://static.crates.io/crates/${crateConfig.crateName}/${crateConfig.crateName}-${crateConfig.version}.crate";
+                  sha256 =
+                    assert (lib.assertMsg (crateConfig ? sha256) "Missing sha256 for ${name}");
+                    crateConfig.sha256;
+                });
+            # The profile's flags come first, then the rustflags from
+            # .cargo/config.toml (as cargo passes them after the profile's), so
+            # that flags of the crate config and of crate overrides that append
+            # to them win.
+            extraRustcOpts =
+              profileAttrs.extraRustcOpts
+              ++ fromCargoConfig.extraRustcOpts
+              ++
+                lib.lists.optional (targetFeatures != [ ])
+                  "-C target-feature=${lib.concatMapStringsSep "," (x: "+${x}") targetFeatures}";
+            inherit (profileAttrs) release;
+            inherit
+              features
+              dependencies
+              buildDependencies
+              crateRenames
+              ;
+          }
+          # Unless the profile leaves it to buildRustCrate.
+          // builtins.intersectAttrs { codegenUnits = null; } profileAttrs
+          # Only if there are any, so that the derivations are the same as
+          # without profile support when profiles don't apply.
+          // lib.optionalAttrs (extraRustcOptsForBuildRs != [ ]) { inherit extraRustcOptsForBuildRs; }
+        );
+        # crate2nixConfig's lists that are arguments of buildRustCrate, passed
+        # as arguments with `extraNativeBuildInputs`, so that crate overrides
+        # (which change the crate's attributes) don't replace them. They come
+        # before other arguments, e.g. those of the `clippy` check.
+        argumentLists =
+          if usesCrate2nixConfig then crate2nixConfigResolved.argumentListsFor configArgs else { };
+        drv = context.buildRustCrate (
+          applyCrate2nixConfig (configArgs // { listsAsArguments = argumentLists != { }; }) crateAttrs
+        );
+      in
+      if drv ? override then
+        drv.override (
+          args:
+          lib.mapAttrs (name: list: list ++ (args.${name} or [ ])) argumentLists
+          // {
+            nativeBuildInputs =
+              (argumentLists.nativeBuildInputs or [ ])
+              ++ (args.nativeBuildInputs or [ ])
+              ++ extraNativeBuildInputs;
+          }
         )
-      );
+      # A buildRustCrate without `override`: the lists as attributes.
+      else if argumentLists != { } then
+        context.buildRustCrate (applyCrate2nixConfig configArgs crateAttrs)
+      else
+        drv;
 
     # Returns the actual derivations for the given dependencies.
     dependencyDerivations =

@@ -141,6 +141,12 @@ description: A list of all major changes per version.
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
   `doc`) or a target (`test.run.<kind>.<target>`), in the `tests` and `doc`
   checks; the more specific setting wins.
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): crate2nixConfig's
+  `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
+  `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
+  so that crate overrides that set these lists, like nixpkgs' override of
+  `openssl-sys`, no longer replace them. The config's flags now come after
+  those of the crate overrides.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

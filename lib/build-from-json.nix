@@ -623,24 +623,13 @@ let
             }
             preConfigureHooks+=(crate2nixSetCargo)
           '');
-      addCargoEnvHook =
-        drv:
-        if drv ? override then
-          drv.override
-            (args: {
-              nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [ cargoEnvHook ] ++ dotCargoConfigEnvHooks cratePkgs;
-            })
-        else
-          drv;
-    in
-    addCargoEnvHook (buildRustCrate (applyCrate2nixConfig
-      {
+      configArgs = {
         inherit packageId;
         inherit (self) forBuildPlatform;
         forTests = isTestRoot;
         usesBuildPackages = self.forBuildPlatform && isCrossCompiling;
-      }
-      (applyCrateConfig (
+      };
+      crateAttrs = applyCrateConfig (
         {
           # Environment variables that cargo sets but buildRustCrate does not.
           # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
@@ -697,7 +686,26 @@ let
         }
         # The rustflags from .cargo/config.toml; crate overrides append to them.
         // dotCargoConfigCrateAttrs cratePkgs
-      ))));
+      );
+      # crate2nixConfig's lists that are arguments of buildRustCrate, passed
+      # as arguments with the hooks, so that crate overrides don't replace
+      # them, as in the generated Cargo.nix.
+      argumentLists =
+        if crate2nixConfigUsed then crate2nixConfigResolved.argumentListsFor configArgs else { };
+      drv = buildRustCrate (applyCrate2nixConfig (configArgs // { listsAsArguments = argumentLists != { }; }) crateAttrs);
+    in
+    if drv ? override then
+      drv.override
+        (args:
+        lib.mapAttrs (name: list: list ++ (args.${name} or [ ])) argumentLists // {
+          nativeBuildInputs = (argumentLists.nativeBuildInputs or [ ]) ++ (args.nativeBuildInputs or [ ])
+          ++ [ cargoEnvHook ] ++ dotCargoConfigEnvHooks cratePkgs;
+        })
+    # A buildRustCrate without `override`: the lists as attributes.
+    else if argumentLists != { } then
+      buildRustCrate (applyCrate2nixConfig configArgs crateAttrs)
+    else
+      drv;
 
   builtCrates = mkBuiltByPackageIdByPkgs pkgs false;
 
