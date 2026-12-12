@@ -813,7 +813,7 @@ Unreleased, and reshaped by this proposal:
 | `runTests` as a list, `"doc"`                     | keep as `.override` sugar for the same kinds, or drop in favour of `checks`/`test.run.<kind>.enable`   |
 | `buildTests` attribute                            | keep: the test build itself (`checks.tests` runs it)                                                   |
 | `.override { cargoProfile }`                      | `cargoProfile` argument, later `variants`                                                              |
-| `crateConfig` argument, `crate-config.nix` (#550) | deprecated alias, see below                                                                            |
+| `crateConfig` argument, `crate-config.nix` (#550) | deprecated with a warning, see below                                                                   |
 | JSON mode's `crateConfig` (#560)                  | `crate2nixConfig` and `crate2nixConfigFile` for `lib/build-from-json.nix`, see [JSON mode](#json-mode) |
 
 ### JSON mode
@@ -847,16 +847,13 @@ with the same library, as similarly as feasible:
 ### `crateConfig` and `crate-config.nix`
 
 `crateConfig` existed as an ignored argument since 0.10.0; #550 gave it
-meaning, unreleased. Two options:
-
-1. **Preferred: a deprecated alias with a warning**, mapped onto the module:
-   an attribute set becomes `allCrates` settings (the appended lists map 1:1,
-   other attributes go into `allCrates.overrideBuildRustCrateArgs`), a
-   function becomes `allCrates.overrideBuildRustCrateArgs`.
-   `crate-config.nix` keeps being read, with a warning that names
-   `crate2nix-config.nix`. Removed one release later.
-2. **Revert to the released no-op** before the release. Simpler, but
-   whoever uses master today loses the setting without a hint.
+meaning, unreleased. Decided: it keeps working exactly as before (applied
+before `crate2nixConfig`), prints a deprecation warning when it or
+`crate-config.nix` is used, and is removed after 0.16. An alias mapped onto
+the module would have changed the order its settings apply in; a revert to
+the no-op would have dropped them without a hint.
+[Migrating](/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig)
+lists the equivalents.
 
 ### `defaultCrateOverrides`
 
@@ -1099,10 +1096,11 @@ Implemented, experimental:
   `perSystem.crate2nix.{cargoNix, config, args}`, the result as
   `cargoNixResult`, and `packages.enable` (off by default).
 
-Next: the parts not
-prototyped yet: `lints = "cargo"`, `test.run` and runners, `checks`, and the
-`crateConfig` alias. The options for them (`lints`, `test.run`, `checks`)
-come with their implementation.
+* `crateConfig` and `crate-config.nix` print a deprecation warning.
+
+Next: `lints = "cargo"`, the `tests`, `doc` and `clippy` checks, and the
+`test.run` options without runners, before 0.16. The options for them
+(`lints`, `test.run`, `checks`) come with their implementation.
 
 ## Decided
 
@@ -1129,6 +1127,11 @@ come with their implementation.
   `checks` comes with the checks of `Cargo.nix`, without an interim API.
 * `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`) leaves
   the store path out, for files kept in a repository.
+* `crateConfig` and `crate-config.nix` keep working, with a deprecation
+  warning, until after 0.16.
+* `lints = "cargo"` uses the `[lints]` that the generator writes into
+  `Cargo.nix`; off by default, on for local crates in `"0.16"`.
+* The `tests`, `doc` and `clippy` checks are part of 0.16; `fmt` follows.
 
 ## Open questions
 
@@ -1136,5 +1139,4 @@ The decisions above settle the questions raised while prototyping. What
 remains open is the part that isn't prototyped yet and is planned before
 the release: `test.run` and runners, the `checks` attributes (and with them
 `cargoNix.checks` and the flake-parts module's `checks.enable`),
-`lints = "cargo"` (which needs `[lints]` in `Cargo.nix`), and the
-`crateConfig` alias.
+and `lints = "cargo"` (which needs `[lints]` in `Cargo.nix`).
