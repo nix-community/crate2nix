@@ -113,7 +113,7 @@ description: A list of all major changes per version.
   does; `lints` also takes a table of its own. The base configs `"0.16"`
   and `"0.16-workspace"` set `localCrates.lints = "cargo"`. Without it,
   `[lints]` are ignored as before.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+* [#599](https://github.com/nix-community/crate2nix/pull/599): Experimental:
   checks. `crate2nixConfig` decides which checks a workspace member has
   (`checks.<name>.enable`, merged per crate like the other settings);
   `workspaceMembers.<member>.checks.<check>` and the flat `cargoNix.checks`
