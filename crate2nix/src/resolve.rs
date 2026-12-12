@@ -214,8 +214,18 @@ impl CrateDerivation {
             package
                 .targets
                 .iter()
-                .filter(|t| t.kind.contains(&TargetKind::Test))
-                .filter_map(|t| BuildTarget::new(t, &package_path).ok())
+                // `test = false`: `cargo test` doesn't run it either.
+                .filter(|t| t.kind.contains(&TargetKind::Test) && t.test)
+                .filter_map(|t| match BuildTarget::new(t, &package_path) {
+                    Ok(target) => Some(target),
+                    Err(e) => {
+                        eprintln!(
+                            "warning: leaving the test target `{}` of `{}` out of `testTargets`: {}",
+                            t.name, package.name, e
+                        );
+                        None
+                    }
+                })
                 .sorted_by(|a, b| a.name.cmp(&b.name))
                 .collect()
         } else {

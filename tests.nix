@@ -2031,6 +2031,23 @@ in
       assert lib.any (crate: (crate.testTargets or [ ]) == [{ name = "cli"; path = "tests/cli.rs"; }])
         (builtins.attrValues json.crates);
       assert !(cargoNix.rootCrate.build.drvAttrs ? testTargets);
+      # `test = false` isn't recorded; `required-features` is, in both.
+      assert
+      let
+        src = ./sample_projects/test_targets;
+        nix = (pkgs.callPackage (tools.generatedCargoNix { name = "test_targets"; inherit src; }) { }).internal.crates.test_targets.testTargets;
+        json = lib.importJSON "${tools.generatedCargoNix { name = "test_targets"; inherit src; additionalCargoNixArgs = [ "--format" "json" ]; }}/crate/Cargo-generated.nix";
+      in
+      nix == [
+        { name = "auto"; path = "tests/auto.rs"; requiredFeatures = [ ]; }
+        { name = "gated"; path = "tests/gated.rs"; requiredFeatures = [ "extra" ]; }
+      ]
+        && lib.any
+        (crate: (crate.testTargets or [ ]) == [
+          { name = "auto"; path = "tests/auto.rs"; }
+          { name = "gated"; path = "tests/gated.rs"; requiredFeatures = [ "extra" ]; }
+        ])
+        (builtins.attrValues json.crates);
       pkgs.runCommand "test_targets_generated" { } "touch $out";
 
     json_test_build_dev_dep_cycle =

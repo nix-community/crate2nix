@@ -78,7 +78,7 @@ pub struct ResolvedCrate {
     pub crate_bin: Vec<BinTarget>,
     /// The integration tests of a workspace member (`tests/`, `[[test]]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub test_targets: Vec<BinTarget>,
+    pub test_targets: Vec<TestTarget>,
     /// Library crate types (e.g. \["lib"\], \["cdylib", "rlib"\]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lib_crate_types: Vec<String>,
@@ -159,6 +159,19 @@ pub struct BinTarget {
     pub name: String,
     /// Source path relative to crate root.
     pub path: String,
+}
+
+/// An integration test target.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestTarget {
+    /// Test name.
+    pub name: String,
+    /// Source path relative to crate root.
+    pub path: String,
+    /// The features that must be enabled for the test to be built.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub required_features: Vec<String>,
 }
 
 /// Normalize a crate name (hyphens → underscores) as Cargo does.
@@ -401,9 +414,10 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                 test_targets: crate_deriv
                     .test_targets
                     .iter()
-                    .map(|t| BinTarget {
+                    .map(|t| TestTarget {
                         name: t.name.clone(),
                         path: t.src_path.to_string_lossy().to_string(),
+                        required_features: t.required_features.clone(),
                     })
                     .collect(),
                 lib_crate_types: crate_deriv.lib_crate_types.clone(),
