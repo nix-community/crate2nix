@@ -11,7 +11,7 @@
 }:
 let
   buildRustCrateLib = import ./. { };
-  inherit (buildRustCrateLib) buildRustCrateForPkgs;
+  inherit (buildRustCrateLib) buildRustCrateForPkgs buildRustCrateForPkgsFrom;
 
   upstream = lib.importJSON ./upstream.json;
   upstreamNixpkgs =
@@ -28,6 +28,33 @@ let
 
   patches = lib.sort lib.lessThan (lib.filter (lib.hasSuffix ".patch")
     (builtins.attrNames (builtins.readDir ./patches)));
+
+  # The patches that change the derivations of crates built with the default
+  # arguments, e.g. of crate2nix's dependencies (see
+  # buildRustCrate_sameDerivationsAsUpstream). Keep them at the end of the
+  # series, so that the other patches apply without them.
+  derivationChangingPatches = [
+    # The metadata of all crates.
+    "0008-metadata-hash.patch"
+  ];
+
+  # Shell commands that apply `patches` to the directory `dir`.
+  applyPatches = dir: patches: lib.concatMapStringsSep "\n"
+    (p: ''
+      echo "Applying ${p}"
+      patch --forward --no-backup-if-mismatch -p1 -d ${dir} < ${./patches + "/${p}"}
+    '')
+    patches;
+
+  # The upstream directory with all patches but `derivationChangingPatches`.
+  vendoredWithoutDerivationChanges = pkgs.runCommand "build-rust-crate-without-derivation-changes"
+    {
+      nativeBuildInputs = [ pkgs.buildPackages.patch ];
+    } ''
+    cp -r ${upstreamDir} $out
+    chmod -R u+w $out
+    ${applyPatches "$out" (lib.subtractLists derivationChangingPatches patches)}
+  '';
 
   # pkgs with crate2nix's buildRustCrate as `buildRustCrate`, so that code
   # which uses `pkgs.buildRustCrate` (or that of `pkgsCross.*`,
@@ -46,10 +73,7 @@ in
     } ''
     cp -r ${upstreamDir} expected
     chmod -R u+w expected
-    ${lib.concatMapStringsSep "\n" (p: ''
-      echo "Applying ${p}"
-      patch --forward --no-backup-if-mismatch -p1 -d expected < ${./patches + "/${p}"}
-    '') patches}
+    ${applyPatches "expected" patches}
     diff -ruN expected ${./vendored}
     diff -u ${upstreamNixpkgs}/COPYING ${./COPYING}
     touch $out
@@ -60,12 +84,13 @@ in
   buildRustCrate_upstreamTests =
     (pkgsWithVendoredBuilder.callPackage ./vendored/test { }).test;
 
-  # The patches only change builds with arguments that are off by default and
-  # crates whose `links` key differs from their name (so far), so crate2nix's
-  # buildRustCrate must produce exactly the derivations of `buildRustCrate` in
-  # the nixpkgs revision that it is copied from, and the crates can be
-  # substituted from cache.nixos.org. This also checks that ./default.nix wires
-  # up the vendored builder like nixpkgs' all-packages.nix does.
+  # Apart from `derivationChangingPatches`, the patches only change builds
+  # with arguments that are off by default and crates whose `links` key
+  # differs from their name (so far), so crate2nix's buildRustCrate without
+  # `derivationChangingPatches` must produce exactly the derivations of
+  # `buildRustCrate` in the nixpkgs revision that it is copied from. This also
+  # checks that ./default.nix wires up the vendored builder like nixpkgs'
+  # all-packages.nix does.
   buildRustCrate_sameDerivationsAsUpstream =
     let
       upstreamPkgs = import upstreamNixpkgs {
@@ -91,10 +116,11 @@ in
         drvPathsFor upstreamPkgs buildRustCrateForPkgs
         ++ drvPathsFor upstreamPkgs.pkgsCross.aarch64-multiplatform buildRustCrateForPkgs;
       expected = drvPaths (pkgs: pkgs.buildRustCrate);
-      actual = drvPaths buildRustCrateForPkgs;
+      # Imports from the derivation `vendoredWithoutDerivationChanges`.
+      actual = drvPaths (buildRustCrateForPkgsFrom vendoredWithoutDerivationChanges);
     in
     assert lib.assertMsg (expected == actual) ''
-      crate2nix's buildRustCrate does not produce the derivations of nixpkgs ${upstream.rev}:
+      crate2nix's buildRustCrate without ${toString derivationChangingPatches} does not produce the derivations of nixpkgs ${upstream.rev}:
       expected: ${builtins.toJSON expected}
       actual: ${builtins.toJSON actual}
     '';

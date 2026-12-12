@@ -1840,6 +1840,192 @@ rec {
 
             touch $out
           '';
+
+      # Test that the metadata hash (`-C metadata`, also part of the output
+      # file names) does not depend on the order of the dependencies and
+      # features, and differs when they, the source, the patches or the
+      # codegen flags differ.
+      metadataTest =
+        let
+          mkLibCrate =
+            crateName: args:
+            mkHostCrate (
+              {
+                inherit crateName;
+                src = mkLib "src/lib.rs";
+              }
+              // args
+            );
+          depA = mkLibCrate "depa" { };
+          depB = mkLibCrate "depb" { };
+          depC = mkLibCrate "depc" { };
+          depB2 = mkLibCrate "depb" { version = "0.2.0"; };
+          mkTop =
+            args:
+            mkLibCrate "top" (
+              {
+                features = [ ];
+              }
+              // args
+            );
+          metadataOf = args: (mkTop args).metadata;
+          # A crate with the same dependencies in a different order also has
+          # the same metadata, so the crates that depend on it have, too.
+          dependent =
+            dependencies:
+            (mkLibCrate "dependent" {
+              dependencies = [ (mkTop { inherit dependencies; }) ];
+            }).metadata;
+          same = {
+            dependencies = [
+              (metadataOf {
+                dependencies = [
+                  depA
+                  depB
+                  depC
+                ];
+              })
+              (metadataOf {
+                dependencies = [
+                  depC
+                  depA
+                  depB
+                ];
+              })
+            ];
+            buildDependencies = [
+              (metadataOf {
+                dependencies = [ depA ];
+                buildDependencies = [
+                  depB
+                  depC
+                ];
+              })
+              (metadataOf {
+                dependencies = [ depA ];
+                buildDependencies = [
+                  depC
+                  depB
+                ];
+              })
+            ];
+            features = [
+              (metadataOf {
+                features = [
+                  "a"
+                  "b"
+                ];
+              })
+              (metadataOf {
+                features = [
+                  "b"
+                  "a"
+                  "b"
+                ];
+              })
+            ];
+            transitive = [
+              (dependent [
+                depA
+                depB
+              ])
+              (dependent [
+                depB
+                depA
+              ])
+            ];
+            # The store path of a path value, not where it is.
+            pathSrc = [
+              (metadataOf { src = ./.; })
+              (metadataOf { src = "${./.}"; })
+            ];
+            # Lints don't change the compiled library.
+            lints = [
+              (metadataOf { })
+              (metadataOf {
+                lints.rust.unsafe_code = "forbid";
+                capLints = "warn";
+              })
+            ];
+          };
+          different = {
+            dependencies = [
+              (metadataOf {
+                dependencies = [
+                  depA
+                  depB
+                ];
+              })
+              (metadataOf {
+                dependencies = [
+                  depA
+                  depB2
+                ];
+              })
+              (metadataOf { dependencies = [ depA ]; })
+            ];
+            features = [
+              (metadataOf { features = [ "a" ]; })
+              (metadataOf {
+                features = [
+                  "a"
+                  "b"
+                ];
+              })
+            ];
+            transitive = [
+              (dependent [ depA ])
+              (dependent [ depB ])
+            ];
+            src = [
+              (metadataOf { })
+              (metadataOf { src = mkFile "src/lib.rs" "pub fn test() -> i32 { return 42; }"; })
+              (metadataOf { src = ./.; })
+            ];
+            patches = [
+              (metadataOf { })
+              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
+              (metadataOf { patches = [ (mkFile "b.patch" "") ]; })
+            ];
+            extraRustcOpts = [
+              (metadataOf { })
+              (metadataOf { extraRustcOpts = [ "-C debug-assertions" ]; })
+            ];
+            extraRustcOptsForBuildRs = [
+              (metadataOf { })
+              (metadataOf { extraRustcOptsForBuildRs = [ "-C debug-assertions" ]; })
+            ];
+            release = [
+              (metadataOf { })
+              (metadataOf { release = false; })
+            ];
+            codegenUnits = [
+              (metadataOf { })
+              (metadataOf { codegenUnits = 16; })
+            ];
+            # The flags from the argument (e.g. `.override`), too.
+            overrideExtraRustcOpts = [
+              (metadataOf { })
+              ((mkTop { }).override { extraRustcOpts = [ "-C debug-assertions" ]; }).metadata
+            ];
+          };
+          check =
+            kind: expectSame: name: values:
+            let
+              unique = lib.unique values;
+              ok = if expectSame then lib.length unique == 1 else unique == values;
+            in
+            lib.optionalString (!ok) ''
+              echo "ERROR: ${kind}.${name}: metadata ${toString values}"
+              failed=1
+            '';
+        in
+        runCommand "metadata-test" { } ''
+          failed=
+          ${lib.concatStrings (lib.mapAttrsToList (check "same" true) same)}
+          ${lib.concatStrings (lib.mapAttrsToList (check "different" false) different)}
+          [ -z "$failed" ] && touch $out
+        '';
     }
   );
   test = releaseTools.aggregate {

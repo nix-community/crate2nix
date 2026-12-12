@@ -419,6 +419,20 @@ description: A list of all major changes per version.
   `cargoProfileDefaults`, and failed with "unexpected argument" for the others.
   As before, arguments that are `null` are left out. A test checks that no
   argument of `generatedCargoNix` shadows one of `Cargo.nix`.
+* crate2nix's `buildRustCrate`: the `-C metadata` hash of a crate (also part
+  of its library file names) no longer depends on the order of its
+  dependencies and features: like cargo, the dependencies' hashes are sorted
+  (and the features sorted and deduplicated) before they are mixed in. It now
+  also includes the store paths of the crate's source and patches and its
+  codegen flags (`release`, `codegenUnits`, `extraRustcOpts`,
+  `extraRustcOptsForBuildRs`; not the lint flags), so that two builds of a
+  crate that differ in them, but can end up in one closure (e.g. a crates.io
+  and a git copy of the same version, or a crate built for a proc-macro with
+  a profile's `build-override` and for the target without), no longer get the
+  same hash and file names, which made rustc fail or pick the wrong library.
+  This changes the hashes, and so the derivations, of all crates once: users
+  of crate2nix's `buildRustCrate` rebuild everything. `pkgs.buildRustCrate`
+  doesn't change (patch `nix/build-rust-crate/patches/0008-metadata-hash.patch`).
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are now compiled with
   `clippy-driver` like the library, instead of with `rustc`, so clippy's lints

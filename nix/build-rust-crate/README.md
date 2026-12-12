@@ -97,13 +97,18 @@ Drop patches that are upstream by now. Then:
   substituted from cache.nixos.org.
 * `buildRustCrate_vendoredIsUpstreamPlusPatches`: `vendored/` is upstream +
   `patches/`.
-* `buildRustCrate_sameDerivationsAsUpstream`: building crate2nix with it gives
+* `buildRustCrate_sameDerivationsAsUpstream`: building crate2nix with it,
+  without the patches in `derivationChangingPatches` (in `tests.nix`), gives
   exactly the derivations of nixpkgs' `buildRustCrate` at the vendored
-  revision, also for test builds. The patches so far only change builds with
-  arguments that are off by default (`buildDoctests`, `useClippy`,
-  `targetCfgFromRustc`, `testKinds`) and the builds of crates whose `links` key differs
-  from their name, which crate2nix doesn't depend on; a patch that changes
-  the default builds of crate2nix's dependencies has to drop this check.
+  revision, also for test builds. This checks the wiring in `default.nix` and
+  that the other patches only change builds with arguments that are off by
+  default (`buildDoctests`, `useClippy`, `targetCfgFromRustc`, `testKinds`)
+  and the builds of crates whose `links` key differs from their name, which
+  crate2nix doesn't depend on. A patch that changes the default builds of
+  crate2nix's dependencies goes into `derivationChangingPatches` and at the
+  end of the series (so that the others apply without it). So far that is
+  `0008-metadata-hash.patch`, which changes the `-C metadata` hash of all
+  crates.
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:

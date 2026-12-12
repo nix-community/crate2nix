@@ -1,0 +1,298 @@
+metadata-hash
+
+The metadata hash of a crate (`-C metadata`, `-C extra-filename` and so
+the file names of its libraries) must differ between two builds of a
+crate that can end up in one closure, e.g. in the `target/deps` directory
+of a crate that depends on the crate and, through a proc-macro, on
+another build of it. Otherwise one library replaces the other there and
+rustc fails (E0460, E0464, E0523) or picks the wrong one. And it should
+not change needlessly. Before, it had two problems:
+
+* It mixed in the metadata of the dependencies in the order of
+  `dependencies ++ buildDependencies`, so the same crate with the same
+  dependencies in another order got another hash, and so did everything
+  that depends on it. Cargo sorts the hashes of the dependencies
+  (`compute_metadata` in
+  cargo/src/cargo/core/compiler/build_runner/compilation_files.rs).
+  Now the dependencies' metadata is sorted, and the features are sorted
+  and deduplicated for the hash (with `builtins.attrNames`; the
+  `--cfg feature=...` flags stay as they are). Callers that pass sorted,
+  unique features, like crate2nix, get the same feature part as before.
+
+* Only the name, version, features, dependencies and target were in it.
+  Two builds that differ in their source (e.g. the crates.io and a git
+  copy of the same version, or a `src` from a crate override), their
+  patches or their codegen flags (e.g. a proc-macro's dependencies built
+  with other flags than the same crates for the target) got the same
+  hash. Now it also includes:
+  - the store path of `src` (also for path values, like `./.`: their
+    store path, which the derivation gets, not where they are),
+  - the store paths of the patches (the crate's `patches`, as in the
+    derivation, or the argument),
+  - `release` and `codegenUnits`,
+  - `extraRustcOpts` of the crate and the argument (resp. the
+    `*ForProcMacro` variants), without the lint flags and `--edition`,
+  - `extraRustcOptsForBuildRs` of the crate and the argument.
+  Lint flags and `capLints` stay out: they don't change the compiled
+  library (rustc keeps them out of the crate hash, too).
+
+All of these are inputs of the derivation already, so the hash only
+changes when the derivation does, apart from this one-time change of all
+crates' metadata (a full rebuild). Evaluation: nothing that evaluating
+the derivation doesn't force anyway; sorting the direct dependencies'
+metadata is O(n log n).
+
+test/default.nix: `metadataTest`.
+
+Upstream status: not proposed yet
+
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -545,19 +545,48 @@
+ 
+         # Seed the symbol hashes with something unique every time.
+         # https://doc.rust-lang.org/1.0.0/rustc/metadata/loader/index.html#frobbing-symbols
++        #
++        # Two builds of a crate that end up in one closure (e.g. one for a
++        # proc-macro's dependencies and one for the target, with other
++        # flags) need different metadata, or rustc picks the wrong one. Like
++        # cargo, the hash is independent of the order of the dependencies
++        # and features, and includes what changes the compiled library
++        # (other than through the dependencies): the source, the patches and
++        # the codegen flags. Lint flags and `capLints` don't change it.
+         metadata =
+           let
+-            depsMetadata = lib.foldl' (str: dep: str + dep.metadata) "" (dependencies ++ buildDependencies);
++            depsMetadata = lib.concatStrings (
++              lib.sort lib.lessThan (map (dep: dep.metadata) (dependencies ++ buildDependencies))
++            );
++            # Sorted and deduplicated (attribute names are sorted).
++            sortedFeatures = builtins.attrNames (lib.genAttrs crateFeatures (_: null));
++            # Store paths (also of path values, like `src = ./.`), the ones
++            # the derivation gets.
++            storePaths = lib.concatMapStringsSep " " (p: "${p}");
+             hashedMetadata = builtins.hashString "sha256" (
+               crateName
+               + "-"
+               + crateVersion
+               + "___"
+-              + toString (mkRustcFeatureArgs crateFeatures)
++              + toString (mkRustcFeatureArgs sortedFeatures)
+               + "___"
+               + depsMetadata
+               + "___"
+               + stdenv.hostPlatform.rust.rustcTarget
++              + "___"
++              + storePaths [ src ]
++              + "___"
++              # As in the derivation, where `patches` of the crate replace the
++              # argument.
++              + storePaths (crate.patches or patches)
++              + "___"
++              + lib.boolToString release
++              + " "
++              + toString codegenUnits
++              + "___"
++              + toString (crateExtraRustcOpts ++ overrideExtraRustcOpts)
++              + "___"
++              + toString ((crate.extraRustcOptsForBuildRs or [ ]) ++ extraRustcOptsForBuildRs_)
+             );
+           in
+           lib.substring 0 10 hashedMetadata;
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -1607,6 +1607,192 @@
+ 
+             touch $out
+           '';
++
++      # Test that the metadata hash (`-C metadata`, also part of the output
++      # file names) does not depend on the order of the dependencies and
++      # features, and differs when they, the source, the patches or the
++      # codegen flags differ.
++      metadataTest =
++        let
++          mkLibCrate =
++            crateName: args:
++            mkHostCrate (
++              {
++                inherit crateName;
++                src = mkLib "src/lib.rs";
++              }
++              // args
++            );
++          depA = mkLibCrate "depa" { };
++          depB = mkLibCrate "depb" { };
++          depC = mkLibCrate "depc" { };
++          depB2 = mkLibCrate "depb" { version = "0.2.0"; };
++          mkTop =
++            args:
++            mkLibCrate "top" (
++              {
++                features = [ ];
++              }
++              // args
++            );
++          metadataOf = args: (mkTop args).metadata;
++          # A crate with the same dependencies in a different order also has
++          # the same metadata, so the crates that depend on it have, too.
++          dependent =
++            dependencies:
++            (mkLibCrate "dependent" {
++              dependencies = [ (mkTop { inherit dependencies; }) ];
++            }).metadata;
++          same = {
++            dependencies = [
++              (metadataOf {
++                dependencies = [
++                  depA
++                  depB
++                  depC
++                ];
++              })
++              (metadataOf {
++                dependencies = [
++                  depC
++                  depA
++                  depB
++                ];
++              })
++            ];
++            buildDependencies = [
++              (metadataOf {
++                dependencies = [ depA ];
++                buildDependencies = [
++                  depB
++                  depC
++                ];
++              })
++              (metadataOf {
++                dependencies = [ depA ];
++                buildDependencies = [
++                  depC
++                  depB
++                ];
++              })
++            ];
++            features = [
++              (metadataOf {
++                features = [
++                  "a"
++                  "b"
++                ];
++              })
++              (metadataOf {
++                features = [
++                  "b"
++                  "a"
++                  "b"
++                ];
++              })
++            ];
++            transitive = [
++              (dependent [
++                depA
++                depB
++              ])
++              (dependent [
++                depB
++                depA
++              ])
++            ];
++            # The store path of a path value, not where it is.
++            pathSrc = [
++              (metadataOf { src = ./.; })
++              (metadataOf { src = "${./.}"; })
++            ];
++            # Lints don't change the compiled library.
++            lints = [
++              (metadataOf { })
++              (metadataOf {
++                lints.rust.unsafe_code = "forbid";
++                capLints = "warn";
++              })
++            ];
++          };
++          different = {
++            dependencies = [
++              (metadataOf {
++                dependencies = [
++                  depA
++                  depB
++                ];
++              })
++              (metadataOf {
++                dependencies = [
++                  depA
++                  depB2
++                ];
++              })
++              (metadataOf { dependencies = [ depA ]; })
++            ];
++            features = [
++              (metadataOf { features = [ "a" ]; })
++              (metadataOf {
++                features = [
++                  "a"
++                  "b"
++                ];
++              })
++            ];
++            transitive = [
++              (dependent [ depA ])
++              (dependent [ depB ])
++            ];
++            src = [
++              (metadataOf { })
++              (metadataOf { src = mkFile "src/lib.rs" "pub fn test() -> i32 { return 42; }"; })
++              (metadataOf { src = ./.; })
++            ];
++            patches = [
++              (metadataOf { })
++              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
++              (metadataOf { patches = [ (mkFile "b.patch" "") ]; })
++            ];
++            extraRustcOpts = [
++              (metadataOf { })
++              (metadataOf { extraRustcOpts = [ "-C debug-assertions" ]; })
++            ];
++            extraRustcOptsForBuildRs = [
++              (metadataOf { })
++              (metadataOf { extraRustcOptsForBuildRs = [ "-C debug-assertions" ]; })
++            ];
++            release = [
++              (metadataOf { })
++              (metadataOf { release = false; })
++            ];
++            codegenUnits = [
++              (metadataOf { })
++              (metadataOf { codegenUnits = 16; })
++            ];
++            # The flags from the argument (e.g. `.override`), too.
++            overrideExtraRustcOpts = [
++              (metadataOf { })
++              ((mkTop { }).override { extraRustcOpts = [ "-C debug-assertions" ]; }).metadata
++            ];
++          };
++          check =
++            kind: expectSame: name: values:
++            let
++              unique = lib.unique values;
++              ok = if expectSame then lib.length unique == 1 else unique == values;
++            in
++            lib.optionalString (!ok) ''
++              echo "ERROR: ${kind}.${name}: metadata ${toString values}"
++              failed=1
++            '';
++        in
++        runCommand "metadata-test" { } ''
++          failed=
++          ${lib.concatStrings (lib.mapAttrsToList (check "same" true) same)}
++          ${lib.concatStrings (lib.mapAttrsToList (check "different" false) different)}
++          [ -z "$failed" ] && touch $out
++        '';
+     }
+   );
+   test = releaseTools.aggregate {

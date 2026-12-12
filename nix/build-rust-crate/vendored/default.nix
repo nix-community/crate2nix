@@ -569,19 +569,48 @@ lib.makeOverridable
 
         # Seed the symbol hashes with something unique every time.
         # https://doc.rust-lang.org/1.0.0/rustc/metadata/loader/index.html#frobbing-symbols
+        #
+        # Two builds of a crate that end up in one closure (e.g. one for a
+        # proc-macro's dependencies and one for the target, with other
+        # flags) need different metadata, or rustc picks the wrong one. Like
+        # cargo, the hash is independent of the order of the dependencies
+        # and features, and includes what changes the compiled library
+        # (other than through the dependencies): the source, the patches and
+        # the codegen flags. Lint flags and `capLints` don't change it.
         metadata =
           let
-            depsMetadata = lib.foldl' (str: dep: str + dep.metadata) "" (dependencies ++ buildDependencies);
+            depsMetadata = lib.concatStrings (
+              lib.sort lib.lessThan (map (dep: dep.metadata) (dependencies ++ buildDependencies))
+            );
+            # Sorted and deduplicated (attribute names are sorted).
+            sortedFeatures = builtins.attrNames (lib.genAttrs crateFeatures (_: null));
+            # Store paths (also of path values, like `src = ./.`), the ones
+            # the derivation gets.
+            storePaths = lib.concatMapStringsSep " " (p: "${p}");
             hashedMetadata = builtins.hashString "sha256" (
               crateName
               + "-"
               + crateVersion
               + "___"
-              + toString (mkRustcFeatureArgs crateFeatures)
+              + toString (mkRustcFeatureArgs sortedFeatures)
               + "___"
               + depsMetadata
               + "___"
               + stdenv.hostPlatform.rust.rustcTarget
+              + "___"
+              + storePaths [ src ]
+              + "___"
+              # As in the derivation, where `patches` of the crate replace the
+              # argument.
+              + storePaths (crate.patches or patches)
+              + "___"
+              + lib.boolToString release
+              + " "
+              + toString codegenUnits
+              + "___"
+              + toString (crateExtraRustcOpts ++ overrideExtraRustcOpts)
+              + "___"
+              + toString ((crate.extraRustcOptsForBuildRs or [ ]) ++ extraRustcOptsForBuildRs_)
             );
           in
           lib.substring 0 10 hashedMetadata;
