@@ -1129,8 +1129,10 @@ Implemented, experimental:
   (lib and binaries, like `cargo clippy`) in the graph of `build`, with its
   lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`);
   with crate2nix's `buildRustCrate` (its new `"clippy"` feature). A lint
-  fails the check, never `build`. Not in `"0.16"`. `rustcWrapper` stays
-  internal, and clippy has no `targets` option yet.
+  fails the check, never `build`. The `args` come after the crate's lints,
+  and the profile is that of `build`. With another Rust toolchain, override
+  `buildRustCrate`'s `clippy` together with `rustc`. Not in `"0.16"`.
+  `rustcWrapper` stays internal, and clippy has no `targets` option yet.
 
 Next: the `test.run` options without runners, before 0.16. They come with
 their implementation.

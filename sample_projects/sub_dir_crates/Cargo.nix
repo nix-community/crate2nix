@@ -505,7 +505,8 @@ let
             default = [ "-Dwarnings" ];
             description = ''
               The arguments for `clippy-driver`, e.g. `[ "-Dwarnings" "-Wclippy::pedantic" ]`,
-              after the crate's other `rustc` flags and lints. A definition
+              after the crate's other `rustc` flags and lints, so that they
+              override them. A definition
               replaces the default; several definitions are concatenated.
             '';
           };
@@ -531,7 +532,9 @@ let
             `clippy-driver` in place of `rustc` (like `cargo clippy`), with its
             lints uncapped and the `args`, against the same dependencies as
             `build`; a lint at level `deny` fails the check, never `build`.
-            Needs crate2nix's `buildRustCrate`.
+            Needs crate2nix's `buildRustCrate`. With another Rust toolchain, override its
+            `clippy` together with `rustc`, so that clippy-driver matches the
+            dependencies.
           '';
         };
 
@@ -3943,9 +3946,13 @@ rec {
               # Lints fire and `deny` fails: no cap, whatever the crate's
               # `capLints` (e.g. "warn" of the base config "0.16").
               capLints = "forbid";
-              # Lints run before code generation: opt-level 0 finds the same,
-              # faster. rustc takes the last `-C opt-level`.
-              extraRustcOpts = (args.extraRustcOpts or [ ]) ++ enabled.clippy.args ++ [ "-C opt-level=0" ];
+              # The `args` after the crate's lints, so that they override them
+              # (buildRustCrate would put the `lints` after `extraRustcOpts`).
+              # The same profile as `build`: an opt-level of its own would
+              # change `cfg(debug_assertions)`.
+              lints = { };
+              extraRustcOpts =
+                (args.extraRustcOpts or [ ]) ++ lintsToRustcFlags (args.lints or { }) ++ enabled.clippy.args;
             };
             drv = buildCrateInGraph {
               graph = graph // {
@@ -3968,6 +3975,40 @@ rec {
         // lib.optionalAttrs doc { doc = check "doc" [ "doc" ]; }
       )
       // lib.optionalAttrs (enabled.clippy.enable or false) { inherit clippy; };
+
+    /*
+      The rustc flags of a `[lints]` table, as buildRustCrate's
+      `lintsToRustcFlags` makes them (which it doesn't export): sorted by
+      priority, so that later flags override earlier ones.
+    */
+    lintsToRustcFlags =
+      lints:
+      let
+        levelFlag = {
+          allow = "-A";
+          warn = "-W";
+          force-warn = "--force-warn";
+          deny = "-D";
+          forbid = "-F";
+        };
+        normalize = val: { priority = 0; } // (if builtins.isString val then { level = val; } else val);
+        entries = lib.concatLists (
+          lib.mapAttrsToList (
+            tool:
+            lib.mapAttrsToList (
+              name: val:
+              let
+                e = normalize val;
+              in
+              {
+                inherit (e) priority;
+                flag = "${levelFlag.${e.level}} ${if tool == "rust" then "" else "${tool}::"}${name}";
+              }
+            )
+          ) lints
+        );
+      in
+      map (e: e.flag) (lib.sort (a: b: a.priority < b.priority) entries);
 
     /*
       The checks of the workspace members `members` (`{ <name> = { checks;

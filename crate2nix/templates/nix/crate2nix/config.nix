@@ -370,7 +370,8 @@ let
       default = [ "-Dwarnings" ];
       description = ''
         The arguments for `clippy-driver`, e.g. `[ "-Dwarnings" "-Wclippy::pedantic" ]`,
-        after the crate's other `rustc` flags and lints. A definition
+        after the crate's other `rustc` flags and lints, so that they
+        override them. A definition
         replaces the default; several definitions are concatenated.
       '';
     };
@@ -396,7 +397,9 @@ let
       `clippy-driver` in place of `rustc` (like `cargo clippy`), with its
       lints uncapped and the `args`, against the same dependencies as
       `build`; a lint at level `deny` fails the check, never `build`.
-      Needs crate2nix's `buildRustCrate`.
+      Needs crate2nix's `buildRustCrate`. With another Rust toolchain, override its
+      `clippy` together with `rustc`, so that clippy-driver matches the
+      dependencies.
     '';
   };
 

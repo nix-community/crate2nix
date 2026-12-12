@@ -1782,6 +1782,12 @@ in
           localCrates.checks.clippy.enable = true;
           localCrates.checks.clippy.args = [ ];
         };
+        # The `args` override the crate's `[lints]`.
+        overridingLints = (withConfig {
+          baseConfig = "0.16";
+          localCrates.checks.clippy.enable = true;
+          localCrates.checks.clippy.args = [ "-Dclippy::needless_return" ];
+        }).workspaceMembers.allowed.checks.clippy;
         withNixpkgsBuilder = pkgs.callPackage generated {
           crate2nixConfig.localCrates.checks.clippy.enable = true;
         };
@@ -1811,6 +1817,7 @@ in
         # The lint fails the check, while `build` builds.
         echo ${(member "linted").build}
         grep -F 'clippy::needless_return' ${failure}/testBuildFailure.log
+        grep -F 'clippy::needless_return' ${pkgs.testers.testBuildFailure overridingLints}/testBuildFailure.log
         touch $out
       '';
 
