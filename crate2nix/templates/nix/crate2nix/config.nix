@@ -346,18 +346,35 @@ let
     };
 
   # The options of each check in `checks`.
-  checkOptions = lib.mapAttrs (name: description: {
-    enable = mkOption {
-      type = types.nullOr types.bool;
-      default = null;
+  checkOptions = lib.mapAttrs (
+    name: description:
+    {
+      enable = mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = ''
+          Whether the crate, if it is a workspace member, has the `${name}`
+          check: ${description} `null` (the default) is the same as `false`.
+          Different values in the layers that apply to a crate are a conflict
+          unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+        '';
+      };
+    }
+    // (extraCheckOptions.${name} or { })
+  ) checkDescriptions;
+
+  # The options of checks beyond `enable`.
+  extraCheckOptions = {
+    clippy.args = mkOption {
+      type = types.listOf types.str;
+      default = [ "-Dwarnings" ];
       description = ''
-        Whether the crate, if it is a workspace member, has the `${name}`
-        check: ${description} `null` (the default) is the same as `false`.
-        Different values in the layers that apply to a crate are a conflict
-        unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+        The arguments for `clippy-driver`, e.g. `[ "-Dwarnings" "-Wclippy::pedantic" ]`,
+        after the crate's other `rustc` flags and lints. A definition
+        replaces the default; several definitions are concatenated.
       '';
     };
-  }) checkDescriptions;
+  };
 
   # The built-in checks and what they do.
   checkDescriptions = {
@@ -373,6 +390,13 @@ let
       `tools.nix` or flake); with another one, evaluating the check is an
       error that says how to switch. With `tests`, both share one test
       build.
+    '';
+    clippy = ''
+      it compiles the crate's library and binaries once more with
+      `clippy-driver` in place of `rustc` (like `cargo clippy`), with its
+      lints uncapped and the `args`, against the same dependencies as
+      `build`; a lint at level `deny` fails the check, never `build`.
+      Needs crate2nix's `buildRustCrate`.
     '';
   };
 
@@ -1110,7 +1134,7 @@ rec {
               # The settings of each check, e.g. `{ tests.enable = true; }`.
               checks = lib.mapAttrs (
                 check: _:
-                mergeOptions [ "enable" ]
+                mergeOptions (builtins.attrNames checkOptions.${check})
                   (
                     loc
                     ++ [
@@ -1173,8 +1197,9 @@ rec {
       # The merged settings of a crate in a variant.
       settingsFor = args: (preparedFor args).settings;
 
-      # The checks that the config enables for the crate `packageId`, e.g.
-      # `{ tests = true; }`.
+      # The settings of the checks of the crate `packageId`, with their
+      # defaults and `enable` a bool, e.g.
+      # `{ tests.enable = true; clippy = { enable = false; args = [ ... ]; }; }`.
       checksFor =
         packageId:
         let
@@ -1182,7 +1207,15 @@ rec {
             tables.target.crates.${packageId}
               or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
         in
-        builtins.seq checked (lib.mapAttrs (_: check: (check.enable or null) == true) entry.checks);
+        builtins.seq checked (
+          lib.mapAttrs (
+            name: options:
+            lib.mapAttrs (option: o: entry.checks.${name}.${option} or o.default) options
+            // {
+              enable = (entry.checks.${name}.enable or null) == true;
+            }
+          ) checkOptions
+        );
 
       allLayers = [
         targetLayers.allCrates

@@ -567,6 +567,7 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `test.build`                                                            | the build options above                | merged in the test graph                                     |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
+| `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.<name>.check`                                                   | a check (`mkCheck`)                    | for checks that aren't built in                              |
 
 "Single value": different values in the layers that apply to a crate are a
@@ -1124,9 +1125,15 @@ Implemented, experimental:
   one is an error that says how to switch); with `tests`, both share one
   test build. Not in `"0.16"`, whose default `buildRustCrate` is still
   nixpkgs'.
+* The `clippy` check: the member compiled once more with `clippy-driver`
+  (lib and binaries, like `cargo clippy`) in the graph of `build`, with its
+  lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`);
+  with crate2nix's `buildRustCrate` (its new `"clippy"` feature). A lint
+  fails the check, never `build`. Not in `"0.16"`. `rustcWrapper` stays
+  internal, and clippy has no `targets` option yet.
 
-Next: the `clippy` check, and the `test.run` options without runners,
-before 0.16. The `test.run` options come with their implementation.
+Next: the `test.run` options without runners, before 0.16. They come with
+their implementation.
 
 ## Decided
 

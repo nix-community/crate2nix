@@ -129,6 +129,12 @@ description: A list of all major changes per version.
   workspace member's library in a derivation of its own, like `"doc"` in
   `runTests`. It needs crate2nix's `buildRustCrate`; with `tests`, both
   checks share one test build.
+* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+  the `clippy` check (`checks.clippy.enable`): the workspace member compiled
+  once more with `clippy-driver`, against the dependencies of `build`, with
+  its lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`).
+  A lint fails the check, never the build. It needs crate2nix's
+  `buildRustCrate`, which gets the feature marker `"clippy"`.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

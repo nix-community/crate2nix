@@ -1759,6 +1759,61 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `clippy` check: the member compiled once more with
+    # clippy-driver, lints uncapped, against the dependencies of `build`. A
+    # lint fails the check, never `build`; `[lints]` apply with
+    # `lints = "cargo"`. Needs crate2nix's buildRustCrate.
+    clippy_check =
+      let
+        generated = tools.generatedCargoNix {
+          name = "clippy_check";
+          src = ./sample_projects/clippy_check;
+        };
+        withConfig = config: pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        };
+        cargoNix = withConfig {
+          baseConfig = "0.16";
+          localCrates.checks.clippy.enable = true;
+        };
+        member = name: cargoNix.workspaceMembers.${name};
+        withoutArgs = withConfig {
+          localCrates.checks.clippy.enable = true;
+          localCrates.checks.clippy.args = [ ];
+        };
+        withNixpkgsBuilder = pkgs.callPackage generated {
+          crate2nixConfig.localCrates.checks.clippy.enable = true;
+        };
+        fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        failure = pkgs.testers.testBuildFailure (member "linted").checks.clippy;
+      in
+      assert builtins.attrNames cargoNix.checks == [
+        "allowed-clippy"
+        "allowed-tests"
+        "clean-clippy"
+        "clean-tests"
+        "linted-clippy"
+        "linted-tests"
+      ];
+      # The check doesn't change `build`.
+      assert drvPath (member "linted").build
+        == drvPath (withConfig { baseConfig = "0.16"; }).workspaceMembers.linted.build;
+      # With pkgs.buildRustCrate, the check exists but doesn't evaluate.
+      assert withNixpkgsBuilder.workspaceMembers.clean.checks ? clippy;
+      assert fails withNixpkgsBuilder.workspaceMembers.clean.checks.clippy.drvPath;
+      pkgs.runCommand "clippy_check" { } ''
+        # Clean, and allowed in Cargo.toml: the checks pass.
+        echo ${(member "clean").checks.clippy} ${(member "allowed").checks.clippy}
+        # Without -Dwarnings, the lint is a warning.
+        echo ${withoutArgs.workspaceMembers.linted.checks.clippy}
+        # The lint fails the check, while `build` builds.
+        echo ${(member "linted").build}
+        grep -F 'clippy::needless_return' ${failure}/testBuildFailure.log
+        touch $out
+      '';
+
     # The JSON output carries the `[lints]` of local crates, and JSON mode
     # applies them with `lints = "cargo"`, as Cargo.nix does (see
     # sample_projects/cargo_lints/test.nix).

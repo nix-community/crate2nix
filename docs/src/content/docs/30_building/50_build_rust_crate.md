@@ -13,7 +13,10 @@ changes to `buildRustCrate` are only available with crate2nix's
 `buildRustCrate`, so that they don't have to wait for a nixpkgs release:
 
 * [doctests](/crate2nix/30_building/40_tests/#doctests) (`"doc"` in
-  `runTests`).
+  `runTests`, and the `doc` check of
+  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake)).
+* The `clippy` check of crate2nixConfig, which needs `useClippy` to lint the
+  binaries, too.
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` for build
   scripts](#build-scripts-target-atomics-and-features), opt-in.
 

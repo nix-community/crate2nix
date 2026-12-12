@@ -1417,6 +1417,9 @@ rec {
     * `doc`: the documentation tests of its library (`rustdoc --test`), in
       the same way; needs crate2nix's buildRustCrate. With `tests`, both
       share one test build.
+    * `clippy`: the member compiled once more with `clippy-driver`, with its
+      lints uncapped and `checks.clippy.args`; needs crate2nix's
+      buildRustCrate.
 
     Never part of the member's `build`. Checks that run executables of the
     host platform are left out if the build platform can't run them. None
@@ -1427,15 +1430,16 @@ rec {
     let
       enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
       canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
-      builtWith =
+      graphWith =
         runTests:
-        (builtRustCratesWithFeatures {
+        builtRustCratesWithFeatures {
           inherit packageId runTests;
           features = rootFeatures;
-        }).crates.${packageId};
+        };
+      builtWith = runTests: (graphWith runTests).crates.${packageId};
       crate = builtWith false;
       crateConfig = crates.${packageId} or { };
-      doc = enabled.doc or false;
+      doc = enabled.doc.enable or false;
       testCrate = builtWith true;
       # Only `doc` needs crate2nix's buildRustCrate: with another one,
       # `tests` keeps working.
@@ -1468,11 +1472,41 @@ rec {
           name = "${crate.name}-${name}";
           inCheckPhase = true;
         };
+      # The member compiled once more with clippy-driver, in the graph of
+      # `build`: the dependencies are those of `build`.
+      clippy =
+        let
+          graph = graphWith false;
+          clippyAttrs = args: {
+            useClippy = true;
+            # Lints fire and `deny` fails: no cap, whatever the crate's
+            # `capLints` (e.g. "warn" of the base config "0.16").
+            capLints = "forbid";
+            # Lints run before code generation: opt-level 0 finds the same,
+            # faster. rustc takes the last `-C opt-level`.
+            extraRustcOpts = (args.extraRustcOpts or [ ]) ++ enabled.clippy.args ++ [ "-C opt-level=0" ];
+          };
+          drv = buildCrateInGraph {
+            graph = graph // {
+              context = graph.context // {
+                buildRustCrate = args: graph.context.buildRustCrate (args // clippyAttrs args);
+              };
+            };
+            inherit packageId;
+            withDevDependencies = false;
+          };
+        in
+        (requireBuildRustCrateFeature "the `clippy` check" "clippy" drv).overrideAttrs (old: {
+          name = "${old.name}-clippy";
+        });
     in
     lib.optionalAttrs canRun (
-      lib.optionalAttrs (enabled.tests or false) { tests = check "tests" (selectedTestKinds true); }
+      lib.optionalAttrs (enabled.tests.enable or false) {
+        tests = check "tests" (selectedTestKinds true);
+      }
       // lib.optionalAttrs doc { doc = check "doc" [ "doc" ]; }
-    );
+    )
+    // lib.optionalAttrs (enabled.clippy.enable or false) { inherit clippy; };
 
   /*
     The checks of the workspace members `members` (`{ <name> = { checks;
