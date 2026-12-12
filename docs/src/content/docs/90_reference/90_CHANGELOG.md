@@ -154,7 +154,7 @@ description: A list of all major changes per version.
   they are known without building. The derivations stay the same.
 * [#606](https://github.com/nix-community/crate2nix/pull/606): Experimental:
   `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags; … }`
-  (and `rootCrate.runTests`) runs selected tests of `buildTests` with the
+  (and `rootCrate.runTests`) runs selected tests of `testBuildOnly` with the
   default runner, e.g. an integration test that needs a service, in a
   derivation of its own; with crate2nixConfig's `test.run` settings.
 * crate2nix's `buildRustCrate`: build scripts can get
@@ -216,9 +216,10 @@ description: A list of all major changes per version.
   `pkgs.buildRustCrate`, `"doc"` is an evaluation error that explains how to
   switch. See [Doctests](/crate2nix/30_building/40_tests/#doctests).
 * [#482](https://github.com/nix-community/crate2nix/pull/482),
+  [#607](https://github.com/nix-community/crate2nix/pull/607),
   [#244](https://github.com/nix-community/crate2nix/issues/244),
   [#196](https://github.com/nix-community/crate2nix/issues/196): `rootCrate`
-  and every entry of `workspaceMembers` have a `buildTests` attribute that
+  and every entry of `workspaceMembers` have a `testBuildOnly` attribute that
   builds the crate's test executables with its `dev-dependencies` without
   running them, e.g. to run integration tests in a NixOS VM test. It is
   overridable like `build`, and `build.override { buildTests = true; }` gives
@@ -548,7 +549,7 @@ description: A list of all major changes per version.
   current nixpkgs the integration test silently did not run. Rename the
   integration test to fix it.
 * [#494](https://github.com/nix-community/crate2nix/pull/494): JSON mode
-  (`lib/build-from-json.nix`): the `buildTests` of a workspace member takes
+  (`lib/build-from-json.nix`): the `testBuildOnly` of a workspace member takes
   its dependencies from the crate graph shared with the normal builds,
   instead of evaluating a graph of its own for every member, which makes
   evaluating the test builds of many members faster. The derivations are

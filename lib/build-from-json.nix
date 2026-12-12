@@ -722,7 +722,7 @@ let
   # the whole workspace, so a dependency of a test build would be the same
   # derivation in a graph of its own. A dev dependency that depends back on
   # the member gets the member's normal build, as with cargo.
-  buildTestsFor = packageId:
+  testBuildOnlyFor = packageId:
     buildCrate builtCrates pkgs (buildRustCrateFor pkgs) true packageId;
 
 in
@@ -732,7 +732,7 @@ in
       name: packageId: {
         inherit packageId;
         build = builtCrates.crates.${packageId};
-        buildTests = buildTestsFor packageId;
+        testBuildOnly = testBuildOnlyFor packageId;
       }
     )
     resolved.workspaceMembers;
@@ -742,7 +742,7 @@ in
       {
         packageId = resolved.root;
         build = builtCrates.crates.${resolved.root};
-        buildTests = buildTestsFor resolved.root;
+        testBuildOnly = testBuildOnlyFor resolved.root;
       }
     else
       null;

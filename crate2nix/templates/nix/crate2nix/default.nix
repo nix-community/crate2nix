@@ -914,7 +914,7 @@ rec {
         buildInputs = testInputs;
 
         passthru = {
-          # The test executables, as `buildTests` builds them (with
+          # The test executables, as `testBuildOnly` builds them (with
           # `"doc"`, plus the `doctest` output).
           testCrate = drv;
         };
@@ -1613,7 +1613,7 @@ rec {
 
   /*
     The testing attributes of the workspace member `packageId`, sharing one
-    test build (that of `buildTests`, with the `doctest` output if the
+    test build (that of `testBuildOnly`, with the `doctest` output if the
     `doctests` check is enabled):
 
     * `checks`: see `memberChecks`.

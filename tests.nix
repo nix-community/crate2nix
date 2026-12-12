@@ -1843,9 +1843,9 @@ in
       assert fails (withRun.runTests { targets = [ "nope" ]; }).drvPath;
       assert fails (withRun.runTests { kinds = [ "unit" ]; }).drvPath;
       assert fails (withRun.runTests { targets = [ ]; }).drvPath;
-      # The `tests` check (and `runTests`) run `buildTests`.
-      assert lib.hasInfix (outPath onlyTests.buildTests) onlyTests.checks.tests.checkPhase;
-      assert lib.hasInfix (outPath withRun.buildTests) (withRun.runTests { }).checkPhase;
+      # The `tests` check (and `runTests`) run `testBuildOnly`.
+      assert lib.hasInfix (outPath onlyTests.testBuildOnly) onlyTests.checks.tests.checkPhase;
+      assert lib.hasInfix (outPath withRun.testBuildOnly) (withRun.runTests { }).checkPhase;
       # `test.run` doesn't change the builds.
       assert drvPath member.checks.tests.testCrate
         == drvPath (withConfig {
@@ -2105,7 +2105,7 @@ in
           # The arguments of buildRustCrate instead of derivations.
           buildRustCrateForPkgs = _: lib.id;
         };
-        tests = cargoNix.rootCrate.buildTests;
+        tests = cargoNix.rootCrate.testBuildOnly;
         devDep = lib.findFirst (d: d.crateName == "cli_test_dir") null tests.dependencies;
         checks = {
           builds_tests = tests.buildTests or false;
@@ -2212,7 +2212,7 @@ in
       assert lib.assertMsg (failed == [ ]) "JSON target_arch checks failed: ${toString failed}";
       pkgs.runCommand "json_target_arch" { } "touch $out";
 
-    # PR #453: verify JSON-mode buildTests wires dev-dependencies.
+    # PR #453: verify JSON-mode testBuildOnly wires dev-dependencies.
     # Without the fix, rustc fails with "unresolved import cli_test_dir".
     json_build_tests =
       let
@@ -2221,7 +2221,7 @@ in
           src = ./sample_projects/integration_test;
           resolvedJson = ./sample_projects/integration_test/Cargo.json;
         };
-        testDrv = cargoNix.rootCrate.buildTests;
+        testDrv = cargoNix.rootCrate.testBuildOnly;
         # allWorkspaceMembers.members is the same as in the generated Cargo.nix.
         membersMatch = lib.mapAttrsToList
           (name: m: m.build.drvPath == cargoNix.allWorkspaceMembers.members.${name}.drvPath)
@@ -2275,7 +2275,7 @@ in
           src = ./sample_projects/test_kinds;
         })
         { };
-      inherit (cargoNix.rootCrate) build buildTests;
+      inherit (cargoNix.rootCrate) build testBuildOnly;
       testLog =
         runTests: allowed:
         (build.override {
@@ -2283,7 +2283,7 @@ in
           testPreRun = "export TEST_KINDS_ALLOWED=${lib.escapeShellArg allowed}";
         }).test;
       # The test build with these crate overrides.
-      testBuild = crateOverrides: buildTests.override { inherit crateOverrides; };
+      testBuild = crateOverrides: testBuildOnly.override { inherit crateOverrides; };
       drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
       # Fails unless the log of `runTests` contains exactly these tests.
       checkLog =
@@ -2311,18 +2311,18 @@ in
         order_does_not_matter =
           (build.override { runTests = [ "tests" "lib" "tests" ]; }).drvPath
             == (build.override { runTests = [ "lib" "tests" ]; }).drvPath;
-        # buildTests is the test build that runTests runs, with the same
+        # testBuildOnly is the test build that runTests runs, with the same
         # arguments.
         build_tests_is_tested_test_crate =
-          drvPath buildTests == drvPath (build.override { runTests = true; }).test.testCrate;
+          drvPath testBuildOnly == drvPath (build.override { runTests = true; }).test.testCrate;
         build_tests_with_features =
-          drvPath (buildTests.override { features = [ "extra" ]; })
+          drvPath (testBuildOnly.override { features = [ "extra" ]; })
             == drvPath (build.override { runTests = [ "lib" ]; features = [ "extra" ]; }).test.testCrate;
-        build_tests_override = drvPath (build.override { buildTests = true; }) == drvPath buildTests;
-        build_tests_without_run_tests = drvPath buildTests != drvPath build;
+        build_tests_override = drvPath (build.override { buildTests = true; }) == drvPath testBuildOnly;
+        build_tests_without_run_tests = drvPath testBuildOnly != drvPath build;
         run_tests_wins =
-          drvPath (buildTests.override { runTests = true; }) == drvPath (build.override { runTests = true; });
-        workspace_member_build_tests = drvPath cargoNix.workspaceMembers.test_kinds.buildTests == drvPath buildTests;
+          drvPath (testBuildOnly.override { runTests = true; }) == drvPath (build.override { runTests = true; });
+        workspace_member_build_tests = drvPath cargoNix.workspaceMembers.test_kinds.testBuildOnly == drvPath testBuildOnly;
       };
       failedEvalChecks = builtins.attrNames (lib.filterAttrs (_: ok: !ok) evalChecks);
     in
@@ -2474,10 +2474,10 @@ in
         # Only test builds for `"doc"` have the `doctest` output.
         doc_test_build_has_doctest_output =
           lib.elem "doctest" (build.override { runTests = [ "doc" ]; }).test.testCrate.outputs;
-        build_tests_has_no_doctest_output = !(lib.elem "doctest" cargoNix.workspaceMembers.doctests.buildTests.outputs);
+        build_tests_has_no_doctest_output = !(lib.elem "doctest" cargoNix.workspaceMembers.doctests.testBuildOnly.outputs);
         lib_test_build_is_build_tests =
           (build.override { runTests = [ "lib" ]; }).test.testCrate.drvPath
-            == cargoNix.workspaceMembers.doctests.buildTests.drvPath;
+            == cargoNix.workspaceMembers.doctests.testBuildOnly.drvPath;
         # `doctest = false`: no doctest output.
         doctest_false_has_no_doctest_output =
           !(lib.elem "doctest" (cargoNix.workspaceMembers.dev_dep.build.override { runTests = [ "doc" ]; }).test.testCrate.outputs);
@@ -2717,7 +2717,7 @@ in
           replaces_others = withSet.app.crateBin == [ ];
           function_gets_crate = withFunction.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "for_lib1" ];
           build_platform_graph = withFunction.builtCrates.build.crates.lib1.extraRustcOpts == [ "--cfg" "for_lib1" ];
-          test_root = withFunction.workspaceMembers.app.buildTests.extraRustcOpts == [ "--cfg" "for_app" ];
+          test_root = withFunction.workspaceMembers.app.testBuildOnly.extraRustcOpts == [ "--cfg" "for_app" ];
           stub_keeps_features = (argsOf {
             dependencies = [ ];
           }).builtCrates.crates.lib1.features == [ "extra" ];
@@ -2763,7 +2763,7 @@ in
           layers = withLayers.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "all" ];
           build_platform_graph = withLayers.builtCrates.build.crates.lib1.extraRustcOpts
             == [ "--cfg" "all" "--cfg" "build_platform" ];
-          test_root = withLayers.workspaceMembers.app.buildTests.extraRustcOpts
+          test_root = withLayers.workspaceMembers.app.testBuildOnly.extraRustcOpts
             == [ "--cfg" "all" "--cfg" "test" ];
           priorities = withLayers.builtCrates.crates.lib1.capLints == "warn"
             && withLayers.builtCrates.crates.app.capLints == "allow";

@@ -1,4 +1,4 @@
-# PR #453: test that JSON-mode buildTests wires dev-dependencies.
+# PR #453: test that JSON-mode testBuildOnly wires dev-dependencies.
 { pkgs ? import ../../nix/nixpkgs.nix { config = { }; }
 , generatedCargoNix ? null
 }:
@@ -9,4 +9,4 @@ let
     resolvedJson = ./Cargo.json;
   };
 in
-cargoNix.rootCrate.buildTests
+cargoNix.rootCrate.testBuildOnly
