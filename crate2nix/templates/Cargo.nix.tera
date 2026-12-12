@@ -312,6 +312,12 @@ rec {
     # `checks.tests`: derivations of their own, never part of `build`.
     checks = internal.memberChecks packageId;
 
+    # A derivation that runs selected tests of `buildTests` with the default
+    # runner: `runTests { kinds ? [ "lib" "bins" "integration" ]; targets ?
+    # null; inputs; env; flags; preRun; postRun; name; }`, with the
+    # settings of crate2nixConfig's `test.run` and then these.
+    runTests = internal.memberRunTests packageId;
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -336,6 +342,9 @@ rec {
       };
       # The checks that crate2nixConfig enables, e.g. `checks.tests`.
       checks = internal.memberChecks packageId;
+      # Runs selected tests of `buildTests`, e.g.
+      # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
+      runTests = internal.memberRunTests packageId;
 
       # Debug support which might change between releases.
       # File a bug if you depend on any for non-debug work!

@@ -3,3 +3,9 @@
 name = "test_run"
 version = "0.1.0"
 edition = "2021"
+
+# buildRustCrate names it after its file (`renamed_file`), not `renamed`:
+# `runTests { targets = [ "renamed" ]; }` fails rather than running nothing.
+[[test]]
+name = "renamed"
+path = "tests/renamed_file.rs"
