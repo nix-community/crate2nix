@@ -152,7 +152,7 @@ description: A list of all major changes per version.
   generate` writes the integration tests of workspace members (from `cargo
   metadata`) into `Cargo.nix` (`testTargets`) and the JSON output, so that
   they are known without building. The derivations stay the same.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+* [#606](https://github.com/nix-community/crate2nix/pull/606): Experimental:
   `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags; … }`
   (and `rootCrate.runTests`) runs selected tests of `buildTests` with the
   default runner, e.g. an integration test that needs a service, in a
