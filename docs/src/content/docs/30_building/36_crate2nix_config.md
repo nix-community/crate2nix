@@ -156,11 +156,11 @@ keeps the defaults of 0.15 and offers newer ones as named, versioned
 }
 ```
 
-| `baseConfig`       | Settings                                                                                                                                                                                                                     |
-| :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                               |
-| `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; planned: `localCrates.checks.tests.enable = true` |
-| `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                          |
+| `baseConfig`       | Settings                                                                                                                                                                                                            |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                      |
+| `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true` |
+| `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                 |
 
 In [JSON mode](#json-mode), base configs leave out what JSON mode can't
 apply.
@@ -449,10 +449,9 @@ perSystem = {
 
 `packages.<member>` is each workspace member's `build`; `packages.default`
 is the root crate's, or `allWorkspaceMembers` in a workspace without one.
-The corresponding `crate2nix.checks.enable` (filling `checks` with
-`cargoNix.checks`) comes with the [checks](#checks-in-a-flake) of
-`Cargo.nix`, which are planned for the same release: no interim form based
-on `runTests`.
+`crate2nix.checks.enable = true` fills the flake's `checks` with
+`cargoNix.checks`, the [checks](#checks-in-a-flake) that `config` enables
+(e.g. the tests with `baseConfig = "0.16"`), also off by default.
 
 ### Arguments of `Cargo.nix`
 
@@ -1083,8 +1082,7 @@ Implemented, experimental:
   `defaultCrateOverrides` and `dotCargoConfig` are options there, the other
   argument options warn.
 * The `baseConfig` option with `"0.16"` and `"0.16-workspace"`, also in
-  JSON mode (its JSON variants). The tests check of `"0.16"` comes with the
-  checks, before 0.16 is released.
+  JSON mode (its JSON variants).
 * The library is `crate2nix/templates/nix/crate2nix/config.nix`, embedded
   into `Cargo.nix` as `internal.crate2nixConfigLib`, and imported by
   `lib/build-from-json.nix`.
@@ -1112,9 +1110,18 @@ Implemented, experimental:
   and writes into `Cargo.nix` and the JSON output; `localCrates.lints =
   "cargo"` in `"0.16"`.
 
-Next: the `tests`, `doc` and `clippy` checks, and the `test.run` options
-without runners, before 0.16. The options for them (`test.run`, `checks`)
-come with their implementation.
+* [Checks](#checks-in-a-flake): `checks.<name>.enable` in every layer
+  (merged per crate like the settings), the `tests` check (all test
+  executables of a member with the default runner, in one derivation, in
+  its `checkPhase` with `runHook preCheck` and `runHook postCheck`),
+  `workspaceMembers.<m>.checks.<check>` and `rootCrate.checks`, the flat
+  `cargoNix.checks` (`"<member>-<check>"`), `crate2nix.checks.enable` of the
+  flake-parts module, and `localCrates.checks.tests.enable = true` in
+  `"0.16"`. Not yet: checks in JSON mode (which has no `runTests` either),
+  `checks.testTargets` and runners.
+
+Next: the `doc` and `clippy` checks, and the `test.run` options without
+runners, before 0.16. The `test.run` options come with their implementation.
 
 ## Decided
 
@@ -1151,5 +1158,4 @@ come with their implementation.
 
 The decisions above settle the questions raised while prototyping. What
 remains open is the part that isn't prototyped yet and is planned before
-the release: `test.run` and runners, the `checks` attributes (and with them
-`cargoNix.checks` and the flake-parts module's `checks.enable`).
+the release: `test.run` and runners, and the checks of JSON mode.

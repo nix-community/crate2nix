@@ -225,6 +225,47 @@ in
     ];
   };
 
+  # `checks.<name>.enable` merges per crate like the settings; `null` is
+  # `false`.
+  testChecksFor =
+    let
+      checksFor = modules: id: (crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.checksFor id;
+    in
+    {
+      expr = {
+        none = checksFor [{ localCrates.capLints = "warn"; }] "pkg_root";
+        local = checksFor [{ localCrates.checks.tests.enable = true; }] "pkg_root";
+        dependency = checksFor [{ localCrates.checks.tests.enable = true; }] "pkg_dep";
+        byKey = checksFor [{
+          localCrates.checks.tests.enable = lib.mkDefault true;
+          crates.root.checks.tests.enable = false;
+        }] "pkg_root";
+        otherLocal = checksFor [{
+          localCrates.checks.tests.enable = lib.mkDefault true;
+          crates.root.checks.tests.enable = false;
+        }] "pkg_pm";
+      };
+      expected = {
+        none.tests = false;
+        local.tests = true;
+        dependency.tests = false;
+        byKey.tests = false;
+        otherLocal.tests = true;
+      };
+    };
+
+  # Different values of `checks.<name>.enable` conflict, up front; unknown
+  # checks are errors.
+  testChecksErrors = {
+    expr = map (module: !(builtins.tryEval (withModules [ module ]).root.crateName).success) [
+      { localCrates.checks.tests.enable = true; crates.root.checks.tests.enable = false; }
+      { localCrates.checks.nextest.enable = true; }
+      { localCrates.checks.tests.enabled = true; }
+      { localCrates.checks.tests.enable = lib.mkDefault true; crates.root.checks.tests.enable = false; }
+    ];
+    expected = [ true true true false ];
+  };
+
   # Equal values don't conflict.
   testEqualValues = {
     expr = (withModules [{

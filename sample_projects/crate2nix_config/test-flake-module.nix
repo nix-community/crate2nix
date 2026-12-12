@@ -14,6 +14,7 @@ let
       # Declared by flake-parts.
       {
         options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; };
+        options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; };
       }
       module
       { crate2nix.cargoNix = generatedCargoNix; }
@@ -35,9 +36,15 @@ let
       perSystem
       { _module.args.pkgs = pkgs; }
       { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
       { crate2nix.cargoNix = generatedCargoNix; }
     ];
   }).config.crate2nix.cargoNixResult;
+  # The checks of Cargo.nix, off by default: the base config "0.16" enables
+  # the tests of the members.
+  withChecks = evaluateWith {
+    crate2nix.checks.enable = true;
+  };
   # The flake's own packages win over the module's.
   overridden = evaluateWith {
     crate2nix.packages.enable = true;
@@ -49,6 +56,9 @@ assert withoutConfig.crate2nixConfig.rootFeatures == [ "default" ];
 assert overridden.config.packages.default == pkgs.hello;
 assert cargoNix.crate2nixConfig.baseConfig == "0.16";
 assert evaluated.config.packages == { };
+assert evaluated.config.checks == { };
+assert builtins.attrNames withChecks.config.checks == [ "crate2nix_config-tests" ];
+assert withChecks.config.checks.crate2nix_config-tests.drvPath == cargoNix.workspaceMembers.crate2nix_config.checks.tests.drvPath;
 assert builtins.attrNames enabled.config.packages == [ "crate2nix_config" "default" ];
 assert enabled.config.packages.default.drvPath == cargoNix.rootCrate.build.drvPath;
 cargoNix.rootCrate.build

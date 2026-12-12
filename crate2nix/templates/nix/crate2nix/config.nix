@@ -338,7 +338,35 @@ let
         # with the other settings; no `buildPlatform` of its own.
         build = buildOptions;
       };
+      # The checks of the crate, if it is a workspace member: derivations of
+      # their own (`workspaceMembers.<name>.checks.<check>` and
+      # `cargoNix.checks`), never part of `build`. Nested options, merged
+      # per crate like the settings.
+      checks = checkOptions;
     };
+
+  # The options of each check in `checks`.
+  checkOptions = lib.mapAttrs (name: description: {
+    enable = mkOption {
+      type = types.nullOr types.bool;
+      default = null;
+      description = ''
+        Whether the crate, if it is a workspace member, has the `${name}`
+        check: ${description} `null` (the default) is the same as `false`.
+        Different values in the layers that apply to a crate are a conflict
+        unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+      '';
+    };
+  }) checkDescriptions;
+
+  # The built-in checks and what they do.
+  checkDescriptions = {
+    tests = ''
+      it runs all its test executables (the unit tests of the library and
+      of the binaries, and the integration tests) in one derivation, in its
+      `checkPhase` (setup hooks such as `postgresqlTestHook` work).
+    '';
+  };
 
   # The module that declares the options of a layer.
   layerModule = args: {
@@ -579,8 +607,8 @@ rec {
         # With the lints of their Cargo.toml, as cargo builds them (capped
         # at "warn" above: lints don't fail the build).
         localCrates.lints = base "cargo";
-        # Planned before 0.16 is released: the tests check, with the checks
-        # of Cargo.nix.
+        # The tests of the workspace members, as a check of their own.
+        localCrates.checks.tests.enable = base true;
       };
     in
     {
@@ -839,8 +867,11 @@ rec {
     (`lib.mkDefault`, `lib.mkForce`) decides. Returns the settings that are
     defined.
   */
-  mergeBlocks =
-    loc: blocks:
+  mergeBlocks = mergeOptions settingNames;
+
+  # `mergeBlocks` for the options `names` of the blocks.
+  mergeOptions =
+    names: loc: blocks:
     lib.listToAttrs (
       lib.concatMap (
         name:
@@ -862,7 +893,7 @@ rec {
             (lib.modules.mergeDefinitions (loc ++ [ name ]) (builtins.head defined).options.${name}.type defs)
             .mergedValue
         )
-      ) settingNames
+      ) names
     );
 
   variants = {
@@ -1066,7 +1097,28 @@ rec {
             loc: applying:
             lib.mapAttrs (
               _: variant: prepare (mergeBlocks (loc ++ variant.loc) (lib.concatMap (blocksOf variant) applying))
-            ) variants;
+            ) variants
+            // {
+              # The settings of each check, e.g. `{ tests.enable = true; }`.
+              checks = lib.mapAttrs (
+                check: _:
+                mergeOptions [ "enable" ]
+                  (
+                    loc
+                    ++ [
+                      "checks"
+                      check
+                    ]
+                  )
+                  (
+                    map (layer: {
+                      inherit (layer) name;
+                      block = ".checks.${check}";
+                      options = layer.evaluation.options.checks.${check};
+                    }) applying
+                  )
+              ) checkOptions;
+            };
           defaultLayers = isLocal: [
             layers.allCrates
             (if isLocal then layers.localCrates else layers.dependencyCrates)
@@ -1112,6 +1164,17 @@ rec {
 
       # The merged settings of a crate in a variant.
       settingsFor = args: (preparedFor args).settings;
+
+      # The checks that the config enables for the crate `packageId`, e.g.
+      # `{ tests = true; }`.
+      checksFor =
+        packageId:
+        let
+          entry =
+            tables.target.crates.${packageId}
+              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+        in
+        builtins.seq checked (lib.mapAttrs (_: check: (check.enable or null) == true) entry.checks);
 
       allLayers = [
         targetLayers.allCrates
@@ -1179,15 +1242,22 @@ rec {
               settings = evaluation.config.test.build;
             }
           ];
-          unknown = lib.concatMap unknownAt [
-            [ ]
-            [ "buildPlatform" ]
-            [ "test" ]
+          unknown = lib.concatMap unknownAt (
             [
-              "test"
-              "build"
+              [ ]
+              [ "buildPlatform" ]
+              [ "test" ]
+              [
+                "test"
+                "build"
+              ]
+              [ "checks" ]
             ]
-          ];
+            ++ map (check: [
+              "checks"
+              check
+            ]) (builtins.attrNames checkOptions)
+          );
         in
         unknown
         ++ lib.concatMap (
@@ -1230,6 +1300,7 @@ rec {
               "buildPlatform"
               "buildPlatformTests"
             ]
+            && builtins.deepSeq perVariant.checks true
           )
           (
             lib.concatMap (table: builtins.attrValues table.defaults ++ builtins.attrValues table.crates) (
@@ -1366,6 +1437,7 @@ rec {
         config
         errors
         settingsFor
+        checksFor
         byCrate
         touches
         hasBuildPlatformSettings

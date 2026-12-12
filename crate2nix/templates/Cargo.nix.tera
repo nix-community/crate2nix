@@ -308,6 +308,10 @@ rec {
       buildTests = true;
     };
 
+    # The checks that crate2nixConfig enables (`checks.<name>.enable`), e.g.
+    # `checks.tests`: derivations of their own, never part of `build`.
+    checks = internal.memberChecks packageId;
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -330,6 +334,8 @@ rec {
         packageId = {{pkg_id}};
         buildTests = true;
       };
+      # The checks that crate2nixConfig enables, e.g. `checks.tests`.
+      checks = internal.memberChecks packageId;
 
       # Debug support which might change between releases.
       # File a bug if you depend on any for non-debug work!
@@ -337,6 +343,11 @@ rec {
     };
   {%- endfor %}
   };
+
+  # The checks of all workspace members, for a flake's `checks`:
+  # `"<member>-<check>"`, e.g. `my_server-tests`. Which checks exist is
+  # decided by crate2nixConfig (`checks.<name>.enable`); none without it.
+  checks = internal.flatChecks workspaceMembers;
 {%- endif %}
 {%- if registries %}
 
