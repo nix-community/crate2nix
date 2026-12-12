@@ -93,7 +93,9 @@ diff_dirs() {
   (cd "$work" && diff -ruN a b) >"$work/raw.diff" || status=$?
   [ "$status" -le 1 ] || die "diff failed"
   # Without time stamps, so that patches only change when their content does.
-  sed -E 's/^(---|\+\+\+) ([^\t]*)\t.*$/\1 \2/' "$work/raw.diff"
+  # (With a literal tab: BSD sed, e.g. on macOS, doesn't know `\t`.)
+  local tab=$'\t'
+  sed -E "s/^(---|\\+\\+\\+) ([^$tab]*)$tab.*\$/\\1 \\2/" "$work/raw.diff"
   return "$status"
 }
 
