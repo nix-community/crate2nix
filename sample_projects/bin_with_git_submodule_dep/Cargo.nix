@@ -4864,8 +4864,14 @@ rec {
     /*
       The derivation that runs the test executables of the kinds `testKinds`
       ("lib", "bin", "test", "doc", see selectedTestKinds) of `testCrate`, the
-      crate built in the test graph, with the binaries of `crate`, its normal
-      build, next to them. Its output is the log.
+      crate built in the test graph, with the crate's binaries next to them.
+      Its output is the log.
+
+      The binaries are those of the test build, which crate2nix's
+      buildRustCrate builds for CARGO_BIN_EXE_<name> (like cargo, only for
+      integration tests when only some kinds of tests are built), so that
+      running the tests doesn't need `crate`, the normal build. With another
+      buildRustCrate, they are those of `crate`.
 
       crateConfig: the config of the crate, for its binary targets
       testCrateFlags: list of flags to pass to the test exectuable
@@ -4944,6 +4950,8 @@ rec {
             ]
           );
         testCommand = testCommandFor "$f $testCrateFlags";
+        # See above.
+        binariesFromTestBuild = buildRustCrateSupports "testKinds" testCrate;
         # Like cargo, rustdoc gets the `[env]` variables of
         # .cargo/config.toml (but not its rustflags, which cargo only
         # passes to rustc).
@@ -5061,9 +5069,21 @@ rec {
 
           # executables of the crate
           # we copy to prevent std::env::current_exe() to resolve to a store location
-          for i in ${crate}/bin/*; do
-            cp -r "$i" "$testRoot"
-          done
+          ${
+            if binariesFromTestBuild then
+              ''
+                # (those of the test build: none if it has only some kinds of
+                # tests, without the integration tests)
+                for i in ${drv}/bin/*; do
+                  [ -e "$i" ] || continue
+                  cp -r "$i" "$testRoot"
+                done''
+            else
+              ''
+                for i in ${crate}/bin/*; do
+                  cp -r "$i" "$testRoot"
+                done''
+          }
           chmod +w -R .
 
         ''
