@@ -22,6 +22,8 @@ selects checks in a module instead (`checks.<name>.enable`), exposes them as
 `workspaceMembers.<name>.checks.<check>` and `cargoNix.checks`, and drops the
 `build.override { checks = [ … ]; }` form described here, so that checks
 never hang off the release build.
+The `tests` check is implemented that way (experimental): see
+[Checks in a flake](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake).
 :::
 
 ## What checks have in common

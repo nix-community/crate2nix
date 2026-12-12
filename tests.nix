@@ -1722,6 +1722,43 @@ in
       assert lib.all (check viaJson) expected;
       pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
 
+    # crate2nixConfig's `tests` check: all test executables of a member, run
+    # in the `checkPhase` of a derivation of its own, which setup hooks can
+    # hook into. Only with the config (or the base config "0.16"), never part
+    # of `build`.
+    checks_tests =
+      let
+        generated = tools.generatedCargoNix {
+          name = "integration_test";
+          src = ./sample_projects/integration_test;
+        };
+        cargoNix = args: pkgs.callPackage generated args;
+        withConfig = config: cargoNix { crate2nixConfig = config; };
+        withTests = withConfig { localCrates.checks.tests.enable = true; };
+        tests = withTests.workspaceMembers.integration_test.checks.tests;
+        withHook = tests.overrideAttrs (_: { preCheck = "echo preCheck ran > $out"; });
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+      in
+      assert (cargoNix { }).checks == { };
+      assert (withConfig { localCrates.capLints = "warn"; }).checks == { };
+      assert builtins.attrNames withTests.checks == [ "integration_test-tests" ];
+      assert drvPath withTests.checks.integration_test-tests == drvPath tests;
+      assert drvPath withTests.rootCrate.checks.tests == drvPath tests;
+      assert (withConfig { baseConfig = "0.16"; }).checks ? integration_test-tests;
+      assert (withConfig {
+        localCrates.checks.tests.enable = true;
+        crates.integration_test.checks.tests.enable = lib.mkForce false;
+      }).checks == { };
+      # The check doesn't change the build.
+      assert drvPath withTests.rootCrate.build == drvPath (cargoNix { }).rootCrate.build;
+      pkgs.runCommand "checks_tests" { } ''
+        grep 'test read_source_file ... ok' ${tests}
+        grep 'test write_output_file ... ok' ${tests}
+        grep 'preCheck ran' ${withHook}
+        grep 'test read_source_file ... ok' ${withHook}
+        touch $out
+      '';
+
     # The JSON output carries the `[lints]` of local crates, and JSON mode
     # applies them with `lints = "cargo"`, as Cargo.nix does (see
     # sample_projects/cargo_lints/test.nix).

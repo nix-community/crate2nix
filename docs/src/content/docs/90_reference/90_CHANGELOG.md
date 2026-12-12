@@ -113,6 +113,17 @@ description: A list of all major changes per version.
   does; `lints` also takes a table of its own. The base configs `"0.16"`
   and `"0.16-workspace"` set `localCrates.lints = "cargo"`. Without it,
   `[lints]` are ignored as before.
+* [#599](https://github.com/nix-community/crate2nix/pull/599): Experimental:
+  checks. `crate2nixConfig` decides which checks a workspace member has
+  (`checks.<name>.enable`, merged per crate like the other settings);
+  `workspaceMembers.<member>.checks.<check>` and the flat `cargoNix.checks`
+  (`"<member>-<check>"`, for a flake's `checks`) are derivations of their
+  own, never part of `build`. The first check is `tests`: all test
+  executables of the member, run in the `checkPhase` with `runHook
+  preCheck`/`postCheck`, so that setup hooks such as `postgresqlTestHook`
+  work. The base configs `"0.16"` and `"0.16-workspace"` enable it for the
+  local crates; the flake-parts module adds the checks with
+  `crate2nix.checks.enable = true`. Without a config, there are no checks.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

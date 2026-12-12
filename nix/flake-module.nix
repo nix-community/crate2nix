@@ -13,6 +13,8 @@
 #     packages.default = config.crate2nix.cargoNixResult.rootCrate.build;
 #     # Or let the module add the packages (off by default):
 #     # crate2nix.packages.enable = true;
+#     # And the checks of `Cargo.nix`, e.g. the tests with baseConfig "0.16":
+#     # crate2nix.checks.enable = true;
 #   };
 #
 # Experimental, see
@@ -69,6 +71,11 @@
           `packages.default` for the root crate or, in a workspace without
           one, all members
         '';
+        checks.enable = lib.mkEnableOption ''
+          the checks of `Cargo.nix` (`cargoNix.checks`, `"<member>-<check>"`)
+          as the flake's `checks`. Which checks exist is decided by
+          `config` (`checks.<name>.enable`, e.g. by the base config "0.16")
+        '';
         cargoNixResult = mkOption {
           type = types.raw;
           readOnly = true;
@@ -95,6 +102,10 @@
             }
           )
         );
+
+      config.checks = lib.mkIf cfg.checks.enable (
+        lib.mapAttrs (_: lib.mkDefault) (cfg.cargoNixResult.checks or { })
+      );
 
       config.crate2nix.cargoNixResult =
         let
