@@ -29,7 +29,8 @@
   # function from the buildRustCrate arguments of a crate to one. Flags and
   # inputs (`extraRustcOpts`, `buildInputs`, ...) are appended to the
   # crate's, other values replace them. Applied before defaultCrateOverrides.
-  # See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
+  # Deprecated: use `crate2nixConfig`, see
+  # https://nix-community.github.io/crate2nix/30_building/35_crate_config/
   crateConfig ? { }
 , # Optional: whether to apply the settings of `.cargo/config.toml` (rustflags,
   # [env]), as for the generated Cargo.nix: `true` reads
@@ -475,10 +476,18 @@ let
   # Merges `crateConfig` into `attrs`, the buildRustCrate arguments of one
   # crate. Keep in sync with `applyCrateConfig` in
   # crate2nix/templates/nix/crate2nix/default.nix.
+  # Prints the deprecation warning of `crateConfig` once. Keep in sync with
+  # `crateConfigWarning` in crate2nix/templates/Cargo.nix.tera and
+  # crate2nix/templates/nix/crate2nix/default.nix.
+  crateConfigWarning =
+    if crateConfig == { } then null
+    else "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig";
+  crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
+
   applyCrateConfig =
     attrs:
     let
-      config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+      config = builtins.seq crateConfigWarned (if lib.isFunction crateConfig then crateConfig attrs else crateConfig);
       # Added by pkgs.callPackage, e.g. when loading a crate-config.nix.
       extra = builtins.removeAttrs config [
         "override"
@@ -732,6 +741,9 @@ in
     };
 
   inherit resolved;
+
+  # The deprecation warning of `crateConfig`, or null.
+  inherit crateConfigWarning;
 
   # As in the generated Cargo.nix: the evaluated crate2nixConfig, the merged
   # settings per crate and the layers on their own.

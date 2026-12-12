@@ -208,4 +208,15 @@ in
     }).pkg_root.extraRustcOpts;
     expected = [ "x" ];
   };
+
+  # `crateConfig` is deprecated: a warning, only when it is used.
+  testCrateConfigWarning = {
+    expr = map (args: (crate2nixWith args).crateConfigWarning != null) [
+      { }
+      { crateConfig = { }; }
+      { crateConfig = { extraRustcOpts = [ "-g" ]; }; }
+      { crateConfig = _: { }; }
+    ];
+    expected = [ false false true true ];
+  };
 }

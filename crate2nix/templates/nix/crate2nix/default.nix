@@ -33,6 +33,15 @@
   },
   resolverVersion ? "1",
   crateConfig ? { },
+  # The deprecation warning for `crateConfig`, printed once when it is
+  # applied; `null` for none. Cargo.nix names the argument or
+  # crate-config.nix. Keep in sync with `crateConfigWarning` in
+  # Cargo.nix.tera and `crateConfigWarned` in lib/build-from-json.nix.
+  crateConfigWarning ?
+    if crateConfig == { } then
+      null
+    else
+      "crate2nix: `crateConfig` is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig",
   localCratesFileset ? null,
   dotCargoConfig ? null,
   # The directories to read `.cargo/config.toml` from, innermost first.
@@ -1888,10 +1897,17 @@ rec {
     `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
     loads `crate-config.nix`, adds them to the attribute set it returns.
   */
+  inherit crateConfigWarning;
+
+  # Prints the deprecation warning of `crateConfig` once.
+  crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
+
   applyCrateConfig =
     attrs:
     let
-      config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+      config = builtins.seq crateConfigWarned (
+        if lib.isFunction crateConfig then crateConfig attrs else crateConfig
+      );
       extra = builtins.removeAttrs config [
         "override"
         "overrideDerivation"

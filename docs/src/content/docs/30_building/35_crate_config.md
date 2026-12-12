@@ -2,12 +2,13 @@
 title: "Settings for all crates: crateConfig"
 ---
 
-:::note[crate2nixConfig]
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/)
-(experimental) configures single crates as well as all of them, merges
-lists instead of replacing them, and validates its settings. It is planned
-to replace `crateConfig` and `crate-config.nix`, which would become a
-deprecated alias.
+:::caution[Deprecated]
+`crateConfig` and `crate-config.nix` are deprecated and will be removed after
+crate2nix 0.16; using them prints a warning. Use
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) instead,
+which configures single crates as well as all of them, merges lists instead
+of replacing them, and validates its settings. See
+[Migrating to crate2nixConfig](#migrating-to-crate2nixconfig).
 :::
 
 The `crateConfig` argument of the generated `Cargo.nix` adds
@@ -166,3 +167,22 @@ can translate them into `crateConfig`. For the settings of cargo profiles, see
 The function form gets the same arguments for crates built for the build
 platform as for those built for the host platform, so it cannot give them
 different settings yet.
+
+## Migrating to crate2nixConfig
+
+`crateConfig` keeps working unchanged until it is removed, applied before
+`crate2nixConfig`. The same settings in
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/):
+
+| `crateConfig`                                               | `crate2nixConfig`                                                                  |
+| :---------------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `{ extraRustcOpts = [ … ]; }` (also the other lists)        | `allCrates.extraRustcOpts = [ … ];`                                                |
+| `attrs: lib.optionalAttrs (attrs.crateName == "foo") { … }` | `crates.foo = { … };`                                                              |
+| settings for your own crates only                           | `localCrates = { … };`                                                             |
+| `codegenUnits = 16;`                                        | `cargoProfiles.<profile>.codegen-units = 16;`, in each profile used                |
+| a workspace-hack stub (`dependencies = [ ];` …)             | `crates.workspace-hack.dropDependencies = true;`                                   |
+| any other `buildRustCrate` argument                         | `allCrates.overrideBuildRustCrateArgs = attrs: { … };`                             |
+| `crate-config.nix` next to `Cargo.nix`                      | `crate2nix-config.nix` with a module, e.g. `{ pkgs, ... }: { allCrates = { … }; }` |
+
+In JSON mode, `lib/build-from-json.nix` takes `crate2nixConfig` and
+`crate2nixConfigFile` the same way.

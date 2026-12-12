@@ -100,6 +100,11 @@ description: A list of all major changes per version.
   generated `Cargo.nix` with a `crate2nixConfig` (and crate2nix's library);
   `perSystem.crate2nix.packages.enable` adds packages for the workspace
   members.
+* [#596](https://github.com/nix-community/crate2nix/pull/596): `crateConfig`
+  and `crate-config.nix` (unreleased) are deprecated in favour of
+  `crate2nixConfig`: they keep working and print a warning, and will be
+  removed after 0.16. See
+  [Migrating to crate2nixConfig](/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig).
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

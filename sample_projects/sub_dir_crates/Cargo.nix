@@ -73,7 +73,8 @@
   # to the crate's, other values replace them. Applied before
   # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
   # next to this file if it exists, called with `pkgs.callPackage` if it is a
-  # function. See https://nix-community.github.io/crate2nix/30_building/35_crate_config/
+  # function. Deprecated: use `crate2nixConfig`, see
+  # https://nix-community.github.io/crate2nix/30_building/35_crate_config/
   crateConfig ?
     if builtins.pathExists ./crate-config.nix then
       let
@@ -116,6 +117,20 @@
 }@cargoNixArgs:
 
 let
+  # The deprecation warning for `crateConfig` (if not `{ }`) or for an
+  # existing crate-config.nix (also an empty one). Keep in sync with
+  # `crateConfigWarning` in nix/crate2nix/default.nix and
+  # `crateConfigWarned` in lib/build-from-json.nix.
+  crateConfigWarning =
+    if cargoNixArgs ? crateConfig then
+      if crateConfig == { } then
+        null
+      else
+        "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
+    else if builtins.pathExists ./crate-config.nix then
+      "crate2nix: crate-config.nix is deprecated and will be removed after crate2nix 0.16: move its settings to a `crate2nixConfig` module in crate2nix-config.nix, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
+    else
+      null;
   crate2nixConfigLib =
     (
       # The `crate2nixConfig` module of the generated Cargo.nix: its options, and
@@ -4127,10 +4142,17 @@ rec {
       `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
       loads `crate-config.nix`, adds them to the attribute set it returns.
     */
+    inherit crateConfigWarning;
+
+    # Prints the deprecation warning of `crateConfig` once.
+    crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
+
     applyCrateConfig =
       attrs:
       let
-        config = if lib.isFunction crateConfig then crateConfig attrs else crateConfig;
+        config = builtins.seq crateConfigWarned (
+          if lib.isFunction crateConfig then crateConfig attrs else crateConfig
+        );
         extra = builtins.removeAttrs config [
           "override"
           "overrideDerivation"
