@@ -216,6 +216,7 @@ description: A list of all major changes per version.
   `pkgs.buildRustCrate`, `"doc"` is an evaluation error that explains how to
   switch. See [Doctests](/crate2nix/30_building/40_tests/#doctests).
 * [#482](https://github.com/nix-community/crate2nix/pull/482),
+  [#607](https://github.com/nix-community/crate2nix/pull/607),
   [#244](https://github.com/nix-community/crate2nix/issues/244),
   [#196](https://github.com/nix-community/crate2nix/issues/196): `rootCrate`
   and every entry of `workspaceMembers` have a `testBuildOnly` attribute that
