@@ -4293,8 +4293,8 @@ according to Unicode Standard Annex #11 rules.
       The memoized derivations of all `crateConfigs` with the resolved features
       `mergedFeatures` (`{ target; host; }`, see `mergePackageFeaturesByKind`),
       built for `pkgs` with the cargo profile `profile` (see
-      `graphCargoProfile`): `{ crates; target; features; build; pkgs; forHost;
-      profile; }`, where `build` is the same for the crates built for the build
+      `graphCargoProfile`): `{ crates; target; features; build; pkgs; context;
+      forHost; profile; }` (`context` is the `cratePkgsContext` of `pkgs`), where `build` is the same for the crates built for the build
       platform (proc-macros, build dependencies and their dependencies), with
       the `host` features. `withDevDependencies packageId` tells whether that
       crate gets its dev-dependencies (only in the graph for the target).
@@ -4309,8 +4309,8 @@ according to Unicode Standard Annex #11 rules.
         profile,
       }:
       let
-        # `context` is the `cratePkgsContext` of the package set: a graph for
-        # the same package set shares it.
+        # `context` is the `cratePkgsContext` of the package set: within this
+        # call, the graphs for the same package set share it.
         mkBuiltByPackageIdByPkgs =
           context: forHost:
           let
@@ -4495,8 +4495,9 @@ according to Unicode Standard Annex #11 rules.
               builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
             );
             mkKeyedGraph =
-              depth: contexts: pkgs: forHost:
+              depth: contexts: forHost:
               let
+                inherit (contexts.context) pkgs;
                 self = {
                   inherit
                     pkgs
@@ -4513,8 +4514,10 @@ according to Unicode Standard Annex #11 rules.
                       self
                       separateHost
                       ;
+                    # `contexts.build` is the context of `pkgs.buildPackages`,
+                    # the package set that `buildTimeGraph` passes.
                     mkGraph =
-                      toBuildPackages:
+                      toBuildPackages: _pkgs:
                       if toBuildPackages then mkKeyedGraph (depth + 1) contexts.build else mkKeyedGraph depth contexts;
                   };
                   features =
@@ -4568,7 +4571,7 @@ according to Unicode Standard Annex #11 rules.
               in
               self;
           in
-          mkKeyedGraph 0 contexts pkgs false;
+          mkKeyedGraph 0 contexts false;
 
         graphs = map keyedGraphForRoot packageIds;
 
