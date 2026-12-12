@@ -357,6 +357,15 @@ lib.makeOverridable
       # install-doctest.sh. Only with `buildTests = true`.
       # Default: false
       buildDoctests,
+      # With `buildTests = true`, the kinds of test executables to build, as a
+      # list of "lib" (the library's unit tests), "bin" (the binaries' unit
+      # tests) and "test" (the integration tests), like cargo's `--lib`,
+      # `--bins` and `--tests`. The library itself and the binaries (for
+      # CARGO_BIN_EXE_<name>) are then only built where these tests or the
+      # documentation tests (`buildDoctests`) need them. `null` builds all
+      # of them.
+      # Default: null
+      testKinds,
       # Passed to stdenv.mkDerivation.
       preUnpack,
       # Passed to stdenv.mkDerivation.
@@ -408,6 +417,7 @@ lib.makeOverridable
         "edition"
         "buildTests"
         "buildDoctests"
+        "testKinds"
         "codegenUnits"
         "targetCfgFromRustc"
         "links"
@@ -422,6 +432,20 @@ lib.makeOverridable
       extraRustcOptsForProcMacro_ = extraRustcOptsForProcMacro;
       buildTests_ = buildTests;
       buildDoctests_ = buildTests && buildDoctests;
+      testKinds_ =
+        let
+          kinds = [
+            "lib"
+            "bin"
+            "test"
+          ];
+        in
+        if testKinds == null then
+          null
+        else if builtins.isList testKinds && lib.all (kind: lib.elem kind kinds) testKinds then
+          testKinds
+        else
+          throw "buildRustCrate: testKinds of ${crate.crateName} must be null or a list of \"lib\", \"bin\" and \"test\"";
       procMacro = lib.attrByPath [ "procMacro" ] false crate;
       # For proc-macros, prefer the *ForProcMacro variant at each level
       # (crate attr, override arg) and fall back to extraRustcOpts.
@@ -657,6 +681,7 @@ lib.makeOverridable
             edition
             ;
           buildDoctests = buildDoctests_;
+          testKinds = testKinds_;
         };
         dontStrip = !release;
 
@@ -723,4 +748,5 @@ lib.makeOverridable
     crateRenames = crate_.crateRenames or { };
     buildTests = crate_.buildTests or false;
     buildDoctests = crate_.buildDoctests or false;
+    testKinds = crate_.testKinds or null;
   }

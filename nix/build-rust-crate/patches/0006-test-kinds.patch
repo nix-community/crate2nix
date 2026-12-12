@@ -1,0 +1,400 @@
+test-kinds
+
+With `buildTests = true`, buildRustCrate builds every kind of test executable
+of a crate (the library's unit tests, the binaries' unit tests, the
+integration tests) and, for them, the library itself (an rlib) and the
+binaries (for CARGO_BIN_EXE_<name>). A caller that runs only some kinds of
+tests, such as cargo's `--lib`, waits for all of it: for a large library
+with binaries, the library itself and the binaries can take longer than the
+library's test executable.
+
+With the new argument `testKinds` (a list of "lib", "bin" and "test", next
+to `buildTests = true`), the test build compiles only the test executables
+of those kinds, and only what they need, as cargo does:
+
+- the library itself only for the binaries' tests (if there are binaries),
+  the integration tests (if there are any, in `tests/`) and the
+  documentation tests (`buildDoctests`, if the library has any);
+- the binaries for CARGO_BIN_EXE_<name> only for the integration tests, if
+  there are any.
+
+Without `testKinds` (the default, `null`), the derivations don't change.
+
+Used by crate2nix for `runTests` with a list of kinds.
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -29,6 +29,7 @@
+   useClippy,
+   edition ? null,
+   buildDoctests ? false,
++  testKinds ? null,
+ }:
+ 
+ let
+@@ -131,6 +132,75 @@
+ 
+   build_bin = if buildTests then "build_bin_test" else "build_bin";
+ 
++  # With `testKinds`, a test build compiles only the test executables of
++  # those kinds ("lib", "bin", "test") and what they need: the library
++  # itself (an rlib) only for the tests of the binaries, the integration
++  # tests and the documentation tests, the binaries for
++  # CARGO_BIN_EXE_<name> only for integration tests, as cargo does.
++  # Without it (`null`), all of them.
++  selectedTestKinds = buildTests && testKinds != null;
++  buildsTestKind = kind: !selectedTestKinds || lib.elem kind testKinds;
++
++  # Whether the crate has binaries to build, if that is known without
++  # looking at the sources (`null` if they are detected, as below).
++  hasBins =
++    if lib.length crateBin > 0 || hasCrateBin then
++      lib.any (
++        bin:
++        !(bin ? requiredFeatures)
++        || lib.intersectLists bin.requiredFeatures crateFeatures == bin.requiredFeatures
++      ) crateBin
++    else
++      null;
++
++  # Sets TEST_FILES (the integration tests, as they are built below),
++  # HAS_INTEGRATION_TESTS and TEST_KINDS_BUILD_LIB (whether the library
++  # itself is built: for the tests of the binaries, the integration tests and
++  # the documentation tests).
++  testKindsPrelude = lib.optionalString selectedTestKinds (
++    ''
++      # testKinds: what the selected kinds of tests need.
++      TEST_FILES=()
++    ''
++    + lib.optionalString (buildsTestKind "test") ''
++      if [ -d tests ]; then
++        while IFS= read -r -d ''' file; do
++          TEST_FILES+=("$file")
++        done < <(
++          find tests -maxdepth 1 \( -type f -o -type l \) -a -name '*.rs' -print0
++          find tests/ -mindepth 2 -maxdepth 2 \( -type f -o -type l \) -a -name 'main.rs' -print0
++        )
++      fi
++    ''
++    + ''
++      HAS_INTEGRATION_TESTS=
++      if [[ ''${#TEST_FILES[@]} -gt 0 ]]; then
++        HAS_INTEGRATION_TESTS=1
++      fi
++      TEST_KINDS_BUILD_LIB=$HAS_INTEGRATION_TESTS
++    ''
++    + lib.optionalString (buildsTestKind "bin") (
++      if hasBins == true then
++        "TEST_KINDS_BUILD_LIB=1\n"
++      else if hasBins == null then
++        ''
++          for i in src/main.rs src/bin/*.rs; do
++            if [ -e "$i" ]; then
++              TEST_KINDS_BUILD_LIB=1
++              break
++            fi
++          done
++        ''
++      else
++        ""
++    )
++    + lib.optionalString (buildDoctests && doctestable) "TEST_KINDS_BUILD_LIB=1\n"
++  );
++  libGuardOpen = lib.optionalString selectedTestKinds ''
++    if [ -n "$TEST_KINDS_BUILD_LIB" ]; then
++  '';
++  libGuardClose = lib.optionalString selectedTestKinds "\nfi";
++
+   # make runs build_bin in new shells, which only see exported variables:
+   # without RUSTC_DRIVER, they would compile the binaries with rustc instead
+   # of clippy-driver. Only with useClippy, so that other builds stay the same:
+@@ -171,12 +241,12 @@
+   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
+ 
+   setup_link_paths
+-
+-  if [[ -e "$LIB_PATH" ]]; then
++  ${testKindsPrelude}
++  ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
+      build_lib "$LIB_PATH"
+   elif [[ -e src/lib.rs ]]; then
+      build_lib src/lib.rs
+-  fi
++  fi${libGuardClose}
+ 
+   ${
+     # When building tests, first build the real (non-test) binaries so
+@@ -186,8 +256,11 @@
+     # CARGO_BIN_EXE_ENV array so subsequent rustc invocations see the
+     # env vars (via `env` prefix in lib.sh, which unlike bash `export`
+     # accepts hyphenated names).
+-    lib.optionalString buildTests (
+-      lib.concatMapStringsSep "\n" (
++    lib.optionalString (buildTests && buildsTestKind "test") (
++      lib.optionalString selectedTestKinds ''
++        if [ -n "$HAS_INTEGRATION_TESTS" ]; then
++      ''
++      + lib.concatMapStringsSep "\n" (
+         bin:
+         let
+           haveRequiredFeature =
+@@ -218,15 +291,17 @@
+           done
+         fi
+       ''
++      + lib.optionalString selectedTestKinds "fi"
+     )
+   }
+ 
+   ${lib.optionalString buildTests ''
+-    if [[ -e "$LIB_PATH" ]]; then
+-       build_lib_test "$LIB_PATH"
+-    elif [[ -e src/lib.rs ]]; then
+-       build_lib_test src/lib.rs
+-    fi${
++    ${lib.optionalString (buildsTestKind "lib") ''
++      if [[ -e "$LIB_PATH" ]]; then
++         build_lib_test "$LIB_PATH"
++      elif [[ -e src/lib.rs ]]; then
++         build_lib_test src/lib.rs
++      fi''}${
+       lib.optionalString (buildDoctests && doctestable) (
+         "\n"
+         + ''
+@@ -281,7 +356,7 @@
+     ) crateBin
+   )}
+ 
+-  ${lib.optionalString buildTests ''
++  ${lib.optionalString (buildTests && buildsTestKind "test") ''
+     # When tests are enabled build all the files in the `tests` directory as
+     # test binaries.
+     if [ -d tests ]; then
+@@ -314,7 +389,12 @@
+     done
+   ''}
+ 
+-  if [[ ''${#BINS[@]} -gt 0 ]]; then
++  ${
++    lib.optionalString (!(buildsTestKind "bin")) ''
++      # testKinds: not the tests of the binaries.
++      BINS=()
++    ''
++  }if [[ ''${#BINS[@]} -gt 0 ]]; then
+     export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
+            BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
+     export -f build_bin build_bin_test echo_build_heading noisily echo_colored echo_error
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -357,6 +357,15 @@
+       # install-doctest.sh. Only with `buildTests = true`.
+       # Default: false
+       buildDoctests,
++      # With `buildTests = true`, the kinds of test executables to build, as a
++      # list of "lib" (the library's unit tests), "bin" (the binaries' unit
++      # tests) and "test" (the integration tests), like cargo's `--lib`,
++      # `--bins` and `--tests`. The library itself and the binaries (for
++      # CARGO_BIN_EXE_<name>) are then only built where these tests or the
++      # documentation tests (`buildDoctests`) need them. `null` builds all
++      # of them.
++      # Default: null
++      testKinds,
+       # Passed to stdenv.mkDerivation.
+       preUnpack,
+       # Passed to stdenv.mkDerivation.
+@@ -408,6 +417,7 @@
+         "edition"
+         "buildTests"
+         "buildDoctests"
++        "testKinds"
+         "codegenUnits"
+         "targetCfgFromRustc"
+         "links"
+@@ -422,6 +432,20 @@
+       extraRustcOptsForProcMacro_ = extraRustcOptsForProcMacro;
+       buildTests_ = buildTests;
+       buildDoctests_ = buildTests && buildDoctests;
++      testKinds_ =
++        let
++          kinds = [
++            "lib"
++            "bin"
++            "test"
++          ];
++        in
++        if testKinds == null then
++          null
++        else if builtins.isList testKinds && lib.all (kind: lib.elem kind kinds) testKinds then
++          testKinds
++        else
++          throw "buildRustCrate: testKinds of ${crate.crateName} must be null or a list of \"lib\", \"bin\" and \"test\"";
+       procMacro = lib.attrByPath [ "procMacro" ] false crate;
+       # For proc-macros, prefer the *ForProcMacro variant at each level
+       # (crate attr, override arg) and fall back to extraRustcOpts.
+@@ -657,6 +681,7 @@
+             edition
+             ;
+           buildDoctests = buildDoctests_;
++          testKinds = testKinds_;
+         };
+         dontStrip = !release;
+ 
+@@ -723,4 +748,5 @@
+     crateRenames = crate_.crateRenames or { };
+     buildTests = crate_.buildTests or false;
+     buildDoctests = crate_.buildDoctests or false;
++    testKinds = crate_.testKinds or null;
+   }
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -548,6 +548,145 @@
+             "test runs_both ... ok"
+           ];
+         };
++        # With `testKinds`, only the selected kinds of tests are built, and
++        # only what they need: the code that must not be compiled fails to.
++        rustTestKindsLib = {
++          src = symlinkJoin {
++            name = "rust-test-kinds-lib";
++            paths = [
++              (mkFile "src/lib.rs" ''
++                // The library itself is not needed by the library's tests.
++                #[cfg(not(test))]
++                compile_error!("the library itself was built");
++
++                #[test]
++                fn lib_test() {}
++              '')
++              (mkFile "src/main.rs" ''
++                compile_error!("a binary was built");
++              '')
++              (mkFile "tests/integration.rs" ''
++                compile_error!("an integration test was built");
++              '')
++            ];
++          };
++          buildTests = true;
++          testKinds = [ "lib" ];
++          expectedTestOutputs = [ "test lib_test ... ok" ];
++        };
++        rustTestKindsLibAndBins = {
++          crateName = "kinds";
++          src = symlinkJoin {
++            name = "rust-test-kinds-lib-and-bins";
++            paths = [
++              (mkFile "src/lib.rs" ''
++                pub fn answer() -> i32 { 23 }
++
++                #[test]
++                fn lib_test() {}
++              '')
++              # The tests of the binaries need the library itself.
++              (mkFile "src/main.rs" ''
++                fn main() {}
++
++                #[test]
++                fn bin_test() {
++                    assert_eq!(kinds::answer(), 23);
++                }
++              '')
++              (mkFile "tests/integration.rs" ''
++                compile_error!("an integration test was built");
++              '')
++            ];
++          };
++          buildTests = true;
++          testKinds = [
++            "lib"
++            "bin"
++          ];
++          expectedTestOutputs = [
++            "test lib_test ... ok"
++            "test bin_test ... ok"
++          ];
++        };
++        rustTestKindsIntegrationTests = {
++          crateName = "kinds";
++          src = symlinkJoin {
++            name = "rust-test-kinds-integration-tests";
++            paths = [
++              (mkFile "src/lib.rs" ''
++                pub fn answer() -> i32 { 23 }
++
++                #[cfg(test)]
++                compile_error!("the library's tests were built");
++              '')
++              (mkFile "src/main.rs" ''
++                fn main() { println!("hello from kinds"); }
++
++                #[cfg(test)]
++                compile_error!("the binary's tests were built");
++              '')
++              (mkFile "tests/integration.rs" ''
++                #[test]
++                fn integration_test() {
++                    assert_eq!(kinds::answer(), 23);
++                    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kinds"))
++                        .output()
++                        .expect("spawn");
++                    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hello from kinds");
++                }
++              '')
++            ];
++          };
++          buildTests = true;
++          testKinds = [ "test" ];
++          expectedTestOutputs = [ "test integration_test ... ok" ];
++        };
++        # The tests of the binaries need the library itself only if there
++        # are binaries.
++        rustTestKindsBinsWithoutBinaries = {
++          src = mkFile "src/lib.rs" ''
++            #[cfg(not(test))]
++            compile_error!("the library itself was built");
++
++            #[test]
++            fn lib_test() {}
++          '';
++          buildTests = true;
++          testKinds = [
++            "lib"
++            "bin"
++          ];
++          expectedTestOutputs = [ "test lib_test ... ok" ];
++        };
++        # Without integration tests, neither the library itself nor the
++        # binaries (for CARGO_BIN_EXE_<name>) are needed.
++        rustTestKindsNoIntegrationTests = {
++          src = symlinkJoin {
++            name = "rust-test-kinds-no-integration-tests";
++            paths = [
++              (mkFile "src/lib.rs" ''
++                #[cfg(not(test))]
++                compile_error!("the library itself was built");
++
++                #[test]
++                fn lib_test() {}
++              '')
++              (mkFile "src/main.rs" ''
++                #[cfg(not(test))]
++                compile_error!("a binary was built");
++
++                fn main() {}
++              '')
++            ];
++          };
++          buildTests = true;
++          testKinds = [
++            "lib"
++            "test"
++          ];
++          expectedTestOutputs = [ "test lib_test ... ok" ];
++        };
+         linkAgainstRlibCrate = {
+           crateName = "foo";
+           src = mkFile "src/main.rs" ''

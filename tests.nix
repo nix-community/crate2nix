@@ -2406,6 +2406,60 @@ in
         touch $out
       '';
 
+      # With crate2nix's buildRustCrate, the test build of `runTests` has
+      # only the test executables of the selected kinds (its `testKinds`),
+      # and the binaries for CARGO_BIN_EXE_<name> only with the integration
+      # tests.
+      test_kinds_selected_crate2nixBuildRustCrate =
+        let
+          c2nCargoNix = pkgs.callPackage
+            (tools.generatedCargoNix {
+              name = "test_kinds";
+              src = ./sample_projects/test_kinds;
+            })
+            { inherit (tools) buildRustCrateForPkgs; };
+          tested = runTests: allowed: (c2nCargoNix.rootCrate.build.override {
+            inherit runTests;
+            testPreRun = "export TEST_KINDS_ALLOWED=${lib.escapeShellArg allowed}";
+          }).test;
+          check = runTests: allowed: kinds: hasBins: tests:
+            let log = tested runTests allowed; in ''
+              cat ${log}
+              grep -o 'test [a-z_:]* \.\.\. ok' ${log} | sed 's/tests:://' | sort > ran
+              printf 'test %s ... ok\n' ${lib.escapeShellArgs tests} | sort > expected
+              diff -u expected ran
+              jq -e --argjson kinds ${lib.escapeShellArg (builtins.toJSON kinds)} \
+                '[.[].kind] | unique == $kinds' ${log.testCrate}/tests.json
+              ${if hasBins then "test -x ${log.testCrate}/bin/my-tool" else "test ! -e ${log.testCrate}/bin"}
+            '';
+        in
+        pkgs.runCommand "test_kinds_selected_crate2nixBuildRustCrate"
+          { nativeBuildInputs = [ pkgs.jq ]; }
+          (
+            check [ "lib" ] "lib" [ "lib" ] false [ "lib_unit_test" ]
+              + check [ "lib" "bins" ] "lib bin" [ "bin" "lib" ] false [
+              "lib_unit_test"
+              "bin_unit_test"
+              "other_bin_unit_test"
+              "my_tool_unit_test"
+            ]
+              + check [ "tests" ] "test" [ "test" ] true [
+              "integration_test"
+              "nested_integration_test"
+              "needs_feature_integration_test"
+            ]
+              + check true "lib bin test" [ "bin" "lib" "test" ] true [
+              "lib_unit_test"
+              "bin_unit_test"
+              "other_bin_unit_test"
+              "my_tool_unit_test"
+              "integration_test"
+              "nested_integration_test"
+              "needs_feature_integration_test"
+            ]
+              + "touch $out\n"
+          );
+
       # `[ "lib" ]` on a crate without a library runs nothing.
       test_kinds_no_lib =
         let
@@ -2475,9 +2529,15 @@ in
         doc_test_build_has_doctest_output =
           lib.elem "doctest" (build.override { runTests = [ "doc" ]; }).test.testCrate.outputs;
         build_tests_has_no_doctest_output = !(lib.elem "doctest" cargoNix.workspaceMembers.doctests.testBuildOnly.outputs);
-        lib_test_build_is_build_tests =
+        # With crate2nix's builder, the test build of `runTests` has only the
+        # test executables of the selected kinds (`testKinds`), `testBuildOnly`
+        # all of them; with nixpkgs' builder, they are the same.
+        lib_test_build_is_not_test_build_only =
           (build.override { runTests = [ "lib" ]; }).test.testCrate.drvPath
-            == cargoNix.workspaceMembers.doctests.testBuildOnly.drvPath;
+            != cargoNix.workspaceMembers.doctests.testBuildOnly.drvPath;
+        nixpkgs_builder_lib_test_build_is_test_build_only =
+          (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "lib" ]; }).test.testCrate.drvPath
+            == cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.testBuildOnly.drvPath;
         # `doctest = false`: no doctest output.
         doctest_false_has_no_doctest_output =
           !(lib.elem "doctest" (cargoNix.workspaceMembers.dev_dep.build.override { runTests = [ "doc" ]; }).test.testCrate.outputs);

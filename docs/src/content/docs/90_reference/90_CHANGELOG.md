@@ -380,6 +380,16 @@ description: A list of all major changes per version.
   as from the sources of local crates, e.g. also directories named `target`
   at any depth, so `crate2nix generate` doesn't find crates in such
   directories anymore.
+* [#PR](https://github.com/nix-community/crate2nix/pull/PR): Faster test
+  builds for `runTests` with some kinds of tests (e.g. `[ "lib" ]`) with
+  crate2nix's `buildRustCrate`: the test build compiles only the test
+  executables of the selected kinds, and only what they need, like cargo: the
+  library itself only for the tests of the binaries, the integration tests and
+  the doctests, and the binaries for `CARGO_BIN_EXE_<name>` only for the
+  integration tests. For a large library with binaries, `runTests = [ "lib" ]`
+  no longer compiles the library and the binaries a second time. crate2nix's
+  `buildRustCrate` has the new argument `testKinds` for it. With nixpkgs'
+  `buildRustCrate` or `runTests = true`, nothing changes.
 
 ### Fixes
 

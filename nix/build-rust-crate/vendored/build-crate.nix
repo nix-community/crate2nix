@@ -29,6 +29,7 @@
   useClippy,
   edition ? null,
   buildDoctests ? false,
+  testKinds ? null,
 }:
 
 let
@@ -131,6 +132,75 @@ let
 
   build_bin = if buildTests then "build_bin_test" else "build_bin";
 
+  # With `testKinds`, a test build compiles only the test executables of
+  # those kinds ("lib", "bin", "test") and what they need: the library
+  # itself (an rlib) only for the tests of the binaries, the integration
+  # tests and the documentation tests, the binaries for
+  # CARGO_BIN_EXE_<name> only for integration tests, as cargo does.
+  # Without it (`null`), all of them.
+  selectedTestKinds = buildTests && testKinds != null;
+  buildsTestKind = kind: !selectedTestKinds || lib.elem kind testKinds;
+
+  # Whether the crate has binaries to build, if that is known without
+  # looking at the sources (`null` if they are detected, as below).
+  hasBins =
+    if lib.length crateBin > 0 || hasCrateBin then
+      lib.any (
+        bin:
+        !(bin ? requiredFeatures)
+        || lib.intersectLists bin.requiredFeatures crateFeatures == bin.requiredFeatures
+      ) crateBin
+    else
+      null;
+
+  # Sets TEST_FILES (the integration tests, as they are built below),
+  # HAS_INTEGRATION_TESTS and TEST_KINDS_BUILD_LIB (whether the library
+  # itself is built: for the tests of the binaries, the integration tests and
+  # the documentation tests).
+  testKindsPrelude = lib.optionalString selectedTestKinds (
+    ''
+      # testKinds: what the selected kinds of tests need.
+      TEST_FILES=()
+    ''
+    + lib.optionalString (buildsTestKind "test") ''
+      if [ -d tests ]; then
+        while IFS= read -r -d ''' file; do
+          TEST_FILES+=("$file")
+        done < <(
+          find tests -maxdepth 1 \( -type f -o -type l \) -a -name '*.rs' -print0
+          find tests/ -mindepth 2 -maxdepth 2 \( -type f -o -type l \) -a -name 'main.rs' -print0
+        )
+      fi
+    ''
+    + ''
+      HAS_INTEGRATION_TESTS=
+      if [[ ''${#TEST_FILES[@]} -gt 0 ]]; then
+        HAS_INTEGRATION_TESTS=1
+      fi
+      TEST_KINDS_BUILD_LIB=$HAS_INTEGRATION_TESTS
+    ''
+    + lib.optionalString (buildsTestKind "bin") (
+      if hasBins == true then
+        "TEST_KINDS_BUILD_LIB=1\n"
+      else if hasBins == null then
+        ''
+          for i in src/main.rs src/bin/*.rs; do
+            if [ -e "$i" ]; then
+              TEST_KINDS_BUILD_LIB=1
+              break
+            fi
+          done
+        ''
+      else
+        ""
+    )
+    + lib.optionalString (buildDoctests && doctestable) "TEST_KINDS_BUILD_LIB=1\n"
+  );
+  libGuardOpen = lib.optionalString selectedTestKinds ''
+    if [ -n "$TEST_KINDS_BUILD_LIB" ]; then
+  '';
+  libGuardClose = lib.optionalString selectedTestKinds "\nfi";
+
   # make runs build_bin in new shells, which only see exported variables:
   # without RUSTC_DRIVER, they would compile the binaries with rustc instead
   # of clippy-driver. Only with useClippy, so that other builds stay the same:
@@ -171,12 +241,12 @@ in
   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
 
   setup_link_paths
-
-  if [[ -e "$LIB_PATH" ]]; then
+  ${testKindsPrelude}
+  ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
      build_lib "$LIB_PATH"
   elif [[ -e src/lib.rs ]]; then
      build_lib src/lib.rs
-  fi
+  fi${libGuardClose}
 
   ${
     # When building tests, first build the real (non-test) binaries so
@@ -186,8 +256,11 @@ in
     # CARGO_BIN_EXE_ENV array so subsequent rustc invocations see the
     # env vars (via `env` prefix in lib.sh, which unlike bash `export`
     # accepts hyphenated names).
-    lib.optionalString buildTests (
-      lib.concatMapStringsSep "\n" (
+    lib.optionalString (buildTests && buildsTestKind "test") (
+      lib.optionalString selectedTestKinds ''
+        if [ -n "$HAS_INTEGRATION_TESTS" ]; then
+      ''
+      + lib.concatMapStringsSep "\n" (
         bin:
         let
           haveRequiredFeature =
@@ -218,15 +291,17 @@ in
           done
         fi
       ''
+      + lib.optionalString selectedTestKinds "fi"
     )
   }
 
   ${lib.optionalString buildTests ''
-    if [[ -e "$LIB_PATH" ]]; then
-       build_lib_test "$LIB_PATH"
-    elif [[ -e src/lib.rs ]]; then
-       build_lib_test src/lib.rs
-    fi${
+    ${lib.optionalString (buildsTestKind "lib") ''
+      if [[ -e "$LIB_PATH" ]]; then
+         build_lib_test "$LIB_PATH"
+      elif [[ -e src/lib.rs ]]; then
+         build_lib_test src/lib.rs
+      fi''}${
       lib.optionalString (buildDoctests && doctestable) (
         "\n"
         + ''
@@ -281,7 +356,7 @@ in
     ) crateBin
   )}
 
-  ${lib.optionalString buildTests ''
+  ${lib.optionalString (buildTests && buildsTestKind "test") ''
     # When tests are enabled build all the files in the `tests` directory as
     # test binaries.
     if [ -d tests ]; then
@@ -314,7 +389,12 @@ in
     done
   ''}
 
-  if [[ ''${#BINS[@]} -gt 0 ]]; then
+  ${
+    lib.optionalString (!(buildsTestKind "bin")) ''
+      # testKinds: not the tests of the binaries.
+      BINS=()
+    ''
+  }if [[ ''${#BINS[@]} -gt 0 ]]; then
     export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
            BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
     export -f build_bin build_bin_test echo_build_heading noisily echo_colored echo_error

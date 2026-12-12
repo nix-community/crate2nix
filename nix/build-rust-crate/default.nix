@@ -31,6 +31,9 @@ let
       # build-crate.nix compiles in subshells
       # (patches/0002-export-rustc-driver.patch), for the `clippy` check.
       "clippy"
+      # `testKinds`: test builds of only the selected kinds of tests
+      # (patches/0006-test-kinds.patch), for `runTests` with a list of kinds.
+      "testKinds"
     ];
   };
 

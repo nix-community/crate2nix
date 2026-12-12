@@ -19,16 +19,20 @@ changes to `buildRustCrate` are only available with crate2nix's
   binaries, too.
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` for build
   scripts](#build-scripts-target-atomics-and-features), opt-in.
+* Test builds of only the [selected kinds of
+  tests](/crate2nix/30_building/40_tests/#choosing-which-tests-run) for
+  `runTests`.
 
 ## How it relates to nixpkgs' buildRustCrate
 
 crate2nix's `buildRustCrate` is a copy of nixpkgs' `buildRustCrate` from a
 pinned nixpkgs revision, plus a small series of patches. The patches are meant
 to be proposed back to nixpkgs. So far, the patches only change builds with
-arguments that are off by default (they add `buildDoctests` and
-`targetCfgFromRustc` and make `useClippy` also check the binaries) and, like
-cargo, pass the build script metadata of crates with a `links` key that
-differs from their name to their dependents under the `links` name, too.
+arguments that are off by default (they add `buildDoctests`,
+`targetCfgFromRustc` and `testKinds` and make `useClippy` also check the
+binaries) and, like cargo, pass the build script metadata of crates with a
+`links` key that differs from their name to their dependents under the `links`
+name, too.
 Otherwise it builds exactly the same derivations as `pkgs.buildRustCrate` of
 that nixpkgs revision.
 With another nixpkgs version, its derivations can differ from that version's

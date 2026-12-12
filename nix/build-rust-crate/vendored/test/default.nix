@@ -548,6 +548,145 @@ rec {
             "test runs_both ... ok"
           ];
         };
+        # With `testKinds`, only the selected kinds of tests are built, and
+        # only what they need: the code that must not be compiled fails to.
+        rustTestKindsLib = {
+          src = symlinkJoin {
+            name = "rust-test-kinds-lib";
+            paths = [
+              (mkFile "src/lib.rs" ''
+                // The library itself is not needed by the library's tests.
+                #[cfg(not(test))]
+                compile_error!("the library itself was built");
+
+                #[test]
+                fn lib_test() {}
+              '')
+              (mkFile "src/main.rs" ''
+                compile_error!("a binary was built");
+              '')
+              (mkFile "tests/integration.rs" ''
+                compile_error!("an integration test was built");
+              '')
+            ];
+          };
+          buildTests = true;
+          testKinds = [ "lib" ];
+          expectedTestOutputs = [ "test lib_test ... ok" ];
+        };
+        rustTestKindsLibAndBins = {
+          crateName = "kinds";
+          src = symlinkJoin {
+            name = "rust-test-kinds-lib-and-bins";
+            paths = [
+              (mkFile "src/lib.rs" ''
+                pub fn answer() -> i32 { 23 }
+
+                #[test]
+                fn lib_test() {}
+              '')
+              # The tests of the binaries need the library itself.
+              (mkFile "src/main.rs" ''
+                fn main() {}
+
+                #[test]
+                fn bin_test() {
+                    assert_eq!(kinds::answer(), 23);
+                }
+              '')
+              (mkFile "tests/integration.rs" ''
+                compile_error!("an integration test was built");
+              '')
+            ];
+          };
+          buildTests = true;
+          testKinds = [
+            "lib"
+            "bin"
+          ];
+          expectedTestOutputs = [
+            "test lib_test ... ok"
+            "test bin_test ... ok"
+          ];
+        };
+        rustTestKindsIntegrationTests = {
+          crateName = "kinds";
+          src = symlinkJoin {
+            name = "rust-test-kinds-integration-tests";
+            paths = [
+              (mkFile "src/lib.rs" ''
+                pub fn answer() -> i32 { 23 }
+
+                #[cfg(test)]
+                compile_error!("the library's tests were built");
+              '')
+              (mkFile "src/main.rs" ''
+                fn main() { println!("hello from kinds"); }
+
+                #[cfg(test)]
+                compile_error!("the binary's tests were built");
+              '')
+              (mkFile "tests/integration.rs" ''
+                #[test]
+                fn integration_test() {
+                    assert_eq!(kinds::answer(), 23);
+                    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kinds"))
+                        .output()
+                        .expect("spawn");
+                    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "hello from kinds");
+                }
+              '')
+            ];
+          };
+          buildTests = true;
+          testKinds = [ "test" ];
+          expectedTestOutputs = [ "test integration_test ... ok" ];
+        };
+        # The tests of the binaries need the library itself only if there
+        # are binaries.
+        rustTestKindsBinsWithoutBinaries = {
+          src = mkFile "src/lib.rs" ''
+            #[cfg(not(test))]
+            compile_error!("the library itself was built");
+
+            #[test]
+            fn lib_test() {}
+          '';
+          buildTests = true;
+          testKinds = [
+            "lib"
+            "bin"
+          ];
+          expectedTestOutputs = [ "test lib_test ... ok" ];
+        };
+        # Without integration tests, neither the library itself nor the
+        # binaries (for CARGO_BIN_EXE_<name>) are needed.
+        rustTestKindsNoIntegrationTests = {
+          src = symlinkJoin {
+            name = "rust-test-kinds-no-integration-tests";
+            paths = [
+              (mkFile "src/lib.rs" ''
+                #[cfg(not(test))]
+                compile_error!("the library itself was built");
+
+                #[test]
+                fn lib_test() {}
+              '')
+              (mkFile "src/main.rs" ''
+                #[cfg(not(test))]
+                compile_error!("a binary was built");
+
+                fn main() {}
+              '')
+            ];
+          };
+          buildTests = true;
+          testKinds = [
+            "lib"
+            "test"
+          ];
+          expectedTestOutputs = [ "test lib_test ... ok" ];
+        };
         linkAgainstRlibCrate = {
           crateName = "foo";
           src = mkFile "src/main.rs" ''

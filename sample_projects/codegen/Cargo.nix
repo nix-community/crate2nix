@@ -3585,6 +3585,15 @@ according to Unicode Standard Annex #11 rules.
         fileset = localCratesFileset crate;
       };
 
+    # Whether the `buildRustCrate` that built `drv`, a crate derivation, supports
+    # the crate2nix-specific `feature` (see requireBuildRustCrateFeature).
+    buildRustCrateSupports =
+      feature: drv:
+      let
+        marker = drv.crate2nix or { };
+      in
+      (marker.builder or null) == "crate2nix" && builtins.elem feature (marker.features or [ ]);
+
     /*
       Returns `drv`, a crate derivation, if the `buildRustCrate` that built it
       supports the crate2nix-specific `feature`, and fails with an explanation
@@ -3687,12 +3696,18 @@ according to Unicode Standard Annex #11 rules.
 
       With `doctests`, it also has the `doctest` output of crate2nix's
       buildRustCrate (`buildDoctests`) for running the documentation tests.
+
+      With `testKinds` (a list of "lib", "bin" and "test", as in tests.json),
+      crate2nix's buildRustCrate builds only the test executables of these
+      kinds and what they need (its `testKinds`); other builders build all of
+      them. `null` builds all of them.
     */
     crateTestBuild =
       {
         testCrate,
         crateConfig ? { },
         doctests ? false,
+        testKinds ? null,
       }:
       (testCrate.override (
         _:
@@ -3701,6 +3716,9 @@ according to Unicode Standard Annex #11 rules.
         }
         // lib.optionalAttrs doctests {
           buildDoctests = true;
+        }
+        // lib.optionalAttrs (testKinds != null && buildRustCrateSupports "testKinds" testCrate) {
+          inherit testKinds;
         }
       )).overrideAttrs
         (
@@ -3881,6 +3899,23 @@ according to Unicode Standard Annex #11 rules.
         # The documentation tests of the library, unless it has
         # `doctest = false`.
         runDoctests = lib.elem "doc" testKinds && (crateConfig.libDoctest or true);
+        # Without `testBuild`, the kinds of test executables to build: only
+        # those that run. With all of them, `null`: the test build stays that
+        # of `testBuildOnly`, so that both are built once.
+        testBuildKinds =
+          let
+            kinds = lib.filter (kind: kind != "doc") testKinds;
+          in
+          if
+            lib.all (kind: lib.elem kind kinds) [
+              "lib"
+              "bin"
+              "test"
+            ]
+          then
+            null
+          else
+            kinds;
         drv =
           if testBuild != null then
             testBuild
@@ -3888,6 +3923,7 @@ according to Unicode Standard Annex #11 rules.
             crateTestBuild {
               inherit testCrate crateConfig;
               doctests = runDoctests;
+              testKinds = testBuildKinds;
             };
         # If the user hasn't set any pre/post commands, we don't want to
         # insert empty lines. This means that any existing users of crate2nix
