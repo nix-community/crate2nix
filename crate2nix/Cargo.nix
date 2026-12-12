@@ -481,18 +481,36 @@ let
           };
 
         # The options of each check in `checks`.
-        checkOptions = lib.mapAttrs (name: description: {
-          enable = mkOption {
-            type = types.nullOr types.bool;
-            default = null;
+        checkOptions = lib.mapAttrs (
+          name: description:
+          {
+            enable = mkOption {
+              type = types.nullOr types.bool;
+              default = null;
+              description = ''
+                Whether the crate, if it is a workspace member, has the `${name}`
+                check: ${description} `null` (the default) is the same as `false`.
+                Different values in the layers that apply to a crate are a conflict
+                unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+              '';
+            };
+          }
+          // (extraCheckOptions.${name} or { })
+        ) checkDescriptions;
+
+        # The options of checks beyond `enable`.
+        extraCheckOptions = {
+          clippy.args = mkOption {
+            type = types.listOf types.str;
+            default = [ "-Dwarnings" ];
             description = ''
-              Whether the crate, if it is a workspace member, has the `${name}`
-              check: ${description} `null` (the default) is the same as `false`.
-              Different values in the layers that apply to a crate are a conflict
-              unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+              The arguments for `clippy-driver`, e.g. `[ "-Dwarnings" "-Wclippy::pedantic" ]`,
+              after the crate's other `rustc` flags and lints, so that they
+              override them. A definition
+              replaces the default; several definitions are concatenated.
             '';
           };
-        }) checkDescriptions;
+        };
 
         # The built-in checks and what they do.
         checkDescriptions = {
@@ -508,6 +526,15 @@ let
             `tools.nix` or flake); with another one, evaluating the check is an
             error that says how to switch. With `tests`, both share one test
             build.
+          '';
+          clippy = ''
+            it compiles the crate's library and binaries once more with
+            `clippy-driver` in place of `rustc` (like `cargo clippy`), with its
+            lints uncapped and the `args`, against the same dependencies as
+            `build`; a lint at level `deny` fails the check, never `build`.
+            Needs crate2nix's `buildRustCrate`. With another Rust toolchain, override its
+            `clippy` together with `rustc`, so that clippy-driver matches the
+            dependencies.
           '';
         };
 
@@ -1245,7 +1272,7 @@ let
                     # The settings of each check, e.g. `{ tests.enable = true; }`.
                     checks = lib.mapAttrs (
                       check: _:
-                      mergeOptions [ "enable" ]
+                      mergeOptions (builtins.attrNames checkOptions.${check})
                         (
                           loc
                           ++ [
@@ -1308,8 +1335,9 @@ let
             # The merged settings of a crate in a variant.
             settingsFor = args: (preparedFor args).settings;
 
-            # The checks that the config enables for the crate `packageId`, e.g.
-            # `{ tests = true; }`.
+            # The settings of the checks of the crate `packageId`, with their
+            # defaults and `enable` a bool, e.g.
+            # `{ tests.enable = true; clippy = { enable = false; args = [ ... ]; }; }`.
             checksFor =
               packageId:
               let
@@ -1317,7 +1345,15 @@ let
                   tables.target.crates.${packageId}
                     or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
               in
-              builtins.seq checked (lib.mapAttrs (_: check: (check.enable or null) == true) entry.checks);
+              builtins.seq checked (
+                lib.mapAttrs (
+                  name: options:
+                  lib.mapAttrs (option: o: entry.checks.${name}.${option} or o.default) options
+                  // {
+                    enable = (entry.checks.${name}.enable or null) == true;
+                  }
+                ) checkOptions
+              );
 
             allLayers = [
               targetLayers.allCrates
@@ -7375,6 +7411,9 @@ rec {
       * `doc`: the documentation tests of its library (`rustdoc --test`), in
         the same way; needs crate2nix's buildRustCrate. With `tests`, both
         share one test build.
+      * `clippy`: the member compiled once more with `clippy-driver`, with its
+        lints uncapped and `checks.clippy.args`; needs crate2nix's
+        buildRustCrate.
 
       Never part of the member's `build`. Checks that run executables of the
       host platform are left out if the build platform can't run them. None
@@ -7385,15 +7424,16 @@ rec {
       let
         enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
         canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
-        builtWith =
+        graphWith =
           runTests:
-          (builtRustCratesWithFeatures {
+          builtRustCratesWithFeatures {
             inherit packageId runTests;
             features = rootFeatures;
-          }).crates.${packageId};
+          };
+        builtWith = runTests: (graphWith runTests).crates.${packageId};
         crate = builtWith false;
         crateConfig = crates.${packageId} or { };
-        doc = enabled.doc or false;
+        doc = enabled.doc.enable or false;
         testCrate = builtWith true;
         # Only `doc` needs crate2nix's buildRustCrate: with another one,
         # `tests` keeps working.
@@ -7426,11 +7466,79 @@ rec {
             name = "${crate.name}-${name}";
             inCheckPhase = true;
           };
+        # The member compiled once more with clippy-driver, in the graph of
+        # `build`: the dependencies are those of `build`.
+        clippy =
+          let
+            graph = graphWith false;
+            clippyAttrs = args: {
+              useClippy = true;
+              # Lints fire and `deny` fails: no cap, whatever the crate's
+              # `capLints` (e.g. "warn" of the base config "0.16").
+              capLints = "forbid";
+              # The `args` after the crate's lints, so that they override them
+              # (buildRustCrate would put the `lints` after `extraRustcOpts`).
+              # The same profile as `build`: an opt-level of its own would
+              # change `cfg(debug_assertions)`.
+              lints = { };
+              extraRustcOpts =
+                (args.extraRustcOpts or [ ]) ++ lintsToRustcFlags (args.lints or { }) ++ enabled.clippy.args;
+            };
+            drv = buildCrateInGraph {
+              graph = graph // {
+                context = graph.context // {
+                  buildRustCrate = args: graph.context.buildRustCrate (args // clippyAttrs args);
+                };
+              };
+              inherit packageId;
+              withDevDependencies = false;
+            };
+          in
+          (requireBuildRustCrateFeature "the `clippy` check" "clippy" drv).overrideAttrs (old: {
+            name = "${old.name}-clippy";
+          });
       in
       lib.optionalAttrs canRun (
-        lib.optionalAttrs (enabled.tests or false) { tests = check "tests" (selectedTestKinds true); }
+        lib.optionalAttrs (enabled.tests.enable or false) {
+          tests = check "tests" (selectedTestKinds true);
+        }
         // lib.optionalAttrs doc { doc = check "doc" [ "doc" ]; }
-      );
+      )
+      // lib.optionalAttrs (enabled.clippy.enable or false) { inherit clippy; };
+
+    /*
+      The rustc flags of a `[lints]` table, as buildRustCrate's
+      `lintsToRustcFlags` makes them (which it doesn't export): sorted by
+      priority, so that later flags override earlier ones.
+    */
+    lintsToRustcFlags =
+      lints:
+      let
+        levelFlag = {
+          allow = "-A";
+          warn = "-W";
+          force-warn = "--force-warn";
+          deny = "-D";
+          forbid = "-F";
+        };
+        normalize = val: { priority = 0; } // (if builtins.isString val then { level = val; } else val);
+        entries = lib.concatLists (
+          lib.mapAttrsToList (
+            tool:
+            lib.mapAttrsToList (
+              name: val:
+              let
+                e = normalize val;
+              in
+              {
+                inherit (e) priority;
+                flag = "${levelFlag.${e.level}} ${if tool == "rust" then "" else "${tool}::"}${name}";
+              }
+            )
+          ) lints
+        );
+      in
+      map (e: e.flag) (lib.sort (a: b: a.priority < b.priority) entries);
 
     /*
       The checks of the workspace members `members` (`{ <name> = { checks;

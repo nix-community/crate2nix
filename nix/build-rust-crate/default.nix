@@ -27,6 +27,10 @@ let
       # `targetCfgFromRustc` and `defaultTargetCfgFromRustc`
       # (patches/0004-target-cfg-from-rustc.patch).
       "targetCfgFromRustc"
+      # `useClippy` with clippy-driver also for the binaries, which
+      # build-crate.nix compiles in subshells
+      # (patches/0002-export-rustc-driver.patch), for the `clippy` check.
+      "clippy"
     ];
   };
 

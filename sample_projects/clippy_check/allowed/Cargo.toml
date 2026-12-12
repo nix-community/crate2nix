@@ -1,0 +1,8 @@
+[package]
+name = "allowed"
+version = "0.1.0"
+edition = "2021"
+
+# Applied with `lints = "cargo"`, also by clippy.
+[lints.clippy]
+needless_return = "allow"

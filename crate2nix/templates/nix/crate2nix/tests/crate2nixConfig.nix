@@ -229,7 +229,7 @@ in
   # `false`.
   testChecksFor =
     let
-      checksFor = modules: id: (crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.checksFor id;
+      checksFor = modules: id: lib.mapAttrs (_: check: check.enable) ((crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.checksFor id);
     in
     {
       expr = {
@@ -246,11 +246,32 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none = { tests = false; doc = false; };
-        local = { tests = true; doc = false; };
-        dependency = { tests = false; doc = false; };
-        byKey = { tests = false; doc = false; };
-        otherLocal = { tests = true; doc = false; };
+        none = { tests = false; doc = false; clippy = false; };
+        local = { tests = true; doc = false; clippy = false; };
+        dependency = { tests = false; doc = false; clippy = false; };
+        byKey = { tests = false; doc = false; clippy = false; };
+        otherLocal = { tests = true; doc = false; clippy = false; };
+      };
+    };
+
+  # `checks.clippy.args`: `-Dwarnings` by default, replaced by a definition.
+  testClippyArgs =
+    let
+      args = modules: ((crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.checksFor "pkg_root").clippy.args;
+    in
+    {
+      expr = {
+        default = args [{ localCrates.checks.clippy.enable = true; }];
+        replaced = args [{ localCrates.checks.clippy.args = [ "-Wclippy::pedantic" ]; }];
+        byKey = args [{
+          localCrates.checks.clippy.args = lib.mkDefault [ "-Dwarnings" "-Wclippy::pedantic" ];
+          crates.root.checks.clippy.args = [ ];
+        }];
+      };
+      expected = {
+        default = [ "-Dwarnings" ];
+        replaced = [ "-Wclippy::pedantic" ];
+        byKey = [ ];
       };
     };
 
