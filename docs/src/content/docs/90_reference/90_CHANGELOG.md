@@ -124,6 +124,11 @@ description: A list of all major changes per version.
   work. The base configs `"0.16"` and `"0.16-workspace"` enable it for the
   local crates; the flake-parts module adds the checks with
   `crate2nix.checks.enable = true`. Without a config, there are no checks.
+* [#600](https://github.com/nix-community/crate2nix/pull/600): Experimental:
+  the `doc` check (`checks.doc.enable`): the documentation tests of a
+  workspace member's library in a derivation of its own, like `"doc"` in
+  `runTests`. It needs crate2nix's `buildRustCrate`; with `tests`, both
+  checks share one test build.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's
