@@ -583,6 +583,7 @@ mod tests {
             binaries: vec![],
             proc_macro: false,
             is_root_or_workspace_member: false,
+            lints: None,
         }
     }
 

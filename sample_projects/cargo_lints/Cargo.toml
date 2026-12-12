@@ -1,0 +1,25 @@
+# The `[lints]` of local crates, applied with crate2nixConfig's
+# `lints = "cargo"`, see test.nix and tests.nix ("cargo_lints").
+[package]
+name = "cargo_lints"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+cargo_lints_member = { path = "member" }
+
+[lints]
+workspace = true
+
+[workspace]
+members = ["member"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# cargo passes these to rustdoc only.
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"

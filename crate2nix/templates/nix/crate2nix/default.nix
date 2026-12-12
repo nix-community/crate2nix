@@ -2179,6 +2179,9 @@ rec {
         "localCrate"
         # Only for `runTests`, see crateWithTest.
         "libDoctest"
+        # The `[lints]` of Cargo.toml, applied by crate2nixConfig's
+        # `lints = "cargo"` only.
+        "cargoLints"
       ];
       dependencies = map (
         dependency:

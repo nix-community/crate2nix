@@ -159,7 +159,7 @@ keeps the defaults of 0.15 and offers newer ones as named, versioned
 | `baseConfig`       | Settings                                                                                                                                                                                                                     |
 | :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                               |
-| `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.checks.tests.enable = true`; planned: `localCrates.lints = "cargo"` |
+| `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; planned: `localCrates.checks.tests.enable = true` |
 | `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                          |
 
 In [JSON mode](#json-mode), base configs leave out what JSON mode can't
@@ -173,8 +173,7 @@ apply.
 * **Frozen once released**: `"0.16"` means the same in crate2nix 0.17 and
   later. New defaults get a new name (`"0.17"`), so upgrading crate2nix
   doesn't change a build until its `baseConfig` changes. A setting that
-  isn't ready when 0.16 is released, such as `lints = "cargo"`, goes into a
-  later base config.
+  isn't ready when 0.16 is released goes into a later base config.
 * Unknown names are an error that lists the known ones.
 
 ### Shipped with crate2nix, or embedded
@@ -573,6 +572,16 @@ build options, plus `buildPlatform`, `test` and `checks`:
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging).
+
+`lints`: `"cargo"` takes the `[lints]` of the crate's `Cargo.toml` (with
+`lints.workspace = true` resolved from the workspace), which `crate2nix
+generate` writes into `Cargo.nix` (and the JSON output) for local crates;
+only its `rust` and `clippy` lints apply, as cargo passes only these to
+`rustc`. A table has the structure of `[lints]`
+(`{ rust.unsafe_code = "forbid"; clippy.all = { level = "warn"; priority = -1; }; }`);
+tables of several layers merge by tool and lint. `buildRustCrate` turns
+the lints into `rustc` flags; with lints and `capLints = null`, it doesn't
+cap them, so `deny` lints fail the build. `"0.16"` caps them at `"warn"`.
 
 Run options: `enable` (bool), `inputs` (appended), `env` (merged), `flags`
 (appended), `preRun`/`postRun` (concatenated), `runner` (single value).
@@ -1074,8 +1083,8 @@ Implemented, experimental:
   `defaultCrateOverrides` and `dotCargoConfig` are options there, the other
   argument options warn.
 * The `baseConfig` option with `"0.16"` and `"0.16-workspace"`, also in
-  JSON mode (its JSON variants). The tests check and `lints = "cargo"` of
-  `"0.16"` come with the checks and lints, before 0.16 is released.
+  JSON mode (its JSON variants). The tests check of `"0.16"` comes with the
+  checks, before 0.16 is released.
 * The library is `crate2nix/templates/nix/crate2nix/config.nix`, embedded
   into `Cargo.nix` as `internal.crate2nixConfigLib`, and imported by
   `lib/build-from-json.nix`.
@@ -1098,9 +1107,14 @@ Implemented, experimental:
 
 * `crateConfig` and `crate-config.nix` print a deprecation warning.
 
-Next: `lints = "cargo"`, the `tests`, `doc` and `clippy` checks, and the
-`test.run` options without runners, before 0.16. The options for them
-(`lints`, `test.run`, `checks`) come with their implementation.
+* `lints`: a table, or `"cargo"` for the `[lints]` of `Cargo.toml`, which
+  the generator reads for local crates (resolving `lints.workspace = true`)
+  and writes into `Cargo.nix` and the JSON output; `localCrates.lints =
+  "cargo"` in `"0.16"`.
+
+Next: the `tests`, `doc` and `clippy` checks, and the `test.run` options
+without runners, before 0.16. The options for them (`test.run`, `checks`)
+come with their implementation.
 
 ## Decided
 
@@ -1138,5 +1152,4 @@ Next: `lints = "cargo"`, the `tests`, `doc` and `clippy` checks, and the
 The decisions above settle the questions raised while prototyping. What
 remains open is the part that isn't prototyped yet and is planned before
 the release: `test.run` and runners, the `checks` attributes (and with them
-`cargoNix.checks` and the flake-parts module's `checks.enable`),
-and `lints = "cargo"` (which needs `[lints]` in `Cargo.nix`).
+`cargoNix.checks` and the flake-parts module's `checks.enable`).

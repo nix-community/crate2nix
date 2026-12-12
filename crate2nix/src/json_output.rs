@@ -82,6 +82,10 @@ pub struct ResolvedCrate {
     /// Native library this crate links to (the `links` field in Cargo.toml).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub links: Option<String>,
+    /// The `[lints]` table of a local crate's Cargo.toml, with
+    /// `lints.workspace = true` resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lints: Option<toml::Table>,
     /// The `readme` field in Cargo.toml.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readme: Option<String>,
@@ -393,6 +397,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                 },
                 lib_crate_types: crate_deriv.lib_crate_types.clone(),
                 links: crate_deriv.links.clone(),
+                lints: crate_deriv.lints.clone(),
                 readme: crate_deriv.readme.clone(),
                 authors: crate_deriv.authors.clone(),
                 description: crate_deriv.description.clone(),

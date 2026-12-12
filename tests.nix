@@ -530,6 +530,15 @@ let
       expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
     }
 
+    # `lints = "cargo"` applies the `[lints]` of Cargo.toml.
+    {
+      name = "cargo_lints";
+      src = ./sample_projects/cargo_lints;
+      customBuild = "sample_projects/cargo_lints/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "cargo_lints" ];
+      expectedOutput = "Hello, cargo_lints!";
+    }
+
     # crate2nix-config.nix next to Cargo.nix is a crate2nixConfig module.
     {
       name = "crate2nix_config";
@@ -1712,6 +1721,34 @@ in
       assert lib.all (check viaCargoNix) expected;
       assert lib.all (check viaJson) expected;
       pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
+
+    # The JSON output carries the `[lints]` of local crates, and JSON mode
+    # applies them with `lints = "cargo"`, as Cargo.nix does (see
+    # sample_projects/cargo_lints/test.nix).
+    json_cargo_lints =
+      let
+        src = ./sample_projects/cargo_lints;
+        cargoJson = tools.generatedCargoNix {
+          name = "cargo_lints";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        build = crate2nixConfig: (import ./lib/build-from-json.nix {
+          inherit pkgs src crate2nixConfig;
+          resolvedJson = "${cargoJson}/crate/Cargo-generated.nix";
+        }).workspaceMembers;
+        withLints = build { localCrates.lints = "cargo"; };
+        withoutLints = build { };
+        hasFlags = members: crate: flags: lib.hasInfix " ${flags} " members.${crate}.build.buildPhase;
+      in
+      assert hasFlags withLints "cargo_lints" "-W clippy::all -F unsafe_code";
+      assert !hasFlags withLints "cargo_lints" "-D rustdoc::broken_intra_doc_links";
+      assert hasFlags withLints "cargo_lints_member" "-A dead_code";
+      assert !hasFlags withoutLints "cargo_lints" "-F unsafe_code";
+      pkgs.runCommand "json_cargo_lints" { } ''
+        ${withLints.cargo_lints.build}/bin/cargo_lints | grep 'Hello, cargo_lints!'
+        touch $out
+      '';
 
     # #494: in JSON mode, a dev-dependency that depends back on the tested
     # member gets the member's normal build, as with cargo, not its test

@@ -447,6 +447,9 @@ rec {
         {%- if crate.readme is string %}
         readme = {{crate.readme}};
         {%- endif %}
+        {%- if crate.lints %}
+        {{ crate.lints | nix_binding(name="cargoLints", indent=8) | safe }}
+        {%- endif %}
 
         {%- if crate.binaries|length > 0 and not crate.is_root_or_workspace_member %}
         crateBin = [ ];
