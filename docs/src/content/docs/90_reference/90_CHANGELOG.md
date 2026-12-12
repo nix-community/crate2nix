@@ -135,7 +135,7 @@ description: A list of all major changes per version.
   its lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`).
   A lint fails the check, never the build. It needs crate2nix's
   `buildRustCrate`, which gets the feature marker `"clippy"`.
-* [#PRNUM](https://github.com/nix-community/crate2nix/pull/PRNUM): Experimental:
+* [#602](https://github.com/nix-community/crate2nix/pull/602): Experimental:
   `test.run` in crate2nixConfig: `enable`, `inputs`, `env`, `flags`,
   `preRun` and `postRun` for all tests of a crate (`test.run."*"`), a kind
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
