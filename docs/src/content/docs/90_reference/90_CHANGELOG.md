@@ -100,7 +100,7 @@ description: A list of all major changes per version.
   generated `Cargo.nix` with a `crate2nixConfig` (and crate2nix's library);
   `perSystem.crate2nix.packages.enable` adds packages for the workspace
   members.
-* [#594](https://github.com/nix-community/crate2nix/pull/594): `crateConfig`
+* [#596](https://github.com/nix-community/crate2nix/pull/596): `crateConfig`
   and `crate-config.nix` (unreleased) are deprecated in favour of
   `crate2nixConfig`: they keep working and print a warning, and will be
   removed after 0.16. See
