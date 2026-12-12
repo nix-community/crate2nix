@@ -361,7 +361,7 @@ let
       description = ''
         Whether the tests run. The most specific setting that isn't `null`
         decides; with none, the tests of the kinds that the check runs do
-        (`tests`: `lib`, `bins` and `integration`; `doc`: `doc`).
+        (`tests`: `lib`, `bins` and `integration`; `doctests`: `doc`).
       '';
     };
     inputs = mkOption {
@@ -443,7 +443,7 @@ let
     };
     default = { };
     description = ''
-      How the compiled tests run, in the checks `tests` and `doc`; never
+      How the compiled tests run, in the checks `tests` and `doctests`; never
       recompiles them. Priorities belong on single options
       (`test.run."*".flags = lib.mkDefault [ ... ]`): as for submodules, a
       priority on a block (`test.run = lib.mkDefault { ... }`, or on a
@@ -491,7 +491,7 @@ let
       of the binaries, and the integration tests) in one derivation, in its
       `checkPhase` (setup hooks such as `postgresqlTestHook` work).
     '';
-    doc = ''
+    doctests = ''
       it runs the documentation tests of its library (`rustdoc --test`),
       unless the library has `doctest = false`, in the same way. Needs
       crate2nix's `buildRustCrate` (`buildRustCrateForPkgs` of crate2nix's

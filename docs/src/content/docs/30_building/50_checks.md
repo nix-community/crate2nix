@@ -22,7 +22,7 @@ selects checks in a module instead (`checks.<name>.enable`), exposes them as
 `workspaceMembers.<name>.checks.<check>` and `cargoNix.checks`, and drops the
 `build.override { checks = [ … ]; }` form described here, so that checks
 never hang off the release build.
-The `tests`, `doc` and `clippy` checks are implemented that way (experimental): see
+The `tests`, `doctests` and `clippy` checks are implemented that way (experimental): see
 [Checks in a flake](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake).
 :::
 
@@ -73,7 +73,7 @@ in
 {
   checks = {
     my_server-tests = member.checks.tests; # "lib", "bins" and "tests"
-    my_server-doc = member.checks.doc;
+    my_server-doctests = member.checks.doctests;
     my_server-clippy = member.checks.clippy;
     my_server-fmt = member.checks.fmt;
   };
