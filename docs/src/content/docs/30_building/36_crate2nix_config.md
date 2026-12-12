@@ -313,10 +313,12 @@ tests of a kind (`lib`, `bins`, `integration`, `doc`) and
 ```
 
 Setup hooks such as `postgresqlTestHook` hook into `preCheck` and
-`postCheck`. crate2nix's runner runs the tests in the `buildPhase` today;
-this proposal moves them to the `checkPhase` with `runHook preCheck` and
-`runHook postCheck`, so that such hooks work without glue. (Calling
-`postgresqlStart` in `preRun` would work as well.)
+`postCheck`. The checks run the tests in the `checkPhase` with `runHook
+preCheck` and `runHook postCheck`, so such hooks work without glue
+(`runTests` still runs them in the `buildPhase`). As the tests of a check
+run in one derivation, the `inputs` of any target are inputs of all of
+them, and setup hooks apply to all. (Calling `postgresqlStart` in `preRun`
+would work as well.)
 
 When the sandbox isn't enough, a **runner** builds the derivation that runs
 a test target. It gets a `runScript` that runs that one test exactly like
@@ -583,8 +585,22 @@ tables of several layers merge by tool and lint. `buildRustCrate` turns
 the lints into `rustc` flags; with lints and `capLints = null`, it doesn't
 cap them, so `deny` lints fail the build. `"0.16"` caps them at `"warn"`.
 
-Run options: `enable` (bool), `inputs` (appended), `env` (merged), `flags`
-(appended), `preRun`/`postRun` (concatenated), `runner` (single value).
+Run options: `enable` (`null` or bool), `inputs` (appended), `env` (merged
+by name), `flags` (appended), `preRun`/`postRun` (concatenated), `runner`
+(single value, planned). Across the layers that apply to a crate, they
+merge like the settings. For a target, `test.run."*"`, `test.run.<kind>."*"`
+and `test.run.<kind>.<target>` combine from the general to the specific:
+the most specific `enable` that isn't `null` and the most specific value
+of each variable of `env` win, lists and lines come in that order. With
+no `enable`, a check runs all tests of its kinds (`tests`: `lib`, `bins`
+and `integration`; `doc`: `doc`); a check never runs other kinds. `flags`
+go to the test executables, for `doc` as `rustdoc --test-args`; `preRun`
+and `postRun` run around each test executable, in a subshell with `env`.
+The targets are named as in `tests.json`; `doc` has one, the library.
+Priorities belong on single options (`test.run."*".flags = lib.mkDefault
+[ … ]`): as for submodules in NixOS, a priority on a block
+(`test.run = lib.mkDefault { … }`, or on a target) applies to the whole
+block, which a definition with a higher priority replaces.
 
 Top level:
 
@@ -1133,9 +1149,12 @@ Implemented, experimental:
   and the profile is that of `build`. With another Rust toolchain, override
   `buildRustCrate`'s `clippy` together with `rustc`. Not in `"0.16"`.
   `rustcWrapper` stays internal, and clippy has no `targets` option yet.
+* `test.run`: `enable`, `inputs`, `env`, `flags`, `preRun` and `postRun`
+  at `test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>`,
+  in every layer, for the `tests` and `doc` checks. Not yet: runners, and
+  the warning for settings of targets that `tests.json` doesn't list.
 
-Next: the `test.run` options without runners, before 0.16. They come with
-their implementation.
+Next before 0.16: config lists that survive crate overrides.
 
 ## Decided
 
