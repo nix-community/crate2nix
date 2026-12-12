@@ -280,6 +280,17 @@ in
         }])."*".env
           null)).success;
         unknownKind = (builtins.tryEval (withModules [{ localCrates.test.run.unit."*".flags = [ ]; }]).root.crateName).success;
+        # Priorities on single options merge across layers ...
+        leafPriority = (runFor [{
+          allCrates.test.run."*".env = { X = lib.mkDefault "a"; Y = "y"; };
+          crates.root.test.run."*".env.X = "b";
+        }])."*".env;
+        # ... a priority on a block applies to the whole block, as for
+        # submodules: a definition with a higher priority replaces it.
+        blockPriority = (runFor [{
+          allCrates.test.run = lib.mkDefault { "*".flags = [ "--a" ]; };
+          crates.root.test.run."*".flags = [ "--b" ];
+        }])."*".flags;
       };
       expected = {
         none = {
@@ -295,6 +306,8 @@ in
         otherCrate = [ ];
         conflict = false;
         unknownKind = false;
+        leafPriority = { X = "b"; Y = "y"; };
+        blockPriority = [ "--b" ];
       };
     };
 

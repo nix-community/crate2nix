@@ -441,7 +441,11 @@ let
     default = { };
     description = ''
       How the compiled tests run, in the checks `tests` and `doc`; never
-      recompiles them.
+      recompiles them. Priorities belong on single options
+      (`test.run."*".flags = lib.mkDefault [ ... ]`): as for submodules, a
+      priority on a block (`test.run = lib.mkDefault { ... }`, or on a
+      target) applies to the whole block, which a definition with a higher
+      priority replaces.
     '';
   };
 

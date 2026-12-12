@@ -597,6 +597,10 @@ and `integration`; `doc`: `doc`); a check never runs other kinds. `flags`
 go to the test executables, for `doc` as `rustdoc --test-args`; `preRun`
 and `postRun` run around each test executable, in a subshell with `env`.
 The targets are named as in `tests.json`; `doc` has one, the library.
+Priorities belong on single options (`test.run."*".flags = lib.mkDefault
+[ … ]`): as for submodules in NixOS, a priority on a block
+(`test.run = lib.mkDefault { … }`, or on a target) applies to the whole
+block, which a definition with a higher priority replaces.
 
 Top level:
 
