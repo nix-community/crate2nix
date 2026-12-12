@@ -5963,16 +5963,24 @@ rec {
         crate = builtWith false;
         crateConfig = crates.${packageId} or { };
         doc = enabled.doc or false;
-        testCrate =
-          if doc then
-            requireBuildRustCrateFeature "the `doc` check (doctests)" "doctests" (builtWith true)
-          else
-            builtWith true;
-        # One test build for both `tests` and `doc`: with doctests if `doc`
-        # is enabled, so that the test executables compile once.
-        testBuild = crateTestBuild {
-          inherit testCrate crateConfig;
-          doctests = doc && (crateConfig.libDoctest or true);
+        testCrate = builtWith true;
+        # Only `doc` needs crate2nix's buildRustCrate: with another one,
+        # `tests` keeps working.
+        docTestCrate = requireBuildRustCrateFeature "the `doc` check (doctests)" "doctests" testCrate;
+        supportsDoctests =
+          (testCrate.crate2nix.builder or null) == "crate2nix"
+          && builtins.elem "doctests" (testCrate.crate2nix.features or [ ]);
+        testBuildWith =
+          testCrate: doctests:
+          crateTestBuild {
+            inherit testCrate crateConfig;
+            doctests = doctests && (crateConfig.libDoctest or true);
+          };
+        # One test build for both `tests` and `doc`, with doctests, so that
+        # the test executables compile once.
+        testBuilds = {
+          tests = testBuildWith testCrate (doc && supportsDoctests);
+          doc = testBuildWith docTestCrate true;
         };
         check =
           name: testKinds:
@@ -5982,8 +5990,8 @@ rec {
               testCrate
               crateConfig
               testKinds
-              testBuild
               ;
+            testBuild = testBuilds.${name};
             name = "${crate.name}-${name}";
             inCheckPhase = true;
           };

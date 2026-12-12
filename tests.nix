@@ -2232,6 +2232,9 @@ in
           withNixpkgsBuilder = (pkgs.callPackage generated {
             crate2nixConfig.localCrates.checks.doc.enable = true;
           }).workspaceMembers.doctests.checks;
+          withNixpkgsBuilderBoth = (pkgs.callPackage generated {
+            crate2nixConfig.localCrates.checks = { doc.enable = true; tests.enable = true; };
+          }).workspaceMembers.doctests.checks;
           drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
           # `skipped` panics unless it is skipped.
           doc = (member withDoc).doc.overrideAttrs (_: {
@@ -2246,6 +2249,9 @@ in
         # With pkgs.buildRustCrate, the check exists but doesn't evaluate.
         assert withNixpkgsBuilder ? doc;
         assert fails withNixpkgsBuilder.doc.drvPath;
+        # `tests` still evaluates then, with a test build without doctests.
+        assert !fails withNixpkgsBuilderBoth.tests.drvPath;
+        assert !(lib.elem "doctest" withNixpkgsBuilderBoth.tests.testCrate.outputs);
         pkgs.runCommand "doctests_check" { } ''
           cat ${doc}
           grep -F 'test src/lib.rs - answer (line 14) ... ok' ${doc}
