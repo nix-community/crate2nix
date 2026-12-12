@@ -160,7 +160,12 @@ cargoNix.workspaceMembers.my_server.runTests {
 ```
 
 The settings of crate2nixConfig's `test.run` apply first, then these. Unknown
-kinds and targets are errors: the targets of `integration` are the integration
+kinds and targets, and `targets = [ ]`, are errors, and so is a selected target
+that isn't among the test executables when the tests run (buildRustCrate names
+integration tests after their file, e.g. `tests/api_test.rs` for a `[[test]]`
+called `api`), so that `runTests` never succeeds without running what was
+selected. So is `runTests` when the build platform can't run the tests
+(cross-compiling). The targets known up front: the targets of `integration` are the integration
 tests that `crate2nix generate` writes into `Cargo.nix` (`testTargets`), those
 of `bins` the binaries, those of `lib` and `doc` the library. `runTests` runs
 the same test build as the checks, so nothing compiles again; `"doc"` needs

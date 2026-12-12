@@ -3972,7 +3972,7 @@ according to Unicode Standard Annex #11 rules.
                 }${s.preRun}
                 ${command s.flags} 2>&1 | tee -a $out
                 ${s.postRun}
-              )'';
+              )${lib.optionalString (only != null) "\ncrate2nixRan=\"$crate2nixRan $name\""}'';
         # The shell `case` that runs the test executable `$f` of the kind
         # `$kind` and the name `$name` with its settings.
         runTargetCase =
@@ -4050,6 +4050,7 @@ according to Unicode Standard Annex #11 rules.
                 'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | "\(.key) \(.value.kind) \(.value.name)"' \
                 ${drv}/tests.json)
 
+              crate2nixRan=""
               # On file descriptor 3, so that the tests don't read it.
               while read -r file kind name <&3; do
                 [ -n "$file" ] || continue
@@ -4087,7 +4088,20 @@ according to Unicode Standard Annex #11 rules.
                 )}
               fi
             ''
-        );
+        )
+        # With `only`: every selected target ran.
+        + lib.optionalString (only != null) ''
+
+          for target in ${lib.escapeShellArgs only}; do
+            case " $crate2nixRan " in
+              *" $target "*) ;;
+              *)
+                echo "The selected test target $target is not among the test executables (tests.json) of the kinds ${lib.concatStringsSep ", " testKinds}" >&2
+                exit 1
+                ;;
+            esac
+          done
+        '';
       in
       pkgs.stdenvNoCC.mkDerivation (
         {
@@ -4900,7 +4914,11 @@ according to Unicode Standard Annex #11 rules.
             unknown = builtins.filter (t: !(lib.elem t known)) (if targets == null then [ ] else targets);
             testKinds = map kindOf kinds;
           in
-          if unknown != [ ] then
+          if !canRun then
+            throw "crate2nix: runTests: ${crate.crateName} is built for ${stdenv.hostPlatform.config}, whose test executables can't run on ${stdenv.buildPlatform.config}"
+          else if targets == [ ] then
+            throw "crate2nix: runTests: `targets` is empty; leave it out to run all tests of the kinds"
+          else if unknown != [ ] then
             throw "crate2nix: runTests: ${crate.crateName} has no targets ${lib.concatStringsSep ", " unknown} of the kinds ${lib.concatStringsSep ", " kinds}; it has: ${lib.concatStringsSep ", " known}"
           else
             testRun {

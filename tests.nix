@@ -1821,6 +1821,11 @@ in
           flags = [ "--skip" "slow" ];
           env = { GREETING = "hello"; LEVEL = "all"; };
         };
+        # A selected target that the test build names otherwise fails.
+        renamed = pkgs.testers.testBuildFailure ((withConfig { }).runTests {
+          kinds = [ "integration" ];
+          targets = [ "renamed" ];
+        });
         onlyTests = withConfig { localCrates.checks.tests.enable = true; };
         outPath = drv: builtins.unsafeDiscardStringContext drv.outPath;
       in
@@ -1837,6 +1842,7 @@ in
       # Unknown targets and kinds are errors.
       assert fails (withRun.runTests { targets = [ "nope" ]; }).drvPath;
       assert fails (withRun.runTests { kinds = [ "unit" ]; }).drvPath;
+      assert fails (withRun.runTests { targets = [ ]; }).drvPath;
       # The `tests` check (and `runTests`) run `buildTests`.
       assert lib.hasInfix (outPath onlyTests.buildTests) onlyTests.checks.tests.checkPhase;
       assert lib.hasInfix (outPath withRun.buildTests) (withRun.runTests { }).checkPhase;
@@ -1859,6 +1865,7 @@ in
         grep 'test src/lib.rs - level (line 3) ... ok' ${member.checks.doctests}
 
         grep 'test tests::greeting ... ok' ${disabledLib}
+        grep 'The selected test target renamed is not among the test executables' ${renamed}/testBuildFailure.log
 
         log=${onlyGeneral}
         grep 'test kind_level ... ok' $log
