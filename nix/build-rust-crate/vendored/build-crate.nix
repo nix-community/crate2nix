@@ -372,27 +372,37 @@ in
           export CARGO_BIN_EXE_ENV_DECL
           # rustc writes a test executable to target/bin/<name with `_` for
           # `-`> before build_bin renames it, so tests whose names only differ
-          # in `-` and `_` are built one after the other, in the same order
-          # as without testKinds.
-          declare -A _testGroup=()
+          # in `-` and `_` are built one after the other, in one make target:
+          # first those with a `-` in their name, which build_bin then moves
+          # to their own name, last the one without, whose executable stays.
+          # Not in the order of `find`, which depends on the file system.
+          declare -A _testGroup=() _testGroupLast=()
           _testGroups=()
           for _f in "''${TEST_FILES[@]}"; do
             # The name, as in build_bin_test_file.
-            _n=''${_f//\//_}
-            _n=''${_n#tests_}
-            _n=''${_n%.rs}
+            _name=''${_f//\//_}
+            _name=''${_name#tests_}
+            _name=''${_name%.rs}
             if [[ "$_f" == */main.rs ]]; then
-              _n=''${_n%_main}
+              _name=''${_name%_main}
             fi
-            _n=''${_n//-/_}
+            _n=''${_name//-/_}
             # Quoted for the shell, then `$` escaped for make.
             printf -v _q '%q' "$_f"
             _q=''${_q//\$/\$\$}
             if [[ -z "''${_testGroup[$_n]+set}" ]]; then
               _testGroups+=("$_n")
-              _testGroup[$_n]="build_bin_test_file $_q"
+              _testGroup[$_n]=""
+            fi
+            if [[ "$_name" == "$_n" ]]; then
+              # Another file with the same name (e.g. tests/foo.rs and
+              # tests/foo/main.rs) is still built, as without testKinds.
+              if [[ -n "''${_testGroupLast[$_n]:-}" ]]; then
+                _testGroup[$_n]+="''${_testGroupLast[$_n]} && "
+              fi
+              _testGroupLast[$_n]="build_bin_test_file $_q"
             else
-              _testGroup[$_n]+=" && build_bin_test_file $_q"
+              _testGroup[$_n]+="build_bin_test_file $_q && "
             fi
           done
           # As for the binaries below: synthetic .PHONY targets. The output of
@@ -401,7 +411,7 @@ in
             printf 'SHELL = %s\n' "$BASH"
             for _i in "''${!_testGroups[@]}"; do
               printf '.PHONY: t%d\nall: t%d\nt%d:\n\teval "$$CARGO_BIN_EXE_ENV_DECL"; %s\n' \
-                "$_i" "$_i" "$_i" "''${_testGroup[''${_testGroups[$_i]}]}"
+                "$_i" "$_i" "$_i" "''${_testGroup[''${_testGroups[$_i]}]}''${_testGroupLast[''${_testGroups[$_i]}]:-true}"
             done
           } | make --no-print-directory --output-sync=target -j"''${NIX_BUILD_CORES:-1}" -f -
         fi
