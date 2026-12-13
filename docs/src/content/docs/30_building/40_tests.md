@@ -253,6 +253,16 @@ let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/input.txt"
   directory and runs the tests there. So `std::env::var("CARGO_MANIFEST_DIR")`
   finds files that tests created, and tests that write next to their
   fixtures (e.g. snapshots) can.
+* So write with the run-time value: the store directory of
+  `env!("CARGO_MANIFEST_DIR")` is read-only, so a test that writes there
+  fails. (Before, on Linux, `env!("CARGO_MANIFEST_DIR")` happened to be the
+  writable copy the tests ran in.) If you can't change such tests, set
+  `test.manifestDirInStore = false`.
+* For [insta](https://insta.rs), `INSTA_WORKSPACE_ROOT` is set to that
+  directory, too, since insta would otherwise run `cargo metadata`, which
+  isn't there, and `INSTA_UPDATE` to `no`, as on CI: a snapshot that doesn't
+  match fails the test with its diff, and no `.snap.new` files are written.
+  Both can be overridden with `env` in `test.run` or `runTests`.
 
 ## Choosing which tests run
 
