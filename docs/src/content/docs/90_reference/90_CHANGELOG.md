@@ -419,7 +419,8 @@ description: A list of all major changes per version.
   `cargoProfileDefaults`, and failed with "unexpected argument" for the others.
   As before, arguments that are `null` are left out. A test checks that no
   argument of `generatedCargoNix` shadows one of `Cargo.nix`.
-* crate2nix's `buildRustCrate`: the `-C metadata` hash of a crate (also part
+* [#613](https://github.com/nix-community/crate2nix/pull/613): crate2nix's
+  `buildRustCrate`: the `-C metadata` hash of a crate (also part
   of its library file names) no longer depends on the order of its
   dependencies and features: like cargo, the dependencies' hashes are sorted
   (and the features sorted and deduplicated) before they are mixed in. It now
