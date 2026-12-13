@@ -419,6 +419,12 @@ description: A list of all major changes per version.
   `cargoProfileDefaults`, and failed with "unexpected argument" for the others.
   As before, arguments that are `null` are left out. A test checks that no
   argument of `generatedCargoNix` shadows one of `Cargo.nix`.
+* crate2nixConfig: the `tests` and `doctests` checks and `runTests` (and
+  `build.override { runTests = true; }`) run the tests in the source that
+  they are compiled from, e.g. `test.build.src`. Before, the test executables
+  were compiled from `test.build.src`, but ran in the source of `build`, so
+  that fixtures only in the test source were missing. Without a test source,
+  both are the same and the derivations are unchanged.
 * [#613](https://github.com/nix-community/crate2nix/pull/613): crate2nix's
   `buildRustCrate`: the `-C metadata` hash of a crate (also part
   of its library file names) no longer depends on the order of its

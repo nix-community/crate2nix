@@ -140,7 +140,8 @@ integration test that needs a service, while the `tests` check of
 [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/) leaves it out,
 call `runTests` of a workspace member (or of the root crate). It runs them with
 the default runner, like the checks: the crate's binaries in `target/debug`
-(for `CARGO_BIN_EXE_<name>`), a writable copy of the source, the log as the
+(for `CARGO_BIN_EXE_<name>`), a writable copy of the source that the tests
+are compiled from (crate2nixConfig's `test.build.src`, if set), the log as the
 output, in the `checkPhase` with `runHook preCheck` and `runHook postCheck`.
 
 ```nix
