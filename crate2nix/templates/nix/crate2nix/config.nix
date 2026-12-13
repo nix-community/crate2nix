@@ -342,6 +342,22 @@ let
         build = buildOptions;
         # How the compiled tests run, which never recompiles them.
         run = testRunOption;
+        manifestDirInStore = mkOption {
+          type = types.bool;
+          default = true;
+          description = ''
+            Whether the tests of a local crate are compiled with
+            `CARGO_MANIFEST_DIR` set to the crate's directory in its source
+            in the Nix store (after its build script ran, which sees the
+            build directory as with cargo), so that
+            `env!("CARGO_MANIFEST_DIR")` names a directory that exists when
+            the tests run, in another derivation. With `false`, it is the
+            build directory of the test build, as in crate2nix 0.15, e.g.
+            for a macro that reads files that the build creates there.
+            Only for workspace members and other local crates whose tests
+            are built; doesn't change any other build.
+          '';
+        };
       };
       # The checks of the crate, if it is a workspace member: derivations of
       # their own (`workspaceMembers.<name>.checks.<check>` and
@@ -1307,9 +1323,10 @@ rec {
                     }) applying
                   )
               ) checkOptions;
-              # How the tests run: `{ run = { "*" = ...; lib = ...; ... }; }`,
-              # or `{ }` if no layer sets `test.run`.
-              testRun = mergeOptions [ "run" ] (loc ++ [ "test" ]) (
+              # How the tests run: `{ run = { "*" = ...; lib = ...; ... };
+              # manifestDirInStore = ...; }`, without those that no layer
+              # sets.
+              testRun = mergeOptions [ "run" "manifestDirInStore" ] (loc ++ [ "test" ]) (
                 map (layer: {
                   inherit (layer) name;
                   block = ".test";
@@ -1409,6 +1426,16 @@ rec {
           entry.testRun.run
             or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
         );
+
+      # The crate's `test.manifestDirInStore`.
+      testManifestDirInStoreFor =
+        packageId:
+        let
+          entry =
+            tables.target.crates.${packageId}
+              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+        in
+        builtins.seq checked (entry.testRun.manifestDirInStore or true);
 
       allLayers = [
         targetLayers.allCrates
@@ -1676,6 +1703,7 @@ rec {
         settingsFor
         checksFor
         testRunFor
+        testManifestDirInStoreFor
         byCrate
         touches
         hasBuildPlatformSettings

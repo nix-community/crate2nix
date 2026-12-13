@@ -477,6 +477,22 @@ let
               build = buildOptions;
               # How the compiled tests run, which never recompiles them.
               run = testRunOption;
+              manifestDirInStore = mkOption {
+                type = types.bool;
+                default = true;
+                description = ''
+                  Whether the tests of a local crate are compiled with
+                  `CARGO_MANIFEST_DIR` set to the crate's directory in its source
+                  in the Nix store (after its build script ran, which sees the
+                  build directory as with cargo), so that
+                  `env!("CARGO_MANIFEST_DIR")` names a directory that exists when
+                  the tests run, in another derivation. With `false`, it is the
+                  build directory of the test build, as in crate2nix 0.15, e.g.
+                  for a macro that reads files that the build creates there.
+                  Only for workspace members and other local crates whose tests
+                  are built; doesn't change any other build.
+                '';
+              };
             };
             # The checks of the crate, if it is a workspace member: derivations of
             # their own (`workspaceMembers.<name>.checks.<check>` and
@@ -1442,9 +1458,10 @@ let
                           }) applying
                         )
                     ) checkOptions;
-                    # How the tests run: `{ run = { "*" = ...; lib = ...; ... }; }`,
-                    # or `{ }` if no layer sets `test.run`.
-                    testRun = mergeOptions [ "run" ] (loc ++ [ "test" ]) (
+                    # How the tests run: `{ run = { "*" = ...; lib = ...; ... };
+                    # manifestDirInStore = ...; }`, without those that no layer
+                    # sets.
+                    testRun = mergeOptions [ "run" "manifestDirInStore" ] (loc ++ [ "test" ]) (
                       map (layer: {
                         inherit (layer) name;
                         block = ".test";
@@ -1544,6 +1561,16 @@ let
                 entry.testRun.run
                   or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
               );
+
+            # The crate's `test.manifestDirInStore`.
+            testManifestDirInStoreFor =
+              packageId:
+              let
+                entry =
+                  tables.target.crates.${packageId}
+                    or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+              in
+              builtins.seq checked (entry.testRun.manifestDirInStore or true);
 
             allLayers = [
               targetLayers.allCrates
@@ -1811,6 +1838,7 @@ let
               settingsFor
               checksFor
               testRunFor
+              testManifestDirInStoreFor
               byCrate
               touches
               hasBuildPlatformSettings
@@ -4708,6 +4736,13 @@ rec {
       crate2nix's buildRustCrate builds only the test executables of these
       kinds and what they need (its `testKinds`); other builders build all of
       them. `null` builds all of them.
+
+      With `manifestDirInStore` (see `testManifestDirInStore`), the test
+      executables are compiled with `CARGO_MANIFEST_DIR` set to the crate's
+      directory in its source in the store rather than in the build directory,
+      after the build script ran (which sees the build directory, as with
+      cargo): `env!("CARGO_MANIFEST_DIR")` then names a directory that still
+      exists when the tests run in another derivation (see `testRun`).
     */
     crateTestBuild =
       {
@@ -4715,6 +4750,7 @@ rec {
         crateConfig ? { },
         doctests ? false,
         testKinds ? null,
+        manifestDirInStore ? false,
       }:
       let
         passTestKinds = testKinds != null && buildRustCrateSupports "testKinds" testCrate;
@@ -4770,8 +4806,22 @@ rec {
                   [ -z "$bin" ] || crate2nixAddBin "$bin"
                 done <target/test-bins
             '';
+            # The crate's directory in its source: buildRustCrate changes into
+            # `workspace_member`, or finds the directory at build time if it is
+            # `null`.
+            member = old.workspace_member or ".";
+            manifestDir = "${old.src}${lib.optionalString (member != ".") "/${member}"}";
           in
-          {
+          lib.optionalAttrs (manifestDirInStore && member != null) {
+            # After the build script and the crate's own `postConfigure`.
+            postConfigure = (old.postConfigure or "") + ''
+
+              # crate2nix: compile the tests with the crate's directory in the
+              # store, which exists when they run (`env!("CARGO_MANIFEST_DIR")`).
+              export CARGO_MANIFEST_DIR=${lib.escapeShellArg manifestDir}
+            '';
+          }
+          // {
             nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.buildPackages.jq ];
             # On a line of its own, also if the crate's postInstall doesn't end
             # with a newline.
@@ -4905,6 +4955,10 @@ rec {
       only: with `run`, the names of the targets to run, whatever `run`
         enables, or `null`.
       extraRun: with `run`, settings (as `run."*"`) after all of `run`'s.
+      manifestDirInStore: without `testBuild`, that of `crateTestBuild`.
+
+      Like `cargo test`, the tests run with `CARGO_MANIFEST_DIR` set to the
+      directory they run in, the writable copy of the source.
     */
     testRun =
       {
@@ -4922,6 +4976,7 @@ rec {
         run ? null,
         only ? null,
         extraRun ? null,
+        manifestDirInStore ? false,
       }:
       let
         # The documentation tests of the library, unless it has
@@ -4949,7 +5004,7 @@ rec {
             testBuild
           else
             crateTestBuild {
-              inherit testCrate crateConfig;
+              inherit testCrate crateConfig manifestDirInStore;
               doctests = runDoctests;
               testKinds = testBuildKinds;
             };
@@ -5075,6 +5130,8 @@ rec {
         script = ''
           set -e
           export RUST_BACKTRACE=1
+          # Like cargo test: the crate's directory, where the tests run.
+          export CARGO_MANIFEST_DIR=$PWD
 
           # The log, also if no test is selected.
           touch $out
@@ -5233,6 +5290,7 @@ rec {
       crateConfig: the config of the crate, for its binary targets
       testCrateFlags: list of flags to pass to the test exectuable
       testInputs: list of packages that should be available during test execution
+      manifestDirInStore: see `crateTestBuild`
     */
     crateWithTest =
       {
@@ -5244,6 +5302,7 @@ rec {
         testInputs,
         testPreRun,
         testPostRun,
+        manifestDirInStore ? false,
       }:
       assert builtins.typeOf testKinds == "list";
       assert builtins.typeOf testCrateFlags == "list";
@@ -5261,6 +5320,7 @@ rec {
             testInputs
             testPreRun
             testPostRun
+            manifestDirInStore
             ;
         };
       in
@@ -5827,6 +5887,7 @@ rec {
             testDrv = builtTestRustCrates.crates.${packageId};
             testKinds = selectedTestKinds runTests;
             crateConfig = crates.${packageId} or { };
+            manifestDirInStore = testManifestDirInStore packageId;
             derivation =
               if testKinds != [ ] then
                 crateWithTest {
@@ -5845,12 +5906,13 @@ rec {
                     testInputs
                     testPreRun
                     testPostRun
+                    manifestDirInStore
                     ;
                 }
               else if buildTests then
                 crateTestBuild {
                   testCrate = testDrv;
-                  inherit crateConfig;
+                  inherit crateConfig manifestDirInStore;
                 }
               else
                 drv;
@@ -5893,6 +5955,21 @@ rec {
       without a crate2nixConfig, as in crate2nix 0.15.
     */
     memberChecks = packageId: (memberTesting packageId).checks;
+
+    /*
+      Whether the test build of the crate `packageId` is compiled with
+      `CARGO_MANIFEST_DIR` in the store (see `crateTestBuild`): for local
+      crates, unless crate2nixConfig's `test.manifestDirInStore` is `false`.
+      Not for other crates, whose source in the store may be an archive. A
+      crate2nix library without the option (see `interfaceVersion`) counts
+      as `true`.
+    */
+    testManifestDirInStore =
+      packageId:
+      (crates.${packageId} or { }) ? localCrate
+      && (
+        !usesCrate2nixConfig || (crate2nixConfigResolved.testManifestDirInStoreFor or (_: true)) packageId
+      );
 
     # `memberTesting packageId`'s `runTests`.
     memberRunTests = packageId: (memberTesting packageId).runTests;
@@ -5938,6 +6015,7 @@ rec {
           crateTestBuild {
             inherit testCrate crateConfig;
             doctests = doctests && (crateConfig.libDoctest or true);
+            manifestDirInStore = testManifestDirInStore packageId;
           };
         # One test build for both `tests` and `doc`, with doctests, so that
         # the test executables compile once.
