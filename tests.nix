@@ -2438,8 +2438,17 @@ in
             testPreRun = "export TEST_KINDS_ALLOWED=${lib.escapeShellArg allowed}";
           }).test;
           check = checkWith c2nCargoNix;
+          # With all kinds of tests, the tests run without the normal build
+          # of the crate: the binaries come from the test build.
           checkWith = cargoNix: runTests: allowed: kinds: hasBins: tests:
-            let log = testedWith cargoNix runTests allowed; in ''
+            let
+              log = testedWith cargoNix runTests allowed;
+              usesNormalBuild = builtins.getContext (builtins.toJSON log.drvAttrs)
+                ? ${builtins.unsafeDiscardStringContext cargoNix.rootCrate.build.drvPath};
+            in
+            assert lib.assertMsg (usesNormalBuild == (runTests != true))
+              "runTests ${builtins.toJSON runTests}: uses the normal build: ${lib.boolToString usesNormalBuild}";
+            ''
               cat ${log}
               grep -o 'test [a-z_:]* \.\.\. ok' ${log} | sed 's/tests:://' | sort > ran
               printf 'test %s ... ok\n' ${lib.escapeShellArgs tests} | sort > expected
