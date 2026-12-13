@@ -54,11 +54,16 @@ rec {
 
     It is a drop-in replacement for `pkgs.buildRustCrate`: it takes the same
     arguments, supports `.override` with the same arguments, and builds the
-    same derivations (as long as ./patches only adds features).
+    same derivations, except for the changes of ./patches (see README.md).
 
     Pass it to a `Cargo.nix` as `buildRustCrateForPkgs`.
   */
-  buildRustCrateForPkgs = pkgs:
+  buildRustCrateForPkgs = buildRustCrateForPkgsFrom ./vendored;
+
+  /* Like `buildRustCrateForPkgs`, but with the builder in the directory
+    `vendored` instead of ./vendored. For ./tests.nix.
+  */
+  buildRustCrateForPkgsFrom = vendored: pkgs:
     let
       inherit (pkgs) lib stdenv pkgsBuildBuild pkgsBuildHost;
       # Mirrors `buildRustCrate` in nixpkgs' pkgs/top-level/all-packages.nix.
@@ -77,7 +82,7 @@ rec {
         )
       );
     in
-    withMarker (pkgs.callPackage ./vendored (
+    withMarker (pkgs.callPackage vendored (
       lib.optionalAttrs (stdenv.hostPlatform.libc == null)
         {
           stdenv = pkgs.stdenvNoCC; # Some build targets without libc will fail to evaluate with a normal stdenv.

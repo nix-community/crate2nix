@@ -1840,6 +1840,346 @@ rec {
 
             touch $out
           '';
+
+      # Test that the metadata hash (`-C metadata`, also part of the output
+      # file names) does not depend on the order of the dependencies and
+      # features, and differs when they or another input that changes the
+      # compiled library differ: the source, the codegen flags, the build
+      # inputs, the hooks and the other attributes of the derivation.
+      metadataTest =
+        let
+          mkLibCrate =
+            crateName: args:
+            mkHostCrate (
+              {
+                inherit crateName;
+                src = mkLib "src/lib.rs";
+              }
+              // args
+            );
+          depA = mkLibCrate "depa" { };
+          depB = mkLibCrate "depb" { };
+          depC = mkLibCrate "depc" { };
+          depB2 = mkLibCrate "depb" { version = "0.2.0"; };
+          mkTop =
+            args:
+            mkLibCrate "top" (
+              {
+                features = [ ];
+              }
+              // args
+            );
+          metadataOf = args: (mkTop args).metadata;
+          # With crate overrides (that change the crate's attributes).
+          withOverride =
+            override:
+            ((mkTop { }).override {
+              crateOverrides = {
+                top = _: override;
+              };
+            }).metadata;
+          withArguments = arguments: ((mkTop { }).override arguments).metadata;
+          procMacroWith = args: metadataOf ({ procMacro = true; } // args);
+          # A crate with the same dependencies in a different order also has
+          # the same metadata, so the crates that depend on it have, too.
+          dependent =
+            dependencies:
+            (mkLibCrate "dependent" {
+              dependencies = [ (mkTop { inherit dependencies; }) ];
+            }).metadata;
+          same = {
+            dependencies = [
+              (metadataOf {
+                dependencies = [
+                  depA
+                  depB
+                  depC
+                ];
+              })
+              (metadataOf {
+                dependencies = [
+                  depC
+                  depA
+                  depB
+                ];
+              })
+            ];
+            buildDependencies = [
+              (metadataOf {
+                dependencies = [ depA ];
+                buildDependencies = [
+                  depB
+                  depC
+                ];
+              })
+              (metadataOf {
+                dependencies = [ depA ];
+                buildDependencies = [
+                  depC
+                  depB
+                ];
+              })
+            ];
+            features = [
+              (metadataOf {
+                features = [
+                  "a"
+                  "b"
+                ];
+              })
+              (metadataOf {
+                features = [
+                  "b"
+                  "a"
+                  "b"
+                ];
+              })
+            ];
+            transitive = [
+              (dependent [
+                depA
+                depB
+              ])
+              (dependent [
+                depB
+                depA
+              ])
+            ];
+            # The store path of a path value, not where it is.
+            pathSrc = [
+              (metadataOf { src = ./.; })
+              (metadataOf { src = "${./.}"; })
+            ];
+            # Lints don't change the compiled library.
+            lints = [
+              (metadataOf { })
+              (metadataOf {
+                lints.rust.unsafe_code = "forbid";
+                capLints = "warn";
+              })
+            ];
+            # The store path of a path value in an environment variable, not
+            # where it is, and a derivation by its output path.
+            envPath = [
+              (metadataOf { FOO = ./.; })
+              (metadataOf { FOO = "${./.}"; })
+            ];
+            envDerivation = [
+              (metadataOf { FOO = zlib; })
+              (metadataOf { FOO = "${zlib}"; })
+            ];
+            # The derivation gets the build inputs of the crate and of the
+            # argument in one list.
+            buildInputs = [
+              (metadataOf { buildInputs = [ zlib ]; })
+              (withArguments { buildInputs = [ zlib ]; })
+            ];
+            # The dependencies of a crate attribute for the platforms that
+            # mkDerivation takes, e.g. those of `depsBuildBuild` for the build
+            # platform, also when cross-compiling.
+            crossDepsBuildBuild =
+              let
+                pkgs = pkgsCross.aarch64-multiplatform;
+                crossMetadata =
+                  depsBuildBuild:
+                  (mkCrate pkgs.buildRustCrate {
+                    crateName = "top";
+                    src = mkLib "src/lib.rs";
+                    inherit depsBuildBuild;
+                  }).metadata;
+              in
+              [
+                (crossMetadata [ pkgs.hello ])
+                (crossMetadata [ "${pkgs.pkgsBuildBuild.hello}" ])
+              ];
+            # A crate override sets the crate's attributes.
+            crateOverrides = [
+              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
+              (withOverride { patches = [ (mkFile "a.patch" "") ]; })
+            ];
+          };
+          different = {
+            dependencies = [
+              (metadataOf {
+                dependencies = [
+                  depA
+                  depB
+                ];
+              })
+              (metadataOf {
+                dependencies = [
+                  depA
+                  depB2
+                ];
+              })
+              (metadataOf { dependencies = [ depA ]; })
+            ];
+            features = [
+              (metadataOf { features = [ "a" ]; })
+              (metadataOf {
+                features = [
+                  "a"
+                  "b"
+                ];
+              })
+            ];
+            transitive = [
+              (dependent [ depA ])
+              (dependent [ depB ])
+            ];
+            src = [
+              (metadataOf { })
+              (metadataOf { src = mkFile "src/lib.rs" "pub fn test() -> i32 { return 42; }"; })
+              (metadataOf { src = ./.; })
+            ];
+            patches = [
+              (metadataOf { })
+              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
+              (metadataOf { patches = [ (mkFile "b.patch" "") ]; })
+            ];
+            # The crate's attributes `extraRustcOpts` and `codegenUnits`.
+            extraRustcOpts = [
+              (metadataOf { })
+              (metadataOf { extraRustcOpts = [ "-C debug-assertions" ]; })
+            ];
+            extraRustcOptsForBuildRs = [
+              (metadataOf { })
+              (metadataOf { extraRustcOptsForBuildRs = [ "-C debug-assertions" ]; })
+            ];
+            release = [
+              (metadataOf { })
+              (metadataOf { release = false; })
+            ];
+            codegenUnits = [
+              (metadataOf { })
+              (metadataOf { codegenUnits = 16; })
+            ];
+            # The flags from the argument (e.g. `.override`), too.
+            overrideExtraRustcOpts = [
+              (metadataOf { })
+              ((mkTop { }).override { extraRustcOpts = [ "-C debug-assertions" ]; }).metadata
+            ];
+            defaultCodegenUnits = [
+              (metadataOf { })
+              ((mkCrate (buildRustCrate.override { defaultCodegenUnits = 16; }) {
+                crateName = "top";
+                src = mkLib "src/lib.rs";
+                features = [ ];
+              }).metadata
+              )
+            ];
+            crateOverridesPatches = [
+              (metadataOf { })
+              (withOverride { patches = [ (mkFile "a.patch" "") ]; })
+              (withOverride { patches = [ (mkFile "b.patch" "") ]; })
+            ];
+            crateOverridesExtraRustcOpts = [
+              (metadataOf { })
+              (withOverride { extraRustcOpts = [ "-C debug-assertions" ]; })
+            ];
+            procMacroExtraRustcOpts = [
+              (procMacroWith { })
+              (procMacroWith { extraRustcOptsForProcMacro = [ "-C debug-assertions" ]; })
+              (procMacroWith { extraRustcOpts = [ "-C overflow-checks" ]; })
+              ((mkTop { procMacro = true; }).override {
+                extraRustcOptsForProcMacro = [ "-C target-cpu=native" ];
+              }).metadata
+            ];
+            # `src = null` evaluates.
+            nullSrc = [
+              (metadataOf { })
+              (metadataOf { src = null; })
+            ];
+            build = [
+              (metadataOf { })
+              (metadataOf { build = "build.rs"; })
+            ];
+            # In CARGO_PKG_AUTHORS.
+            authors = [
+              (metadataOf { })
+              (metadataOf { authors = [ "Other <other@example.com>" ]; })
+            ];
+            # The hooks of the crate, and those of the argument.
+            hooks = [
+              (metadataOf { })
+            ]
+            ++
+              lib.concatMap
+                (hook: [
+                  (metadataOf { ${hook} = "true"; })
+                  (withArguments { ${hook} = "echo ${hook}"; })
+                ])
+                [
+                  "preUnpack"
+                  "postUnpack"
+                  "prePatch"
+                  "postPatch"
+                  "preConfigure"
+                  "postConfigure"
+                  "preBuild"
+                  "postBuild"
+                  "preInstall"
+                  "postInstall"
+                ];
+            inputs = [
+              (metadataOf { })
+              (metadataOf { buildInputs = [ zlib ]; })
+              (metadataOf { nativeBuildInputs = [ zlib ]; })
+              (metadataOf { propagatedBuildInputs = [ (mkFile "p" "") ]; })
+              (metadataOf { buildInputs = [ (mkFile "a" "") ]; })
+              # Nulls and nested lists, as mkDerivation takes them.
+              (metadataOf {
+                buildInputs = [
+                  null
+                  [ (mkFile "b" "") ]
+                ];
+              })
+              (withArguments { nativeBuildInputs = [ (mkFile "c" "") ]; })
+              (metadataOf { depsBuildBuild = [ (mkFile "d" "") ]; })
+              (metadataOf { depsHostHost = [ (mkFile "d" "") ]; })
+              (metadataOf { propagatedNativeBuildInputs = [ (mkFile "d" "") ]; })
+            ];
+            env = [
+              (metadataOf { })
+              (metadataOf { FOO = "1"; })
+              (metadataOf { FOO = "2"; })
+              (metadataOf { BAR = "1"; })
+              (metadataOf { env.FOO = "1"; })
+              (metadataOf { FOO = ./.; })
+              (metadataOf { FOO = zlib; })
+              (metadataOf {
+                FOO = [
+                  "1"
+                  "2"
+                ];
+              })
+              (metadataOf {
+                FOO = [
+                  "2"
+                  "1"
+                ];
+              })
+              (metadataOf { FOO = 3; })
+              (metadataOf { FOO = false; })
+            ];
+          };
+          check =
+            kind: expectSame: name: values:
+            let
+              unique = lib.unique values;
+              ok = if expectSame then lib.length unique == 1 else unique == values;
+            in
+            lib.optionalString (!ok) ''
+              echo "ERROR: ${kind}.${name}: metadata ${toString values}"
+              failed=1
+            '';
+        in
+        runCommand "metadata-test" { } ''
+          failed=
+          ${lib.concatStrings (lib.mapAttrsToList (check "same" true) same)}
+          ${lib.concatStrings (lib.mapAttrsToList (check "different" false) different)}
+          [ -z "$failed" ] && touch $out
+        '';
     }
   );
   test = releaseTools.aggregate {

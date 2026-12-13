@@ -33,8 +33,23 @@ arguments that are off by default (they add `buildDoctests`,
 binaries) and, like cargo, pass the build script metadata of crates with a
 `links` key that differs from their name to their dependents under the `links`
 name, too.
-Otherwise it builds exactly the same derivations as `pkgs.buildRustCrate` of
-that nixpkgs revision.
+And the `-C metadata` hash of each crate (also part of its library file
+names) is computed like cargo's: independent of the order of the
+dependencies and features, and with what else changes the compiled library
+in it, so that two builds of a crate that can end up in one closure (e.g.
+one for a proc-macro's dependencies with `buildPlatform` settings and one
+for the target) don't get the same hash: the source, the codegen flags
+(`release`, `codegenUnits`, `extraRustcOpts`, `extraRustcOptsForBuildRs`),
+`build`, `edition`, `links`, the build inputs, the hooks, the patches, the
+environment variables and the other attributes the crate sets (path values
+by their store path). Lint flags and `capLints` aren't in it, nor what comes
+from the package set (stdenv), the same for both copies in a native build.
+Only the arguments of `buildRustCrate`, the crate's attributes and crate
+overrides count: changes made with `.overrideAttrs` of the derivation aren't
+in the hash, which is computed before them.
+This changes the derivations of all crates.
+Otherwise it builds the same derivations as `pkgs.buildRustCrate` of that
+nixpkgs revision.
 With another nixpkgs version, its derivations can differ from that version's
 `pkgs.buildRustCrate`. It needs a recent nixpkgs; it is tested with
 the nixpkgs of crate2nix's `flake.lock`.

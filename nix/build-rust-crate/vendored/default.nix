@@ -569,19 +569,124 @@ lib.makeOverridable
 
         # Seed the symbol hashes with something unique every time.
         # https://doc.rust-lang.org/1.0.0/rustc/metadata/loader/index.html#frobbing-symbols
+        #
+        # Two builds of a crate that end up in one closure (e.g. one for a
+        # proc-macro's dependencies and one for the target, with other
+        # settings) need different metadata, or rustc picks the wrong one.
+        # Like cargo, the hash is independent of the order of the
+        # dependencies and features. It includes what changes the compiled
+        # library (other than through the dependencies), all of which are
+        # inputs of the derivation anyway: the source, the codegen flags, the
+        # build inputs, the hooks, the environment variables and the other
+        # attributes of the derivation from the crate. Lint flags and
+        # `capLints` don't change it.
         metadata =
           let
-            depsMetadata = lib.foldl' (str: dep: str + dep.metadata) "" (dependencies ++ buildDependencies);
+            # Like the derivation sees the value: path values by their store
+            # path (not where they are), derivations by their output path,
+            # without functions (which the derivation can't have).
+            hashable =
+              value:
+              if builtins.isAttrs value then
+                if value ? outPath || value ? __toString then
+                  "${value}"
+                else
+                  lib.mapAttrs (_: hashable) (lib.filterAttrs (_: v: !builtins.isFunction v) value)
+              else if builtins.isList value then
+                map hashable (builtins.filter (v: !builtins.isFunction v) value)
+              else if builtins.isPath value then
+                "${value}"
+              else
+                value;
+            # The paths of the build inputs that mkDerivation uses (see
+            # pkgs/stdenv/generic/make-derivation.nix): of the input for the
+            # right platforms (`splice`) and its `dev` output, without nulls.
+            # Nested lists (deprecated) as mkDerivation leaves them.
+            inputPaths =
+              splice:
+              lib.concatMap (
+                input:
+                if input == null then
+                  [ ]
+                else if builtins.isList input then
+                  map (i: "${i}") (builtins.filter (i: i != null) (lib.flatten input))
+                else
+                  [ "${lib.getDev (input.__spliced.${splice} or input)}" ]
+              );
             hashedMetadata = builtins.hashString "sha256" (
-              crateName
-              + "-"
-              + crateVersion
-              + "___"
-              + toString (mkRustcFeatureArgs crateFeatures)
-              + "___"
-              + depsMetadata
-              + "___"
-              + stdenv.hostPlatform.rust.rustcTarget
+              builtins.toJSON (hashable {
+                inherit
+                  crateName
+                  crateVersion
+                  src
+                  release
+                  codegenUnits
+                  build
+                  edition
+                  libName
+                  libPath
+                  crateLinks
+                  crateRenames
+                  crateAuthors
+                  targetCfgFromRustc
+                  ;
+                # Sorted and deduplicated (attribute names are sorted).
+                features = builtins.attrNames (lib.genAttrs crateFeatures (_: null));
+                dependencies = lib.sort lib.lessThan (map (dep: dep.metadata) (dependencies ++ buildDependencies));
+                target = stdenv.hostPlatform.rust.rustcTarget;
+                extraRustcOpts = crateExtraRustcOpts ++ overrideExtraRustcOpts;
+                extraRustcOptsForBuildRs = (crate.extraRustcOptsForBuildRs or [ ]) ++ extraRustcOptsForBuildRs_;
+                nativeBuildInputs = inputPaths "buildHost" nativeBuildInputs;
+                buildInputs = inputPaths "hostTarget" buildInputs;
+                # The other attributes of the derivation: the hooks (of the
+                # crate, else the argument), the patches, environment
+                # variables, ... Not those that mkDerivation drops (or uses
+                # only for checks, which buildRustCrate doesn't run).
+                derivation =
+                  removeAttrs
+                    (
+                      {
+                        inherit
+                          preUnpack
+                          postUnpack
+                          prePatch
+                          patches
+                          postPatch
+                          preConfigure
+                          postConfigure
+                          preBuild
+                          postBuild
+                          preInstall
+                          postInstall
+                          ;
+                      }
+                      // extraDerivationAttrs
+                    )
+                    [
+                      "meta"
+                      "passthru"
+                      "pos"
+                      "checkInputs"
+                      "nativeCheckInputs"
+                      "installCheckInputs"
+                      "nativeInstallCheckInputs"
+                    ]
+                  # The other dependency lists of the crate as mkDerivation
+                  # takes them, too.
+                  // lib.mapAttrs (name: splice: inputPaths splice extraDerivationAttrs.${name}) (
+                    builtins.intersectAttrs extraDerivationAttrs {
+                      depsBuildBuild = "buildBuild";
+                      depsBuildBuildPropagated = "buildBuild";
+                      propagatedNativeBuildInputs = "buildHost";
+                      depsBuildTarget = "buildTarget";
+                      depsBuildTargetPropagated = "buildTarget";
+                      depsHostHost = "hostHost";
+                      depsHostHostPropagated = "hostHost";
+                      depsTargetTarget = "targetTarget";
+                      depsTargetTargetPropagated = "targetTarget";
+                    }
+                  );
+              })
             );
           in
           lib.substring 0 10 hashedMetadata;

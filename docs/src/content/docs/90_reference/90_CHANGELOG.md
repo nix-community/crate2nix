@@ -419,6 +419,28 @@ description: A list of all major changes per version.
   `cargoProfileDefaults`, and failed with "unexpected argument" for the others.
   As before, arguments that are `null` are left out. A test checks that no
   argument of `generatedCargoNix` shadows one of `Cargo.nix`.
+* [#613](https://github.com/nix-community/crate2nix/pull/613): crate2nix's
+  `buildRustCrate`: the `-C metadata` hash of a crate (also part
+  of its library file names) no longer depends on the order of its
+  dependencies and features: like cargo, the dependencies' hashes are sorted
+  (and the features sorted and deduplicated) before they are mixed in. It now
+  also includes what else changes the compiled library: the crate's source,
+  its codegen flags (`release`, `codegenUnits`, `extraRustcOpts`,
+  `extraRustcOptsForBuildRs`; not the lint flags and `capLints`), `build`,
+  `edition`, `links`, its `buildInputs` and `nativeBuildInputs`, its hooks
+  (`preUnpack` to `postInstall`), patches, environment variables and the
+  other attributes that the crate, a crate override or crate2nixConfig sets
+  (path values by their store path, not where they are). Two builds of a
+  crate that differ in them, but can end up in one closure (e.g. a crates.io
+  and a git copy of the same version, or a crate built for a proc-macro's
+  dependencies with crate2nixConfig `buildPlatform` settings or a profile's
+  `build-override` and for the target without), no longer get the same hash
+  and file names, which made rustc fail or pick the wrong library. Not in the
+  hash: what comes from the package set (stdenv), which is the same for both
+  copies in a native build.
+  This changes the hashes, and so the derivations, of all crates once: users
+  of crate2nix's `buildRustCrate` rebuild everything. `pkgs.buildRustCrate`
+  doesn't change (patch `nix/build-rust-crate/patches/0008-metadata-hash.patch`).
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are now compiled with
   `clippy-driver` like the library, instead of with `rustc`, so clippy's lints
