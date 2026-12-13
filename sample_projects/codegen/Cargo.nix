@@ -5242,9 +5242,19 @@ according to Unicode Standard Annex #11 rules.
         # See `memberTestRunner`.
         testRunner =
           let
-            relativePath =
-              crateConfig.localCrate.relativePath
-                or (throw "crate2nix: testRunner: ${crate.crateName} is not in the directory of Cargo.nix (`localCratesSrc`), so the runner can't find it in the checkout");
+            name = "${crate.crateName}-test-runner";
+            # null for a crate outside of the directory of Cargo.nix.
+            relativePath = crateConfig.localCrate.relativePath or null;
+            # Why there is no runner, or null. Not an evaluation error, so that
+            # e.g. `nix-build -A rootCrate` still works, but a program that
+            # fails with it.
+            problem =
+              if relativePath == null then
+                "${crate.crateName} is not in the directory of Cargo.nix (`localCratesSrc`), so the runner can't find it in the checkout"
+              else if !canRun then
+                "${crate.crateName} is built for ${stdenv.hostPlatform.config}, whose test executables can't run on ${stdenv.buildPlatform.config}"
+              else
+                null;
             drv = testBuilds.tests;
             # As in `testRun`.
             binaries = if buildRustCrateSupports "testKinds" testCrate then drv else crate;
@@ -5260,26 +5270,41 @@ according to Unicode Standard Annex #11 rules.
               ) kinds;
             env = lib.mapAttrs (_: testRunEnvValue) configRun."*".env;
           in
-          if !canRun then
-            throw "crate2nix: testRunner: ${crate.crateName} is built for ${stdenv.hostPlatform.config}, whose test executables can't run on ${stdenv.buildPlatform.config}"
+          if problem != null then
+            # On the build platform, also when cross-compiling.
+            pkgs.buildPackages.writeShellScriptBin name ''
+              echo ${lib.escapeShellArg "${name}: ${problem}"} >&2
+              exit 1
+            ''
           else
             pkgs.writeShellApplication {
-              name = "${crate.crateName}-test-runner";
+              inherit name;
               runtimeInputs = [
                 pkgs.jq
                 pkgs.coreutils
+                pkgs.gawk
               ]
               ++ inputs;
               text = ''
                 # The crate's directory in the checkout: the directory of
                 # Cargo.nix (with Cargo.lock) is CRATE2NIX_WORKSPACE_ROOT or
-                # the first one from $PWD upwards with the crate at its path.
+                # the first one from $PWD upwards with the crate at its path,
+                # i.e. with its name in `[package]` (not e.g. a nested
+                # workspace for fuzzing).
                 relativePath=${lib.escapeShellArg relativePath}
+                packageName=${lib.escapeShellArg crate.crateName}
+                nameIn() {
+                  awk -F '"' '
+                    /^[[:space:]]*\[/ { p = ($0 ~ /^[[:space:]]*\[package\][[:space:]]*(#.*)?$/) }
+                    p && /^[[:space:]]*name[[:space:]]*=/ { print $2; exit }
+                  ' "$1"
+                }
                 root=''${CRATE2NIX_WORKSPACE_ROOT:-}
                 if [ -z "$root" ]; then
                   dir=$PWD
                   while :; do
-                    if [ -e "$dir/Cargo.lock" ] && [ -e "$dir$relativePath/Cargo.toml" ]; then
+                    if [ -e "$dir/Cargo.lock" ] && [ -e "$dir$relativePath/Cargo.toml" ] \
+                      && [ "$(nameIn "$dir$relativePath/Cargo.toml")" = "$packageName" ]; then
                       root=$dir
                       break
                     fi
@@ -5288,7 +5313,7 @@ according to Unicode Standard Annex #11 rules.
                   done
                 fi
                 if [ -z "$root" ] || [ ! -e "$root$relativePath/Cargo.toml" ]; then
-                  echo "${crate.crateName}-test-runner: can't find the crate at .$relativePath" >&2
+                  echo "${name}: can't find the crate $packageName at .$relativePath" >&2
                   echo "  in a directory with Cargo.lock from $PWD upwards;" >&2
                   echo "  run it in the checkout or set CRATE2NIX_WORKSPACE_ROOT." >&2
                   exit 1
@@ -5319,10 +5344,17 @@ according to Unicode Standard Annex #11 rules.
 
                 cd "$crateDir"
                 status=0
-                for file in $(jq -r 'to_entries[] | select(.value.kind | IN("lib", "bin", "test")) | .key' ${drv}/tests.json); do
+                # In cargo's order: the library, the binaries, the
+                # integration tests.
+                for file in $(jq -r '
+                  {"lib": 0, "bin": 1, "test": 2} as $order
+                  | to_entries
+                  | map(select($order[.value.kind] != null))
+                  | sort_by($order[.value.kind], .value.name // .key)
+                  | .[].key' ${drv}/tests.json); do
                   cp ${drv}/tests/"$file" "$work/$file"
                   chmod +w "$work/$file"
-                  echo "${crate.crateName}-test-runner: $file" >&2
+                  echo "${name}: $file" >&2
                   # All of them, also after a failure, e.g. to write all
                   # snapshots.
                   "$work/$file" "$@" || status=$?

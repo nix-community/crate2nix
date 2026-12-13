@@ -1872,6 +1872,11 @@ in
           name = "test_runner";
           inherit src;
         };
+        rootSrc = ./sample_projects/test_manifest_dir;
+        rootGenerated = tools.generatedCargoNix {
+          name = "test_manifest_dir";
+          src = rootSrc;
+        };
         builders = {
           nixpkgs = { };
           crate2nix = { inherit (tools) buildRustCrateForPkgs; };
@@ -1882,6 +1887,8 @@ in
               crate2nixConfig.localCrates.test.run."*".env.FROM_CONFIG = "1";
             });
             runner = lib.getExe cargoNix.workspaceMembers.snapshots.testRunner;
+            # The root crate (relative path ""), with a member.
+            rootRunner = lib.getExe (pkgs.callPackage rootGenerated args).workspaceMembers.test_manifest_dir.testRunner;
           in
           ''
             echo "== ${name}"
@@ -1889,8 +1896,6 @@ in
             cp -r ${src} checkout
             chmod -R +w checkout
             snap=$PWD/checkout/crates/snapshots/tests/snapshots/snapshot__greeting.snap
-            # crate2nixConfig's `test.run."*".env`, unless set.
-            grep -F 'export FROM_CONFIG=1' ${runner}
 
             # From a subdirectory: the snapshot matches.
             (cd checkout/crates/snapshots/tests && ${runner}) 2>&1 | tee log
@@ -1904,15 +1909,31 @@ in
             if grep 'runs_in_the_checkout' log; then exit 1; fi
             diff "$snap.new" "$snap"
 
-            # A failing test fails the runner, after all tests ran.
-            echo changed > "$snap"
-            if (cd checkout && ${runner}) > log 2>&1; then
+            # crate2nixConfig's `test.run."*".env`, unless set.
+            (cd checkout && EXPECT_FROM_CONFIG=1 ${runner} config_env) 2>&1 | tee log
+            grep 'test tests::config_env ... ok' log
+            (cd checkout && FROM_CONFIG=2 EXPECT_FROM_CONFIG=2 ${runner} config_env) 2>&1 | tee log
+            grep 'test tests::config_env ... ok' log
+
+            # A failing test fails the runner, and the later test executables
+            # still run: the unit tests run before the integration tests.
+            if (cd checkout && FAIL=1 ${runner}) > log 2>&1; then
               cat log
               echo "the runner succeeded despite the failing test" >&2
               exit 1
             fi
+            cat log
+            failed=$(grep -n 'test tests::fails_on_request ... FAILED' log | cut -d: -f1)
+            later=$(grep -n 'test runs_in_the_checkout ... ok' log | cut -d: -f1)
+            [ -n "$failed" ] && [ -n "$later" ] && [ "$failed" -lt "$later" ]
+            # Also a snapshot that doesn't match.
+            echo changed > "$snap"
+            if (cd checkout && ${runner}) > log 2>&1; then
+              cat log
+              echo "the runner succeeded despite the changed snapshot" >&2
+              exit 1
+            fi
             grep 'test greeting ... FAILED' log
-            grep 'test runs_in_the_checkout ... ok' log
 
             # Outside of the checkout: an error, unless CRATE2NIX_WORKSPACE_ROOT.
             if (cd / && ${runner}) > log 2>&1; then
@@ -1922,11 +1943,36 @@ in
             grep "can't find the crate" log
             (cd / && CRATE2NIX_WORKSPACE_ROOT=$OLDPWD/checkout ${runner} runs_in_the_checkout) 2>&1 | tee log
             grep 'test runs_in_the_checkout ... ok' log
+
+            # The root crate, also from a nested workspace (e.g. for
+            # fuzzing) with Cargo.lock and a Cargo.toml of another package.
+            rm -rf root
+            cp -r ${rootSrc} root
+            chmod -R +w root
+            mkdir root/fuzz
+            touch root/fuzz/Cargo.lock
+            printf '[package]\nname = "test_manifest_dir-fuzz"\n\n[[bin]]\nname = "test_manifest_dir"\n' > root/fuzz/Cargo.toml
+            (cd root/fuzz && ${rootRunner} run_time_manifest_dir) 2>&1 | tee log
+            grep 'test run_time_manifest_dir ... ok' log
           '';
+        # Cross-compiled, the tests can't run: still no evaluation error, e.g.
+        # for `nix-build -A workspaceMembers.snapshots`, but a runner that
+        # fails with the reason.
+        cross = (pkgs.pkgsCross.riscv64.callPackage generated { }).workspaceMembers.snapshots;
+        crossDrvPaths = map (d: d.drvPath) (builtins.filter lib.isDerivation (builtins.attrValues cross));
       in
+      assert builtins.length crossDrvPaths == 3 && builtins.all builtins.isString crossDrvPaths;
       pkgs.runCommand "test_runner" { } ''
         set -eo pipefail
         ${lib.concatStrings (lib.mapAttrsToList checkBuilder builders)}
+
+        echo "== cross"
+        if ${lib.getExe cross.testRunner} > log 2>&1; then
+          echo "the cross runner succeeded" >&2
+          exit 1
+        fi
+        cat log
+        grep "can't run on" log
         touch $out
       '';
 
