@@ -482,6 +482,19 @@ let
         replaces the default; several definitions are concatenated.
       '';
     };
+    clippy.tests = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Whether, with `enable`, the crate also has the `clippyTests` check,
+        like `cargo clippy --tests`: it compiles the unit tests of the
+        library and of the binaries and the integration tests once more with
+        `clippy-driver`, with the `args`, against the same dependencies as
+        the `tests` check (with the dev-dependencies, in the test profile).
+        Together, `clippy` and `clippyTests` lint the targets of
+        `cargo clippy --all-targets` except for examples and benchmarks.
+      '';
+    };
   };
 
   # The built-in checks and what they do.
@@ -506,7 +519,8 @@ let
       `build`; a lint at level `deny` fails the check, never `build`.
       Needs crate2nix's `buildRustCrate`. With another Rust toolchain, override its
       `clippy` together with `rustc`, so that clippy-driver matches the
-      dependencies.
+      dependencies. With `tests`, the test targets get a check of their
+      own, `clippyTests`.
     '';
   };
 

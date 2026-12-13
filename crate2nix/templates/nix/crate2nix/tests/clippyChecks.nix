@@ -1,0 +1,168 @@
+{ lib, pkgs, crate2nix }:
+let
+  # A workspace member with a dependency and a dev-dependency.
+  crate = name: attrs: {
+    crateName = name;
+    version = "1.0.0";
+    edition = "2021";
+    src = "/fake/src/${name}";
+  } // attrs;
+  crates = {
+    "member" = crate "member" {
+      localCrate = { relativePath = "/member"; src = /fake/src; };
+      dependencies = [{ name = "dep"; packageId = "dep"; }];
+      devDependencies = [{ name = "dev_dep"; packageId = "dev_dep"; }];
+    };
+    "dep" = crate "dep" { };
+    "dev_dep" = crate "dev_dep" { };
+  };
+
+  # A stand-in for crate2nix's buildRustCrate: the "derivation" has the
+  # arguments as `args`, and `override` and `overrideAttrs` change them.
+  fakeCrate = args: {
+    inherit args;
+    name = args.name or "rust_${args.crateName}-${args.version}";
+    crate2nix = { builder = "crate2nix"; features = [ "clippy" ]; };
+    override = f: fakeCrate (args // f args);
+    overrideAttrs = f: fakeCrate (args // f (args // { name = (fakeCrate args).name; }));
+  };
+
+  crate2nixWith = args: pkgs.callPackage ../default.nix ({
+    inherit crates;
+    buildRustCrateForPkgs = _: fakeCrate;
+    rootFeatures = [ "default" ];
+    workspaceMemberIds = [ "member" ];
+  } // args);
+  checksWith = args: modules: (crate2nixWith (args // { crate2nixConfigModules = modules; })).memberChecks "member";
+  checks = checksWith { };
+  enabled = [{ localCrates.checks.clippy = { enable = true; tests = true; }; }];
+
+  # The arguments of the crate of a check, with the last of its
+  # `extraRustcOpts` (the `args`).
+  summary = crate: {
+    inherit (crate.args) capLints;
+    lastRustcOpt = lib.last crate.args.extraRustcOpts;
+    useClippy = crate.args.useClippy or false;
+    buildTests = crate.args.buildTests or false;
+    dependencies = map (d: d.args.crateName) crate.args.dependencies;
+    inherit (crate) name;
+  };
+  # What the crate of a check (`dropOpts` = 1, for its single `args`)
+  # shares with the crate in the graph of `build` or of the tests.
+  shared = dropOpts: crate: {
+    inherit (crate.args) release features;
+    extraRustcOpts = lib.take (lib.length crate.args.extraRustcOpts - dropOpts) crate.args.extraRustcOpts;
+    dependencies = map (d: d.args.crateName) crate.args.dependencies;
+  };
+  member = args: runTests: ((crate2nixWith (args // { crate2nixConfigModules = enabled; })).builtRustCratesWithFeatures {
+    packageId = "member";
+    features = [ "default" ];
+    inherit runTests;
+  }).crates.member;
+
+  # A crate2nixConfig library of an older crate2nix, without
+  # `checks.clippy.tests` in the settings.
+  olderConfigLib =
+    let
+      current = import ../config.nix { inherit lib; };
+    in
+    current // {
+      resolve = args:
+        let
+          resolved = current.resolve args;
+        in
+        resolved // {
+          checksFor = packageId:
+            let
+              all = resolved.checksFor packageId;
+            in
+            all // { clippy = builtins.removeAttrs all.clippy [ "tests" ]; };
+        };
+    };
+in
+{
+  # `clippyTests` needs `clippy.enable` and `clippy.tests`.
+  testClippyTestsEnabled = {
+    expr = {
+      none = builtins.attrNames (checks [{ localCrates.capLints = "warn"; }]);
+      clippy = builtins.attrNames (checks [{ localCrates.checks.clippy.enable = true; }]);
+      testsOnly = builtins.attrNames (checks [{ localCrates.checks.clippy.tests = true; }]);
+      both = builtins.attrNames (checks enabled);
+      workspace = builtins.attrNames (checksWith { featureUnification = "workspace"; } enabled);
+      olderConfigLib = builtins.attrNames (checksWith { crate2nixConfigLib = olderConfigLib; } enabled);
+    };
+    expected = {
+      none = [ ];
+      clippy = [ "clippy" ];
+      testsOnly = [ ];
+      both = [ "clippy" "clippyTests" ];
+      workspace = [ "clippy" "clippyTests" ];
+      olderConfigLib = [ "clippy" ];
+    };
+  };
+
+  # `clippyTests` compiles the test targets with clippy-driver and the
+  # `args`, with the dev-dependencies; `clippy` the library and binaries
+  # without them. `clippy` doesn't change with `tests`.
+  testClippyTestsArguments =
+    let
+      args = [{ localCrates.checks.clippy = { enable = true; tests = true; args = [ "-Dclippy::pedantic" ]; }; }];
+      both = checks args;
+    in
+    {
+      expr = {
+        clippy = summary both.clippy;
+        clippyTests = summary both.clippyTests;
+        clippyUnchanged =
+          let
+            without = (checks [{ localCrates.checks.clippy = { enable = true; args = [ "-Dclippy::pedantic" ]; }; }]).clippy;
+          in
+          summary without == summary both.clippy && shared 0 without == shared 0 both.clippy;
+      };
+      expected = {
+        clippy = {
+          capLints = "forbid";
+          lastRustcOpt = "-Dclippy::pedantic";
+          useClippy = true;
+          buildTests = false;
+          dependencies = [ "dep" ];
+          name = "rust_member-1.0.0-clippy";
+        };
+        clippyTests = {
+          capLints = "forbid";
+          lastRustcOpt = "-Dclippy::pedantic";
+          useClippy = true;
+          buildTests = true;
+          dependencies = [ "dep" "dev_dep" ];
+          name = "rust_member-1.0.0-clippy";
+        };
+        clippyUnchanged = true;
+      };
+    };
+
+  # `clippyTests` builds as the crate in the test graph, `clippy` as in the
+  # graph of `build`, with both kinds of feature unification.
+  testClippyTestsGraph =
+    let
+      for = args:
+        let
+          both = checksWith args enabled;
+        in
+        {
+          clippy = shared 1 both.clippy == shared 0 (member args false);
+          clippyTests = shared 1 both.clippyTests == shared 0 (member args true);
+        };
+    in
+    {
+      expr = {
+        package = for { };
+        workspace = for { featureUnification = "workspace"; };
+        debug = for { release = false; };
+      };
+      expected = {
+        package = { clippy = true; clippyTests = true; };
+        workspace = { clippy = true; clippyTests = true; };
+        debug = { clippy = true; clippyTests = true; };
+      };
+    };
+}

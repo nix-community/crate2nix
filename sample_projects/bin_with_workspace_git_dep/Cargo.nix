@@ -617,6 +617,19 @@ let
               replaces the default; several definitions are concatenated.
             '';
           };
+          clippy.tests = mkOption {
+            type = types.bool;
+            default = false;
+            description = ''
+              Whether, with `enable`, the crate also has the `clippyTests` check,
+              like `cargo clippy --tests`: it compiles the unit tests of the
+              library and of the binaries and the integration tests once more with
+              `clippy-driver`, with the `args`, against the same dependencies as
+              the `tests` check (with the dev-dependencies, in the test profile).
+              Together, `clippy` and `clippyTests` lint the targets of
+              `cargo clippy --all-targets` except for examples and benchmarks.
+            '';
+          };
         };
 
         # The built-in checks and what they do.
@@ -641,7 +654,8 @@ let
             `build`; a lint at level `deny` fails the check, never `build`.
             Needs crate2nix's `buildRustCrate`. With another Rust toolchain, override its
             `clippy` together with `rustc`, so that clippy-driver matches the
-            dependencies.
+            dependencies. With `tests`, the test targets get a check of their
+            own, `clippyTests`.
           '';
         };
 
@@ -6439,6 +6453,9 @@ rec {
       * `clippy`: the member compiled once more with `clippy-driver`, with its
         lints uncapped and `checks.clippy.args`; needs crate2nix's
         buildRustCrate.
+      * `clippyTests`, with `clippy` and `checks.clippy.tests`: the same for
+        its test targets, in the test graph, as the test build of `tests`
+        compiles them.
 
       Never part of the member's `build`. Checks that run executables of the
       host platform are left out if the build platform can't run them. None
@@ -6579,12 +6596,15 @@ rec {
               };
             };
         # The member compiled once more with clippy-driver, in the graph of
-        # `build`: the dependencies are those of `build`.
-        clippy =
+        # `build` (`runTests = false`): the dependencies are those of `build`;
+        # or in the graph of the tests (`runTests = true`): with the member's
+        # dev-dependencies, as `testCrate`.
+        clippyIn =
+          runTests:
           let
-            graph = graphWith false;
-            # The same profile as `build`: an opt-level of its own would change
-            # `cfg(debug_assertions)`.
+            graph = graphWith runTests;
+            # The same profile as `build` (or as the tests): an opt-level of
+            # its own would change `cfg(debug_assertions)`.
             buildRustCrate =
               args:
               let
@@ -6621,12 +6641,28 @@ rec {
                 };
               };
               inherit packageId;
-              withDevDependencies = false;
+              withDevDependencies = runTests;
             };
           in
-          (requireBuildRustCrateFeature "the `clippy` check" "clippy" drv).overrideAttrs (old: {
-            name = "${old.name}-clippy";
-          });
+          drv;
+        clippy =
+          (requireBuildRustCrateFeature "the `clippy` check" "clippy" (clippyIn false)).overrideAttrs
+            (old: {
+              name = "${old.name}-clippy";
+            });
+        # Like `cargo clippy --tests`: the library and the binaries compiled
+        # as tests and the integration tests, as the test build of `tests`
+        # compiles them (`crateTestBuild`), with clippy-driver. `clippy`
+        # covers the library and the binaries themselves.
+        clippyTests =
+          (crateTestBuild {
+            testCrate = requireBuildRustCrateFeature "the `clippyTests` check" "clippy" (clippyIn true);
+            inherit crateConfig;
+          }).overrideAttrs
+            (old: {
+              name = "${old.name}-clippy";
+            });
+        clippyEnabled = enabled.clippy.enable or false;
       in
       {
         checks =
@@ -6636,7 +6672,12 @@ rec {
             }
             // lib.optionalAttrs doc { doctests = check "doctests" [ "doc" ]; }
           )
-          // lib.optionalAttrs (enabled.clippy.enable or false) { inherit clippy; };
+          // lib.optionalAttrs clippyEnabled { inherit clippy; }
+          # `tests` is absent in the settings of the crate2nixConfig library of
+          # an older crate2nix.
+          // lib.optionalAttrs (clippyEnabled && (enabled.clippy.tests or false)) {
+            inherit clippyTests;
+          };
         inherit runTests;
       };
 
