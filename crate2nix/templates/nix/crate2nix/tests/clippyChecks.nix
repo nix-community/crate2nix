@@ -184,10 +184,9 @@ in
       };
     };
 
-  # A dev-dependency that depends back on the member, with
-  # featureUnification = "workspace": `clippyTests` builds against the
-  # dev-dependency, which uses the member's normal build (no clippy, no
-  # tests). (The "package" variant needs the fix of #615.)
+  # A dev-dependency that depends back on the member, with both kinds of
+  # feature unification: `clippyTests` builds against the dev-dependency,
+  # which uses the member's normal build (no clippy, no tests).
   testClippyTestsDevDependencyCycle =
     let
       cyclicCrates = crates // {
@@ -195,19 +194,20 @@ in
           dependencies = [{ name = "member"; packageId = "member"; }];
         };
       };
-      both = checksWith { crates = cyclicCrates; featureUnification = "workspace"; } enabled;
-      devDep = lib.findFirst (d: d.args.crateName == "dev_dep") null both.clippyTests.args.dependencies;
-      memberOfDevDep = lib.head devDep.args.dependencies;
-    in
-    {
-      expr = {
-        clippyTests = summary both.clippyTests;
-        memberOfDevDep = {
-          inherit (memberOfDevDep.args) crateName;
-          useClippy = memberOfDevDep.args.useClippy or false;
-          buildTests = memberOfDevDep.args.buildTests or false;
+      for = featureUnification:
+        let
+          both = checksWith { crates = cyclicCrates; inherit featureUnification; } enabled;
+          devDep = lib.findFirst (d: d.args.crateName == "dev_dep") null both.clippyTests.args.dependencies;
+          memberOfDevDep = lib.head devDep.args.dependencies;
+        in
+        {
+          clippyTests = summary both.clippyTests;
+          memberOfDevDep = {
+            inherit (memberOfDevDep.args) crateName;
+            useClippy = memberOfDevDep.args.useClippy or false;
+            buildTests = memberOfDevDep.args.buildTests or false;
+          };
         };
-      };
       expected = {
         clippyTests = {
           capLints = "forbid";
@@ -222,6 +222,16 @@ in
           useClippy = false;
           buildTests = false;
         };
+      };
+    in
+    {
+      expr = {
+        package = for "package";
+        workspace = for "workspace";
+      };
+      expected = {
+        package = expected;
+        workspace = expected;
       };
     };
 }
