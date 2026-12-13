@@ -69,7 +69,7 @@ let
   # member_a's dev-dependency depends back on member_a: the test build of
   # member_a with `featureUnification` evaluates (no infinite recursion), and
   # the dev-dependency links member_a without its dev-dependencies.
-  devDependencyCycle = featureUnification: {
+  devDependencyCycle = featureUnification: args: {
     expr =
       let
         c = crate2nixWithArgs {
@@ -81,11 +81,11 @@ let
             };
           };
         };
-        tested = (c.builtRustCratesWithFeatures {
+        tested = (c.builtRustCratesWithFeatures ({
           packageId = "member_a";
           features = [ "default" ];
           runTests = true;
-        }).crates.member_a;
+        } // args)).crates.member_a;
       in
       map (d: d.crateName) (named "member_a" (named "dev_only" tested.dependencies).dependencies).dependencies;
     expected = [ "shared" ];
@@ -223,8 +223,10 @@ in
 
   # A dev-dependency that depends back on the tested member gets the member
   # without its dev-dependencies, as with cargo.
-  testDevDependencyCycle = devDependencyCycle "workspace";
-  testDevDependencyCyclePackage = devDependencyCycle "package";
+  testDevDependencyCycle = devDependencyCycle "workspace" { };
+  # Without the shared crates, as with other features or overrides.
+  testDevDependencyCycleUnshared = devDependencyCycle "workspace" unshared;
+  testDevDependencyCyclePackage = devDependencyCycle "package" { };
 
   # allWorkspaceMembers uses the same shared crates.
   testWorkspaceBuiltRustCratesIsMemberBuild = {
