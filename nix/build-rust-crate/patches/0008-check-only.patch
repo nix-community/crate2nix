@@ -1,0 +1,418 @@
+check-only
+
+A new argument, `checkOnly` (default false): only check the crate's own
+targets, like `cargo check` (and `cargo clippy` with `useClippy`), instead
+of building them.
+
+`useClippy` is meant for linting, but runs clippy-driver as a full build:
+code generation at the build's opt-level for the library, the binaries and
+(with `buildTests`) the test executables, as for a release build. Cargo
+runs clippy as a check build, with `--emit=dep-info,metadata`, which is much
+faster. It can't just be a flag in `extraRustcOpts`: the binaries and tests
+get the library as `--extern <lib>=<...>.rlib` (lib.sh), build_bin renames
+the executable that rustc wrote, and install-crate.nix expects libraries
+and executables.
+
+With `checkOnly`, build-crate.nix:
+
+* compiles the library, binaries and test executables with
+  `--emit=metadata` (the build script and the dependencies are built as
+  usual, they are separate derivations or compiled in configure-crate.nix),
+* passes the library's `.rmeta` instead of its `.rlib` to the binaries and
+  tests,
+* gives the library's test executable another `-C extra-filename`, so that
+  its metadata doesn't replace the library's,
+* wraps build_bin so that it first creates an empty, executable placeholder
+  for the executable, which build_bin renames and whose path is in
+  CARGO_BIN_EXE_<name> for the integration tests.
+
+The output (only `out`) has the `.rmeta` files, in lib/, bin/ and
+cargo-bin-exe/. Nothing can depend on such a crate or run it.
+`buildDoctests` (which needs the library) is an error with it.
+
+lib.sh and install-crate.nix are unchanged, and everything is conditional on
+`checkOnly`, so that the derivations of other builds don't change.
+
+For crate2nix's `clippy` check of a workspace member.
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -30,6 +30,7 @@
+   edition ? null,
+   buildDoctests ? false,
+   testKinds ? null,
++  checkOnly ? false,
+ }:
+ 
+ let
+@@ -77,7 +78,9 @@
+       "-C linker=${rustc.llvmPackages.lld}/bin/lld"
+   ++ lib.optional (
+     stdenv.hasCC && stdenv.hostPlatform.linker != "lld"
+-  ) "-C linker=${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc";
++  ) "-C linker=${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc"
++  # checkOnly: like `cargo check`, only the metadata, no code.
++  ++ lib.optional checkOnly "--emit=metadata";
+   rustcMeta = "-C metadata=${metadata} -C extra-filename=-${metadata}";
+ 
+   # build the final rustc arguments that can be different between different
+@@ -207,6 +210,37 @@
+   # build_bin falls back to rustc.
+   exportRustcDriver = lib.optionalString useClippy " RUSTC_DRIVER";
+ 
++  # checkOnly: rustc writes the metadata of the library to
++  # target/lib/lib<name>-<metadata>.rmeta instead of the .rlib that build_lib
++  # passes to the binaries and tests with `--extern`, and that of a binary or
++  # test executable to <out dir>/lib<name>.rmeta instead of the executable
++  # that build_bin renames: build_bin first creates an (executable, for
++  # CARGO_BIN_EXE_<name>) empty placeholder for it.
++  checkOnlyPrelude = lib.optionalString checkOnly ''
++    # checkOnly: the metadata of the library, and placeholders for the
++    # executables.
++    eval "build_bin_with_code() $(declare -f build_bin | tail -n +2)"
++    build_bin() {
++      local out_dir="''${3:-target/bin}"
++      local placeholder="$out_dir/$(echo $1 | tr '-' '_')"
++      mkdir -p "$out_dir"
++      touch "$placeholder"
++      chmod +x "$placeholder"
++      build_bin_with_code "$@"
++    }
++    export -f build_bin_with_code
++    externLibMetadata() {
++      if [[ -n "$EXTRA_LIB" ]]; then
++        EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-${metadata}.rmeta"
++      fi
++    }
++
++  '';
++  checkOnlyExternLib = lib.optionalString checkOnly "\nexternLibMetadata";
++  # checkOnly: the metadata of the library's test executable must not
++  # replace that of the library.
++  libTestFlags = lib.optionalString checkOnly ''EXTRA_RUSTC_FLAGS="-C extra-filename=-${metadata}-test $EXTRA_RUSTC_FLAGS" '';
++
+   # Shell snippet that builds a binary target to target/cargo-bin-exe/
+   # so integration tests can exec it via CARGO_BIN_EXE_<name>.
+   buildBinForTests = bin: ''
+@@ -241,12 +275,12 @@
+   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
+ 
+   setup_link_paths
+-  ${testKindsPrelude}
++  ${checkOnlyPrelude}${testKindsPrelude}
+   ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
+      build_lib "$LIB_PATH"
+   elif [[ -e src/lib.rs ]]; then
+      build_lib src/lib.rs
+-  fi${libGuardClose}
++  fi${libGuardClose}${checkOnlyExternLib}
+ 
+   ${
+     # When building tests, first build the real (non-test) binaries so
+@@ -298,10 +332,10 @@
+   ${lib.optionalString buildTests ''
+     ${lib.optionalString (buildsTestKind "lib") ''
+       if [[ -e "$LIB_PATH" ]]; then
+-         build_lib_test "$LIB_PATH"
++         ${libTestFlags}build_lib_test "$LIB_PATH"
+       elif [[ -e src/lib.rs ]]; then
+-         build_lib_test src/lib.rs
+-      fi''}${
++         ${libTestFlags}build_lib_test src/lib.rs
++      fi${checkOnlyExternLib}''}${
+       lib.optionalString (buildDoctests && doctestable) (
+         "\n"
+         + ''
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -366,6 +366,17 @@
+       # tests are compiled in parallel. `null` builds all of them.
+       # Default: null
+       testKinds,
++      # Whether to only check the crate's own targets, like `cargo check`
++      # (and `cargo clippy`, with `useClippy`): compile them with
++      # `--emit=metadata`, without code generation, linking or test
++      # executables. The binaries and tests are checked against the
++      # library's metadata (`.rmeta`). The build script and the dependencies
++      # are built as usual. Lints (and with `useClippy`, clippy's) are
++      # reported as in a full build, apart from the few that only code
++      # generation finds. The output has only the `.rmeta` files, so nothing
++      # can depend on the crate or run it. Not with `buildDoctests`.
++      # Default: false
++      checkOnly,
+       # Passed to stdenv.mkDerivation.
+       preUnpack,
+       # Passed to stdenv.mkDerivation.
+@@ -418,6 +429,7 @@
+         "buildTests"
+         "buildDoctests"
+         "testKinds"
++        "checkOnly"
+         "codegenUnits"
+         "targetCfgFromRustc"
+         "links"
+@@ -431,7 +443,11 @@
+       extraRustcOptsForBuildRs_ = extraRustcOptsForBuildRs;
+       extraRustcOptsForProcMacro_ = extraRustcOptsForProcMacro;
+       buildTests_ = buildTests;
+-      buildDoctests_ = buildTests && buildDoctests;
++      buildDoctests_ =
++        if checkOnly && buildTests && buildDoctests then
++          throw "buildRustCrate: checkOnly of ${crate.crateName} doesn't work with buildDoctests, which need the library"
++        else
++          buildTests && buildDoctests;
+       testKinds_ =
+         let
+           kinds = [
+@@ -682,27 +698,46 @@
+             ;
+           buildDoctests = buildDoctests_;
+           testKinds = testKinds_;
++          inherit checkOnly;
+         };
+-        dontStrip = !release;
++        # checkOnly: nothing to strip in the metadata.
++        dontStrip = !release || checkOnly;
+ 
+         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
+         stripExclude = [ "*.rlib" ];
+ 
+-        installPhase = installCrate crateName metadata buildTests buildDoctests_;
++        installPhase =
++          if checkOnly then
++            ''
++              runHook preInstall
++              # checkOnly: the metadata of the crate's targets, see build-crate.nix.
++              mkdir -p $out
++              for dir in lib bin cargo-bin-exe; do
++                if [ -d target/$dir ]; then
++                  find target/$dir -maxdepth 1 -name '*.rmeta' -print0 \
++                    | xargs --no-run-if-empty --null install -D -m 644 --target-directory $out/$dir
++                fi
++              done
++              runHook postInstall
++            ''
++          else
++            installCrate crateName metadata buildTests buildDoctests_;
+ 
+         # depending on the test setting we are either producing something with bins
+         # and libs or just test binaries. With `buildDoctests`, the `doctest`
+         # output has what is needed to run the library's documentation tests
+         # later, see install-doctest.sh.
+         outputs =
+-          if buildTests then
++          if checkOnly then
++            [ "out" ]
++          else if buildTests then
+             [ "out" ] ++ lib.optional buildDoctests_ "doctest"
+           else
+             [
+               "out"
+               "lib"
+             ];
+-        outputDev = if buildTests then [ "out" ] else [ "lib" ];
++        outputDev = if buildTests || checkOnly then [ "out" ] else [ "lib" ];
+ 
+         meta = {
+           mainProgram = crateName;
+@@ -749,4 +784,5 @@
+     buildTests = crate_.buildTests or false;
+     buildDoctests = crate_.buildDoctests or false;
+     testKinds = crate_.testKinds or null;
++    checkOnly = crate_.checkOnly or false;
+   }
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -1635,6 +1635,187 @@
+             ''
+         );
+ 
++      # With `checkOnly`, the crate's targets are only checked, like with
++      # `cargo check`: the output has only their metadata, no libraries,
++      # executables or object files. The build script still runs, the
++      # dependencies are libraries as usual, and the binaries (also with a
++      # `-` in their name, which build_bin renames) are checked against the
++      # library's metadata. With useClippy and lints, clean code passes.
++      checkOnlyOutputs = assertOutputs {
++        name = "checkOnly";
++        crateArgs = {
++          crateName = "checkonly";
++          checkOnly = true;
++          useClippy = true;
++          lints.clippy.all = "deny";
++          dependencies = [
++            (mkHostCrate {
++              crateName = "checkonlydep";
++              src = mkLib "src/lib.rs";
++            })
++          ];
++          src = symlinkJoin {
++            name = "check-only";
++            paths = [
++              (mkFile "build.rs" ''
++                fn main() {
++                  println!("cargo:rustc-cfg=from_build_rs");
++                }
++              '')
++              (mkFile "src/lib.rs" ''
++                #[cfg(not(from_build_rs))]
++                compile_error!("the build script didn't run");
++                pub fn answer() -> i32 {
++                  checkonlydep::test()
++                }
++              '')
++              (mkFile "src/main.rs" ''
++                fn main() {
++                  println!("{}", checkonly::answer());
++                }
++              '')
++              (mkFile "src/bin/my-tool.rs" ''
++                fn main() {
++                  println!("{}", checkonly::answer());
++                }
++              '')
++            ];
++          };
++        };
++        expectedFiles = [
++          "./bin/libcheckonly.rmeta"
++          "./bin/libmy_tool.rmeta"
++          "./lib/libcheckonly.rmeta"
++        ];
++      };
++
++      # Proc-macro and cdylib crates are checked, too.
++      checkOnlyProcMacroOutputs = assertOutputs {
++        name = "checkOnlyProcMacro";
++        crateArgs = {
++          crateName = "checkonlymacro";
++          checkOnly = true;
++          procMacro = true;
++          edition = "2021";
++          src = mkFile "src/lib.rs" ''
++            use proc_macro::TokenStream;
++            #[proc_macro]
++            pub fn same(input: TokenStream) -> TokenStream {
++              input
++            }
++          '';
++        };
++        expectedFiles = [ "./lib/libcheckonlymacro.rmeta" ];
++      };
++      checkOnlyCdylibOutputs = assertOutputs {
++        name = "checkOnlyCdylib";
++        crateArgs = {
++          crateName = "checkonlycdylib";
++          checkOnly = true;
++          type = [
++            "lib"
++            "cdylib"
++          ];
++          src = mkLib "src/lib.rs";
++        };
++        expectedFiles = [ "./lib/libcheckonlycdylib.rmeta" ];
++      };
++
++      # With `buildTests`, the test executables are checked: the library's
++      # (whose metadata doesn't replace the library's), the binaries' and the
++      # integration tests, which see CARGO_BIN_EXE_<name>. The same with
++      # `testKinds`, which checks the integration tests in parallel.
++      inherit
++        (
++          let
++            crateArgs = {
++              crateName = "checkonly";
++              checkOnly = true;
++              buildTests = true;
++              src = symlinkJoin {
++                name = "check-only-tests";
++                paths = [
++                  (mkFile "src/lib.rs" ''
++                    pub fn answer() -> i32 {
++                      42
++                    }
++                    #[test]
++                    fn lib_test() {
++                      assert_eq!(answer(), 42);
++                    }
++                  '')
++                  (mkFile "src/main.rs" ''
++                    fn main() {
++                      println!("{}", checkonly::answer());
++                    }
++                    #[test]
++                    fn bin_test() {
++                      assert_eq!(checkonly::answer(), 42);
++                    }
++                  '')
++                  (mkFile "tests/integ-test.rs" ''
++                    #[test]
++                    fn integ_test() {
++                      let _ = env!("CARGO_BIN_EXE_checkonly");
++                      assert_eq!(checkonly::answer(), 42);
++                    }
++                  '')
++                ];
++              };
++            };
++            expectedFiles = [
++              "./bin/libcheckonly.rmeta"
++              "./bin/libinteg_test.rmeta"
++              "./cargo-bin-exe/libcheckonly.rmeta"
++              "./lib/libcheckonly-test.rmeta"
++              "./lib/libcheckonly.rmeta"
++            ];
++          in
++          {
++            checkOnlyTestsOutputs = assertOutputs {
++              name = "checkOnlyTests";
++              inherit crateArgs expectedFiles;
++            };
++            checkOnlyTestKindsOutputs = assertOutputs {
++              name = "checkOnlyTestKinds";
++              crateArgs = crateArgs // {
++                testKinds = [
++                  "lib"
++                  "bin"
++                  "test"
++                ];
++              };
++              inherit expectedFiles;
++            };
++          }
++        )
++        checkOnlyTestsOutputs
++        checkOnlyTestKindsOutputs
++        ;
++
++      # A denied clippy lint in a binary still fails a `checkOnly` build: the
++      # binaries are checked with clippy-driver, too.
++      checkOnlyUseClippyDenyFails =
++        let
++          crate = mkHostCrate {
++            crateName = "checkOnlyUseClippyDenyFails";
++            checkOnly = true;
++            useClippy = true;
++            lints.clippy.eq_op = "deny";
++            src = mkFile "src/main.rs" ''
++              fn main() {
++                println!("{}", 1 == 1);
++              }
++            '';
++          };
++          failed = testers.testBuildFailure crate;
++        in
++        runCommand "assert-checkOnlyUseClippyDenyFails" { inherit failed; } ''
++          grep -q 'clippy::eq.op' "$failed/testBuildFailure.log"
++          grep -q 'equal expressions' "$failed/testBuildFailure.log"
++          touch $out
++        '';
++
+       # The `doctest` output of a test build runs the library's documentation
+       # tests with what they need from the build: dependencies including
+       # dev-dependencies, features, the edition, and the `--cfg`s, `OUT_DIR`,

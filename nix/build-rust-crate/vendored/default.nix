@@ -366,6 +366,17 @@ lib.makeOverridable
       # tests are compiled in parallel. `null` builds all of them.
       # Default: null
       testKinds,
+      # Whether to only check the crate's own targets, like `cargo check`
+      # (and `cargo clippy`, with `useClippy`): compile them with
+      # `--emit=metadata`, without code generation, linking or test
+      # executables. The binaries and tests are checked against the
+      # library's metadata (`.rmeta`). The build script and the dependencies
+      # are built as usual. Lints (and with `useClippy`, clippy's) are
+      # reported as in a full build, apart from the few that only code
+      # generation finds. The output has only the `.rmeta` files, so nothing
+      # can depend on the crate or run it. Not with `buildDoctests`.
+      # Default: false
+      checkOnly,
       # Passed to stdenv.mkDerivation.
       preUnpack,
       # Passed to stdenv.mkDerivation.
@@ -418,6 +429,7 @@ lib.makeOverridable
         "buildTests"
         "buildDoctests"
         "testKinds"
+        "checkOnly"
         "codegenUnits"
         "targetCfgFromRustc"
         "links"
@@ -431,7 +443,11 @@ lib.makeOverridable
       extraRustcOptsForBuildRs_ = extraRustcOptsForBuildRs;
       extraRustcOptsForProcMacro_ = extraRustcOptsForProcMacro;
       buildTests_ = buildTests;
-      buildDoctests_ = buildTests && buildDoctests;
+      buildDoctests_ =
+        if checkOnly && buildTests && buildDoctests then
+          throw "buildRustCrate: checkOnly of ${crate.crateName} doesn't work with buildDoctests, which need the library"
+        else
+          buildTests && buildDoctests;
       testKinds_ =
         let
           kinds = [
@@ -787,27 +803,46 @@ lib.makeOverridable
             ;
           buildDoctests = buildDoctests_;
           testKinds = testKinds_;
+          inherit checkOnly;
         };
-        dontStrip = !release;
+        # checkOnly: nothing to strip in the metadata.
+        dontStrip = !release || checkOnly;
 
         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
         stripExclude = [ "*.rlib" ];
 
-        installPhase = installCrate crateName metadata buildTests buildDoctests_;
+        installPhase =
+          if checkOnly then
+            ''
+              runHook preInstall
+              # checkOnly: the metadata of the crate's targets, see build-crate.nix.
+              mkdir -p $out
+              for dir in lib bin cargo-bin-exe; do
+                if [ -d target/$dir ]; then
+                  find target/$dir -maxdepth 1 -name '*.rmeta' -print0 \
+                    | xargs --no-run-if-empty --null install -D -m 644 --target-directory $out/$dir
+                fi
+              done
+              runHook postInstall
+            ''
+          else
+            installCrate crateName metadata buildTests buildDoctests_;
 
         # depending on the test setting we are either producing something with bins
         # and libs or just test binaries. With `buildDoctests`, the `doctest`
         # output has what is needed to run the library's documentation tests
         # later, see install-doctest.sh.
         outputs =
-          if buildTests then
+          if checkOnly then
+            [ "out" ]
+          else if buildTests then
             [ "out" ] ++ lib.optional buildDoctests_ "doctest"
           else
             [
               "out"
               "lib"
             ];
-        outputDev = if buildTests then [ "out" ] else [ "lib" ];
+        outputDev = if buildTests || checkOnly then [ "out" ] else [ "lib" ];
 
         meta = {
           mainProgram = crateName;
@@ -854,4 +889,5 @@ lib.makeOverridable
     buildTests = crate_.buildTests or false;
     buildDoctests = crate_.buildDoctests or false;
     testKinds = crate_.testKinds or null;
+    checkOnly = crate_.checkOnly or false;
   }

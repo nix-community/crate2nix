@@ -16,7 +16,8 @@ changes to `buildRustCrate` are only available with crate2nix's
   `runTests`, and the `doctests` check of
   [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake)).
 * The `clippy` check of crate2nixConfig, which needs `useClippy` to lint the
-  binaries, too.
+  binaries, too, and `checkOnly` to check the crate like `cargo clippy`,
+  without code generation.
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` for build
   scripts](#build-scripts-target-atomics-and-features), opt-in.
 * Test builds of only the [selected kinds of
@@ -29,8 +30,8 @@ crate2nix's `buildRustCrate` is a copy of nixpkgs' `buildRustCrate` from a
 pinned nixpkgs revision, plus a small series of patches. The patches are meant
 to be proposed back to nixpkgs. So far, the patches only change builds with
 arguments that are off by default (they add `buildDoctests`,
-`targetCfgFromRustc` and `testKinds` and make `useClippy` also check the
-binaries) and, like cargo, pass the build script metadata of crates with a
+`targetCfgFromRustc`, `testKinds` and `checkOnly` and make `useClippy` also
+check the binaries) and, like cargo, pass the build script metadata of crates with a
 `links` key that differs from their name to their dependents under the `links`
 name, too.
 And the `-C metadata` hash of each crate (also part of its library file

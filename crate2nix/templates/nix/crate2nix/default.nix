@@ -1818,7 +1818,9 @@ rec {
       # The member compiled once more with clippy-driver, in the graph of
       # `build` (`runTests = false`): the dependencies are those of `build`;
       # or in the graph of the tests (`runTests = true`): with the member's
-      # dev-dependencies, as `testCrate`.
+      # dev-dependencies, as `testCrate`. For `build`'s graph, like `cargo
+      # clippy`, without code generation (`checkOnly`), if the builder
+      # supports it.
       clippyIn =
         runTests:
         let
@@ -1849,9 +1851,15 @@ rec {
             # Without `override`, not crate2nix's buildRustCrate: the check
             # fails with `requireBuildRustCrateFeature`.
             if d ? override then
-              d.override (a: {
-                extraRustcOpts = (a.extraRustcOpts or [ ]) ++ flags;
-              })
+              d.override (
+                a:
+                {
+                  extraRustcOpts = (a.extraRustcOpts or [ ]) ++ flags;
+                }
+                // lib.optionalAttrs (!runTests && buildRustCrateSupports "checkOnly" d) {
+                  checkOnly = true;
+                }
+              )
             else
               d;
           drv = buildCrateInGraph {
@@ -1866,10 +1874,29 @@ rec {
         in
         drv;
       clippy =
-        (requireBuildRustCrateFeature "the `clippy` check" "clippy" (clippyIn false)).overrideAttrs
-          (old: {
+        let
+          drv = clippyIn false;
+        in
+        (requireBuildRustCrateFeature "the `clippy` check" "clippy" drv).overrideAttrs (
+          old:
+          {
             name = "${old.name}-clippy";
-          });
+          }
+          # With `checkOnly`, there are no libraries or executables (only
+          # their metadata, and empty placeholders for the executables in
+          # target/bin) and no `lib` output: hooks that use them, e.g. a
+          # `postInstall` with `wrapProgram $out/bin/<name>`, would fail the
+          # check. They run after compilation and can't change what clippy
+          # reports. The hooks before compilation stay (they can, e.g. with
+          # environment variables or generated sources).
+          // lib.optionalAttrs (buildRustCrateSupports "checkOnly" drv) {
+            postBuild = "";
+            preInstall = "";
+            postInstall = "";
+            preFixup = "";
+            postFixup = "";
+          }
+        );
       # Like `cargo clippy --tests`: the library and the binaries compiled
       # as tests and the integration tests, as the test build of `tests`
       # compiles them (`crateTestBuild`), with clippy-driver. `clippy`

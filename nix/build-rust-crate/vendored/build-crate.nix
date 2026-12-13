@@ -30,6 +30,7 @@
   edition ? null,
   buildDoctests ? false,
   testKinds ? null,
+  checkOnly ? false,
 }:
 
 let
@@ -77,7 +78,9 @@ let
       "-C linker=${rustc.llvmPackages.lld}/bin/lld"
   ++ lib.optional (
     stdenv.hasCC && stdenv.hostPlatform.linker != "lld"
-  ) "-C linker=${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc";
+  ) "-C linker=${stdenv.cc}/bin/${stdenv.cc.targetPrefix}cc"
+  # checkOnly: like `cargo check`, only the metadata, no code.
+  ++ lib.optional checkOnly "--emit=metadata";
   rustcMeta = "-C metadata=${metadata} -C extra-filename=-${metadata}";
 
   # build the final rustc arguments that can be different between different
@@ -207,6 +210,37 @@ let
   # build_bin falls back to rustc.
   exportRustcDriver = lib.optionalString useClippy " RUSTC_DRIVER";
 
+  # checkOnly: rustc writes the metadata of the library to
+  # target/lib/lib<name>-<metadata>.rmeta instead of the .rlib that build_lib
+  # passes to the binaries and tests with `--extern`, and that of a binary or
+  # test executable to <out dir>/lib<name>.rmeta instead of the executable
+  # that build_bin renames: build_bin first creates an (executable, for
+  # CARGO_BIN_EXE_<name>) empty placeholder for it.
+  checkOnlyPrelude = lib.optionalString checkOnly ''
+    # checkOnly: the metadata of the library, and placeholders for the
+    # executables.
+    eval "build_bin_with_code() $(declare -f build_bin | tail -n +2)"
+    build_bin() {
+      local out_dir="''${3:-target/bin}"
+      local placeholder="$out_dir/$(echo $1 | tr '-' '_')"
+      mkdir -p "$out_dir"
+      touch "$placeholder"
+      chmod +x "$placeholder"
+      build_bin_with_code "$@"
+    }
+    export -f build_bin_with_code
+    externLibMetadata() {
+      if [[ -n "$EXTRA_LIB" ]]; then
+        EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-${metadata}.rmeta"
+      fi
+    }
+
+  '';
+  checkOnlyExternLib = lib.optionalString checkOnly "\nexternLibMetadata";
+  # checkOnly: the metadata of the library's test executable must not
+  # replace that of the library.
+  libTestFlags = lib.optionalString checkOnly ''EXTRA_RUSTC_FLAGS="-C extra-filename=-${metadata}-test $EXTRA_RUSTC_FLAGS" '';
+
   # Shell snippet that builds a binary target to target/cargo-bin-exe/
   # so integration tests can exec it via CARGO_BIN_EXE_<name>.
   buildBinForTests = bin: ''
@@ -241,12 +275,12 @@ in
   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
 
   setup_link_paths
-  ${testKindsPrelude}
+  ${checkOnlyPrelude}${testKindsPrelude}
   ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
      build_lib "$LIB_PATH"
   elif [[ -e src/lib.rs ]]; then
      build_lib src/lib.rs
-  fi${libGuardClose}
+  fi${libGuardClose}${checkOnlyExternLib}
 
   ${
     # When building tests, first build the real (non-test) binaries so
@@ -298,10 +332,10 @@ in
   ${lib.optionalString buildTests ''
     ${lib.optionalString (buildsTestKind "lib") ''
       if [[ -e "$LIB_PATH" ]]; then
-         build_lib_test "$LIB_PATH"
+         ${libTestFlags}build_lib_test "$LIB_PATH"
       elif [[ -e src/lib.rs ]]; then
-         build_lib_test src/lib.rs
-      fi''}${
+         ${libTestFlags}build_lib_test src/lib.rs
+      fi${checkOnlyExternLib}''}${
       lib.optionalString (buildDoctests && doctestable) (
         "\n"
         + ''

@@ -136,6 +136,17 @@ description: A list of all major changes per version.
   its lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`).
   A lint fails the check, never the build. It needs crate2nix's
   `buildRustCrate`, which gets the feature marker `"clippy"`.
+* Experimental: the `clippy` check no longer generates code: like
+  `cargo clippy`, it compiles the workspace member's library and binaries
+  with `--emit=metadata` only (the build script and the dependencies are
+  built as usual), which is faster. Its output has only the `.rmeta` files. crate2nix's
+  `buildRustCrate` has the new argument `checkOnly` for it (off by default,
+  feature marker `"checkOnly"`). Without libraries and executables, the
+  check leaves out the crate's hooks after compilation (`postBuild`,
+  `preInstall`, `postInstall`, `preFixup` and `postFixup`, e.g. a
+  `postInstall` that wraps `$out/bin/<name>`); those before compilation
+  stay. With a `buildRustCrate` without `checkOnly`, the check still builds
+  the member, with all its hooks.
 * [#602](https://github.com/nix-community/crate2nix/pull/602): Experimental:
   `test.run` in crate2nixConfig: `enable`, `inputs`, `env`, `flags`,
   `preRun` and `postRun` for all tests of a crate (`test.run."*"`), a kind
@@ -465,7 +476,7 @@ description: A list of all major changes per version.
   copies in a native build.
   This changes the hashes, and so the derivations, of all crates once: users
   of crate2nix's `buildRustCrate` rebuild everything. `pkgs.buildRustCrate`
-  doesn't change (patch `nix/build-rust-crate/patches/0008-metadata-hash.patch`).
+  doesn't change (patch `nix/build-rust-crate/patches/0009-metadata-hash.patch`).
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are now compiled with
   `clippy-driver` like the library, instead of with `rustc`, so clippy's lints

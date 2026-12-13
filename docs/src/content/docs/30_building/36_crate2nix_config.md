@@ -1154,11 +1154,18 @@ Implemented, experimental:
   one is an error that says how to switch); with `tests`, both share one
   test build. Not in `"0.16"`, whose default `buildRustCrate` is still
   nixpkgs'.
-* The `clippy` check: the member compiled once more with `clippy-driver`
+* The `clippy` check: the member checked once more with `clippy-driver`
   (lib and binaries, like `cargo clippy`) in the graph of `build`, with its
   lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`);
-  with crate2nix's `buildRustCrate` (its new `"clippy"` feature). A lint
-  fails the check, never `build`. The `args` come after the crate's lints,
+  with crate2nix's `buildRustCrate` (its new `"clippy"` feature). Like
+  `cargo clippy`, it only checks the member's targets, without code
+  generation (`buildRustCrate`'s `checkOnly`); the dependencies are those of
+  `build`. Its output has only the metadata (`.rmeta`) of the targets, so
+  the check leaves out the hooks after compilation (`postBuild`,
+  `preInstall`, `postInstall`, `preFixup`, `postFixup`), which might use the
+  libraries or executables; `preConfigure`, `postConfigure` and `preBuild`
+  stay. A
+  lint fails the check, never `build`. The `args` come after the crate's lints,
   and the profile is that of `build`. With another Rust toolchain, override
   `buildRustCrate`'s `clippy` together with `rustc`. Not in `"0.16"`.
   `rustcWrapper` stays internal, and clippy has no `targets` option yet.

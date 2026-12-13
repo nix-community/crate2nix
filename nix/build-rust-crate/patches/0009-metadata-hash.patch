@@ -77,7 +77,7 @@ Upstream status: not proposed yet
 diff -ruN a/default.nix b/default.nix
 --- a/default.nix
 +++ b/default.nix
-@@ -569,19 +569,124 @@
+@@ -585,19 +585,124 @@
  
          # Seed the symbol hashes with something unique every time.
          # https://doc.rust-lang.org/1.0.0/rustc/metadata/loader/index.html#frobbing-symbols
@@ -215,7 +215,7 @@ diff -ruN a/default.nix b/default.nix
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -1840,6 +1840,346 @@
+@@ -2021,6 +2021,346 @@
  
              touch $out
            '';
