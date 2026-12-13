@@ -34,6 +34,9 @@ let
       # `testKinds`: test builds of only the selected kinds of tests
       # (patches/0006-test-kinds.patch), for `runTests` with a list of kinds.
       "testKinds"
+      # `checkOnly`: only check the crate's targets, like `cargo check`
+      # (patches/0008-check-only.patch), for the `clippy` check.
+      "checkOnly"
     ];
   };
 

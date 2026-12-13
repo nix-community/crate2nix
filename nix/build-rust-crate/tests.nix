@@ -35,7 +35,7 @@ let
   # series, so that the other patches apply without them.
   derivationChangingPatches = [
     # The metadata of all crates.
-    "0008-metadata-hash.patch"
+    "0009-metadata-hash.patch"
   ];
 
   # Shell commands that apply `patches` to the directory `dir`.

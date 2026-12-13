@@ -102,12 +102,13 @@ Drop patches that are upstream by now. Then:
   exactly the derivations of nixpkgs' `buildRustCrate` at the vendored
   revision, also for test builds. This checks the wiring in `default.nix` and
   that the other patches only change builds with arguments that are off by
-  default (`buildDoctests`, `useClippy`, `targetCfgFromRustc`, `testKinds`)
+  default (`buildDoctests`, `useClippy`, `targetCfgFromRustc`, `testKinds`,
+  `checkOnly`)
   and the builds of crates whose `links` key differs from their name, which
   crate2nix doesn't depend on. A patch that changes the default builds of
   crate2nix's dependencies goes into `derivationChangingPatches` and at the
   end of the series (so that the others apply without it). So far that is
-  `0008-metadata-hash.patch`, which changes the `-C metadata` hash of all
+  `0009-metadata-hash.patch`, which changes the `-C metadata` hash of all
   crates (see its description for what is in the hash).
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.

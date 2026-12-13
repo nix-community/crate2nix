@@ -1635,6 +1635,187 @@ rec {
             ''
         );
 
+      # With `checkOnly`, the crate's targets are only checked, like with
+      # `cargo check`: the output has only their metadata, no libraries,
+      # executables or object files. The build script still runs, the
+      # dependencies are libraries as usual, and the binaries (also with a
+      # `-` in their name, which build_bin renames) are checked against the
+      # library's metadata. With useClippy and lints, clean code passes.
+      checkOnlyOutputs = assertOutputs {
+        name = "checkOnly";
+        crateArgs = {
+          crateName = "checkonly";
+          checkOnly = true;
+          useClippy = true;
+          lints.clippy.all = "deny";
+          dependencies = [
+            (mkHostCrate {
+              crateName = "checkonlydep";
+              src = mkLib "src/lib.rs";
+            })
+          ];
+          src = symlinkJoin {
+            name = "check-only";
+            paths = [
+              (mkFile "build.rs" ''
+                fn main() {
+                  println!("cargo:rustc-cfg=from_build_rs");
+                }
+              '')
+              (mkFile "src/lib.rs" ''
+                #[cfg(not(from_build_rs))]
+                compile_error!("the build script didn't run");
+                pub fn answer() -> i32 {
+                  checkonlydep::test()
+                }
+              '')
+              (mkFile "src/main.rs" ''
+                fn main() {
+                  println!("{}", checkonly::answer());
+                }
+              '')
+              (mkFile "src/bin/my-tool.rs" ''
+                fn main() {
+                  println!("{}", checkonly::answer());
+                }
+              '')
+            ];
+          };
+        };
+        expectedFiles = [
+          "./bin/libcheckonly.rmeta"
+          "./bin/libmy_tool.rmeta"
+          "./lib/libcheckonly.rmeta"
+        ];
+      };
+
+      # Proc-macro and cdylib crates are checked, too.
+      checkOnlyProcMacroOutputs = assertOutputs {
+        name = "checkOnlyProcMacro";
+        crateArgs = {
+          crateName = "checkonlymacro";
+          checkOnly = true;
+          procMacro = true;
+          edition = "2021";
+          src = mkFile "src/lib.rs" ''
+            use proc_macro::TokenStream;
+            #[proc_macro]
+            pub fn same(input: TokenStream) -> TokenStream {
+              input
+            }
+          '';
+        };
+        expectedFiles = [ "./lib/libcheckonlymacro.rmeta" ];
+      };
+      checkOnlyCdylibOutputs = assertOutputs {
+        name = "checkOnlyCdylib";
+        crateArgs = {
+          crateName = "checkonlycdylib";
+          checkOnly = true;
+          type = [
+            "lib"
+            "cdylib"
+          ];
+          src = mkLib "src/lib.rs";
+        };
+        expectedFiles = [ "./lib/libcheckonlycdylib.rmeta" ];
+      };
+
+      # With `buildTests`, the test executables are checked: the library's
+      # (whose metadata doesn't replace the library's), the binaries' and the
+      # integration tests, which see CARGO_BIN_EXE_<name>. The same with
+      # `testKinds`, which checks the integration tests in parallel.
+      inherit
+        (
+          let
+            crateArgs = {
+              crateName = "checkonly";
+              checkOnly = true;
+              buildTests = true;
+              src = symlinkJoin {
+                name = "check-only-tests";
+                paths = [
+                  (mkFile "src/lib.rs" ''
+                    pub fn answer() -> i32 {
+                      42
+                    }
+                    #[test]
+                    fn lib_test() {
+                      assert_eq!(answer(), 42);
+                    }
+                  '')
+                  (mkFile "src/main.rs" ''
+                    fn main() {
+                      println!("{}", checkonly::answer());
+                    }
+                    #[test]
+                    fn bin_test() {
+                      assert_eq!(checkonly::answer(), 42);
+                    }
+                  '')
+                  (mkFile "tests/integ-test.rs" ''
+                    #[test]
+                    fn integ_test() {
+                      let _ = env!("CARGO_BIN_EXE_checkonly");
+                      assert_eq!(checkonly::answer(), 42);
+                    }
+                  '')
+                ];
+              };
+            };
+            expectedFiles = [
+              "./bin/libcheckonly.rmeta"
+              "./bin/libinteg_test.rmeta"
+              "./cargo-bin-exe/libcheckonly.rmeta"
+              "./lib/libcheckonly-test.rmeta"
+              "./lib/libcheckonly.rmeta"
+            ];
+          in
+          {
+            checkOnlyTestsOutputs = assertOutputs {
+              name = "checkOnlyTests";
+              inherit crateArgs expectedFiles;
+            };
+            checkOnlyTestKindsOutputs = assertOutputs {
+              name = "checkOnlyTestKinds";
+              crateArgs = crateArgs // {
+                testKinds = [
+                  "lib"
+                  "bin"
+                  "test"
+                ];
+              };
+              inherit expectedFiles;
+            };
+          }
+        )
+        checkOnlyTestsOutputs
+        checkOnlyTestKindsOutputs
+        ;
+
+      # A denied clippy lint in a binary still fails a `checkOnly` build: the
+      # binaries are checked with clippy-driver, too.
+      checkOnlyUseClippyDenyFails =
+        let
+          crate = mkHostCrate {
+            crateName = "checkOnlyUseClippyDenyFails";
+            checkOnly = true;
+            useClippy = true;
+            lints.clippy.eq_op = "deny";
+            src = mkFile "src/main.rs" ''
+              fn main() {
+                println!("{}", 1 == 1);
+              }
+            '';
+          };
+          failed = testers.testBuildFailure crate;
+        in
+        runCommand "assert-checkOnlyUseClippyDenyFails" { inherit failed; } ''
+          grep -q 'clippy::eq.op' "$failed/testBuildFailure.log"
+          grep -q 'equal expressions' "$failed/testBuildFailure.log"
+          touch $out
+        '';
+
       # The `doctest` output of a test build runs the library's documentation
       # tests with what they need from the build: dependencies including
       # dev-dependencies, features, the edition, and the `--cfg`s, `OUT_DIR`,

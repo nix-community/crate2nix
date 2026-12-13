@@ -1900,10 +1900,11 @@ in
         touch $out
       '';
 
-    # crate2nixConfig's `clippy` check: the member compiled once more with
-    # clippy-driver, lints uncapped, against the dependencies of `build`. A
-    # lint fails the check, never `build`; `[lints]` apply with
-    # `lints = "cargo"`. Needs crate2nix's buildRustCrate.
+    # crate2nixConfig's `clippy` check: the member checked once more with
+    # clippy-driver, lints uncapped, against the dependencies of `build`, like
+    # `cargo clippy` without code generation (`checkOnly`). A lint fails the
+    # check, never `build`; `[lints]` apply with `lints = "cargo"`. Needs
+    # crate2nix's buildRustCrate.
     clippy_check =
       let
         generated = tools.generatedCargoNix {
@@ -1967,6 +1968,11 @@ in
         echo ${(member "linted").build}
         grep -F 'clippy::needless_return' ${failure}/testBuildFailure.log
         grep -F 'clippy::needless_return' ${pkgs.testers.testBuildFailure overridingLints}/testBuildFailure.log
+        # No code generation: only the metadata of the library or binary.
+        for check in ${(member "clean").checks.clippy} ${(member "allowed").checks.clippy}; do
+          find $check -type f -name '*.rmeta' | grep .
+          ! find $check -type f ! -name '*.rmeta' | grep .
+        done
         touch $out
       '';
 

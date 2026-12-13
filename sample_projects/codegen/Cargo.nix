@@ -5036,7 +5036,9 @@ according to Unicode Standard Annex #11 rules.
         # The member compiled once more with clippy-driver, in the graph of
         # `build` (`runTests = false`): the dependencies are those of `build`;
         # or in the graph of the tests (`runTests = true`): with the member's
-        # dev-dependencies, as `testCrate`.
+        # dev-dependencies, as `testCrate`. For `build`'s graph, like `cargo
+        # clippy`, without code generation (`checkOnly`), if the builder
+        # supports it.
         clippyIn =
           runTests:
           let
@@ -5067,9 +5069,15 @@ according to Unicode Standard Annex #11 rules.
               # Without `override`, not crate2nix's buildRustCrate: the check
               # fails with `requireBuildRustCrateFeature`.
               if d ? override then
-                d.override (a: {
-                  extraRustcOpts = (a.extraRustcOpts or [ ]) ++ flags;
-                })
+                d.override (
+                  a:
+                  {
+                    extraRustcOpts = (a.extraRustcOpts or [ ]) ++ flags;
+                  }
+                  // lib.optionalAttrs (!runTests && buildRustCrateSupports "checkOnly" d) {
+                    checkOnly = true;
+                  }
+                )
               else
                 d;
             drv = buildCrateInGraph {
