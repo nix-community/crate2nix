@@ -411,6 +411,17 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* With `featureUnification = "package"` (the default), the test build of a
+  crate (`testBuildOnly`, `runTests`, `checks.tests`, or `build.override
+  { runTests = true; }`) whose dev-dependency depends back on the crate now
+  evaluates: the dev-dependency gets the crate without its dev-dependencies,
+  as with cargo, instead of recursing infinitely. The same goes for
+  `internal.builtRustCratesForRoots` with `runTests = true`. With
+  `featureUnification = "workspace"`, this already worked for members built
+  with the defaults since
+  [#540](https://github.com/nix-community/crate2nix/pull/540); it now also
+  works with other features, overrides or profiles. All other derivations are
+  unchanged.
 * `tools.nix`: `appliedCargoNix` passes every argument that
   `generatedCargoNix` doesn't take (and `localCratesFileset`) on to
   `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`, `crateConfig`,

@@ -150,6 +150,43 @@ in
     expected = perRootAll true;
   };
 
+  # A dev-dependency that depends back on the tested root gets the root
+  # without its dev-dependencies, as with cargo, and as
+  # `builtRustCratesWithFeatures` does.
+  testDevDependencyCycle =
+    let
+      cyclicConfigs = crateConfigs // {
+        pkg_dev_dep = crateConfigs.pkg_dev_dep // {
+          dependencies = [{ name = "root_a"; packageId = "pkg_root_a"; }];
+        };
+      };
+      roots = crate2nix.builtRustCratesForRoots {
+        inherit buildRustCrateForPkgsFunc;
+        crateConfigs = cyclicConfigs;
+        packageIds = [ "pkg_root_a" ];
+        features = [ "default" ];
+        runTests = true;
+      };
+      perRoot = (crate2nix.builtRustCratesWithFeatures {
+        inherit buildRustCrateForPkgsFunc;
+        crateConfigs = cyclicConfigs;
+        packageId = "pkg_root_a";
+        features = [ "default" ];
+        runTests = true;
+      }).crates.pkg_root_a;
+      rootBelowDevDep = root: dependencyNamed "root_a" (dependencyNamed "dev_dep" root);
+    in
+    {
+      expr = {
+        sameAsPerRoot = roots.pkg_root_a == perRoot;
+        rootBelowDevDep = map (d: d.crateName) (rootBelowDevDep roots.pkg_root_a).dependencies;
+      };
+      expected = {
+        sameAsPerRoot = true;
+        rootBelowDevDep = [ "common" "lib_b" ];
+      };
+    };
+
   testDevDependenciesOnlyWithTests = {
     expr = map (d: d.crateName) (shared true).pkg_root_a.dependencies;
     expected = [ "common" "lib_b" "dev_dep" ];
