@@ -3334,8 +3334,9 @@ rec {
     /*
       The derivation that runs the test executables of the kinds `testKinds`
       ("lib", "bin", "test", "doc", see selectedTestKinds) of `testCrate`, the
-      crate built in the test graph, with the crate's binaries next to them.
-      Its output is the log.
+      crate built in the test graph, with the crate's binaries next to them,
+      in a writable copy of `testCrate`'s source (e.g. crate2nixConfig's
+      `test.build.src`). Its output is the log.
 
       With crate2nix's buildRustCrate, the binaries are those of the test
       build, built for CARGO_BIN_EXE_<name>, so that running the tests doesn't
@@ -3638,7 +3639,10 @@ rec {
         {
           inherit name;
 
-          inherit (crate) src;
+          # The tests run in the source that they are compiled from: that of
+          # the test graph, e.g. with crate2nixConfig's `test.build.src` (with
+          # fixtures only for the tests). Without it, the same as `crate`'s.
+          src = testCrate.src or crate.src;
 
           inherit testCrateFlags;
 

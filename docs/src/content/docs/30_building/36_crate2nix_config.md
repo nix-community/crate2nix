@@ -290,8 +290,8 @@ tests of a kind (`lib`, `bins`, `integration`, `doc`) and
 { pkgs, lib, ... }:
 {
   crates.my_server.test = {
-    # Fixtures in the test source only: changing them doesn't rebuild
-    # `build`.
+    # Fixtures in the test source only: the tests are compiled from it and
+    # run in a writable copy of it, and changing it doesn't rebuild `build`.
     build.src = lib.fileset.toSource {
       root = ./crates/my_server;
       fileset = ./crates/my_server;
