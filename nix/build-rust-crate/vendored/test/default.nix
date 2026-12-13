@@ -693,6 +693,11 @@ rec {
                 # the other.
                 (mkFile "tests/sixth-test.rs" (integrationTest "sixth_dash"))
                 (mkFile "tests/sixth_test.rs" (integrationTest "sixth_underscore"))
+                # The same, but `find` always lists tests/*/main.rs after
+                # tests/*.rs, so the one without `-` comes first on every file
+                # system: it must still be built last.
+                (mkFile "tests/seventh_test.rs" (integrationTest "seventh_underscore"))
+                (mkFile "tests/seventh-test/main.rs" (integrationTest "seventh_dash"))
               ];
             };
             buildTests = true;
@@ -705,6 +710,8 @@ rec {
               "main"
               "sixth-test"
               "sixth_test"
+              "seventh-test"
+              "seventh_test"
             ];
             expectedTestOutputs = [
               "test first ... ok"
@@ -714,6 +721,8 @@ rec {
               "test fifth ... ok"
               "test sixth_dash ... ok"
               "test sixth_underscore ... ok"
+              "test seventh_dash ... ok"
+              "test seventh_underscore ... ok"
             ];
           };
         # Integration tests without binaries: no CARGO_BIN_EXE_<name>.
