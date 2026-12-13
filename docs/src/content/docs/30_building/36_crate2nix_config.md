@@ -569,6 +569,7 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `buildPlatform`                                                         | the build options above                | merged for crates built for the build platform               |
 | `test.build`                                                            | the build options above                | merged in the test graph                                     |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
+| `test.manifestDirInStore`                                               | bool, default `true`                   | single value                                                 |
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
@@ -586,6 +587,13 @@ only its `rust` and `clippy` lints apply, as cargo passes only these to
 tables of several layers merge by tool and lint. `buildRustCrate` turns
 the lints into `rustc` flags; with lints and `capLints = null`, it doesn't
 cap them, so `deny` lints fail the build. `"0.16"` caps them at `"warn"`.
+
+`test.manifestDirInStore`: whether the tests of a local crate are compiled
+with `CARGO_MANIFEST_DIR` set to the crate's directory in its source in the
+store, which still exists when they run (`env!("CARGO_MANIFEST_DIR")`), see
+[Fixtures and `CARGO_MANIFEST_DIR`](/crate2nix/30_building/40_tests/#fixtures-and-cargo_manifest_dir).
+With `false`, it is the build directory, as in crate2nix 0.15. It changes only
+the test build of the crate, and doesn't apply in JSON mode.
 
 Run options: `enable` (`null` or bool), `inputs` (appended), `env` (merged
 by name), `flags` (appended), `preRun`/`postRun` (concatenated), `runner`

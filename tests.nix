@@ -1779,6 +1779,89 @@ in
         touch $out
       '';
 
+    # CARGO_MANIFEST_DIR in tests as with cargo: `env!("CARGO_MANIFEST_DIR")`
+    # names the crate's directory in its source in the store, which still
+    # exists when the tests run in another derivation (also without the
+    # Linux sandbox, e.g. on macOS), and the tests run with it set to the
+    # directory they run in. crate2nixConfig's `test.manifestDirInStore =
+    # false` keeps the build directory.
+    test_manifest_dir =
+      let
+        src = ./sample_projects/test_manifest_dir;
+        generated = tools.generatedCargoNix {
+          name = "test_manifest_dir";
+          inherit src;
+        };
+        cargoNix = args: pkgs.callPackage generated args;
+        withConfigAll = args: config: cargoNix (args // {
+          crate2nixConfig = lib.recursiveUpdate
+            {
+              localCrates.checks.tests.enable = true;
+              # The sample's `insta_env` test checks INSTA_UPDATE.
+              localCrates.test.run."*".env.EXPECT_INSTA_UPDATE = "no";
+            }
+            config;
+        });
+        withConfig = args: config: (withConfigAll args config).workspaceMembers.test_manifest_dir;
+        builders = {
+          nixpkgs = { };
+          crate2nix = { inherit (tools) buildRustCrateForPkgs; };
+        };
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # The integration test executable of a test build.
+        integrationTest = testBuild: ''"$(echo ${testBuild}/tests/manifest_dir-*)"'';
+        checkBuilder = name: args:
+          let
+            crate = withConfig args { };
+            member = (withConfigAll args { }).workspaceMembers.test_manifest_dir_member;
+            optOut = withConfig args { localCrates.test.manifestDirInStore = false; };
+            plain = (cargoNix args).workspaceMembers.test_manifest_dir;
+            # The store path of the crate's source, as the test build has it.
+            storeSrc = builtins.unsafeDiscardStringContext (toString crate.testBuildOnly.src);
+          in
+          # Only the test builds and runs change.
+          assert drvPath crate.build == drvPath plain.build;
+          assert drvPath optOut.build == drvPath plain.build;
+          assert drvPath optOut.testBuildOnly != drvPath crate.testBuildOnly;
+          ''
+            echo "== ${name}: the tests, in the check, runTests and build.override { runTests = true; }"
+            grep 'test compile_time_manifest_dir ... ok' ${crate.checks.tests}
+            grep 'test run_time_manifest_dir ... ok' ${crate.checks.tests}
+            grep 'test tests::unit_compile_time_manifest_dir ... ok' ${crate.checks.tests}
+            grep 'test compile_time_manifest_dir ... ok' ${crate.runTests { }}
+            grep 'test run_time_manifest_dir ... ok' ${(plain.build.override { runTests = true; }).test}
+
+            echo "== ${name}: a member in a subdirectory"
+            grep 'test member_compile_time_manifest_dir ... ok' ${member.checks.tests}
+            grep 'test member_run_time_manifest_dir ... ok' ${member.checks.tests}
+            (cd / && "$(echo ${member.testBuildOnly}/tests/member_manifest_dir-*)" member_compile_time_manifest_dir)
+
+            echo "== ${name}: insta: INSTA_WORKSPACE_ROOT and INSTA_UPDATE=no, unless overridden"
+            grep 'test insta_env ... ok' ${crate.checks.tests}
+            grep 'test insta_env ... ok' ${crate.runTests {
+              flags = [ "insta_env" ];
+              env = { INSTA_UPDATE = "always"; EXPECT_INSTA_UPDATE = "always"; };
+            }}
+
+            echo "== ${name}: the test executables find the fixture from anywhere"
+            (cd / && ${integrationTest crate.testBuildOnly} compile_time_manifest_dir)
+            grep -qF ${lib.escapeShellArg storeSrc} ${integrationTest crate.testBuildOnly}
+
+            echo "== ${name}: test.manifestDirInStore = false: the build directory"
+            if grep -qF ${lib.escapeShellArg storeSrc} ${integrationTest optOut.testBuildOnly}; then
+              echo "the test build has the source in the store despite test.manifestDirInStore = false" >&2
+              exit 1
+            fi
+            # When the tests run, CARGO_MANIFEST_DIR is set anyway.
+            grep 'test run_time_manifest_dir ... ok' ${optOut.runTests { flags = [ "run_time_manifest_dir" ]; }}
+          '';
+      in
+      pkgs.runCommand "test_manifest_dir" { } ''
+        set -e
+        ${lib.concatStrings (lib.mapAttrsToList checkBuilder builders)}
+        touch $out
+      '';
+
     # crate2nixConfig's `test.run`: settings for all tests, a kind or a
     # target, in the `tests` and `doctests` checks. The more specific wins.
     test_run =

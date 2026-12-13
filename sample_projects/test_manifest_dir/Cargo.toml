@@ -1,0 +1,10 @@
+# CARGO_MANIFEST_DIR in tests, when they are compiled (`env!`) and when they
+# run, see tests.nix ("test_manifest_dir"), for the root crate and a member
+# in a subdirectory.
+[package]
+name = "test_manifest_dir"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+members = ["crates/member"]

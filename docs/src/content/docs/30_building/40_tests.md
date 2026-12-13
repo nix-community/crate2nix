@@ -227,6 +227,43 @@ too.
   nixpkgs' `buildRustCrate`, they are those of the normal build.
 * There is no counterpart for `allWorkspaceMembers`.
 
+### Fixtures and `CARGO_MANIFEST_DIR`
+
+Tests often find their fixtures with the crate's directory, as cargo sets it:
+
+```rust
+let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/input.txt");
+```
+
+* When the tests of a workspace member or another local crate are compiled,
+  `CARGO_MANIFEST_DIR` is the crate's directory in its source in the Nix
+  store, e.g. `/nix/store/…-source/crates/my_server`, which still exists when
+  the test executables run: in the checks, `runTests` or a VM test. The build
+  script still gets the build directory, so files that it generates there are
+  not in that directory. Before, `env!("CARGO_MANIFEST_DIR")` was the
+  temporary build directory of the test build, which the tests found only if
+  their run happened to have a copy of the source at the same path.
+  [crate2nixConfig's](/crate2nix/30_building/36_crate2nix_config/)
+  `test.manifestDirInStore = false` keeps the build directory, e.g. for a
+  macro that reads files the build created there. Dependencies, their tests
+  and the normal and release builds of a crate are not affected.
+* When the tests run (the checks, `runTests`, `build.override { runTests =
+  true; }`), `CARGO_MANIFEST_DIR` is set to the directory they run in, a
+  writable copy of the crate's source, as `cargo test` sets it to the crate's
+  directory and runs the tests there. So `std::env::var("CARGO_MANIFEST_DIR")`
+  finds files that tests created, and tests that write next to their
+  fixtures (e.g. snapshots) can.
+* So write with the run-time value: the store directory of
+  `env!("CARGO_MANIFEST_DIR")` is read-only, so a test that writes there
+  fails. (Before, on Linux, `env!("CARGO_MANIFEST_DIR")` happened to be the
+  writable copy the tests ran in.) If you can't change such tests, set
+  `test.manifestDirInStore = false`.
+* For [insta](https://insta.rs), `INSTA_WORKSPACE_ROOT` is set to that
+  directory, too, since insta would otherwise run `cargo metadata`, which
+  isn't there, and `INSTA_UPDATE` to `no`, as on CI: a snapshot that doesn't
+  match fails the test with its diff, and no `.snap.new` files are written.
+  Both can be overridden with `env` in `test.run` or `runTests`.
+
 ## Choosing which tests run
 
 `runTests` also takes a list of the kinds of tests to run. The kinds are named
