@@ -1173,8 +1173,10 @@ Implemented, experimental:
   of `cargo clippy --all-targets` except for examples and benchmarks. It
   is a check of its own rather than part of `clippy`, so that both build in
   parallel, a failure names the targets that have the lint, and `clippy`
-  stays the same derivation. Needs crate2nix's `buildRustCrate`, as
-  `clippy`; a crate2nixConfig library without the option (an older
+  stays the same derivation. Its derivation is named
+  `rust_<crate>-<version>-test-clippy` (`clippy`'s is
+  `rust_<crate>-<version>-clippy`), which is what build logs show. Needs
+  crate2nix's `buildRustCrate`, as `clippy`; a crate2nixConfig library without the option (an older
   crate2nix, for a `Cargo.nix` generated with a base config) has no
   `clippyTests`.
 * `test.run`: `enable`, `inputs`, `env`, `flags`, `preRun` and `postRun`

@@ -165,4 +165,63 @@ in
         debug = { clippy = true; clippyTests = true; };
       };
     };
+
+  # `test.build` settings reach `clippyTests`, as they reach the test build,
+  # but not `clippy`.
+  testClippyTestsTestBuild =
+    let
+      both = checks (enabled ++ [{ localCrates.test.build.extraRustcOpts = [ "--cfg" "test_build" ]; }]);
+      hasCfg = crate: lib.elem "test_build" crate.args.extraRustcOpts;
+    in
+    {
+      expr = {
+        clippy = hasCfg both.clippy;
+        clippyTests = hasCfg both.clippyTests;
+      };
+      expected = {
+        clippy = false;
+        clippyTests = true;
+      };
+    };
+
+  # A dev-dependency that depends back on the member, with
+  # featureUnification = "workspace": `clippyTests` builds against the
+  # dev-dependency, which uses the member's normal build (no clippy, no
+  # tests). (The "package" variant needs the fix of #615.)
+  testClippyTestsDevDependencyCycle =
+    let
+      cyclicCrates = crates // {
+        "dev_dep" = crate "dev_dep" {
+          dependencies = [{ name = "member"; packageId = "member"; }];
+        };
+      };
+      both = checksWith { crates = cyclicCrates; featureUnification = "workspace"; } enabled;
+      devDep = lib.findFirst (d: d.args.crateName == "dev_dep") null both.clippyTests.args.dependencies;
+      memberOfDevDep = lib.head devDep.args.dependencies;
+    in
+    {
+      expr = {
+        clippyTests = summary both.clippyTests;
+        memberOfDevDep = {
+          inherit (memberOfDevDep.args) crateName;
+          useClippy = memberOfDevDep.args.useClippy or false;
+          buildTests = memberOfDevDep.args.buildTests or false;
+        };
+      };
+      expected = {
+        clippyTests = {
+          capLints = "forbid";
+          lastRustcOpt = "-Dwarnings";
+          useClippy = true;
+          buildTests = true;
+          dependencies = [ "dep" "dev_dep" ];
+          name = "rust_member-1.0.0-clippy";
+        };
+        memberOfDevDep = {
+          crateName = "member";
+          useClippy = false;
+          buildTests = false;
+        };
+      };
+    };
 }
