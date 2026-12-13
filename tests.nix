@@ -1738,7 +1738,25 @@ in
         tests = withTests.workspaceMembers.integration_test.checks.tests;
         withHook = tests.overrideAttrs (_: { preCheck = "echo preCheck ran > $out"; });
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # The fixture `tests/hello` (read by the test `read_source_file`)
+        # only in the test source (`test.build.src`): the tests run in the
+        # source they are compiled from, not in that of `build`.
+        withTestSrc = (withConfig {
+          localCrates.checks.tests.enable = true;
+          # In the test graph, too, unless overridden: a default.
+          localCrates.src = lib.mkDefault (lib.cleanSourceWith {
+            src = ./sample_projects/integration_test;
+            filter = path: _: baseNameOf path != "hello";
+          });
+          localCrates.test.build.src = ./sample_projects/integration_test;
+        }).rootCrate;
+        srcOf = drv: builtins.unsafeDiscardStringContext (toString drv.src);
       in
+      assert srcOf withTestSrc.checks.tests == srcOf withTestSrc.testBuildOnly;
+      assert srcOf (withTestSrc.runTests { }) == srcOf withTestSrc.testBuildOnly;
+      assert srcOf withTestSrc.checks.tests != srcOf withTestSrc.build;
+      # Without a test source, the tests run in that of `build`.
+      assert srcOf tests == srcOf withTests.rootCrate.build;
       assert (cargoNix { }).checks == { };
       assert (withConfig { localCrates.capLints = "warn"; }).checks == { };
       assert builtins.attrNames withTests.checks == [ "integration_test-tests" ];
@@ -1756,6 +1774,8 @@ in
         grep 'test write_output_file ... ok' ${tests}
         grep 'preCheck ran' ${withHook}
         grep 'test read_source_file ... ok' ${withHook}
+        grep 'test read_source_file ... ok' ${withTestSrc.checks.tests}
+        grep 'test read_source_file ... ok' ${withTestSrc.runTests { }}
         touch $out
       '';
 
