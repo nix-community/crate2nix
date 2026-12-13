@@ -66,6 +66,30 @@ let
     override = { defaultCrateOverrides }: withOverrides defaultCrateOverrides;
   };
   named = name: lib.findFirst (d: d.crateName == name) (throw "no ${name}");
+  # member_a's dev-dependency depends back on member_a: the test build of
+  # member_a with `featureUnification` evaluates (no infinite recursion), and
+  # the dev-dependency links member_a without its dev-dependencies.
+  devDependencyCycle = featureUnification: {
+    expr =
+      let
+        c = crate2nixWithArgs {
+          inherit featureUnification;
+          buildRustCrateForPkgs = _: plain;
+          crates = crateConfigs // {
+            dev_only = crateConfigs.dev_only // {
+              dependencies = [{ name = "member_a"; packageId = "member_a"; }];
+            };
+          };
+        };
+        tested = (c.builtRustCratesWithFeatures {
+          packageId = "member_a";
+          features = [ "default" ];
+          runTests = true;
+        }).crates.member_a;
+      in
+      map (d: d.crateName) (named "member_a" (named "dev_only" tested.dependencies).dependencies).dependencies;
+    expected = [ "shared" ];
+  };
   # The crates of each member's build, as `.build` builds them, or with
   # other arguments `args`.
   memberCrates =
@@ -199,26 +223,8 @@ in
 
   # A dev-dependency that depends back on the tested member gets the member
   # without its dev-dependencies, as with cargo.
-  testDevDependencyCycle = {
-    expr =
-      let
-        c = crate2nixWithArgs {
-          buildRustCrateForPkgs = _: plain;
-          crates = crateConfigs // {
-            dev_only = crateConfigs.dev_only // {
-              dependencies = [{ name = "member_a"; packageId = "member_a"; }];
-            };
-          };
-        };
-        tested = (c.builtRustCratesWithFeatures {
-          packageId = "member_a";
-          features = [ "default" ];
-          runTests = true;
-        }).crates.member_a;
-      in
-      map (d: d.crateName) (named "member_a" (named "dev_only" tested.dependencies).dependencies).dependencies;
-    expected = [ "shared" ];
-  };
+  testDevDependencyCycle = devDependencyCycle "workspace";
+  testDevDependencyCyclePackage = devDependencyCycle "package";
 
   # allWorkspaceMembers uses the same shared crates.
   testWorkspaceBuiltRustCratesIsMemberBuild = {

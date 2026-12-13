@@ -8226,30 +8226,35 @@ rec {
           && cargoProfile == defaultCargoProfile
           && applyProfile == cargoProfilesApplyByDefault;
         shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
+        # No crate of the graph has its dev-dependencies: a crate that depends
+        # back on the tested member, such as a dev-dependency, gets the member
+        # without them, as with cargo.
+        graph =
+          if usesWorkspaceBuiltRustCrates then
+            shared
+          else
+            builtRustCratesGraph {
+              inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
+              mergedFeatures = rootMergedFeatures args;
+              withDevDependencies = _: false;
+              profile = graphCargoProfile {
+                name = cargoProfile;
+                inherit runTests;
+                apply = applyProfile;
+              };
+            };
       in
-      if usesWorkspaceBuiltRustCrates && !runTests then
-        shared
-      else if usesWorkspaceBuiltRustCrates then
+      if !runTests then
+        graph
+      else
         # Only the tested member gets its dev-dependencies.
-        shared
+        graph
         // {
-          crates = shared.crates // {
+          crates = graph.crates // {
             ${packageId} = buildCrateInGraph {
-              graph = shared;
-              inherit packageId;
+              inherit graph crateConfigs packageId;
               withDevDependencies = true;
             };
-          };
-        }
-      else
-        builtRustCratesGraph {
-          inherit crateConfigs buildRustCrateForPkgsFunc makeTarget;
-          mergedFeatures = rootMergedFeatures args;
-          withDevDependencies = crateId: runTests && crateId == packageId;
-          profile = graphCargoProfile {
-            name = cargoProfile;
-            inherit runTests;
-            apply = applyProfile;
           };
         };
 
@@ -8263,9 +8268,7 @@ rec {
       In the `test` graph no crate has its dev-dependencies;
       `builtRustCratesWithFeatures` adds the tested member with them. A crate
       that depends back on the tested member, such as a dev-dependency, gets the
-      member without its dev-dependencies, as with cargo. Without sharing
-      ("package", or other features or overrides), such a cycle still recurses
-      infinitely.
+      member without its dev-dependencies, as with cargo.
     */
     workspaceBuiltRustCrates =
       let
@@ -8521,37 +8524,36 @@ rec {
                   };
                   features =
                     packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
-                  withDevDependencies = packageId: !forHost && runTests && packageId == rootPackageId;
-                  enabled = lib.mapAttrs (
-                    packageId: _:
+                  # The enabled dependencies of `packageId`, with its
+                  # dev-dependencies if `withDevDependencies`.
+                  enabledFor =
+                    withDevDependencies: packageId:
                     enabledCrateDependencies {
-                      inherit crateConfigs packageId;
+                      inherit crateConfigs packageId withDevDependencies;
                       graph = self;
                       features = self.features packageId;
-                      withDevDependencies = self.withDevDependencies packageId;
-                    }
-                  ) crateConfigs;
-                  # The enabled dependencies of a crate as `{ graph; packageId; }`,
-                  # routed to graphs as in `buildCrateDerivation`.
-                  edges =
-                    packageId:
-                    let
-                      enabled = self.enabled.${packageId};
-                    in
-                    {
-                      dependencies = map (dependency: {
-                        graph = if isProcMacroDependency crateConfigs dependency then self.build else self;
-                        inherit (dependency) packageId;
-                      }) enabled.dependencies;
-                      buildDependencies = map (dependency: {
-                        graph = self.build;
-                        inherit (dependency) packageId;
-                      }) enabled.buildDependencies;
                     };
-                  keys = lib.mapAttrs (
-                    packageId: _:
+                  # No crate of the graph has its dev-dependencies: a crate
+                  # that depends back on the tested root, such as a
+                  # dev-dependency, gets the root without them, as with cargo.
+                  # The tested root with them is `node true rootPackageId`.
+                  enabled = lib.mapAttrs (packageId: _: self.enabledFor false packageId) crateConfigs;
+                  # The enabled dependencies `enabled` of a crate as
+                  # `{ graph; packageId; }`, routed to graphs as in
+                  # `buildCrateDerivation`.
+                  edgesOf = enabled: {
+                    dependencies = map (dependency: {
+                      graph = if isProcMacroDependency crateConfigs dependency then self.build else self;
+                      inherit (dependency) packageId;
+                    }) enabled.dependencies;
+                    buildDependencies = map (dependency: {
+                      graph = self.build;
+                      inherit (dependency) packageId;
+                    }) enabled.buildDependencies;
+                  };
+                  keyOf =
+                    withDevDependencies: packageId: edges:
                     let
-                      edges = self.edges packageId;
                       keysOf = map ({ graph, packageId }: graph.keys.${packageId});
                     in
                     builtins.hashString "sha256" (
@@ -8560,12 +8562,33 @@ rec {
                         (forHost && separateHost)
                         packageId
                         (self.features packageId)
-                        (self.withDevDependencies packageId)
+                        withDevDependencies
                         (keysOf edges.dependencies)
                         (keysOf edges.buildDependencies)
                       ]
-                    )
+                    );
+                  keys = lib.mapAttrs (
+                    packageId: _: self.keyOf false packageId (self.edgesOf self.enabled.${packageId})
                   ) crateConfigs;
+                  # The crate `packageId`, with its dev-dependencies if
+                  # `withDevDependencies`, as `{ key; graph; packageId;
+                  # withDevDependencies; enabled; edges; }`.
+                  node =
+                    withDevDependencies: packageId:
+                    let
+                      enabled = if withDevDependencies then self.enabledFor true packageId else self.enabled.${packageId};
+                      edges = self.edgesOf enabled;
+                    in
+                    {
+                      key = if withDevDependencies then self.keyOf true packageId edges else self.keys.${packageId};
+                      graph = self;
+                      inherit
+                        packageId
+                        withDevDependencies
+                        enabled
+                        edges
+                        ;
+                    };
                 };
               in
               self;
@@ -8573,22 +8596,17 @@ rec {
           mkKeyedGraph 0 contexts false;
 
         graphs = map keyedGraphForRoot packageIds;
+        # The root crate of `graph`, with its dev-dependencies if `runTests`.
+        rootNode = graph: graph.node runTests graph.rootPackageId;
 
-        closureItem = graph: packageId: {
-          key = graph.keys.${packageId};
-          inherit graph packageId;
-        };
         # One item per distinct key, reached from any root. `graph` is the
         # graph of the first root that reached it; every root reaching the key
         # instantiates the same derivation.
         closure = builtins.genericClosure {
-          startSet = map (graph: closureItem graph graph.rootPackageId) graphs;
+          startSet = map rootNode graphs;
           operator =
-            { graph, packageId, ... }:
-            let
-              edges = graph.edges packageId;
-            in
-            map ({ graph, packageId }: closureItem graph packageId) (
+            { edges, ... }:
+            map ({ graph, packageId }: graph.node false packageId) (
               edges.dependencies ++ edges.buildDependencies
             );
         };
@@ -8599,15 +8617,17 @@ rec {
               key,
               graph,
               packageId,
+              withDevDependencies,
+              enabled,
+              ...
             }:
             {
               name = key;
               value = buildCrateDerivation {
-                inherit crateConfigs packageId;
+                inherit crateConfigs packageId enabled;
                 inherit (graph) context profile forHost;
-                isTestRoot = graph.withDevDependencies packageId;
+                isTestRoot = withDevDependencies;
                 features = graph.features packageId;
-                enabled = graph.enabled.${packageId};
                 dependencyDerivation =
                   forBuild: dependency:
                   derivationsByKey.${(if forBuild then graph.build else graph).keys.${dependency.packageId}};
@@ -8619,7 +8639,7 @@ rec {
       builtins.listToAttrs (
         map (graph: {
           name = graph.rootPackageId;
-          value = derivationsByKey.${graph.keys.${graph.rootPackageId}};
+          value = derivationsByKey.${(rootNode graph).key};
         }) graphs
       );
 
