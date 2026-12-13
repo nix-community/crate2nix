@@ -1160,7 +1160,11 @@ Implemented, experimental:
   with crate2nix's `buildRustCrate` (its new `"clippy"` feature). Like
   `cargo clippy`, it only checks the member's targets, without code
   generation (`buildRustCrate`'s `checkOnly`); the dependencies are those of
-  `build`. Its output has only the metadata (`.rmeta`) of the targets. A
+  `build`. Its output has only the metadata (`.rmeta`) of the targets, so
+  the check leaves out the hooks after compilation (`postBuild`,
+  `preInstall`, `postInstall`, `preFixup`, `postFixup`), which might use the
+  libraries or executables; `preConfigure`, `postConfigure` and `preBuild`
+  stay. A
   lint fails the check, never `build`. The `args` come after the crate's lints,
   and the profile is that of `build`. With another Rust toolchain, override
   `buildRustCrate`'s `clippy` together with `rustc`. Not in `"0.16"`.

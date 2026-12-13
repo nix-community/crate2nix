@@ -879,6 +879,49 @@ in
     ];
   };
 
+  # The `clippy` check: with a buildRustCrate that supports `checkOnly`,
+  # without code generation and without the hooks after compilation, which
+  # might use the missing libraries and executables; the hooks before
+  # compilation stay. With one that only supports `clippy`, as before.
+  testClippyCheckOnly =
+    let
+      mockBuilder = features: lib.makeOverridable (args: pkgs.runCommand "rust_${args.crateName}-${args.version}"
+        {
+          checkOnly = args.checkOnly or false;
+          preBuild = args.preBuild or "";
+          postBuild = args.postBuild or "";
+          postInstall = args.postInstall or "";
+          passthru.crate2nix = { builder = "crate2nix"; inherit features; };
+        } "touch $out");
+      clippyWith = features: (crate2nixWith {
+        buildRustCrateForPkgs = _: mockBuilder features;
+        crate2nixConfigModules = [{
+          localCrates.checks.clippy.enable = true;
+          crates.root.preBuild = "echo before";
+          crates.root.postBuild = "cp target/bin/root $out/";
+          crates.root.postInstall = "test -x $out/bin/root";
+        }];
+      }).memberChecks "pkg_root";
+      summary = drv: {
+        inherit (drv.drvAttrs) checkOnly preBuild postBuild postInstall;
+      };
+    in
+    {
+      expr = {
+        checkOnly = summary (clippyWith [ "clippy" "checkOnly" ]).clippy;
+        fallback = summary (clippyWith [ "clippy" ]).clippy;
+      };
+      expected = {
+        checkOnly = { checkOnly = true; preBuild = "echo before"; postBuild = ""; postInstall = ""; };
+        fallback = {
+          checkOnly = false;
+          preBuild = "echo before";
+          postBuild = "cp target/bin/root $out/";
+          postInstall = "test -x $out/bin/root";
+        };
+      };
+    };
+
   # Cargo.nix.tera checks this version for a library shipped with crate2nix:
   # change both together.
   testInterfaceVersion = {

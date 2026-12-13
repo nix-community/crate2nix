@@ -8092,10 +8092,29 @@ rec {
           in
           drv;
         clippy =
-          (requireBuildRustCrateFeature "the `clippy` check" "clippy" (clippyIn false)).overrideAttrs
-            (old: {
+          let
+            drv = clippyIn false;
+          in
+          (requireBuildRustCrateFeature "the `clippy` check" "clippy" drv).overrideAttrs (
+            old:
+            {
               name = "${old.name}-clippy";
-            });
+            }
+            # With `checkOnly`, there are no libraries or executables (only
+            # their metadata, and empty placeholders for the executables in
+            # target/bin) and no `lib` output: hooks that use them, e.g. a
+            # `postInstall` with `wrapProgram $out/bin/<name>`, would fail the
+            # check. They run after compilation and can't change what clippy
+            # reports. The hooks before compilation stay (they can, e.g. with
+            # environment variables or generated sources).
+            // lib.optionalAttrs (buildRustCrateSupports "checkOnly" drv) {
+              postBuild = "";
+              preInstall = "";
+              postInstall = "";
+              preFixup = "";
+              postFixup = "";
+            }
+          );
         # Like `cargo clippy --tests`: the library and the binaries compiled
         # as tests and the integration tests, as the test build of `tests`
         # compiles them (`crateTestBuild`), with clippy-driver. `clippy`

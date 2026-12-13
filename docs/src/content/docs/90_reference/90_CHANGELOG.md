@@ -141,8 +141,12 @@ description: A list of all major changes per version.
   with `--emit=metadata` only (the build script and the dependencies are
   built as usual), which is faster. Its output has only the `.rmeta` files. crate2nix's
   `buildRustCrate` has the new argument `checkOnly` for it (off by default,
-  feature marker `"checkOnly"`); with a `buildRustCrate` without it, the
-  check still builds the member.
+  feature marker `"checkOnly"`). Without libraries and executables, the
+  check leaves out the crate's hooks after compilation (`postBuild`,
+  `preInstall`, `postInstall`, `preFixup` and `postFixup`, e.g. a
+  `postInstall` that wraps `$out/bin/<name>`); those before compilation
+  stay. With a `buildRustCrate` without `checkOnly`, the check still builds
+  the member, with all its hooks.
 * [#602](https://github.com/nix-community/crate2nix/pull/602): Experimental:
   `test.run` in crate2nixConfig: `enable`, `inputs`, `env`, `flags`,
   `preRun` and `postRun` for all tests of a crate (`test.run."*"`), a kind

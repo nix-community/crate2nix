@@ -1933,6 +1933,14 @@ in
         withNixpkgsBuilder = pkgs.callPackage generated {
           crate2nixConfig.localCrates.checks.clippy.enable = true;
         };
+        # Hooks after compilation that need the executable: left out of the
+        # check, which has none.
+        withHooks = (withConfig {
+          baseConfig = "0.16";
+          localCrates.checks.clippy.enable = true;
+          crates.clean.postBuild = "test -x target/bin/clean -a -s target/bin/clean";
+          crates.clean.postInstall = "test -x $out/bin/clean -a -s $out/bin/clean";
+        }).workspaceMembers.clean;
         fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
         failure = pkgs.testers.testBuildFailure (member "linted").checks.clippy;
@@ -1964,6 +1972,8 @@ in
         echo ${(member "clean").checks.clippy} ${(member "allowed").checks.clippy}
         # Without -Dwarnings, the lint is a warning.
         echo ${withoutArgs.workspaceMembers.linted.checks.clippy}
+        # The hooks pass in `build`, and aren't in the check.
+        echo ${withHooks.build} ${withHooks.checks.clippy}
         # The lint fails the check, while `build` builds.
         echo ${(member "linted").build}
         grep -F 'clippy::needless_return' ${failure}/testBuildFailure.log
