@@ -14,33 +14,55 @@ not change needlessly. Before, it had two problems:
   that depends on it. Cargo sorts the hashes of the dependencies
   (`compute_metadata` in
   cargo/src/cargo/core/compiler/build_runner/compilation_files.rs).
-  Now the dependencies' metadata is sorted, and the features are sorted
-  and deduplicated for the hash (with `builtins.attrNames`; the
-  `--cfg feature=...` flags stay as they are). Callers that pass sorted,
-  unique features, like crate2nix, get the same feature part as before.
+  Now the dependencies' metadata is sorted, and the features
+  (`crate.features ++ features`) are sorted and deduplicated for the hash
+  (with `builtins.attrNames`; the `--cfg feature=...` flags stay as they
+  are).
 
 * Only the name, version, features, dependencies and target were in it.
-  Two builds that differ in their source (e.g. the crates.io and a git
-  copy of the same version, or a `src` from a crate override), their
-  patches or their codegen flags (e.g. a proc-macro's dependencies built
-  with other flags than the same crates for the target) got the same
-  hash. Now it also includes:
-  - the store path of `src` (also for path values, like `./.`: their
-    store path, which the derivation gets, not where they are),
-  - the store paths of the patches (the crate's `patches`, as in the
-    derivation, or the argument),
-  - `release` and `codegenUnits`,
+  Two builds that differ in anything else that changes the compiled
+  library got the same hash: e.g. the crates.io and a git copy of the same
+  version, or a crate whose build-platform copy (for a proc-macro's
+  dependencies) gets other flags, environment variables, hooks or build
+  inputs than its target copy (crate2nixConfig's `buildPlatform`, cargo's
+  `build-override`). Now the hash is the SHA-256 of a JSON document with:
+  - the name, version, sorted features, sorted dependency metadata and
+    target as before,
+  - `src`, `release`, `codegenUnits`, `build`, `edition`, `libName`,
+    `libPath`, `links`, `authors`, `crateRenames`, `targetCfgFromRustc`,
   - `extraRustcOpts` of the crate and the argument (resp. the
     `*ForProcMacro` variants), without the lint flags and `--edition`,
-  - `extraRustcOptsForBuildRs` of the crate and the argument.
-  Lint flags and `capLints` stay out: they don't change the compiled
-  library (rustc keeps them out of the crate hash, too).
+    and `extraRustcOptsForBuildRs` of the crate and the argument,
+  - the `nativeBuildInputs` and `buildInputs` of the derivation (with the
+    propagated ones of the dependencies) as mkDerivation uses them: the
+    spliced input for the platforms (`__spliced.buildHost` resp.
+    `hostTarget`), its `dev` output, without nulls, nested lists as
+    mkDerivation leaves them,
+  - the other attributes of the derivation: the hooks (`preUnpack` to
+    `postInstall`, of the crate, else of the argument), `patches`,
+    environment variables and whatever else the crate (or a crate
+    override) sets, except `meta`, `passthru`, `pos` and the `*CheckInputs`,
+    which mkDerivation drops or uses only for checks.
+  Values as the derivation gets them: path values (also in environment
+  variables, like `FOO = ./.`) by their store path, not where they are;
+  derivations (and other values with `outPath` or `__toString`) as
+  strings; `null` (e.g. `src = null`) as JSON null; lists in order;
+  attribute sets with sorted names; functions (which a derivation can't
+  have) left out.
+  Not in it: lint flags and `capLints` (they don't change the compiled
+  library; rustc keeps them out of the crate hash, too), `colors`,
+  `verbose`, the test arguments (`buildTests`, ...; tests are no
+  dependencies), `crateBin` (binaries), and what comes from the package
+  set rather than from the crate (stdenv, `depsBuildBuild`): in a native
+  build both copies of a crate get the same, with cross-compilation the
+  target differs.
 
 All of these are inputs of the derivation already, so the hash only
 changes when the derivation does, apart from this one-time change of all
-crates' metadata (a full rebuild). Evaluation: nothing that evaluating
-the derivation doesn't force anyway; sorting the direct dependencies'
-metadata is O(n log n).
+crates' metadata (a full rebuild). Evaluation: nothing that instantiating
+the derivation doesn't force anyway (the spliced build inputs are those
+mkDerivation uses); sorting the direct dependencies' metadata is
+O(n log n), the rest is linear in the size of the attributes.
 
 test/default.nix: `metadataTest`.
 
@@ -49,69 +71,139 @@ Upstream status: not proposed yet
 diff -ruN a/default.nix b/default.nix
 --- a/default.nix
 +++ b/default.nix
-@@ -545,19 +545,48 @@
+@@ -569,19 +569,109 @@
  
          # Seed the symbol hashes with something unique every time.
          # https://doc.rust-lang.org/1.0.0/rustc/metadata/loader/index.html#frobbing-symbols
 +        #
 +        # Two builds of a crate that end up in one closure (e.g. one for a
 +        # proc-macro's dependencies and one for the target, with other
-+        # flags) need different metadata, or rustc picks the wrong one. Like
-+        # cargo, the hash is independent of the order of the dependencies
-+        # and features, and includes what changes the compiled library
-+        # (other than through the dependencies): the source, the patches and
-+        # the codegen flags. Lint flags and `capLints` don't change it.
++        # settings) need different metadata, or rustc picks the wrong one.
++        # Like cargo, the hash is independent of the order of the
++        # dependencies and features. It includes what changes the compiled
++        # library (other than through the dependencies), all of which are
++        # inputs of the derivation anyway: the source, the codegen flags, the
++        # build inputs, the hooks, the environment variables and the other
++        # attributes of the derivation from the crate. Lint flags and
++        # `capLints` don't change it.
          metadata =
            let
 -            depsMetadata = lib.foldl' (str: dep: str + dep.metadata) "" (dependencies ++ buildDependencies);
-+            depsMetadata = lib.concatStrings (
-+              lib.sort lib.lessThan (map (dep: dep.metadata) (dependencies ++ buildDependencies))
-+            );
-+            # Sorted and deduplicated (attribute names are sorted).
-+            sortedFeatures = builtins.attrNames (lib.genAttrs crateFeatures (_: null));
-+            # Store paths (also of path values, like `src = ./.`), the ones
-+            # the derivation gets.
-+            storePaths = lib.concatMapStringsSep " " (p: "${p}");
++            # Like the derivation sees the value: path values by their store
++            # path (not where they are), derivations by their output path,
++            # without functions (which the derivation can't have).
++            hashable =
++              value:
++              if builtins.isAttrs value then
++                if value ? outPath || value ? __toString then
++                  "${value}"
++                else
++                  lib.mapAttrs (_: hashable) (lib.filterAttrs (_: v: !builtins.isFunction v) value)
++              else if builtins.isList value then
++                map hashable (builtins.filter (v: !builtins.isFunction v) value)
++              else if builtins.isPath value then
++                "${value}"
++              else
++                value;
++            # The paths of the build inputs that mkDerivation uses (see
++            # pkgs/stdenv/generic/make-derivation.nix): of the input for the
++            # right platforms (`splice`) and its `dev` output, without nulls.
++            # Nested lists (deprecated) as mkDerivation leaves them.
++            inputPaths =
++              splice:
++              lib.concatMap (
++                input:
++                if input == null then
++                  [ ]
++                else if builtins.isList input then
++                  map (i: "${i}") (builtins.filter (i: i != null) (lib.flatten input))
++                else
++                  [ "${lib.getDev (input.__spliced.${splice} or input)}" ]
++              );
              hashedMetadata = builtins.hashString "sha256" (
-               crateName
-               + "-"
-               + crateVersion
-               + "___"
+-              crateName
+-              + "-"
+-              + crateVersion
+-              + "___"
 -              + toString (mkRustcFeatureArgs crateFeatures)
-+              + toString (mkRustcFeatureArgs sortedFeatures)
-               + "___"
-               + depsMetadata
-               + "___"
-               + stdenv.hostPlatform.rust.rustcTarget
-+              + "___"
-+              + storePaths [ src ]
-+              + "___"
-+              # As in the derivation, where `patches` of the crate replace the
-+              # argument.
-+              + storePaths (crate.patches or patches)
-+              + "___"
-+              + lib.boolToString release
-+              + " "
-+              + toString codegenUnits
-+              + "___"
-+              + toString (crateExtraRustcOpts ++ overrideExtraRustcOpts)
-+              + "___"
-+              + toString ((crate.extraRustcOptsForBuildRs or [ ]) ++ extraRustcOptsForBuildRs_)
+-              + "___"
+-              + depsMetadata
+-              + "___"
+-              + stdenv.hostPlatform.rust.rustcTarget
++              builtins.toJSON (hashable {
++                inherit
++                  crateName
++                  crateVersion
++                  src
++                  release
++                  codegenUnits
++                  build
++                  edition
++                  libName
++                  libPath
++                  crateLinks
++                  crateRenames
++                  crateAuthors
++                  targetCfgFromRustc
++                  ;
++                # Sorted and deduplicated (attribute names are sorted).
++                features = builtins.attrNames (lib.genAttrs crateFeatures (_: null));
++                dependencies = lib.sort lib.lessThan (map (dep: dep.metadata) (dependencies ++ buildDependencies));
++                target = stdenv.hostPlatform.rust.rustcTarget;
++                extraRustcOpts = crateExtraRustcOpts ++ overrideExtraRustcOpts;
++                extraRustcOptsForBuildRs = (crate.extraRustcOptsForBuildRs or [ ]) ++ extraRustcOptsForBuildRs_;
++                nativeBuildInputs = inputPaths "buildHost" nativeBuildInputs;
++                buildInputs = inputPaths "hostTarget" buildInputs;
++                # The other attributes of the derivation: the hooks (of the
++                # crate, else the argument), the patches, environment
++                # variables, ... Not those that mkDerivation drops (or uses
++                # only for checks, which buildRustCrate doesn't run).
++                derivation =
++                  removeAttrs
++                    (
++                      {
++                        inherit
++                          preUnpack
++                          postUnpack
++                          prePatch
++                          patches
++                          postPatch
++                          preConfigure
++                          postConfigure
++                          preBuild
++                          postBuild
++                          preInstall
++                          postInstall
++                          ;
++                      }
++                      // extraDerivationAttrs
++                    )
++                    [
++                      "meta"
++                      "passthru"
++                      "pos"
++                      "checkInputs"
++                      "nativeCheckInputs"
++                      "installCheckInputs"
++                      "nativeInstallCheckInputs"
++                    ];
++              })
              );
            in
            lib.substring 0 10 hashedMetadata;
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -1607,6 +1607,192 @@
+@@ -1840,6 +1840,325 @@
  
              touch $out
            '';
 +
 +      # Test that the metadata hash (`-C metadata`, also part of the output
 +      # file names) does not depend on the order of the dependencies and
-+      # features, and differs when they, the source, the patches or the
-+      # codegen flags differ.
++      # features, and differs when they or another input that changes the
++      # compiled library differ: the source, the codegen flags, the build
++      # inputs, the hooks and the other attributes of the derivation.
 +      metadataTest =
 +        let
 +          mkLibCrate =
@@ -136,6 +228,16 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              // args
 +            );
 +          metadataOf = args: (mkTop args).metadata;
++          # With crate overrides (that change the crate's attributes).
++          withOverride =
++            override:
++            ((mkTop { }).override {
++              crateOverrides = {
++                top = _: override;
++              };
++            }).metadata;
++          withArguments = arguments: ((mkTop { }).override arguments).metadata;
++          procMacroWith = args: metadataOf ({ procMacro = true; } // args);
 +          # A crate with the same dependencies in a different order also has
 +          # the same metadata, so the crates that depend on it have, too.
 +          dependent =
@@ -214,6 +316,27 @@ diff -ruN a/test/default.nix b/test/default.nix
 +                capLints = "warn";
 +              })
 +            ];
++            # The store path of a path value in an environment variable, not
++            # where it is, and a derivation by its output path.
++            envPath = [
++              (metadataOf { FOO = ./.; })
++              (metadataOf { FOO = "${./.}"; })
++            ];
++            envDerivation = [
++              (metadataOf { FOO = zlib; })
++              (metadataOf { FOO = "${zlib}"; })
++            ];
++            # The derivation gets the build inputs of the crate and of the
++            # argument in one list.
++            buildInputs = [
++              (metadataOf { buildInputs = [ zlib ]; })
++              (withArguments { buildInputs = [ zlib ]; })
++            ];
++            # A crate override sets the crate's attributes.
++            crateOverrides = [
++              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
++              (withOverride { patches = [ (mkFile "a.patch" "") ]; })
++            ];
 +          };
 +          different = {
 +            dependencies = [
@@ -254,6 +377,7 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
 +              (metadataOf { patches = [ (mkFile "b.patch" "") ]; })
 +            ];
++            # The crate's attributes `extraRustcOpts` and `codegenUnits`.
 +            extraRustcOpts = [
 +              (metadataOf { })
 +              (metadataOf { extraRustcOpts = [ "-C debug-assertions" ]; })
@@ -274,6 +398,106 @@ diff -ruN a/test/default.nix b/test/default.nix
 +            overrideExtraRustcOpts = [
 +              (metadataOf { })
 +              ((mkTop { }).override { extraRustcOpts = [ "-C debug-assertions" ]; }).metadata
++            ];
++            defaultCodegenUnits = [
++              (metadataOf { })
++              ((mkCrate (buildRustCrate.override { defaultCodegenUnits = 16; }) {
++                crateName = "top";
++                src = mkLib "src/lib.rs";
++                features = [ ];
++              }).metadata
++              )
++            ];
++            crateOverridesPatches = [
++              (metadataOf { })
++              (withOverride { patches = [ (mkFile "a.patch" "") ]; })
++              (withOverride { patches = [ (mkFile "b.patch" "") ]; })
++            ];
++            crateOverridesExtraRustcOpts = [
++              (metadataOf { })
++              (withOverride { extraRustcOpts = [ "-C debug-assertions" ]; })
++            ];
++            procMacroExtraRustcOpts = [
++              (procMacroWith { })
++              (procMacroWith { extraRustcOptsForProcMacro = [ "-C debug-assertions" ]; })
++              (procMacroWith { extraRustcOpts = [ "-C overflow-checks" ]; })
++              ((mkTop { procMacro = true; }).override {
++                extraRustcOptsForProcMacro = [ "-C target-cpu=native" ];
++              }).metadata
++            ];
++            # `src = null` evaluates.
++            nullSrc = [
++              (metadataOf { })
++              (metadataOf { src = null; })
++            ];
++            build = [
++              (metadataOf { })
++              (metadataOf { build = "build.rs"; })
++            ];
++            # In CARGO_PKG_AUTHORS.
++            authors = [
++              (metadataOf { })
++              (metadataOf { authors = [ "Other <other@example.com>" ]; })
++            ];
++            # The hooks of the crate, and those of the argument.
++            hooks = [
++              (metadataOf { })
++            ]
++            ++
++              lib.concatMap
++                (hook: [
++                  (metadataOf { ${hook} = "true"; })
++                  (withArguments { ${hook} = "echo ${hook}"; })
++                ])
++                [
++                  "preUnpack"
++                  "postUnpack"
++                  "prePatch"
++                  "postPatch"
++                  "preConfigure"
++                  "postConfigure"
++                  "preBuild"
++                  "postBuild"
++                  "preInstall"
++                  "postInstall"
++                ];
++            inputs = [
++              (metadataOf { })
++              (metadataOf { buildInputs = [ zlib ]; })
++              (metadataOf { nativeBuildInputs = [ zlib ]; })
++              (metadataOf { propagatedBuildInputs = [ (mkFile "p" "") ]; })
++              (metadataOf { buildInputs = [ (mkFile "a" "") ]; })
++              # Nulls and nested lists, as mkDerivation takes them.
++              (metadataOf {
++                buildInputs = [
++                  null
++                  [ (mkFile "b" "") ]
++                ];
++              })
++              (withArguments { nativeBuildInputs = [ (mkFile "c" "") ]; })
++            ];
++            env = [
++              (metadataOf { })
++              (metadataOf { FOO = "1"; })
++              (metadataOf { FOO = "2"; })
++              (metadataOf { BAR = "1"; })
++              (metadataOf { env.FOO = "1"; })
++              (metadataOf { FOO = ./.; })
++              (metadataOf { FOO = zlib; })
++              (metadataOf {
++                FOO = [
++                  "1"
++                  "2"
++                ];
++              })
++              (metadataOf {
++                FOO = [
++                  "2"
++                  "1"
++                ];
++              })
++              (metadataOf { FOO = 3; })
++              (metadataOf { FOO = false; })
 +            ];
 +          };
 +          check =

@@ -108,7 +108,7 @@ Drop patches that are upstream by now. Then:
   crate2nix's dependencies goes into `derivationChangingPatches` and at the
   end of the series (so that the others apply without it). So far that is
   `0008-metadata-hash.patch`, which changes the `-C metadata` hash of all
-  crates.
+  crates (see its description for what is in the hash).
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:

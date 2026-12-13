@@ -35,10 +35,16 @@ binaries) and, like cargo, pass the build script metadata of crates with a
 name, too.
 And the `-C metadata` hash of each crate (also part of its library file
 names) is computed like cargo's: independent of the order of the
-dependencies and features, and with the source, the patches and the codegen
-flags (`release`, `codegenUnits`, `extraRustcOpts`,
-`extraRustcOptsForBuildRs`) in it, so that two builds of a crate that differ
-in these don't get the same hash. This changes the derivations of all crates.
+dependencies and features, and with what else changes the compiled library
+in it, so that two builds of a crate that can end up in one closure (e.g.
+one for a proc-macro's dependencies with `buildPlatform` settings and one
+for the target) don't get the same hash: the source, the codegen flags
+(`release`, `codegenUnits`, `extraRustcOpts`, `extraRustcOptsForBuildRs`),
+`build`, `edition`, `links`, the build inputs, the hooks, the patches, the
+environment variables and the other attributes the crate sets (path values
+by their store path). Lint flags and `capLints` aren't in it, nor what comes
+from the package set (stdenv), the same for both copies in a native build.
+This changes the derivations of all crates.
 Otherwise it builds the same derivations as `pkgs.buildRustCrate` of that
 nixpkgs revision.
 With another nixpkgs version, its derivations can differ from that version's
