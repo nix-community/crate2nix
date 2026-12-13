@@ -42,13 +42,19 @@ not change needlessly. Before, it had two problems:
     `postInstall`, of the crate, else of the argument), `patches`,
     environment variables and whatever else the crate (or a crate
     override) sets, except `meta`, `passthru`, `pos` and the `*CheckInputs`,
-    which mkDerivation drops or uses only for checks.
+    which mkDerivation drops or uses only for checks; of these, the other
+    dependency lists (`depsBuildBuild`, `propagatedNativeBuildInputs`,
+    `depsHostHost`, ... and their `*Propagated` variants) like the build
+    inputs, spliced for their platforms.
   Values as the derivation gets them: path values (also in environment
   variables, like `FOO = ./.`) by their store path, not where they are;
   derivations (and other values with `outPath` or `__toString`) as
   strings; `null` (e.g. `src = null`) as JSON null; lists in order;
   attribute sets with sorted names; functions (which a derivation can't
   have) left out.
+  Only the arguments of buildRustCrate, the crate's attributes and its
+  crate overrides count: changes with `.overrideAttrs` of the derivation
+  come after the hash and aren't in it.
   Not in it: lint flags and `capLints` (they don't change the compiled
   library; rustc keeps them out of the crate hash, too), `colors`,
   `verbose`, the test arguments (`buildTests`, ...; tests are no
@@ -71,7 +77,7 @@ Upstream status: not proposed yet
 diff -ruN a/default.nix b/default.nix
 --- a/default.nix
 +++ b/default.nix
-@@ -569,19 +569,109 @@
+@@ -569,19 +569,124 @@
  
          # Seed the symbol hashes with something unique every time.
          # https://doc.rust-lang.org/1.0.0/rustc/metadata/loader/index.html#frobbing-symbols
@@ -186,7 +192,22 @@ diff -ruN a/default.nix b/default.nix
 +                      "nativeCheckInputs"
 +                      "installCheckInputs"
 +                      "nativeInstallCheckInputs"
-+                    ];
++                    ]
++                  # The other dependency lists of the crate as mkDerivation
++                  # takes them, too.
++                  // lib.mapAttrs (name: splice: inputPaths splice extraDerivationAttrs.${name}) (
++                    builtins.intersectAttrs extraDerivationAttrs {
++                      depsBuildBuild = "buildBuild";
++                      depsBuildBuildPropagated = "buildBuild";
++                      propagatedNativeBuildInputs = "buildHost";
++                      depsBuildTarget = "buildTarget";
++                      depsBuildTargetPropagated = "buildTarget";
++                      depsHostHost = "hostHost";
++                      depsHostHostPropagated = "hostHost";
++                      depsTargetTarget = "targetTarget";
++                      depsTargetTargetPropagated = "targetTarget";
++                    }
++                  );
 +              })
              );
            in
@@ -194,7 +215,7 @@ diff -ruN a/default.nix b/default.nix
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -1840,6 +1840,325 @@
+@@ -1840,6 +1840,346 @@
  
              touch $out
            '';
@@ -332,6 +353,24 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              (metadataOf { buildInputs = [ zlib ]; })
 +              (withArguments { buildInputs = [ zlib ]; })
 +            ];
++            # The dependencies of a crate attribute for the platforms that
++            # mkDerivation takes, e.g. those of `depsBuildBuild` for the build
++            # platform, also when cross-compiling.
++            crossDepsBuildBuild =
++              let
++                pkgs = pkgsCross.aarch64-multiplatform;
++                crossMetadata =
++                  depsBuildBuild:
++                  (mkCrate pkgs.buildRustCrate {
++                    crateName = "top";
++                    src = mkLib "src/lib.rs";
++                    inherit depsBuildBuild;
++                  }).metadata;
++              in
++              [
++                (crossMetadata [ pkgs.hello ])
++                (crossMetadata [ "${pkgs.pkgsBuildBuild.hello}" ])
++              ];
 +            # A crate override sets the crate's attributes.
 +            crateOverrides = [
 +              (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
@@ -475,6 +514,9 @@ diff -ruN a/test/default.nix b/test/default.nix
 +                ];
 +              })
 +              (withArguments { nativeBuildInputs = [ (mkFile "c" "") ]; })
++              (metadataOf { depsBuildBuild = [ (mkFile "d" "") ]; })
++              (metadataOf { depsHostHost = [ (mkFile "d" "") ]; })
++              (metadataOf { propagatedNativeBuildInputs = [ (mkFile "d" "") ]; })
 +            ];
 +            env = [
 +              (metadataOf { })

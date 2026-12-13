@@ -670,7 +670,22 @@ lib.makeOverridable
                       "nativeCheckInputs"
                       "installCheckInputs"
                       "nativeInstallCheckInputs"
-                    ];
+                    ]
+                  # The other dependency lists of the crate as mkDerivation
+                  # takes them, too.
+                  // lib.mapAttrs (name: splice: inputPaths splice extraDerivationAttrs.${name}) (
+                    builtins.intersectAttrs extraDerivationAttrs {
+                      depsBuildBuild = "buildBuild";
+                      depsBuildBuildPropagated = "buildBuild";
+                      propagatedNativeBuildInputs = "buildHost";
+                      depsBuildTarget = "buildTarget";
+                      depsBuildTargetPropagated = "buildTarget";
+                      depsHostHost = "hostHost";
+                      depsHostHostPropagated = "hostHost";
+                      depsTargetTarget = "targetTarget";
+                      depsTargetTargetPropagated = "targetTarget";
+                    }
+                  );
               })
             );
           in

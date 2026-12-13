@@ -1974,6 +1974,24 @@ rec {
               (metadataOf { buildInputs = [ zlib ]; })
               (withArguments { buildInputs = [ zlib ]; })
             ];
+            # The dependencies of a crate attribute for the platforms that
+            # mkDerivation takes, e.g. those of `depsBuildBuild` for the build
+            # platform, also when cross-compiling.
+            crossDepsBuildBuild =
+              let
+                pkgs = pkgsCross.aarch64-multiplatform;
+                crossMetadata =
+                  depsBuildBuild:
+                  (mkCrate pkgs.buildRustCrate {
+                    crateName = "top";
+                    src = mkLib "src/lib.rs";
+                    inherit depsBuildBuild;
+                  }).metadata;
+              in
+              [
+                (crossMetadata [ pkgs.hello ])
+                (crossMetadata [ "${pkgs.pkgsBuildBuild.hello}" ])
+              ];
             # A crate override sets the crate's attributes.
             crateOverrides = [
               (metadataOf { patches = [ (mkFile "a.patch" "") ]; })
@@ -2117,6 +2135,9 @@ rec {
                 ];
               })
               (withArguments { nativeBuildInputs = [ (mkFile "c" "") ]; })
+              (metadataOf { depsBuildBuild = [ (mkFile "d" "") ]; })
+              (metadataOf { depsHostHost = [ (mkFile "d" "") ]; })
+              (metadataOf { propagatedNativeBuildInputs = [ (mkFile "d" "") ]; })
             ];
             env = [
               (metadataOf { })

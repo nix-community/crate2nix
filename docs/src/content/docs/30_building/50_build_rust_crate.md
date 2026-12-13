@@ -44,6 +44,9 @@ for the target) don't get the same hash: the source, the codegen flags
 environment variables and the other attributes the crate sets (path values
 by their store path). Lint flags and `capLints` aren't in it, nor what comes
 from the package set (stdenv), the same for both copies in a native build.
+Only the arguments of `buildRustCrate`, the crate's attributes and crate
+overrides count: changes made with `.overrideAttrs` of the derivation aren't
+in the hash, which is computed before them.
 This changes the derivations of all crates.
 Otherwise it builds the same derivations as `pkgs.buildRustCrate` of that
 nixpkgs revision.
