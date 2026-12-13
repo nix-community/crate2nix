@@ -188,8 +188,12 @@ in
 }
 ```
 
-`tested.test.testCrate` and `rootCrate.testBuildOnly` are the same derivation when
-called with the same arguments, so nothing is built twice.
+`tested.test.testCrate` and `rootCrate.testBuildOnly` are the same derivation
+when called with the same arguments and `runTests = true`, so nothing is built
+twice. With crate2nix's `buildRustCrate`, the test build of a `runTests` that
+selects only some kinds has only their test executables (see [Choosing which
+tests run](#choosing-which-tests-run)); with nixpkgs' it is `testBuildOnly`,
+too.
 
 ### Semantics
 
@@ -250,8 +254,17 @@ library runs nothing.
 * `testInputs`, `testPreRun` and `testPostRun` apply to all selected kinds, and
   `testCrateFlags` are passed to every test executable that runs, so filters
   such as `[ "--skip" "slow" ]` apply to all of them.
-* The test build always builds all test executables, whatever `runTests`
-  selects, so that it can be shared between checks that run different kinds.
+* With nixpkgs' `buildRustCrate`, the test build always builds all test
+  executables, whatever `runTests` selects. With
+  [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/),
+  it builds only those of the selected kinds, and only what they need, like
+  `cargo test --lib` etc.: the library itself (an rlib) only for the tests of
+  the binaries, the integration tests and the doctests, and the binaries for
+  `CARGO_BIN_EXE_<name>` only for the integration tests (as with cargo, unit
+  tests don't get these variables then). With all kinds
+  (`runTests = true`),
+  `testBuildOnly` and the checks of crate2nixConfig, it builds all of them, so
+  that they can share one test build.
 * When cross-compiling, tests are skipped if the build platform can't execute
   binaries of the host platform.
 * The JSON output (`lib/build-from-json.nix`) doesn't support `runTests`.
