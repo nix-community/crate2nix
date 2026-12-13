@@ -1862,6 +1862,74 @@ in
         touch $out
       '';
 
+    # `workspaceMembers.<m>.testRunner`: runs the compiled tests in the
+    # crate's directory in a checkout (here a copy of the sample), found from
+    # a subdirectory, so that a test can write a snapshot there, like insta.
+    test_runner =
+      let
+        src = ./sample_projects/test_runner;
+        generated = tools.generatedCargoNix {
+          name = "test_runner";
+          inherit src;
+        };
+        builders = {
+          nixpkgs = { };
+          crate2nix = { inherit (tools) buildRustCrateForPkgs; };
+        };
+        checkBuilder = name: args:
+          let
+            cargoNix = pkgs.callPackage generated (args // {
+              crate2nixConfig.localCrates.test.run."*".env.FROM_CONFIG = "1";
+            });
+            runner = lib.getExe cargoNix.workspaceMembers.snapshots.testRunner;
+          in
+          ''
+            echo "== ${name}"
+            rm -rf checkout
+            cp -r ${src} checkout
+            chmod -R +w checkout
+            snap=$PWD/checkout/crates/snapshots/tests/snapshots/snapshot__greeting.snap
+            # crate2nixConfig's `test.run."*".env`, unless set.
+            grep -F 'export FROM_CONFIG=1' ${runner}
+
+            # From a subdirectory: the snapshot matches.
+            (cd checkout/crates/snapshots/tests && ${runner}) 2>&1 | tee log
+            grep 'test greeting ... ok' log
+            grep 'test runs_in_the_checkout ... ok' log
+
+            # Arguments go to the test executables; new snapshots are
+            # written into the checkout.
+            (cd checkout && SNAPSHOT_UPDATE=1 ${runner} greeting) 2>&1 | tee log
+            grep 'test greeting ... ok' log
+            if grep 'runs_in_the_checkout' log; then exit 1; fi
+            diff "$snap.new" "$snap"
+
+            # A failing test fails the runner, after all tests ran.
+            echo changed > "$snap"
+            if (cd checkout && ${runner}) > log 2>&1; then
+              cat log
+              echo "the runner succeeded despite the failing test" >&2
+              exit 1
+            fi
+            grep 'test greeting ... FAILED' log
+            grep 'test runs_in_the_checkout ... ok' log
+
+            # Outside of the checkout: an error, unless CRATE2NIX_WORKSPACE_ROOT.
+            if (cd / && ${runner}) > log 2>&1; then
+              echo "the runner found a checkout in /" >&2
+              exit 1
+            fi
+            grep "can't find the crate" log
+            (cd / && CRATE2NIX_WORKSPACE_ROOT=$OLDPWD/checkout ${runner} runs_in_the_checkout) 2>&1 | tee log
+            grep 'test runs_in_the_checkout ... ok' log
+          '';
+      in
+      pkgs.runCommand "test_runner" { } ''
+        set -eo pipefail
+        ${lib.concatStrings (lib.mapAttrsToList checkBuilder builders)}
+        touch $out
+      '';
+
     # crate2nixConfig's `test.run`: settings for all tests, a kind or a
     # target, in the `tests` and `doctests` checks. The more specific wins.
     test_run =
