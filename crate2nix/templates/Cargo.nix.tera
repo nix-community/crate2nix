@@ -318,6 +318,11 @@ rec {
     # settings of crate2nixConfig's `test.run` and then these.
     runTests = internal.memberRunTests packageId;
 
+    # A program that runs the tests of `testBuildOnly` in the crate's
+    # directory in your checkout, e.g. to update snapshots:
+    # `nix run .#…testRunner -- <test args>`.
+    testRunner = internal.memberTestRunner packageId;
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -345,6 +350,9 @@ rec {
       # Runs selected tests of `testBuildOnly`, e.g.
       # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
       runTests = internal.memberRunTests packageId;
+      # Runs the tests of `testBuildOnly` in the crate's directory in your
+      # checkout, e.g. to update snapshots.
+      testRunner = internal.memberTestRunner packageId;
 
       # Debug support which might change between releases.
       # File a bug if you depend on any for non-debug work!

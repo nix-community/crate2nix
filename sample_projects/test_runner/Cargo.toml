@@ -1,0 +1,5 @@
+# A workspace whose member writes a snapshot like insta, run by
+# `workspaceMembers.snapshots.testRunner`, see tests.nix ("test_runner").
+[workspace]
+members = ["crates/snapshots"]
+resolver = "2"

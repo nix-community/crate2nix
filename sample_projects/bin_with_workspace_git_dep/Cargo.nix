@@ -2014,6 +2014,11 @@ rec {
     # settings of crate2nixConfig's `test.run` and then these.
     runTests = internal.memberRunTests packageId;
 
+    # A program that runs the tests of `testBuildOnly` in the crate's
+    # directory in your checkout, e.g. to update snapshots:
+    # `nix run .#…testRunner -- <test args>`.
+    testRunner = internal.memberTestRunner packageId;
+
     # Debug support which might change between releases.
     # File a bug if you depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -2038,6 +2043,9 @@ rec {
       # Runs selected tests of `testBuildOnly`, e.g.
       # `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`.
       runTests = internal.memberRunTests packageId;
+      # Runs the tests of `testBuildOnly` in the crate's directory in your
+      # checkout, e.g. to update snapshots.
+      testRunner = internal.memberTestRunner packageId;
 
       # Debug support which might change between releases.
       # File a bug if you depend on any for non-debug work!
@@ -5481,6 +5489,16 @@ rec {
       doc = "doc";
     };
 
+    # The value of a variable of `test.run`'s `env` in the shell.
+    testRunEnvValue =
+      v:
+      if builtins.isBool v then
+        (if v then "1" else "")
+      else if builtins.isInt v then
+        toString v
+      else
+        "${v}";
+
     # `test.run` without settings, see `testRunFor`.
     emptyTestRun = {
       "*" = {
@@ -5622,14 +5640,6 @@ rec {
             ++ lib.optional (name != "*" && kind ? ${name}) kind.${name}
             ++ lib.optional (extraRun != null) extraRun;
             enables = builtins.filter (e: e != null) (map (l: l.enable) levels);
-            envValue =
-              v:
-              if builtins.isBool v then
-                (if v then "1" else "")
-              else if builtins.isInt v then
-                toString v
-              else
-                "${v}";
           in
           {
             enable =
@@ -5639,7 +5649,7 @@ rec {
                 lib.elem jsonKind testKinds
               else
                 lib.last enables;
-            env = lib.mapAttrs (_: envValue) (lib.foldl' (env: l: env // l.env) { } levels);
+            env = lib.mapAttrs (_: testRunEnvValue) (lib.foldl' (env: l: env // l.env) { } levels);
             flags = lib.concatMap (l: l.flags) levels;
             preRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.preRun) levels));
             postRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.postRun) levels));
@@ -6552,6 +6562,21 @@ rec {
     memberRunTests = packageId: (memberTesting packageId).runTests;
 
     /*
+      A program (`nix run`) that runs the test executables (lib, bins,
+      integration) of the test build of the workspace member `packageId`
+      outside of Nix, in the crate's directory in the user's checkout, e.g. to
+      write snapshots there: with `CARGO_MANIFEST_DIR` set to that directory,
+      `INSTA_WORKSPACE_ROOT` to it unless set, crate2nixConfig's `test.run`
+      `inputs` and `test.run."*".env` (unless set). Its arguments go to each
+      test executable; all run, also after a failure.
+
+      The checkout is the first directory from `$PWD` upwards that has
+      `Cargo.lock` and the crate at its path relative to `Cargo.nix`
+      (`localCrate.relativePath`), or `CRATE2NIX_WORKSPACE_ROOT`.
+    */
+    memberTestRunner = packageId: (memberTesting packageId).testRunner;
+
+    /*
       The testing attributes of the workspace member `packageId`, sharing one
       test build (that of `testBuildOnly`, with the `doctest` output if the
       `doctests` check is enabled):
@@ -6776,6 +6801,129 @@ rec {
               name = "${old.name}-clippy";
             });
         clippyEnabled = enabled.clippy.enable or false;
+        # See `memberTestRunner`.
+        testRunner =
+          let
+            name = "${crate.crateName}-test-runner";
+            # null for a crate outside of the directory of Cargo.nix.
+            relativePath = crateConfig.localCrate.relativePath or null;
+            # Why there is no runner, or null. Not an evaluation error, so that
+            # e.g. `nix-build -A rootCrate` still works, but a program that
+            # fails with it.
+            problem =
+              if relativePath == null then
+                "${crate.crateName} is not in the directory of Cargo.nix (`localCratesSrc`), so the runner can't find it in the checkout"
+              else if !canRun then
+                "${crate.crateName} is built for ${stdenv.hostPlatform.config}, whose test executables can't run on ${stdenv.buildPlatform.config}"
+              else
+                null;
+            drv = testBuilds.tests;
+            # As in `testRun`.
+            binaries = if buildRustCrateSupports "testKinds" testCrate then drv else crate;
+            kinds = [
+              "lib"
+              "bins"
+              "integration"
+            ];
+            inputs =
+              configRun."*".inputs
+              ++ lib.concatMap (
+                kind: lib.concatMap (s: s.inputs or [ ]) (builtins.attrValues (configRun.${kind} or { }))
+              ) kinds;
+            env = lib.mapAttrs (_: testRunEnvValue) configRun."*".env;
+          in
+          if problem != null then
+            # On the build platform, also when cross-compiling.
+            pkgs.buildPackages.writeShellScriptBin name ''
+              echo ${lib.escapeShellArg "${name}: ${problem}"} >&2
+              exit 1
+            ''
+          else
+            pkgs.writeShellApplication {
+              inherit name;
+              runtimeInputs = [
+                pkgs.jq
+                pkgs.coreutils
+                pkgs.gawk
+              ]
+              ++ inputs;
+              text = ''
+                # The crate's directory in the checkout: the directory of
+                # Cargo.nix (with Cargo.lock) is CRATE2NIX_WORKSPACE_ROOT or
+                # the first one from $PWD upwards with the crate at its path,
+                # i.e. with its name in `[package]` (not e.g. a nested
+                # workspace for fuzzing).
+                relativePath=${lib.escapeShellArg relativePath}
+                packageName=${lib.escapeShellArg crate.crateName}
+                nameIn() {
+                  awk -F '"' '
+                    /^[[:space:]]*\[/ { p = ($0 ~ /^[[:space:]]*\[package\][[:space:]]*(#.*)?$/) }
+                    p && /^[[:space:]]*name[[:space:]]*=/ { print $2; exit }
+                  ' "$1"
+                }
+                root=''${CRATE2NIX_WORKSPACE_ROOT:-}
+                if [ -z "$root" ]; then
+                  dir=$PWD
+                  while :; do
+                    if [ -e "$dir/Cargo.lock" ] && [ -e "$dir$relativePath/Cargo.toml" ] \
+                      && [ "$(nameIn "$dir$relativePath/Cargo.toml")" = "$packageName" ]; then
+                      root=$dir
+                      break
+                    fi
+                    [ "$dir" != / ] || break
+                    dir=$(dirname "$dir")
+                  done
+                fi
+                if [ -z "$root" ] || [ ! -e "$root$relativePath/Cargo.toml" ]; then
+                  echo "${name}: can't find the crate $packageName at .$relativePath" >&2
+                  echo "  in a directory with Cargo.lock from $PWD upwards;" >&2
+                  echo "  run it in the checkout or set CRATE2NIX_WORKSPACE_ROOT." >&2
+                  exit 1
+                fi
+                crateDir=$(cd "$root$relativePath" && pwd)
+
+                # Like cargo test, which runs the tests in the crate's
+                # directory. The paths of the sources (`file!()`) are relative
+                # to it, so it is insta's workspace root, too.
+                export CARGO_MANIFEST_DIR=$crateDir
+                export INSTA_WORKSPACE_ROOT=''${INSTA_WORKSPACE_ROOT:-$crateDir}
+                export RUST_BACKTRACE=''${RUST_BACKTRACE:-1}
+                # crate2nixConfig's `test.run."*".env`, unless set.
+                ${lib.concatStrings (
+                  lib.mapAttrsToList (n: v: ''
+                    if [ -z "''${${n}+set}" ]; then export ${n}=${lib.escapeShellArg v}; fi
+                  '') env
+                )}
+                # Copies of the executables, so that `std::env::current_exe()`
+                # doesn't point into the store, next to the crate's binaries,
+                # outside of the checkout.
+                work=$(mktemp -d)
+                trap 'rm -rf "$work"' EXIT
+                for i in ${binaries}/bin/*; do
+                  [ -e "$i" ] || continue
+                  cp -r "$i" "$work"
+                done
+
+                cd "$crateDir"
+                status=0
+                # In cargo's order: the library, the binaries, the
+                # integration tests.
+                for file in $(jq -r '
+                  {"lib": 0, "bin": 1, "test": 2} as $order
+                  | to_entries
+                  | map(select($order[.value.kind] != null))
+                  | sort_by($order[.value.kind], .value.name // .key)
+                  | .[].key' ${drv}/tests.json); do
+                  cp ${drv}/tests/"$file" "$work/$file"
+                  chmod +w "$work/$file"
+                  echo "${name}: $file" >&2
+                  # All of them, also after a failure, e.g. to write all
+                  # snapshots.
+                  "$work/$file" "$@" || status=$?
+                done
+                exit "$status"
+              '';
+            };
       in
       {
         checks =
@@ -6791,7 +6939,7 @@ rec {
           // lib.optionalAttrs (clippyEnabled && (enabled.clippy.tests or false)) {
             inherit clippyTests;
           };
-        inherit runTests;
+        inherit runTests testRunner;
       };
 
     /*

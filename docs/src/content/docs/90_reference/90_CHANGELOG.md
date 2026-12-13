@@ -71,6 +71,12 @@ description: A list of all major changes per version.
 
 ### New features
 
+* `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
+  for `nix run` that runs the test executables of `testBuildOnly` outside of
+  Nix, in the crate's directory in the checkout, with `CARGO_MANIFEST_DIR`
+  and `INSTA_WORKSPACE_ROOT` set to it, e.g. to write new snapshots of insta
+  and review them with `cargo insta review`. See "Updating snapshot tests
+  (insta)" in the tests docs.
 * [#588](https://github.com/nix-community/crate2nix/pull/588): Experimental:
   `crate2nixConfig`, settings for crates as a module of the nixpkgs module
   system. The new `Cargo.nix` arguments `crate2nixConfig` and
