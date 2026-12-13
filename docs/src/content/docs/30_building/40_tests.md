@@ -217,13 +217,13 @@ too.
   [`tests.json`](#the-test-targets-file-testsjson) maps the file names to the
   targets. When `runTests` runs them, crate2nix copies them to
   `target/debug/`, so `std::env::current_exe()` doesn't point into the store.
-  The crate's binaries go next to them: with crate2nix's `buildRustCrate` and
-  a test build of all kinds of tests, those of the test build, so running the
-  tests doesn't need the normal build of the crate; otherwise those of the
-  normal build. The test build has all kinds with `runTests = true` or a list
-  with `"lib"`, `"bins"` and `"tests"`, and for the checks and
-  `workspaceMembers.<m>.runTests { … }`, which share one test build, whatever
-  they run.
+  The crate's binaries go next to them: with crate2nix's `buildRustCrate`,
+  those of the test build, so running the tests doesn't need the normal build
+  of the crate. Like with cargo, a test build of only some kinds has them only
+  for integration tests: `runTests = [ "lib" ]` runs without binaries, as
+  `cargo test --lib`. The checks and `workspaceMembers.<m>.runTests { … }`
+  share one test build of all kinds, so they always have the binaries. With
+  nixpkgs' `buildRustCrate`, they are those of the normal build.
 * There is no counterpart for `allWorkspaceMembers`.
 
 ## Choosing which tests run
