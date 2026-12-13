@@ -405,8 +405,9 @@ description: A list of all major changes per version.
   crate2nix's `buildRustCrate`, a `runTests` with some kinds of tests no
   longer needs the normal build of the crate either: like cargo, it takes the
   binaries from its test build, which has them only for integration tests.
-  `runTests = [ "lib" ]` then compiles neither the library as an rlib nor the
-  binaries, as `cargo test --lib`.
+  The test run (`.test`) of `runTests = [ "lib" ]` then waits for neither the
+  library as an rlib nor the binaries, as `cargo test --lib`; the binaries
+  are next to the test executables only with `"tests"`.
 
 ### Fixes
 

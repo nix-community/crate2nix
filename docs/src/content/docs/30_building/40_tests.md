@@ -221,8 +221,9 @@ too.
   those of the test build, so running the tests doesn't need the normal build
   of the crate. Like with cargo, a test build of only some kinds has them only
   for integration tests: `runTests = [ "lib" ]` runs without binaries, as
-  `cargo test --lib`. With nixpkgs' `buildRustCrate`, they are those of the
-  normal build.
+  `cargo test --lib`. The checks and `workspaceMembers.<m>.runTests { … }`
+  share one test build of all kinds, so they always have the binaries. With
+  nixpkgs' `buildRustCrate`, they are those of the normal build.
 * There is no counterpart for `allWorkspaceMembers`.
 
 ## Choosing which tests run
