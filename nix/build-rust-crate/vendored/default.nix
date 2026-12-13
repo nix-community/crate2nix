@@ -362,8 +362,8 @@ lib.makeOverridable
       # tests) and "test" (the integration tests), like cargo's `--lib`,
       # `--bins` and `--tests`. The library itself and the binaries (for
       # CARGO_BIN_EXE_<name>) are then only built where these tests or the
-      # documentation tests (`buildDoctests`) need them. `null` builds all
-      # of them.
+      # documentation tests (`buildDoctests`) need them, and the integration
+      # tests are compiled in parallel. `null` builds all of them.
       # Default: null
       testKinds,
       # Passed to stdenv.mkDerivation.

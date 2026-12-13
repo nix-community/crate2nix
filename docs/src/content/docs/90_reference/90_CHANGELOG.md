@@ -390,6 +390,10 @@ description: A list of all major changes per version.
   no longer compiles the library and the binaries a second time. crate2nix's
   `buildRustCrate` has the new argument `testKinds` for it. With nixpkgs'
   `buildRustCrate` or `runTests = true`, nothing changes.
+* [#609](https://github.com/nix-community/crate2nix/pull/609): With
+  crate2nix's `buildRustCrate`, the test build of a `runTests` with some kinds
+  of tests compiles the integration tests in parallel, as `buildRustCrate`
+  already does for the binaries.
 
 ### Fixes
 

@@ -356,25 +356,77 @@ in
     ) crateBin
   )}
 
-  ${lib.optionalString (buildTests && buildsTestKind "test") ''
-    # When tests are enabled build all the files in the `tests` directory as
-    # test binaries.
-    if [ -d tests ]; then
-      # find all the .rs files (or symlinks to those) in the tests directory, no subdirectories
-      find tests -maxdepth 1 \( -type f -o -type l \) -a -name '*.rs' -print0 | while IFS= read -r -d ''' file; do
-        mkdir -p target/bin
-        build_bin_test_file "$file"
-      done
+  ${lib.optionalString (buildTests && buildsTestKind "test") (
+    if selectedTestKinds then
+      # testKinds: like the binaries, in parallel with make.
+      ''
+        # Build all the files in the `tests` directory (TEST_FILES, see
+        # testKindsPrelude) as test binaries.
+        if [[ ''${#TEST_FILES[@]} -gt 0 ]]; then
+          mkdir -p target/bin
+          export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
+                 BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
+          export -f build_bin build_bin_test build_bin_test_file echo_build_heading noisily echo_colored echo_error
+          # make's shells don't inherit arrays: CARGO_BIN_EXE_ENV as code.
+          CARGO_BIN_EXE_ENV_DECL=$(declare -p CARGO_BIN_EXE_ENV 2>/dev/null || true)
+          export CARGO_BIN_EXE_ENV_DECL
+          # rustc writes a test executable to target/bin/<name with `_` for
+          # `-`> before build_bin renames it, so tests whose names only differ
+          # in `-` and `_` are built one after the other, in the same order
+          # as without testKinds.
+          declare -A _testGroup=()
+          _testGroups=()
+          for _f in "''${TEST_FILES[@]}"; do
+            # The name, as in build_bin_test_file.
+            _n=''${_f//\//_}
+            _n=''${_n#tests_}
+            _n=''${_n%.rs}
+            if [[ "$_f" == */main.rs ]]; then
+              _n=''${_n%_main}
+            fi
+            _n=''${_n//-/_}
+            # Quoted for the shell, then `$` escaped for make.
+            printf -v _q '%q' "$_f"
+            _q=''${_q//\$/\$\$}
+            if [[ -z "''${_testGroup[$_n]+set}" ]]; then
+              _testGroups+=("$_n")
+              _testGroup[$_n]="build_bin_test_file $_q"
+            else
+              _testGroup[$_n]+=" && build_bin_test_file $_q"
+            fi
+          done
+          # As for the binaries below: synthetic .PHONY targets. The output of
+          # each target in one piece.
+          {
+            printf 'SHELL = %s\n' "$BASH"
+            for _i in "''${!_testGroups[@]}"; do
+              printf '.PHONY: t%d\nall: t%d\nt%d:\n\teval "$$CARGO_BIN_EXE_ENV_DECL"; %s\n' \
+                "$_i" "$_i" "$_i" "''${_testGroup[''${_testGroups[$_i]}]}"
+            done
+          } | make --no-print-directory --output-sync=target -j"''${NIX_BUILD_CORES:-1}" -f -
+        fi
+      ''
+    else
+      ''
+        # When tests are enabled build all the files in the `tests` directory as
+        # test binaries.
+        if [ -d tests ]; then
+          # find all the .rs files (or symlinks to those) in the tests directory, no subdirectories
+          find tests -maxdepth 1 \( -type f -o -type l \) -a -name '*.rs' -print0 | while IFS= read -r -d ''' file; do
+            mkdir -p target/bin
+            build_bin_test_file "$file"
+          done
 
-      # find all the subdirectories of tests/ that contain a main.rs file as
-      # that is also a test according to cargo
-      find tests/ -mindepth 1 -maxdepth 2 \( -type f -o -type l \) -a -name 'main.rs' -print0 | while IFS= read -r -d ''' file; do
-        mkdir -p target/bin
-        build_bin_test_file "$file"
-      done
+          # find all the subdirectories of tests/ that contain a main.rs file as
+          # that is also a test according to cargo
+          find tests/ -mindepth 1 -maxdepth 2 \( -type f -o -type l \) -a -name 'main.rs' -print0 | while IFS= read -r -d ''' file; do
+            mkdir -p target/bin
+            build_bin_test_file "$file"
+          done
 
-    fi
-  ''}
+        fi
+      ''
+  )}
 
   # If crateBin is empty and hasCrateBin is not set then we must try to
   # detect some kind of bin target based on some files that might exist.
