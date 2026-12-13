@@ -401,7 +401,7 @@ description: A list of all major changes per version.
   longer needs the normal build of the crate: the binaries next to the test
   executables come from the test build, which builds them for
   `CARGO_BIN_EXE_<name>` anyway.
-* [#PR](https://github.com/nix-community/crate2nix/pull/PR): With
+* [#612](https://github.com/nix-community/crate2nix/pull/612): With
   crate2nix's `buildRustCrate`, a `runTests` with some kinds of tests no
   longer needs the normal build of the crate either: like cargo, it takes the
   binaries from its test build, which has them only for integration tests.
