@@ -285,15 +285,17 @@ Then review the new snapshots as with cargo, e.g. with `cargo insta review`
 (or `cargo insta accept`), which only needs the `.snap.new` files.
 
 * It runs the unit tests of the library and the binaries and the integration
-  tests, all of them also after a failure, and fails if one did, so that all
+  tests, in this order, all of them also after a failure, and fails if one
+  did, so that all
   new snapshots are written in one run. Environment variables are passed on,
   e.g. `INSTA_UPDATE=always` to write the `.snap` files directly or
   `INSTA_FORCE_PASS=1` to not fail. As with `cargo test`, insta writes
   `.snap.new` files unless `CI` is set.
 * The checkout is the first directory from the current directory upwards that
-  has `Cargo.lock` and the crate at its path relative to `Cargo.nix`, so it
-  works from anywhere in the checkout. Set `CRATE2NIX_WORKSPACE_ROOT` to the
-  directory of `Cargo.nix` otherwise.
+  has `Cargo.lock` and the crate at its path relative to `Cargo.nix`, with
+  the crate's name in `[package]` (so not e.g. a nested workspace for
+  fuzzing), so it works from anywhere in the checkout. Set
+  `CRATE2NIX_WORKSPACE_ROOT` to the directory of `Cargo.nix` otherwise.
 * The tests run in the crate's directory with `CARGO_MANIFEST_DIR` set to it.
   `INSTA_WORKSPACE_ROOT` is set to it, too, unless you set it: crate2nix
   compiles the crate in its directory, so the paths of the source files
@@ -304,6 +306,10 @@ Then review the new snapshots as with cargo, e.g. with `cargo insta review`
   compare it. Inline snapshots (`.pending-snap` files) are written next to
   the source file, too, but haven't been tested with `cargo insta` for
   crates that aren't at the workspace root.
+* insta reads its configuration (`insta.yaml`, `.config/insta.yaml`) in
+  `INSTA_WORKSPACE_ROOT`, so the crate's directory: for a crate that isn't at
+  the workspace root, move or link it there, or use environment variables
+  such as `INSTA_UPDATE` instead.
 * The test executables come from the store: they are those of the last Nix
   build, so build after changing the code, e.g. with `nix run`, which does.
   They run from copies in a temporary directory, next to the crate's
@@ -313,8 +319,9 @@ Then review the new snapshots as with cargo, e.g. with `cargo insta review`
   `test.run."*".env` are set unless they are already. Other `test.run`
   settings (`enable`, `flags`, `preRun`, settings of kinds and targets) don't
   apply.
-* Doctests don't run, and a crate whose tests can't run on the build platform
-  (cross-compilation) has no runner.
+* Doctests don't run. For a crate whose tests can't run on the build platform
+  (cross-compilation), or that isn't in the directory of `Cargo.nix`, the
+  runner only fails with the reason.
 
 ## Choosing which tests run
 
