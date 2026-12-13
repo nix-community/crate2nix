@@ -455,6 +455,18 @@ description: A list of all major changes per version.
   both are usually the same and the derivations are unchanged; they differ
   only if the source depends on features (`localCratesFileset`) and the
   tests enable other features than the build.
+* Tests get `CARGO_MANIFEST_DIR` like with cargo. The tests of workspace
+  members and other local crates are compiled with `CARGO_MANIFEST_DIR` set to
+  the crate's directory in its source in the store, so that
+  `env!("CARGO_MANIFEST_DIR")` finds fixtures when the test executables run
+  in another derivation. Before, it was the temporary build directory of the
+  test build, which the tests found only if their run happened to have a copy
+  of the source at the same path, and not e.g. on macOS. When the tests run
+  (checks, `runTests`), `CARGO_MANIFEST_DIR` is set to the writable copy of
+  the source they run in. crate2nixConfig's
+  `test.manifestDirInStore = false` keeps the build directory at compile
+  time. This changes the test builds of local crates once; normal, release
+  and dependency builds are unchanged.
 * [#613](https://github.com/nix-community/crate2nix/pull/613): crate2nix's
   `buildRustCrate`: the `-C metadata` hash of a crate (also part
   of its library file names) no longer depends on the order of its
