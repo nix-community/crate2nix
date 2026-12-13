@@ -395,6 +395,11 @@ in
               _testGroup[$_n]=""
             fi
             if [[ "$_name" == "$_n" ]]; then
+              # Another file with the same name (e.g. tests/foo.rs and
+              # tests/foo/main.rs) is still built, as without testKinds.
+              if [[ -n "''${_testGroupLast[$_n]:-}" ]]; then
+                _testGroup[$_n]+="''${_testGroupLast[$_n]} && "
+              fi
               _testGroupLast[$_n]="build_bin_test_file $_q"
             else
               _testGroup[$_n]+="build_bin_test_file $_q && "

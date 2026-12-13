@@ -17,7 +17,7 @@ Upstream status: not proposed yet
 diff -ruN a/build-crate.nix b/build-crate.nix
 --- a/build-crate.nix
 +++ b/build-crate.nix
-@@ -356,25 +356,82 @@
+@@ -356,25 +356,87 @@
      ) crateBin
    )}
  
@@ -69,6 +69,11 @@ diff -ruN a/build-crate.nix b/build-crate.nix
 +              _testGroup[$_n]=""
 +            fi
 +            if [[ "$_name" == "$_n" ]]; then
++              # Another file with the same name (e.g. tests/foo.rs and
++              # tests/foo/main.rs) is still built, as without testKinds.
++              if [[ -n "''${_testGroupLast[$_n]:-}" ]]; then
++                _testGroup[$_n]+="''${_testGroupLast[$_n]} && "
++              fi
 +              _testGroupLast[$_n]="build_bin_test_file $_q"
 +            else
 +              _testGroup[$_n]+="build_bin_test_file $_q && "
