@@ -670,11 +670,12 @@ rec {
     crate built in the test graph, with the crate's binaries next to them.
     Its output is the log.
 
-    With crate2nix's buildRustCrate and a test build of all kinds of tests
-    (`testBuild`, or all kinds in `testKinds`), the binaries are those of the
-    test build, built for CARGO_BIN_EXE_<name>, so that running the tests
-    doesn't need `crate`, the normal build. Otherwise they are those of
-    `crate`: a test build of only some kinds may have none.
+    With crate2nix's buildRustCrate, the binaries are those of the test
+    build, built for CARGO_BIN_EXE_<name>, so that running the tests doesn't
+    need `crate`, the normal build. Like cargo, a test build of only some
+    kinds has them only for integration tests (`"tests"`): `[ "lib" ]` runs
+    without binaries, as `cargo test --lib`. With another buildRustCrate,
+    they are those of `crate`.
 
     crateConfig: the config of the crate, for its binary targets
     testCrateFlags: list of flags to pass to the test exectuable
@@ -754,8 +755,7 @@ rec {
         );
       testCommand = testCommandFor "$f $testCrateFlags";
       # See above.
-      binariesFromTestBuild =
-        buildRustCrateSupports "testKinds" testCrate && (testBuild != null || testBuildKinds == null);
+      binariesFromTestBuild = buildRustCrateSupports "testKinds" testCrate;
       # Like cargo, rustdoc gets the `[env]` variables of
       # .cargo/config.toml (but not its rustflags, which cargo only
       # passes to rustc).

@@ -2446,7 +2446,7 @@ in
               usesNormalBuild = builtins.getContext (builtins.toJSON log.drvAttrs)
                 ? ${builtins.unsafeDiscardStringContext cargoNix.rootCrate.build.drvPath};
             in
-            assert lib.assertMsg (usesNormalBuild == (runTests != true))
+            assert lib.assertMsg (!usesNormalBuild)
               "runTests ${builtins.toJSON runTests}: uses the normal build: ${lib.boolToString usesNormalBuild}";
             ''
               cat ${log}
