@@ -25,3 +25,18 @@ fn run_time_manifest_dir() {
         std::env::current_dir().unwrap().canonicalize().unwrap()
     );
 }
+
+// For insta: crate2nix runs the tests with `INSTA_WORKSPACE_ROOT` set to the
+// directory they run in and `INSTA_UPDATE=no`, unless overridden. Checked
+// only if tests.nix sets EXPECT_INSTA_UPDATE.
+#[test]
+fn insta_env() {
+    let Ok(expected_update) = std::env::var("EXPECT_INSTA_UPDATE") else {
+        return;
+    };
+    assert_eq!(std::env::var("INSTA_UPDATE").unwrap(), expected_update);
+    assert_eq!(
+        std::env::var("INSTA_WORKSPACE_ROOT").unwrap(),
+        std::env::var("CARGO_MANIFEST_DIR").unwrap()
+    );
+}

@@ -3407,7 +3407,9 @@ rec {
       manifestDirInStore: without `testBuild`, that of `crateTestBuild`.
 
       Like `cargo test`, the tests run with `CARGO_MANIFEST_DIR` set to the
-      directory they run in, the writable copy of the source.
+      directory they run in, the writable copy of the source. For insta,
+      `INSTA_WORKSPACE_ROOT` is that directory, too, and `INSTA_UPDATE` is
+      `no`, unless `env` sets them.
     */
     testRun =
       {
@@ -3581,6 +3583,12 @@ rec {
           export RUST_BACKTRACE=1
           # Like cargo test: the crate's directory, where the tests run.
           export CARGO_MANIFEST_DIR=$PWD
+          # insta: the paths of the test files are relative to the crate's
+          # directory (without it, insta runs `cargo metadata`, which isn't
+          # there), and no new snapshots, as on CI: a mismatch fails with the
+          # diff. `env` of `test.run` and `runTests` override both.
+          export INSTA_WORKSPACE_ROOT=''${INSTA_WORKSPACE_ROOT:-$PWD}
+          export INSTA_UPDATE=''${INSTA_UPDATE:-no}
 
           # The log, also if no test is selected.
           touch $out

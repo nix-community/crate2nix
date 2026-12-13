@@ -1793,9 +1793,16 @@ in
           inherit src;
         };
         cargoNix = args: pkgs.callPackage generated args;
-        withConfig = args: config: (cargoNix (args // {
-          crate2nixConfig = { localCrates.checks.tests.enable = true; } // config;
-        })).rootCrate;
+        withConfigAll = args: config: cargoNix (args // {
+          crate2nixConfig = lib.recursiveUpdate
+            {
+              localCrates.checks.tests.enable = true;
+              # The sample's `insta_env` test checks INSTA_UPDATE.
+              localCrates.test.run."*".env.EXPECT_INSTA_UPDATE = "no";
+            }
+            config;
+        });
+        withConfig = args: config: (withConfigAll args config).workspaceMembers.test_manifest_dir;
         builders = {
           nixpkgs = { };
           crate2nix = { inherit (tools) buildRustCrateForPkgs; };
@@ -1806,8 +1813,9 @@ in
         checkBuilder = name: args:
           let
             crate = withConfig args { };
+            member = (withConfigAll args { }).workspaceMembers.test_manifest_dir_member;
             optOut = withConfig args { localCrates.test.manifestDirInStore = false; };
-            plain = (cargoNix args).rootCrate;
+            plain = (cargoNix args).workspaceMembers.test_manifest_dir;
             # The store path of the crate's source, as the test build has it.
             storeSrc = builtins.unsafeDiscardStringContext (toString crate.testBuildOnly.src);
           in
@@ -1822,6 +1830,18 @@ in
             grep 'test tests::unit_compile_time_manifest_dir ... ok' ${crate.checks.tests}
             grep 'test compile_time_manifest_dir ... ok' ${crate.runTests { }}
             grep 'test run_time_manifest_dir ... ok' ${(plain.build.override { runTests = true; }).test}
+
+            echo "== ${name}: a member in a subdirectory"
+            grep 'test member_compile_time_manifest_dir ... ok' ${member.checks.tests}
+            grep 'test member_run_time_manifest_dir ... ok' ${member.checks.tests}
+            (cd / && "$(echo ${member.testBuildOnly}/tests/member_manifest_dir-*)" member_compile_time_manifest_dir)
+
+            echo "== ${name}: insta: INSTA_WORKSPACE_ROOT and INSTA_UPDATE=no, unless overridden"
+            grep 'test insta_env ... ok' ${crate.checks.tests}
+            grep 'test insta_env ... ok' ${crate.runTests {
+              flags = [ "insta_env" ];
+              env = { INSTA_UPDATE = "always"; EXPECT_INSTA_UPDATE = "always"; };
+            }}
 
             echo "== ${name}: the test executables find the fixture from anywhere"
             (cd / && ${integrationTest crate.testBuildOnly} compile_time_manifest_dir)

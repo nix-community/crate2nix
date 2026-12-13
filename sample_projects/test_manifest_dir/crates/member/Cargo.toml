@@ -1,0 +1,4 @@
+[package]
+name = "test_manifest_dir_member"
+version = "0.1.0"
+edition = "2021"

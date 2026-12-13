@@ -5,3 +5,7 @@ version = 4
 [[package]]
 name = "test_manifest_dir"
 version = "0.1.0"
+
+[[package]]
+name = "test_manifest_dir_member"
+version = "0.1.0"
