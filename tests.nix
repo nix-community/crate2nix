@@ -1939,10 +1939,18 @@ in
       assert builtins.attrNames cargoNix.checks == [
         "allowed-clippy"
         "allowed-tests"
+        "bin_test_linted-clippy"
+        "bin_test_linted-tests"
         "clean-clippy"
         "clean-tests"
+        "integration_test_linted-clippy"
+        "integration_test_linted-tests"
+        "lib_test_linted-clippy"
+        "lib_test_linted-tests"
         "linted-clippy"
         "linted-tests"
+        "tested-clippy"
+        "tested-tests"
       ];
       # The check doesn't change `build`.
       assert drvPath (member "linted").build
@@ -1959,6 +1967,56 @@ in
         echo ${(member "linted").build}
         grep -F 'clippy::needless_return' ${failure}/testBuildFailure.log
         grep -F 'clippy::needless_return' ${pkgs.testers.testBuildFailure overridingLints}/testBuildFailure.log
+        touch $out
+      '';
+
+    # `checks.clippy.tests`: the `clippyTests` check, like `cargo clippy
+    # --tests`: the unit tests of the library and of the binaries and the
+    # integration tests compiled with clippy-driver, in the test graph (with
+    # the dev-dependencies), with both kinds of feature unification. Only it
+    # finds lints in test code; `clippy` stays the same.
+    clippy_tests_check =
+      let
+        generated = tools.generatedCargoNix {
+          name = "clippy_check";
+          src = ./sample_projects/clippy_check;
+        };
+        withConfig = featureUnification: config: pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          inherit featureUnification;
+          crate2nixConfig = config;
+        };
+        config.localCrates.checks.clippy = { enable = true; tests = true; };
+        cargoNix = withConfig "package" config;
+        workspace = withConfig "workspace" config;
+        withoutTests = withConfig "package" { localCrates.checks.clippy.enable = true; };
+        checks = cargoNix: name: cargoNix.workspaceMembers.${name}.checks;
+        failure = cargoNix: name: pkgs.testers.testBuildFailure (checks cargoNix name).clippyTests;
+        withNixpkgsBuilder = pkgs.callPackage generated { crate2nixConfig = config; };
+        fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        linted = [ "lib_test_linted" "bin_test_linted" "integration_test_linted" ];
+      in
+      assert builtins.attrNames (checks cargoNix "tested") == [ "clippy" "clippyTests" ];
+      assert builtins.attrNames (checks withoutTests "tested") == [ "clippy" ];
+      # `tests` alone enables nothing.
+      assert (withConfig "package" { localCrates.checks.clippy.tests = true; }).checks == { };
+      # `clippy` is the same derivation with or without `tests`.
+      assert drvPath (checks cargoNix "tested").clippy == drvPath (checks withoutTests "tested").clippy;
+      # With pkgs.buildRustCrate, the check exists but doesn't evaluate.
+      assert withNixpkgsBuilder.workspaceMembers.tested.checks ? clippyTests;
+      assert fails withNixpkgsBuilder.workspaceMembers.tested.checks.clippyTests.drvPath;
+      pkgs.runCommand "clippy_tests_check" { } ''
+        # Clean test code, with a dev-dependency: the checks pass.
+        echo ${(checks cargoNix "tested").clippyTests} ${(checks workspace "tested").clippyTests}
+        # `clippy` doesn't compile the test code: its lints don't fail it.
+        echo ${lib.concatMapStringsSep " " (name: (checks cargoNix name).clippy) linted}
+        # `clippyTests` fails on them: in the unit tests of the library and
+        # of the binary, and in the integration test.
+        ${lib.concatMapStrings (name: ''
+          grep -F 'clippy::needless_return' ${failure cargoNix name}/testBuildFailure.log
+          grep -F 'clippy::needless_return' ${failure workspace name}/testBuildFailure.log
+        '') linted}
         touch $out
       '';
 

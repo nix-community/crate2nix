@@ -1,0 +1,4 @@
+[package]
+name = "lib_test_linted"
+version = "0.1.0"
+edition = "2021"

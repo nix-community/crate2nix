@@ -1,4 +1,12 @@
 # crate2nixConfig's `clippy` check, see tests.nix ("clippy_check").
 [workspace]
-members = ["clean", "linted", "allowed"]
+members = [
+    "clean",
+    "linted",
+    "allowed",
+    "lib_test_linted",
+    "bin_test_linted",
+    "integration_test_linted",
+    "tested",
+]
 resolver = "2"

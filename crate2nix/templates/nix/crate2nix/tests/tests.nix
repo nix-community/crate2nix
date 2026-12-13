@@ -6,6 +6,7 @@ let
   testFiles = [
     "builtRustCratesForRoots"
     "cargoProfiles"
+    "clippyChecks"
     "crateConfig"
     "crate2nixConfig"
     "defaultCrateOverrides"

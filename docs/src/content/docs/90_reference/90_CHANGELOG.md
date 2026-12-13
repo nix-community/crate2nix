@@ -157,6 +157,12 @@ description: A list of all major changes per version.
   (and `rootCrate.runTests`) runs selected tests of `testBuildOnly` with the
   default runner, e.g. an integration test that needs a service, in a
   derivation of its own; with crate2nixConfig's `test.run` settings.
+* Experimental: `checks.clippy.tests = true` (off by default) adds the
+  `clippyTests` check next to `clippy`, like `cargo clippy --tests`: the
+  unit tests of the library and of the binaries and the integration tests
+  compiled with `clippy-driver`, in the test graph (with the
+  dev-dependencies) as the `tests` check compiles them. Lints in test code
+  fail it. Without the option, all derivations stay the same.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

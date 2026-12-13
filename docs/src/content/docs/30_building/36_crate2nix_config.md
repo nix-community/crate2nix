@@ -396,7 +396,8 @@ Checks are separate attributes, never part of the release build:
   artifact: no config makes it run tests.
 * `workspaceMembers.<m>.checks.<check>` are the enabled checks of a member:
   `tests` (all test targets with the default runner, in one derivation),
-  `doctests`, `clippy`, `fmt` and custom ones.
+  `doctests`, `clippy`, `clippyTests` (with `checks.clippy.tests`), `fmt`
+  and custom ones.
 * `workspaceMembers.<m>.checks.testTargets.<kind>.<target>` runs one test
   target, with its runner: one derivation per target, e.g. to run them in
   parallel or to retry one.
@@ -570,6 +571,7 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
+| `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
 | `checks.<name>.check`                                                   | a check (`mkCheck`)                    | for checks that aren't built in                              |
 
 "Single value": different values in the layers that apply to a crate are a
@@ -1160,6 +1162,23 @@ Implemented, experimental:
   and the profile is that of `build`. With another Rust toolchain, override
   `buildRustCrate`'s `clippy` together with `rustc`. Not in `"0.16"`.
   `rustcWrapper` stays internal, and clippy has no `targets` option yet.
+* `checks.clippy.tests = true` (default `false`), with `clippy.enable`: the
+  `clippyTests` check (`"<member>-clippyTests"` in `cargoNix.checks`), like
+  `cargo clippy --tests`. It compiles the unit tests of the library and of
+  the binaries and the integration tests with `clippy-driver`, as the test
+  build of the `tests` check compiles them: in the test graph, with the
+  dev-dependencies, the test profile and `test.build`, with both kinds of
+  `featureUnification`. Lints only in test code (`#[cfg(test)]`,
+  `tests/`) fail it, not `clippy`; with `clippy`, it covers the targets
+  of `cargo clippy --all-targets` except for examples and benchmarks. It
+  is a check of its own rather than part of `clippy`, so that both build in
+  parallel, a failure names the targets that have the lint, and `clippy`
+  stays the same derivation. Its derivation is named
+  `rust_<crate>-<version>-test-clippy` (`clippy`'s is
+  `rust_<crate>-<version>-clippy`), which is what build logs show. Needs
+  crate2nix's `buildRustCrate`, as `clippy`; a crate2nixConfig library without the option (an older
+  crate2nix, for a `Cargo.nix` generated with a base config) has no
+  `clippyTests`.
 * `test.run`: `enable`, `inputs`, `env`, `flags`, `preRun` and `postRun`
   at `test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>`,
   in every layer, for the `tests` and `doctests` checks. Not yet: runners, and
