@@ -2329,7 +2329,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "0l4xacjnx4jrn9k14xbs2swks018mviq03sp7c1gn62apviywysk";
-        libName = "backtrace_ext";
         dependencies = [
           {
             name = "backtrace";
@@ -2388,7 +2387,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "008q28ajc546z5p2hcwdnckmg0hia7rnx52fni04bwqkzyrghc4k";
-        libName = "cfg_if";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         features = {
           "core" = [ "dep:core" ];
@@ -2592,7 +2590,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "0fghx0nn8nvbz5yzgizfcwd6ap2pislp68j8c1bwyr6sacxkq7fz";
-        libName = "linux_raw_sys";
         authors = [ "Dan Gohman <dev@sunfishcode.online>" ];
         features = {
           "core" = [ "dep:core" ];
@@ -2741,7 +2738,6 @@ rec {
         edition = "2018";
         sha256 = "12w13a67n2cc37nzidvv0v0vrvf4rsflzxz6slhbn3cm9rqjjnyv";
         procMacro = true;
-        libName = "miette_derive";
         authors = [ "Kat Marchán <kzm@zkat.tech>" ];
         dependencies = [
           {
@@ -2801,7 +2797,6 @@ rec {
           rev = "dbed697d9c4189ad0b2d6d66050e4f4bb6096ac7";
           sha256 = "0r0b4j5raxrf5n45y2ymasnlzaqwyn28qxcp0kg76b6pm7yski0p";
         };
-        libName = "nix_conf_parser";
         dependencies = [
           {
             name = "indexmap";
@@ -2934,7 +2929,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "0ljavh4hfxmlyjr67hyii5875p55kjg24crkj6h937m7kxr02scw";
-        libName = "owo_colors";
         authors = [ "jam1garner <8260240+jam1garner@users.noreply.github.com>" ];
         features = {
           "supports-color" = [ "dep:supports-color" ];
@@ -2950,7 +2944,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "0d09nczyaj67x4ihqr5p7gxbkz38gxhk4asc0k8q23g9n85hzl4g";
-        libName = "proc_macro2";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -2998,7 +2991,6 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "17f0jl6lgsy8kwxdzxp3s2wmipvlpna03kkc4vkqr1gwv5lqh2xm";
-        libName = "rustc_demangle";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         features = {
           "core" = [ "dep:core" ];
@@ -3346,7 +3338,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "1mk7r2j6l7zmqk3pg7av0l6viq413lmk1vz4bjnf9lnq5liwfky6";
-        libName = "supports_color";
         authors = [ "Kat Marchán <kzm@zkat.tech>" ];
         dependencies = [
           {
@@ -3362,7 +3353,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "14byz5m3mcfz8jcg3vd639sp5qvd6svs05di40qvik0i7d9bd5p3";
-        libName = "supports_hyperlinks";
         authors = [ "Kat Marchán <kzm@zkat.tech>" ];
 
       };
@@ -3372,7 +3362,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "1qpc344453x3ai4k9iygxnbk6lr2nw5jflj8ns5q3dbcmwq1lh5p";
-        libName = "supports_unicode";
         authors = [ "Kat Marchán <kzm@zkat.tech>" ];
 
       };
@@ -3513,7 +3502,6 @@ rec {
         edition = "2021";
         sha256 = "1mf1vrbbimj1g6dvhdgzjmn6q09yflz2b92zs1j9n3k7cxzyxi7b";
         procMacro = true;
-        libName = "thiserror_impl";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
           {
@@ -3537,7 +3525,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "1x8xrz17vqi6qmkkcqr8cyf0an76ig7390j9cnqnk47zyv2gf4lk";
-        libName = "unicode_ident";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
 
       };
@@ -3547,7 +3534,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "07spj2hh3daajg335m4wdav6nfkl0f6c0q72lc37blr97hych29v";
-        libName = "unicode_linebreak";
         authors = [ "Axel Forsman <axelsfor@gmail.com>" ];
 
       };
@@ -3557,7 +3543,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "1bzn2zv0gp8xxbxbhifw778a7fc93pa6a1kj24jgg9msj07f7mkx";
-        libName = "unicode_width";
         authors = [
           "kwantam <kwantam@gmail.com>"
           "Manish Goregaokar <manishsmail@gmail.com>"
@@ -3584,7 +3569,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "0m7jjzlcccw716dy9423xxh0clys8pfpllc5smvfxrzdf66h9b5l";
-        libName = "unicode_width";
         authors = [
           "kwantam <kwantam@gmail.com>"
           "Manish Goregaokar <manishsmail@gmail.com>"
@@ -3609,7 +3593,6 @@ rec {
         edition = "2021";
         readme = "readme.md";
         sha256 = "1rag186yfr3xx7piv5rg8b6im2dwcf8zldiflvb22xbzwli5507h";
-        libName = "windows_link";
 
       };
       "windows-sys 0.60.2" = rec {
@@ -3618,7 +3601,6 @@ rec {
         edition = "2021";
         readme = "readme.md";
         sha256 = "1jrbc615ihqnhjhxplr2kw7rasrskv9wj3lr80hgfd42sbj01xgj";
-        libName = "windows_sys";
         libDoctest = false;
         authors = [ "Microsoft" ];
         dependencies = [
@@ -3890,7 +3872,6 @@ rec {
         edition = "2021";
         readme = "readme.md";
         sha256 = "1z7k3y9b6b5h52kid57lvmvm05362zv1v8w0gc7xyv5xphlp44xf";
-        libName = "windows_sys";
         libDoctest = false;
         dependencies = [
           {
@@ -4164,7 +4145,6 @@ rec {
         edition = "2021";
         readme = "readme.md";
         sha256 = "1wv9j2gv3l6wj3gkw5j1kr6ymb5q6dfc42yvydjhv3mqa7szjia9";
-        libName = "windows_targets";
         dependencies = [
           {
             name = "windows-link";
@@ -8135,6 +8115,14 @@ rec {
         };
         crateAttrs = (
           cargoEnvVars crateConfig
+          # Cargo.nix leaves out `libName` if it is the crate name with `-`
+          # replaced by `_` (and has it for a crate without a library). Pass
+          # it anyway: `buildRustCrate` defaults to the crate name as it is and
+          # puts the name into the derivation, so leaving it out would change
+          # the derivations of the crates with a `-` in their names.
+          // {
+            libName = lib.replaceStrings [ "-" ] [ "_" ] crateConfig.crateName;
+          }
           // crateConfig
           // escapedPackageMetadata crateConfig
           // {

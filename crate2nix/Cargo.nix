@@ -2262,7 +2262,6 @@ rec {
         edition = "2024";
         readme = "README.md";
         sha256 = "1fm418dzcc5rm8qm8a5vlrql7vamflwic3m05vhzl5crfgd6206x";
-        libName = "cargo_platform";
         dependencies = [
           {
             name = "serde";
@@ -2326,7 +2325,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "1za0vb97n4brpzpv8lsbnzmq5r8f2b0cpqqr0sy8h5bn751xxwds";
-        libName = "cfg_if";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         features = {
           "compiler_builtins" = [ "dep:compiler_builtins" ];
@@ -2572,7 +2570,6 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "1dfwjxd13f8l8bdzm76kkp6cp4sr1pyc8lavp52avwy313mhh0j1";
-        libName = "colored_diff";
         dependencies = [
           {
             name = "ansi_term";
@@ -3638,7 +3635,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "0lwasljrqxjjfk9l2j8lyib1babh2qjlnhylqzl01nihw14nk9ij";
-        libName = "linux_raw_sys";
         authors = [ "Dan Gohman <dev@sunfishcode.online>" ];
         features = {
           "core" = [ "dep:core" ];
@@ -3712,7 +3708,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "0dnmv3jzkxzf4q30f8m9v25s6g7nis571qv28bp76ql3xm9qjqnj";
-        libName = "nix_base32";
         authors = [ "Peter Kolloch <info@eigenvalue.net>" ];
 
       };
@@ -3756,7 +3751,6 @@ rec {
         version = "2.3.2";
         edition = "2018";
         sha256 = "083jv1ai930azvawz2khv7w73xh8mnylk7i578cifndjn5y64kwv";
-        libName = "percent_encoding";
         authors = [ "The rust-url developers" ];
         features = {
           "default" = [ "std" ];
@@ -3802,7 +3796,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "1nb6ly8kp65f724kj73ippc7lvydss24sm2vagk6qpklpg4pwplq";
-        libName = "proc_macro2";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -3850,7 +3843,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "1gyrl2k5fyzj9k7kchg2n296z5881lg7070msabid09asp3wkp7q";
-        libName = "r_efi";
         features = {
           "core" = [ "dep:core" ];
           "rustc-dep-of-std" = [ "core" ];
@@ -4780,7 +4772,6 @@ rec {
         edition = "2021";
         sha256 = "0945n8agp7kg6n6b35yyjb4g5xv2q22vrw15h6jj1nw76a99flgy";
         procMacro = true;
-        libName = "thiserror_impl";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
           {
@@ -5009,7 +5000,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "0jzf1znfpb2gx8nr8mvmyqs1crnv79l57nxnbiszc7xf7ynbjm1k";
-        libName = "unicode_ident";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
 
       };
@@ -5143,7 +5133,6 @@ rec {
         version = "0.4.0";
         edition = "2015";
         sha256 = "1dmpa6mvcvzz16zg6d5vrfy4bxgg541wxrcip7cnshi06v38ffxc";
-        libName = "winapi_i686_pc_windows_gnu";
         authors = [ "Peter Atashian <retep998@gmail.com>" ];
 
       };
@@ -5152,7 +5141,6 @@ rec {
         version = "0.4.0";
         edition = "2015";
         sha256 = "0gqq64czqb64kskjryj8isp62m2sgvx25yyj3kpc2myh85w24bki";
-        libName = "winapi_x86_64_pc_windows_gnu";
         authors = [ "Peter Atashian <retep998@gmail.com>" ];
 
       };
@@ -5162,7 +5150,6 @@ rec {
         edition = "2021";
         readme = "readme.md";
         sha256 = "1rag186yfr3xx7piv5rg8b6im2dwcf8zldiflvb22xbzwli5507h";
-        libName = "windows_link";
 
       };
       "windows-sys" = rec {
@@ -5171,7 +5158,6 @@ rec {
         edition = "2021";
         readme = "readme.md";
         sha256 = "1z7k3y9b6b5h52kid57lvmvm05362zv1v8w0gc7xyv5xphlp44xf";
-        libName = "windows_sys";
         libDoctest = false;
         dependencies = [
           {
@@ -5544,7 +5530,6 @@ rec {
         readme = "README.md";
         sha256 = "0pbyja133jnng4mrhimzdq4a0y26421g734ybgz8wsgbfhl0andn";
         procMacro = true;
-        libName = "yoke_derive";
         authors = [ "Manish Goregaokar <manishsmail@gmail.com>" ];
         dependencies = [
           {
@@ -5595,7 +5580,6 @@ rec {
         readme = "README.md";
         sha256 = "00l5niw7c1b0lf1vhvajpjmcnbdp2vn96jg4nmkhq2db0rp5s7np";
         procMacro = true;
-        libName = "zerofrom_derive";
         authors = [ "Manish Goregaokar <manishsmail@gmail.com>" ];
         dependencies = [
           {
@@ -5720,7 +5704,6 @@ rec {
         readme = "README.md";
         sha256 = "1wsig4h5j7a1scd5hrlnragnazjny9qjc44hancb6p6a76ay7p7a";
         procMacro = true;
-        libName = "zerovec_derive";
         authors = [ "Manish Goregaokar <manishsmail@gmail.com>" ];
         dependencies = [
           {
@@ -9573,6 +9556,14 @@ rec {
         };
         crateAttrs = (
           cargoEnvVars crateConfig
+          # Cargo.nix leaves out `libName` if it is the crate name with `-`
+          # replaced by `_` (and has it for a crate without a library). Pass
+          # it anyway: `buildRustCrate` defaults to the crate name as it is and
+          # puts the name into the derivation, so leaving it out would change
+          # the derivations of the crates with a `-` in their names.
+          // {
+            libName = lib.replaceStrings [ "-" ] [ "_" ] crateConfig.crateName;
+          }
           // crateConfig
           // escapedPackageMetadata crateConfig
           // {

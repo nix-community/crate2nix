@@ -2419,7 +2419,6 @@ rec {
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
           sha256 = "0gvhz2knd1k799l7ssh4rdm5qw0vhazzr3bxpmlgq7fhy6hjazrs";
         };
-        libName = "dbus_codegen";
         description = "Binary crate to generate Rust code from XML introspection data";
         license = "Apache-2.0/MIT";
         repository = "https://github.com/diwic/dbus-rs";
@@ -2456,7 +2455,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "0cxcm8093nf5fyn114w8vxbrbcyvv91d4015rdnlgfll7cs6gd32";
-        libName = "hermit_abi";
         description = "hermit-abi is small interface to call functions from the unikernel RustyHermit.
 It is used to build the target `x86_64-unknown-hermit`.
 ";
@@ -2520,7 +2518,6 @@ It is used to build the target `x86_64-unknown-hermit`.
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
           sha256 = "0gvhz2knd1k799l7ssh4rdm5qw0vhazzr3bxpmlgq7fhy6hjazrs";
         };
-        libName = "libdbus_sys";
         description = "FFI bindings to libdbus.";
         license = "Apache-2.0/MIT";
         repository = "https://github.com/diwic/dbus-rs";
@@ -2549,7 +2546,6 @@ It is used to build the target `x86_64-unknown-hermit`.
         edition = "2015";
         readme = "README.md";
         sha256 = "16kgffwncx5hsppsdf54z6jnjkhwywqy601cxk3rqncyi9zmilv9";
-        libName = "pkg_config";
         description = "A library to run the pkg-config system tool at build time in order to be used in
 Cargo build scripts.
 ";
@@ -2606,7 +2602,6 @@ and handle Unicode characters correctly.
         edition = "2015";
         readme = "README.md";
         sha256 = "11ds4ydhg8g7l06rlmh712q41qsrd0j0h00n1jm74kww3kqk65z5";
-        libName = "unicode_width";
         description = "Determine displayed width of `char` and `str` types
 according to Unicode Standard Annex #11 rules.
 ";
@@ -2715,7 +2710,6 @@ according to Unicode Standard Annex #11 rules.
         version = "0.4.0";
         edition = "2015";
         sha256 = "1dmpa6mvcvzz16zg6d5vrfy4bxgg541wxrcip7cnshi06v38ffxc";
-        libName = "winapi_i686_pc_windows_gnu";
         description = "Import libraries for the i686-pc-windows-gnu target. Please don't use this crate directly, depend on winapi instead.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
@@ -2727,7 +2721,6 @@ according to Unicode Standard Annex #11 rules.
         version = "0.4.0";
         edition = "2015";
         sha256 = "0gqq64czqb64kskjryj8isp62m2sgvx25yyj3kpc2myh85w24bki";
-        libName = "winapi_x86_64_pc_windows_gnu";
         description = "Import libraries for the x86_64-pc-windows-gnu target. Please don't use this crate directly, depend on winapi instead.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
@@ -6573,6 +6566,14 @@ according to Unicode Standard Annex #11 rules.
         };
         crateAttrs = (
           cargoEnvVars crateConfig
+          # Cargo.nix leaves out `libName` if it is the crate name with `-`
+          # replaced by `_` (and has it for a crate without a library). Pass
+          # it anyway: `buildRustCrate` defaults to the crate name as it is and
+          # puts the name into the derivation, so leaving it out would change
+          # the derivations of the crates with a `-` in their names.
+          // {
+            libName = lib.replaceStrings [ "-" ] [ "_" ] crateConfig.crateName;
+          }
           // crateConfig
           // escapedPackageMetadata crateConfig
           // {

@@ -6013,6 +6013,14 @@ rec {
         };
         crateAttrs = (
           cargoEnvVars crateConfig
+          # Cargo.nix leaves out `libName` if it is the crate name with `-`
+          # replaced by `_` (and has it for a crate without a library). Pass
+          # it anyway: `buildRustCrate` defaults to the crate name as it is and
+          # puts the name into the derivation, so leaving it out would change
+          # the derivations of the crates with a `-` in their names.
+          // {
+            libName = lib.replaceStrings [ "-" ] [ "_" ] crateConfig.crateName;
+          }
           // crateConfig
           // escapedPackageMetadata crateConfig
           // {
