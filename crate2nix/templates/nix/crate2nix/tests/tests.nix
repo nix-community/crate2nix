@@ -17,6 +17,7 @@ let
     "expandFeatures"
     "filterEnabledDependencies"
     "makeDefaultTarget"
+    "metadataFeatures"
     "packageFeatures"
     "resolverVersion"
     "sharedMemberChecks"

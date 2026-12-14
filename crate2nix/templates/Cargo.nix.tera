@@ -193,41 +193,48 @@ let
   # (`internal`).
   internalLibrary =
     internal:
-    cargoNixLib.cargoNixInternal {
-      inherit
-        pkgs
-        fetchurl
-        lib
-        stdenv
-        buildRustCrateForPkgs
-        defaultCrateOverrides
-        strictDeprecation
-        rootFeatures
-        featureUnification
-        targetFeatures
-        extraTargetFlags
-        release
-        cargoProfile
-        cargoProfiles
-        applyCargoProfiles
-        cargoProfileDefaults
-        resolverVersion
-        localCratesFileset
-        dotCargoConfig
-        crate2nixConfigModules
-        crate2nixConfigUsed
-        crate2nixConfigTargetEvaluation
-        crate2nixConfigLib
-        ;
-      inherit (internal)
-        crates
-        workspaceMemberIds
-        profilesFromCargoToml
-        dotCargoConfigDirs
-        dotCargoConfigLib
-        ;
-      buildRustCrate = null;
-    };
+    cargoNixLib.cargoNixInternal (
+      {
+        inherit
+          pkgs
+          fetchurl
+          lib
+          stdenv
+          buildRustCrateForPkgs
+          defaultCrateOverrides
+          strictDeprecation
+          rootFeatures
+          featureUnification
+          targetFeatures
+          extraTargetFlags
+          release
+          cargoProfile
+          cargoProfiles
+          applyCargoProfiles
+          cargoProfileDefaults
+          resolverVersion
+          localCratesFileset
+          dotCargoConfig
+          crate2nixConfigModules
+          crate2nixConfigUsed
+          crate2nixConfigTargetEvaluation
+          crate2nixConfigLib
+          ;
+        inherit (internal)
+          crates
+          workspaceMemberIds
+          profilesFromCargoToml
+          dotCargoConfigDirs
+          dotCargoConfigLib
+          ;
+        buildRustCrate = null;
+      }
+      # Only where it's used: a library without the argument (and without
+      # featureUnification = "metadata") still takes this file otherwise.
+      // lib.optionalAttrs (featureUnification == "metadata") {
+        inherit (internal) cargoMetadataFeatureOptions;
+      }
+    );
 {%- endif %}
 in
 rec {
@@ -367,7 +374,7 @@ rec {
       members =
         let
           builtByPackageId =
-            if featureUnification == "workspace" then
+            if featureUnification != "package" then
               internal.workspaceBuiltRustCrates.build.crates
             else
               internal.builtRustCratesForRoots {
@@ -673,6 +680,11 @@ rec {
     # The package ids of the workspace members, whose features are unified
     # with featureUnification = "workspace".
     {{ workspace_members | values | nix_binding(name="workspaceMemberIds", indent=4) | safe }}
+
+    # The feature options `cargo metadata` resolved the features of this file
+    # with (`resolvedDefaultFeatures`), from the options of `crate2nix
+    # generate`; the features that featureUnification = "metadata" builds.
+    {{ config.other_metadata_options | nix_binding(name="cargoMetadataFeatureOptions", indent=4) | safe }}
 
     # The cargo profiles of the workspace with the settings of the
     # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.

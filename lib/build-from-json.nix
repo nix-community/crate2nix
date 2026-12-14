@@ -152,8 +152,11 @@ let
   # Warns once, when the config is first used or inspected.
   crate2nixConfigIgnoredChecked =
     let
+      # featureUnification = "metadata" is what JSON mode does.
       ignored = builtins.filter
-        (name: crate2nixConfigLib.isSet crate2nixConfigTargetEvaluation.options.${name})
+        (name: crate2nixConfigLib.isSet crate2nixConfigTargetEvaluation.options.${name}
+          && !(name == "featureUnification"
+          && crate2nixConfigTargetEvaluation.config.featureUnification == "metadata"))
         (builtins.attrNames crate2nixConfigIgnoredDefaults);
       features = lib.intersectLists [ "rootFeatures" "featureUnification" "resolverVersion" ] ignored;
     in

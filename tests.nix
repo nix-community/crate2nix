@@ -1281,7 +1281,7 @@ in
           native = buildTestPkgs;
           cross-aarch64 = buildTestPkgs.pkgsCross.aarch64-multiplatform;
         };
-        featureUnifications = [ "package" "workspace" ];
+        featureUnifications = [ "package" "workspace" "metadata" ];
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
         # symlinkJoin keeps its `paths` as output paths (strings).
         outPath = drv: builtins.unsafeDiscardStringContext "${drv}";

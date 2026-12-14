@@ -35,8 +35,9 @@ impl MergedMetadata {
         let mut workspace_members = Vec::new();
         let mut package_ids = HashSet::new();
         let mut packages = Vec::new();
-        let mut node_package_ids = HashSet::new();
-        let mut nodes = Vec::new();
+        // The index in `nodes` of each package's node.
+        let mut node_index: HashMap<PackageId, usize> = HashMap::new();
+        let mut nodes: Vec<Node> = Vec::new();
         // Take workspace_root from the first metadata (primary workspace).
         let workspace_root = metadatas.first().map(|m| m.workspace_root.to_string());
 
@@ -58,12 +59,26 @@ impl MergedMetadata {
                     .into_iter()
                     .filter(|p| package_ids.insert(p.id.clone())),
             );
-            nodes.extend(
-                resolve
-                    .nodes
-                    .into_iter()
-                    .filter(|p| node_package_ids.insert(p.id.clone())),
-            );
+            // A package resolved in several workspaces gets the features of
+            // all of them, as `resolvedDefaultFeatures` are what
+            // featureUnification = "metadata" and JSON mode build with.
+            for node in resolve.nodes {
+                match node_index.get(&node.id) {
+                    Some(&index) => {
+                        let features = &mut nodes[index].features;
+                        for feature in node.features {
+                            if !features.contains(&feature) {
+                                features.push(feature);
+                            }
+                        }
+                        features.sort();
+                    }
+                    None => {
+                        node_index.insert(node.id.clone(), nodes.len());
+                        nodes.push(node);
+                    }
+                }
+            }
         }
 
         let root = if workspace_members.len() <= 1 {
@@ -274,5 +289,36 @@ impl PackageIdShortener {
         let mut n = nod_dep.clone();
         n.pkg = self.shorten_owned(n.pkg);
         n
+    }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    use crate::test::MetadataEnv;
+    use cargo_metadata::FeatureName;
+
+    #[test]
+    fn merge_unions_features_of_packages_in_several_workspaces() {
+        let mut env = MetadataEnv::default();
+        env.add_package_and_node("shared")
+            .update_node(|node| node.features = vec![FeatureName::new("a".to_string())]);
+        let first = env.metadata();
+        let mut second = first.clone();
+        second.resolve.as_mut().unwrap().nodes[0].features = vec![
+            FeatureName::new("b".to_string()),
+            FeatureName::new("a".to_string()),
+        ];
+
+        let merged = MergedMetadata::merge(vec![first, second]).unwrap();
+
+        assert_eq!(merged.nodes.len(), 1);
+        let features: Vec<String> = merged.nodes[0]
+            .features
+            .iter()
+            .map(|feature| feature.to_string())
+            .collect();
+        assert_eq!(features, ["a", "b"]);
+        env.close();
     }
 }
