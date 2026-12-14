@@ -86,7 +86,7 @@ let
           (buildTestPkgs.callPackage generatedCargoNix ({ release = true; }
             # A Cargo.nix generated without the embedded library takes crate2nix's.
             // lib.optionalAttrs ((lib.functionArgs (import generatedCargoNix)) ? crate2nixLib) { crate2nixLib = tools; }
-            // lib.optionalAttrs manifestsOnly { crate2nixConfig.localCratesSrc = lib.mkDefault (path: src + path); }
+            // lib.optionalAttrs manifestsOnly { crate2nixConfig.localCratesSrc = lib.mkOverride 1300 (path: src + path); }
             // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }));
       derivation =
         if builtins.isNull customBuild
@@ -105,7 +105,7 @@ let
               then
               # Like appliedCargoNix, set localCratesSrc.
                 tools.internal.withCrate2nixConfigModules (import generatedCargoNix) [
-                  { localCratesSrc = lib.mkDefault (path: src + path); }
+                  { localCratesSrc = lib.mkOverride 1300 (path: src + path); }
                 ]
               else generatedCargoNix;
           } // lib.optionalAttrs (buildRustCrateForPkgs != null) (
@@ -1509,6 +1509,14 @@ in
       assert lib.assertMsg
         (applied { release = false; crate2nixConfig.cargoProfile = "release"; } == null)
         "a passed `release` doesn't beat a module's cargoProfile";
+      assert lib.assertMsg
+        (builtins.tryEval (tools.appliedCargoNix {
+          name = "crate2nix_config_wrapper_arguments";
+          inherit src;
+          manifestsOnly = true;
+          crate2nixConfig = { lib, ... }: { localCratesSrc = lib.mkDefault (path: src + path); };
+        }).rootCrate.build.drvPath).success
+        "a module's lib.mkDefault localCratesSrc conflicts with appliedCargoNix's manifestsOnly default";
       pkgs.runCommand "crate2nix_config_wrapper_arguments" { } ''
         ${manifestsOnly.rootCrate.build}/bin/crate2nix_config
         touch $out

@@ -4637,7 +4637,7 @@ rec {
             ++ lib.concatMap targetWarnings (builtins.attrNames targets);
 
           /*
-            Resolves the `dotCargoConfig` argument of Cargo.nix:
+            Resolves the `dotCargoConfig` option of crate2nixConfig:
 
             * `null`: nothing is applied; a warning tells if the config files in
               `dirs` (see `readConfigFiles`) have settings that crate2nix would apply.
@@ -5176,8 +5176,8 @@ rec {
       `lib.fileset`: all files in `src` except for those removed by
       `sourceFilter` (version control, build results, editor files, ...).
 
-      Takes the same attribute set as the `localCratesFileset` argument of
-      Cargo.nix, but only uses `src`, which must be a path.
+      Takes the same attribute set as the `localCratesFileset` option of
+      crate2nixConfig, but only uses `src`, which must be a path.
     */
     defaultLocalCratesFileset =
       { src, ... }:
@@ -7829,7 +7829,7 @@ rec {
         attrs;
 
     /*
-      The `dotCargoConfig` argument of Cargo.nix, resolved: the settings of
+      The `dotCargoConfig` option of crate2nixConfig, resolved: the settings of
       `.cargo/config.toml` that apply, see `dotCargoConfigLib.resolve`. Its
       warnings are printed when a crate is built or the profiles are resolved.
     */

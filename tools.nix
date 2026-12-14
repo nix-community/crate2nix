@@ -231,8 +231,9 @@ rec {
 
     With `manifestsOnly`, the local crates are built from `src`: it adds a
     `crate2nixConfig` module with `localCratesSrc = path: src + path` as a
-    default (`lib.mkDefault`), also after `.override { crate2nixConfig =
-    ...; }`, so that a module can still set `localCratesSrc`.
+    default (priority 1300, weaker than `lib.mkDefault`), also after
+    `.override { crate2nixConfig = ...; }`, so that a module can still set
+    `localCratesSrc`, also with `lib.mkDefault`.
 
     With `embedLib = false` (see `generatedCargoNix`), it passes crate2nix's
     library as `crate2nixLib`.
@@ -260,7 +261,7 @@ rec {
         then
           internal.withCrate2nixConfigModules (import generated) [{
             _file = "appliedCargoNix with manifestsOnly";
-            localCratesSrc = lib.mkDefault (path: cratesSrc + path);
+            localCratesSrc = lib.mkOverride 1300 (path: cratesSrc + path);
           }]
         else generated;
     in

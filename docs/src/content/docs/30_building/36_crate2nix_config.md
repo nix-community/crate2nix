@@ -553,9 +553,12 @@ e.g. `pkgs.callPackage ./Cargo.nix { crate2nixConfig.cargoProfile = "dev"; }`.
   passed; any other value counts as passed, also the overrides of the
   package set of `callPackage` when it differs from the `pkgs` argument:
   pass `defaultCrateOverrides` explicitly then.
-* crate2nix's wrappers set `localCratesSrc` with a module of their own and
-  `lib.mkDefault`, e.g. `appliedCargoNix` with `manifestsOnly`, also after
-  `.override { crate2nixConfig = ...; }`: a module still sets it.
+* crate2nix's wrappers set `localCratesSrc` with a module of their own, with
+  a priority weaker than `lib.mkDefault`: `appliedCargoNix` with
+  `manifestsOnly` (1300), and the `default.nix` that `generatedCargoNix`
+  writes with `manifestsOnly` (1400, a default that fails with a hint), also
+  after `.override { crate2nixConfig = ...; }`. A module still sets it, also
+  with `lib.mkDefault`.
   `appliedCargoNix` doesn't pass null arguments on (except
   `crate2nixConfigFile`): set an option to null with `lib.mkForce null`.
 * The deprecated `release` argument, passed, counts as setting
@@ -702,8 +705,9 @@ from the module, e.g. for crate2nix's docs.
   `localCrates` or `dependencyCrates`, at most 8 merges; only crates with
   keys get merges of their own.
 * Without a `crate2nixConfig` argument and without a `crate2nix-config.nix`,
-  nothing is evaluated and every derivation stays as it is. (`appliedCargoNix`
-  with `manifestsOnly` always passes a module, for `localCratesSrc`.)
+  nothing is evaluated and every derivation stays as it is. (With
+  `manifestsOnly`, `appliedCargoNix` and the `default.nix` of
+  `generatedCargoNix` always pass a module, for `localCratesSrc`.)
 * A config that sets nothing for a crate leaves that crate's derivation as
   it is: crate2nix only adds attributes that a layer sets.
 * With modules, the settings of the whole build are read from the evaluated
@@ -1139,7 +1143,7 @@ To reproduce: generate `Cargo.nix` for
 
 ## Implementation status
 
-Implemented, experimental:
+Implemented (the checks and `test.run` are experimental):
 
 * The `Cargo.nix` arguments `crate2nixConfig` (a module or a list) and
   `crate2nixConfigFile ? ./crate2nix-config.nix` (`null` disables it; a
