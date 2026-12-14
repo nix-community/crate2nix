@@ -537,9 +537,15 @@ rec {
         build = {{crate.build.src_path}};
         {%- endif -%}
 
-        {%- if crate.lib and crate.lib.name is string and crate.lib.name != crate.crate_name -%}
-        {#- This defaults to crateName. #}
+        {%- if crate.lib and crate.lib.name is string
+            and crate.lib.name | replace(from="-", to="_") != crate.crate_name | replace(from="-", to="_") -%}
+        {#- This defaults to crateName with `-` replaced by `_`, like `lib_name` in the JSON output. #}
         libName = {{crate.lib.name}};
+        {%- elif not crate.lib and crate.crate_name is containing(pat="-") -%}
+        {#- No library: what buildRustCrate gets without `libName`, the crate name
+            as it is (crate2nix's library passes the crate name with `_` for `-`
+            otherwise). It is in the derivation, so that it stays the same. #}
+        libName = {{crate.crate_name}};
         {%- endif -%}
 
         {%- if crate.lib and crate.lib.src_path is string and crate.lib.src_path != "src/lib.rs" -%}

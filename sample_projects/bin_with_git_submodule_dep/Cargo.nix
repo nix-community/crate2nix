@@ -2158,7 +2158,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "1w510wnixvlgimkx1zjbvlxh6xps2vjgfqgwf5a6adlbjp5rv5mj";
-        libName = "aho_corasick";
         authors = [ "Andrew Gallant <jamslam@gmail.com>" ];
         dependencies = [
           {
@@ -2331,7 +2330,6 @@ rec {
         edition = "2015";
         links = "bzip2";
         sha256 = "1p2crnv8d8gpz5c2vlvzl0j55i3yqg5bi0kwsl1531x77xgraskk";
-        libName = "bzip2_sys";
         libPath = "lib.rs";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         dependencies = [
@@ -2406,7 +2404,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "1za0vb97n4brpzpv8lsbnzmq5r8f2b0cpqqr0sy8h5bn751xxwds";
-        libName = "cfg_if";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         features = {
           "compiler_builtins" = [ "dep:compiler_builtins" ];
@@ -2424,7 +2421,6 @@ rec {
         links = "clang";
         readme = "README.md";
         sha256 = "1lb9ffil7bidvpsfg38wkkfj55946v82ia07ss4ikkp39cxkllk7";
-        libName = "clang_sys";
         authors = [ "Kyle Mayes <kyle@mayeses.com>" ];
         dependencies = [
           {
@@ -2604,7 +2600,6 @@ rec {
           rev = "66f04df013b6e6bd42b5a8c353406e09a7c7da2a";
           sha256 = "1rchvjrjamdaznx26gy4bmjj10rrf00mgc1wvkc489r9z1nh4h1h";
         };
-        libName = "librocksdb_sys";
         authors = [
           "Karl Hobley <karlhobley10@gmail.com>"
           "Arkadiy Paronyan <arkadiy@ethcore.io>"
@@ -2675,7 +2670,6 @@ rec {
         links = "z";
         readme = "README.md";
         sha256 = "0yqahz2m5g44mpgfdy0k53hpfkfs5rfiv3a1y7p766ijbsr3fwfr";
-        libName = "libz_sys";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
           "Josh Triplett <josh@joshtriplett.org>"
@@ -2743,7 +2737,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "16ppc5g84aijpri4jzv14rvcnslvlpphbszc7zzp6vfkddf4qdb8";
-        libName = "minimal_lexical";
         authors = [ "Alex Huszagh <ahuszagh@gmail.com>" ];
         features = {
           "default" = [ "std" ];
@@ -2797,7 +2790,6 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "16kgffwncx5hsppsdf54z6jnjkhwywqy601cxk3rqncyi9zmilv9";
-        libName = "pkg_config";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
 
       };
@@ -2807,7 +2799,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "136cp0fgl6rg5ljm3b1xpc0bn0lyvagzzmxvbxgk5hxml36mdz4m";
-        libName = "proc_macro2";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -2981,7 +2972,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "0gs8q9yhd3kcg4pr00ag4viqxnh5l7jpyb9fsfr8hzh451w4r02z";
-        libName = "regex_automata";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -3122,7 +3112,6 @@ rec {
         edition = "2021";
         readme = "README.md";
         sha256 = "17rd2s8xbiyf6lb4aj2nfi44zqlj98g2ays8zzj2vfs743k79360";
-        libName = "regex_syntax";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -3206,7 +3195,6 @@ rec {
         edition = "2015";
         readme = "README.md";
         sha256 = "1qkc5khrmv5pqi5l5ca9p5nl5hs742cagrndhbrlk3dhlrx3zm08";
-        libName = "rustc_hash";
         authors = [ "The Rust Project Developers" ];
         features = {
           "default" = [ "std" ];
@@ -3293,7 +3281,6 @@ rec {
         edition = "2018";
         readme = "README.md";
         sha256 = "0jzf1znfpb2gx8nr8mvmyqs1crnv79l57nxnbiszc7xf7ynbjm1k";
-        libName = "unicode_ident";
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
 
       };
@@ -3312,7 +3299,6 @@ rec {
         edition = "2018";
         readme = "readme.md";
         sha256 = "1aan23v5gs7gya1lc46hqn9mdh8yph3fhxmhxlw36pn6pqc28zb7";
-        libName = "windows_sys";
         authors = [ "Microsoft" ];
         dependencies = [
           {
@@ -3614,7 +3600,6 @@ rec {
         edition = "2018";
         readme = "readme.md";
         sha256 = "034ljxqshifs1lan89xwpcy1hp0lhdh4b5n0d2z4fwjx2piacbws";
-        libName = "windows_targets";
         authors = [ "Microsoft" ];
         dependencies = [
           {
@@ -7566,6 +7551,14 @@ rec {
         };
         crateAttrs = (
           cargoEnvVars crateConfig
+          # Cargo.nix leaves out `libName` if it is the crate name with `-`
+          # replaced by `_` (and has it for a crate without a library). Pass
+          # it anyway: `buildRustCrate` defaults to the crate name as it is and
+          # puts the name into the derivation, so leaving it out would change
+          # the derivations of the crates with a `-` in their names.
+          // {
+            libName = lib.replaceStrings [ "-" ] [ "_" ] crateConfig.crateName;
+          }
           // crateConfig
           // escapedPackageMetadata crateConfig
           // {
