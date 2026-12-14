@@ -1,4 +1,3 @@
-#{#
 {
   pkgs,
   fetchurl,
@@ -54,10 +53,6 @@
   crate2nixConfigLib ? import ./config.nix { inherit lib; },
 }:
 rec {
-  # #}
-  # crate2nix/default.nix (excerpt start)
-  #
-
   /*
     Whether features are resolved separately for crates built for the build
     platform (build dependencies, proc-macros and everything they depend on),
@@ -4137,9 +4132,4 @@ rec {
       builtins.throw "strictDeprecation enabled, aborting: ${message}"
     else
       builtins.trace message value;
-
-  #
-  # crate2nix/default.nix (excerpt end)
-  #{#
 }
-# -#}

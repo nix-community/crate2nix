@@ -204,7 +204,10 @@ pkgs.callPackage ./Cargo.nix {
 * The library comes with the crate2nix version the project uses
   (`crate2nixLib.cargoNixLib`, see `crate2nix/templates/nix/crate2nix/lib.nix`).
   The generated file checks its `interfaceVersion`: a library that can't
-  build it is an error that says so.
+  build it is an error that says so. Apart from its arguments, the
+  generated file is data: it passes its arguments, the members and the
+  crates to the library's `cargoNix`, which returns its attributes. A
+  `Cargo.nix` that embeds the library calls the same function.
 * `appliedCargoNix` of `tools.nix` and the [flake-parts
   module](#with-flake-parts) pass it automatically.
 * **Default: the generator's library.** A crate2nix built with Nix knows
