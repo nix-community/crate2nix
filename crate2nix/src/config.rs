@@ -42,9 +42,9 @@ pub fn generate_json_in(dir: &Path) -> Result<PathBuf, Error> {
             static WARNED: AtomicBool = AtomicBool::new(false);
             if !WARNED.swap(true, Ordering::Relaxed) {
                 eprintln!(
-                    "warning: {} is deprecated, rename it to {} (the old name will stop \
-                     working in a later release). Rename it once everyone who generates \
-                     Cargo.nix for the project uses crate2nix 0.16 or later.",
+                    "warning: {} is deprecated: rename it to {} once everyone who generates \
+                     Cargo.nix for the project uses crate2nix 0.16 or later (the old name \
+                     will stop working in a later release).",
                     old.to_string_lossy(),
                     GENERATE_JSON,
                 );

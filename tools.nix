@@ -105,7 +105,7 @@ rec {
       in
       stdenv.mkDerivation {
         name = lib.warnIf (deprecatedGenerateJson != null && builtins.pathExists deprecatedGenerateJson)
-          "generatedCargoNix: ${toString deprecatedGenerateJson} is deprecated, rename it to crate2nix-generate.json (once everyone who generates Cargo.nix for the project uses crate2nix 0.16 or later)."
+          "generatedCargoNix: ${toString deprecatedGenerateJson} is deprecated: rename it to crate2nix-generate.json once everyone who generates Cargo.nix for the project uses crate2nix 0.16 or later (the old name will stop working in a later release)."
           "${name}-crate2nix";
 
         buildInputs = [ cargo crate2nix pkgs.jq ];
