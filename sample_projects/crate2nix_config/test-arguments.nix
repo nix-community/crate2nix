@@ -1,4 +1,4 @@
-# Arguments of Cargo.nix are options of crate2nixConfig: a module sets
+# The options for the whole build can be set by modules: a module sets
 # `rootFeatures` (and `featureUnification`, checked by evaluating).
 { pkgs ? import ../../nix/nixpkgs.nix { config = { }; }
 , generatedCargoNix

@@ -22,11 +22,10 @@
                 crate/workspace root directory
                 cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by
                 default.
-                localCratesFileset: chooses the files of local crates, passed on
-                to `Cargo.nix` by appliedCargoNix.
                 manifestsOnly: generate `Cargo.nix` from the manifests only, so
                 that editing a source file doesn't generate it again. `Cargo.nix`
-                then needs `localCratesSrc = path: src + path`.
+                then needs a `crate2nixConfig` module with
+                `localCratesSrc = path: src + path`.
               '';
               type = lib.types.functionTo lib.types.package;
             };
@@ -37,11 +36,9 @@
                 name: will be part of the derivation name
                 src: the source that is needed to build the crate, usually the crate/workspace root directory
                 cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by default.
-                localCratesFileset: passed on to `Cargo.nix`.
-                manifestsOnly: see generatedCargoNix; passes `localCratesSrc`.
+                manifestsOnly: see generatedCargoNix; sets `localCratesSrc`.
                 Other arguments (rootFeatures, buildRustCrateForPkgs,
-                cargoProfile, crateConfig, ...): passed on to `Cargo.nix`
-                unless null.
+                crate2nixConfig, ...): passed on to `Cargo.nix` unless null.
               '';
               type = lib.types.functionTo lib.types.attrs;
             };
@@ -49,7 +46,7 @@
               description = ''
                 The files of a local crate that are part of its source by
                 default, as a `lib.fileset`. Takes the same attribute set as
-                the `localCratesFileset` argument of `Cargo.nix`.
+                the `localCratesFileset` option of `crate2nixConfig`.
               '';
               type = lib.types.functionTo lib.types.raw;
             };

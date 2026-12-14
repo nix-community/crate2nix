@@ -32,18 +32,15 @@
   # Deprecated: use `crate2nixConfig`, see
   # https://nix-community.github.io/crate2nix/30_building/35_crate_config/
   crateConfig ? { }
-, # Optional: whether to apply the settings of `.cargo/config.toml` (rustflags,
-  # [env]), as for the generated Cargo.nix: `true` reads
-  # `<src>/.cargo/config.toml`, an attribute set gives the settings instead,
-  # `false` does not apply them, `null` does not either but warns if they
-  # exist. See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
-  dotCargoConfig ? null
 , # Optional: settings for crates as in the generated Cargo.nix, a module of
   # the nixpkgs module system or a list of modules, merged with the module in
-  # `crate2nixConfigFile`. `buildRustCrateForPkgs`, `defaultCrateOverrides`
-  # and `dotCargoConfig` are options, too; the other argument options
-  # (features, profiles, `targetFeatures`, `localCratesSrc`, ...) don't apply
-  # in JSON mode and warn. Experimental, see
+  # `crate2nixConfigFile`. `dotCargoConfig` (whether to apply the settings of
+  # `.cargo/config.toml`: rustflags, [env]; `true` reads
+  # `<src>/.cargo/config.toml`) applies as in Cargo.nix, and
+  # `buildRustCrateForPkgs` and `defaultCrateOverrides` are options, too.
+  # The other options for the whole build (features, profiles,
+  # `targetFeatures`, `localCratesSrc`, ...) don't apply in JSON mode and
+  # warn. See
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ]
 , # Optional: a file with a crate2nixConfig module, used if it exists; `null`
@@ -73,9 +70,13 @@ let
     ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
 
-  # The arguments that are options here; the module beats their defaults,
-  # passed arguments beat the module.
-  crate2nixConfigArguments = { inherit buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig; };
+  # The options that apply here, with the arguments that are options (the
+  # module beats their defaults, passed arguments beat the module) and the
+  # defaults of the others.
+  crate2nixConfigArguments = {
+    inherit buildRustCrateForPkgs defaultCrateOverrides;
+    dotCargoConfig = null;
+  };
   # The other argument options don't apply here (see
   # `crate2nixConfigIgnoredWarnings`), but modules shared with Cargo.nix may
   # read them: Cargo.nix's defaults.
@@ -97,7 +98,7 @@ let
     { _file = "lib/build-from-json.nix"; format = "json"; }
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigIgnoredDefaults // crate2nixConfigArguments;
-      passed = builtins.mapAttrs (name: value: jsonArgs ? ${name} && !(crate2nixConfigLib.isArgumentDefault value)) crate2nixConfigArguments // {
+      passed = builtins.mapAttrs (name: value: jsonArgs ? ${name}) crate2nixConfigArguments // {
         defaultCrateOverrides =
           jsonArgs ? defaultCrateOverrides
             && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);

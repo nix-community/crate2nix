@@ -3,7 +3,7 @@
 , generatedCargoNix
 }:
 (pkgs.callPackage generatedCargoNix {
-  dotCargoConfig = {
+  crate2nixConfig.dotCargoConfig = {
     build.rustflags = "--cfg from_build";
     env.PLAIN_VAR = "attrset";
   };

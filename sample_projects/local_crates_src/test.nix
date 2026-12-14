@@ -1,5 +1,5 @@
 # Builds the workspace with the `localCratesSrc` and `localCratesFileset`
-# arguments of Cargo.nix.
+# options of crate2nixConfig.
 { pkgs ? import ../../nix/nixpkgs.nix { config = { }; }
 , generatedCargoNix ? ./Cargo.nix
 }:
@@ -20,14 +20,14 @@ let
   # A source in the store (a string, not a path) only works with the default
   # filter.
   alternative = pkgs.callPackage generatedCargoNix {
-    localCratesSrc = path:
+    crate2nixConfig.localCratesSrc = path:
       assert lib.assertMsg (builtins.elem path [ "" "/crates/greeting" ])
         "unexpected localCratesSrc argument: ${path}";
       alternativeSrc + path;
   };
 
   withoutMarkdown = pkgs.callPackage generatedCargoNix {
-    localCratesFileset = { src, crateName, version, features, relativePath, packageId, ... }@crate:
+    crate2nixConfig.localCratesFileset = { src, crateName, version, features, relativePath, packageId, ... }@crate:
       assert lib.assertMsg
         (crateName != "greeting" || (relativePath == "/crates/greeting" && features == [ "shout" ]))
         "unexpected localCratesFileset argument for ${packageId} ${version}: ${builtins.toJSON features}";

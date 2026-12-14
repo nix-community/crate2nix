@@ -4,7 +4,7 @@
 let
   inherit (pkgs) lib;
   packageCargoNix = pkgs.callPackage generatedCargoNix { };
-  workspaceCargoNix = pkgs.callPackage generatedCargoNix { featureUnification = "workspace"; };
+  workspaceCargoNix = pkgs.callPackage generatedCargoNix { crate2nixConfig.featureUnification = "workspace"; };
 
   # The derivation of the shared crate in a build of a member.
   sharedOf = drv: lib.findFirst (dep: dep.crateName == "shared") (throw "no shared in ${drv.name}") drv.completeDeps;
