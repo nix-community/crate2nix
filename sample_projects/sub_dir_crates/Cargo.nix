@@ -277,7 +277,6 @@ let
                 dotCargoConfigLib
                 cargoMetadataFeatureOptions
                 ;
-              buildRustCrate = null;
             })
             // {
               crates = builtins.mapAttrs (_: normalizeCrate) crates;
@@ -291,19 +290,37 @@ let
               crate2nixConfigLib = crate2nixConfigLib';
             };
 
-          # The attributes of a workspace member or the root crate.
+          # The attributes of a workspace member or the root crate (`rootCrate`,
+          # `workspaceMembers.<name>`). See
+          # https://nix-community.github.io/crate2nix/30_building/10_building_binaries/
           memberAttrs = packageId: {
             inherit packageId;
+            # The derivation building the crate. Override the features with
+            # `build.override { features = [ "default" "feature1" ... ]; }`.
             build = internal.buildRustCrateWithFeatures {
               inherit packageId;
             };
+            # The test executables of the crate, built with its dev-dependencies but
+            # not run, in tests/, and tests.json with their targets. Overridable like
+            # `build`.
             testBuildOnly = internal.buildRustCrateWithFeatures {
               inherit packageId;
               buildTests = true;
             };
+            # The checks that crate2nixConfig enables (`checks.<name>.enable`), e.g.
+            # `checks.tests`: derivations of their own, never part of `build`.
             checks = internal.memberChecks packageId;
+            # A derivation that runs selected tests of `testBuildOnly` with the
+            # default runner: `runTests { kinds ? [ "lib" "bins" "integration" ];
+            # targets ? null; inputs; env; flags; preRun; postRun; name; }`, with the
+            # settings of crate2nixConfig's `test.run` and then these.
             runTests = internal.memberRunTests packageId;
+            # A program that runs the tests of `testBuildOnly` in the crate's
+            # directory in your checkout, e.g. to update snapshots:
+            # `nix run .#…testRunner -- <test args>`.
             testRunner = internal.memberTestRunner packageId;
+            # Debug support which might change between releases. File a bug if you
+            # depend on any for non-debug work!
             debug = internal.debugCrate { inherit packageId; };
           };
 
@@ -316,13 +333,23 @@ let
             checks = internal.flatChecks workspaceMembers;
 
             # The checks of all workspace members in one derivation that links them,
-            # see `allWorkspaceMembersChecks` in Cargo.nix.
+            # e.g. `nix build -f Cargo.nix allWorkspaceMembersChecks`.
+            #
+            # `allWorkspaceMembersChecks.checks` are the same derivations as `checks`,
+            # by the same names, but all members share the derivations of the crates
+            # they have in common, also between the builds and the tests of a member
+            # (`internal.sharedMemberChecks`). That makes evaluating all checks much
+            # cheaper with featureUnification = "package", e.g. for `nix flake check`
+            # with `checks = cargoNix.allWorkspaceMembersChecks.checks;`, but
+            # evaluating any one of them evaluates the crate graphs of all members:
+            # to build a single check, `checks` is faster.
             allWorkspaceMembersChecks =
               let
                 checks = internal.sharedMemberChecks (builtins.mapAttrs (_: m: m.packageId) workspaceMembers);
               in
               pkgs.linkFarm "all-workspace-members-checks" checks // { inherit checks; };
 
+            # The `config.json` of the alternative registries, by URL.
             registries = builtins.mapAttrs (
               url: sha256:
               builtins.fromJSON (
@@ -335,8 +362,22 @@ let
               )
             ) registryHashes;
 
-            # A derivation that joins the outputs of all workspace members together,
-            # see `allWorkspaceMembers` in Cargo.nix.
+            # A derivation that joins the outputs of all workspace members together.
+            #
+            # `allWorkspaceMembers.members."${crateName}"` is the derivation of a
+            # single member, identical to workspaceMembers."${crateName}".build. All
+            # members share the derivations of the crates they have in common, which
+            # makes evaluating many members much cheaper than evaluating each
+            # `.build`:
+            #
+            # * With featureUnification = "workspace" (or "metadata"), all members'
+            #   builds share one lazily memoized crate table anyway
+            #   (`internal.workspaceBuiltRustCrates`).
+            # * Otherwise `internal.builtRustCratesForRoots` resolves the features of
+            #   all members and instantiates each distinct crate once; evaluating
+            #   any one member then resolves the dependency graphs of all of them.
+            #
+            # Members use `rootFeatures`; there is no per-member `.override`.
             allWorkspaceMembers =
               let
                 members =
@@ -372,10 +413,33 @@ let
         }
         // {
           inherit (public) allWorkspaceMembers;
+
+          # The files of a local crate that are part of its source by default, as a
+          # `lib.fileset`. Takes the same argument as `localCratesFileset`, e.g. to
+          # extend it:
+          #
+          #   localCratesFileset = crate: lib.fileset.difference
+          #     (cargoNix.defaultLocalCratesFileset crate)
+          #     (lib.fileset.fileFilter (file: file.hasExt "md") crate.src);
           inherit (internal) defaultLocalCratesFileset;
+
+          # The evaluated `crate2nixConfig`, for inspection, e.g.
+          # `nix eval -f Cargo.nix crate2nixConfig.crates --apply builtins.attrNames`.
           crate2nixConfig = internal.crate2nixConfigResolved.config;
+
+          # The settings of `crate2nixConfig` for each crate, merged from the layers
+          # that apply to it, by `"<name>@<version>"` and variant (`normal`,
+          # `buildPlatform`, `tests`, `buildPlatformTests`), e.g.
+          # `nix eval -f Cargo.nix 'crate2nixConfigCrates."serde@1.0.228".normal'`.
           crate2nixConfigCrates = internal.crate2nixConfigResolved.byCrate;
+
+          # The layers of `crate2nixConfig` (`allCrates`, `localCrates`,
+          # `dependencyCrates`, `crates.<key>`), each evaluated on its own: the
+          # settings as written, before merging them per crate.
           crate2nixConfigLayers = internal.crate2nixConfigResolved.layers;
+
+          # "Internal" ("private") attributes that may change in every new version
+          # of crate2nix: the functions of the library and the data of Cargo.nix.
           inherit internal;
         }
       )
@@ -2788,12 +2852,7 @@ let
               fetchurl,
               lib,
               stdenv,
-              buildRustCrate,
-              buildRustCrateForPkgs ?
-                if buildRustCrate != null then
-                  lib.warn "`buildRustCrate` is deprecated, use `buildRustCrateForPkgs` instead" (_: buildRustCrate)
-                else
-                  pkgs: pkgs.buildRustCrate,
+              buildRustCrateForPkgs ? pkgs: pkgs.buildRustCrate,
               defaultCrateOverrides,
               strictDeprecation ? true,
               crates ? { },
@@ -2824,7 +2883,10 @@ let
               dotCargoConfig ? null,
               # The directories to read `.cargo/config.toml` from, innermost first.
               dotCargoConfigDirs ? [ ],
-              dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; },
+              # `cargoNix` (cargo-nix.nix) passes this and `crate2nixConfigLib`; the
+              # defaults don't depend on where this file is, also when it is embedded
+              # into a Cargo.nix.
+              dotCargoConfigLib ? throw "crate2nix: cargoNixInternal needs dotCargoConfigLib (cargo-config.nix)",
               # The modules of `crate2nixConfig` (in Cargo.nix: of `crate2nixConfigFile`,
               # then of the `crate2nixConfig` argument).
               crate2nixConfigModules ? [ ],
@@ -2835,7 +2897,7 @@ let
               # The evaluation of `crate2nixConfigModules` for `pkgs`, if Cargo.nix
               # already has it.
               crate2nixConfigTargetEvaluation ? null,
-              crate2nixConfigLib ? import ./config.nix { inherit lib; },
+              crate2nixConfigLib ? throw "crate2nix: cargoNixInternal needs crate2nixConfigLib (config.nix)",
             }:
             rec {
               /*
@@ -7064,4 +7126,18 @@ let
     };
   };
 in
-cargoNix
+# The attributes of `cargoNix`, written out so that they can be listed
+# without calling the library (e.g. `callPackage` or `nix flake show` on a
+# file whose library is missing).
+{
+  inherit (cargoNix) rootCrate;
+  inherit (cargoNix) workspaceMembers checks allWorkspaceMembersChecks;
+  inherit (cargoNix)
+    allWorkspaceMembers
+    defaultLocalCratesFileset
+    crate2nixConfig
+    crate2nixConfigCrates
+    crate2nixConfigLayers
+    internal
+    ;
+}
