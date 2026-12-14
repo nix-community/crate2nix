@@ -626,6 +626,30 @@ description: A list of all major changes per version.
   `Cargo.toml`, as with the generated `Cargo.nix`; regenerate older JSON to
   get `path`. Git dependencies are now also fetched with their submodules, as
   Cargo does.
+* [#634](https://github.com/nix-community/crate2nix/pull/634): `Cargo.nix`
+  records the directory of each git dependency in its repository as
+  `workspace_member`, as the JSON output records it as `path` since
+  [#549](https://github.com/nix-community/crate2nix/pull/549), and
+  `buildRustCrate` builds the crate there instead of searching the
+  repository for it at build time. The search ran `cargo metadata` on every
+  `Cargo.toml` of the repository and took the first package with the
+  crate's name, which was slow for repositories with many crates and could
+  pick another crate of the same name (cf.
+  [#492](https://github.com/nix-community/crate2nix/issues/492)).
+  * `generatedCargoNix` (`tools.nix`) records the directory it took the
+    vendored crate from, so that it generates the same `Cargo.nix` as
+    `crate2nix generate` with cargo's checkouts.
+  * Where the directory is unknown, `workspace_member` stays `null` and
+    `buildRustCrate` searches as before.
+  * A crate override or a crate2nixConfig setting (`src`,
+    `overrideBuildRustCrateArgs`) that replaces the `src` of such a crate
+    without setting `workspace_member`, e.g.
+    `lib1 = attrs: { src = "${attrs.src}/lib1"; }`, gets
+    `workspace_member = null`, so `buildRustCrate` searches its new `src`
+    as before. Only overrides that a custom `buildRustCrateForPkgs` applies
+    itself need to set `workspace_member` (`"."` or `null`) themselves.
+  * The derivations of git dependencies and of the crates that depend on
+    them change, so they are built once more; all others stay the same.
 * [#554](https://github.com/nix-community/crate2nix/pull/554): Crates are
   compiled with more of the environment variables that cargo sets:
   * `CARGO`, the path of the cargo binary, which build scripts and proc-macros

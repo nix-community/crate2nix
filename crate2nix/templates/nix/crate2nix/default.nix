@@ -1583,8 +1583,22 @@ rec {
     else
       pkgs:
       (buildRustCrateForPkgs pkgs).override {
-        defaultCrateOverrides = crateOverrides;
+        defaultCrateOverrides = searchCrateInOverriddenSrc crateOverrides;
       };
+
+  /*
+    `crateOverrides` with each override changed so that one that replaces
+    the `src` of a git crate, whose directory in its repository Cargo.nix
+    records as `workspace_member`, without setting `workspace_member` gets
+    `workspace_member = null`: `buildRustCrate` then searches the new `src`
+    for the crate, as it did before Cargo.nix recorded the directory, e.g.
+    for `src = "${attrs.src}/lib1"`. An override that sets `workspace_member`
+    keeps it. (nixpkgs' `defaultCrateOverrides` don't replace `src`.)
+  */
+  searchCrateInOverriddenSrc = builtins.mapAttrs (
+    _: override: attrs:
+    crate2nixConfigLib.searchCrateInNewSrc attrs (override attrs)
+  );
 
   # A restricted overridable version of builtRustCratesWithFeatures.
   buildRustCrateWithFeatures =

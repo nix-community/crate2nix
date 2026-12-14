@@ -20,6 +20,7 @@ let
     "metadataFeatures"
     "packageFeatures"
     "resolverVersion"
+    "searchCrateInOverriddenSrc"
     "sharedMemberChecks"
     "targetArch"
     "workspaceBuiltRustCrates"

@@ -767,6 +767,23 @@ rec {
   };
 
   /*
+    `overridden`, the attributes that a crate override or crate2nixConfig
+    replaces in the `buildRustCrate` arguments `attrs` of a crate, with
+    `workspace_member = null` if they replace the `src` of a crate whose
+    directory in its source Cargo.nix records as `workspace_member` (a git
+    crate) without setting `workspace_member`: `buildRustCrate` then searches
+    the new `src` for the crate, e.g. for `src = "${attrs.src}/lib1"`.
+  */
+  searchCrateInNewSrc =
+    attrs: overridden:
+    if
+      (attrs.workspace_member or null) != null && overridden ? src && !(overridden ? workspace_member)
+    then
+      overridden // { workspace_member = null; }
+    else
+      overridden;
+
+  /*
     Whether `crateOverrides` are nixpkgs' `defaultCrateOverrides` of
     `pkgs`, as `callPackage` passes them, also when the package set is
     spliced (cross-compiling with nixpkgs up to 25.05). Wrapped, so that
@@ -1751,7 +1768,7 @@ rec {
             ) p.hooks
             # As attributes of the derivation, like crate overrides set them.
             // (if p.env != null then p.env else { })
-            // single;
+            // searchCrateInNewSrc attrs single;
           single =
             if (p.single.lints or null) == "cargo" then
               let
@@ -1764,7 +1781,7 @@ rec {
             else
               p.single;
         in
-        lib.foldl' (acc: f: acc // f acc) applied p.overrides;
+        lib.foldl' (acc: f: acc // searchCrateInNewSrc acc (f acc)) applied p.overrides;
     in
     {
       # Each layer evaluated on its own, for inspection: its settings before

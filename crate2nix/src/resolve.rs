@@ -162,6 +162,7 @@ impl CrateDerivation {
         let git_subdirectory = match (&source, &package.source) {
             (ResolvedSource::Git(_), Some(cargo_source)) => {
                 git_checkout_subdirectory(package_path.as_std_path(), cargo_source)
+                    .or_else(|| vendored_git_subdirectory(package_path.as_std_path()))
             }
             _ => None,
         };
@@ -317,6 +318,63 @@ fn git_checkout_subdirectory(package_path: &Path, source: &Source) -> Option<Str
                 subdir
             }
         })
+}
+
+/// The name of the file in which `tools.nix` (`generatedCargoNix`) records
+/// the directory of a vendored git dependency in its repository, as
+/// `git_checkout_subdirectory` returns it for a cargo checkout.
+pub const VENDORED_GIT_SUBDIRECTORY_FILE: &str = ".crate2nix-git-subdirectory";
+
+/// Returns the directory of a vendored git dependency relative to the root
+/// of its repository, as recorded in `VENDORED_GIT_SUBDIRECTORY_FILE` in
+/// the crate's directory. `None` if there is no such file or it does not
+/// hold a relative path within the repository.
+///
+/// This is the fallback for every git dependency outside of a cargo
+/// checkout, not only for those that `tools.nix` vendored: e.g. for
+/// `cargo vendor` output, the file could come from the crate's repository.
+/// It is only used as the directory that `buildRustCrate` changes into
+/// within the fetched repository, so it is only accepted as a relative
+/// path without `..`, which stays inside the repository.
+fn vendored_git_subdirectory(package_path: &Path) -> Option<String> {
+    let content =
+        std::fs::read_to_string(package_path.join(VENDORED_GIT_SUBDIRECTORY_FILE)).ok()?;
+    let subdir = content.trim().trim_end_matches('/');
+    if subdir.is_empty() || subdir == "." {
+        return Some(".".to_string());
+    }
+    let is_relative_within = Path::new(subdir)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if is_relative_within {
+        Some(subdir.to_string())
+    } else {
+        eprintln!(
+            "warning: ignoring {} in {}: not a directory within the repository: {:?}",
+            VENDORED_GIT_SUBDIRECTORY_FILE,
+            package_path.display(),
+            content
+        );
+        None
+    }
+}
+
+#[test]
+fn vendored_git_subdirectory_reads_marker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assert_eq!(vendored_git_subdirectory(dir), None);
+
+    let write = |content: &str| {
+        std::fs::write(dir.join(VENDORED_GIT_SUBDIRECTORY_FILE), content).unwrap();
+        vendored_git_subdirectory(dir)
+    };
+    assert_eq!(write("crates/lib1\n"), Some("crates/lib1".to_string()));
+    assert_eq!(write("lib1/"), Some("lib1".to_string()));
+    assert_eq!(write(""), Some(".".to_string()));
+    assert_eq!(write("."), Some(".".to_string()));
+    assert_eq!(write("../outside"), None);
+    assert_eq!(write("/abs/path"), None);
 }
 
 #[test]

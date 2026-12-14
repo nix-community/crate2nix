@@ -517,7 +517,13 @@ rec {
           src = localCrate.src;
         };
         {%- elif crate.source.Git %}
+        {%- if crate.git_subdirectory is string %}
+        {#- The directory of the crate in the repository, "." for its root. #}
+        workspace_member = {{crate.git_subdirectory}};
+        {%- else %}
+        {#- Unknown: buildRustCrate searches the repository for the crate. #}
         workspace_member = null;
+        {%- endif %}
         src = pkgs.fetchgit {
           url = {{crate.source.Git.url}};
           rev = {{crate.source.Git.rev}};
