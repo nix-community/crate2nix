@@ -687,6 +687,7 @@ let
             type = types.enum [
               "package"
               "workspace"
+              "metadata"
             ];
             description = ''
               How the features of dependencies are unified between workspace
@@ -694,7 +695,10 @@ let
               member's build, like `cargo build -p <member>`; "workspace" across
               all workspace members, so that their builds share one build of each
               dependency (and their test builds another one), like cargo's
-              `resolver.feature-unification = "workspace"`.
+              `resolver.feature-unification = "workspace"`; "metadata" as cargo
+              resolved them when Cargo.nix was generated, for all members,
+              platforms and test builds (`rootFeatures` must then be left at its
+              default; pass features to `crate2nix generate` instead).
             '';
           };
           resolverVersion = mkOption {
@@ -2090,7 +2094,7 @@ rec {
       members =
         let
           builtByPackageId =
-            if featureUnification == "workspace" then
+            if featureUnification != "package" then
               internal.workspaceBuiltRustCrates.build.crates
             else
               internal.builtRustCratesForRoots {
@@ -2213,6 +2217,11 @@ rec {
     # The package ids of the workspace members, whose features are unified
     # with featureUnification = "workspace".
     workspaceMemberIds = [ "sub_dir_crates" ];
+
+    # The feature options `cargo metadata` resolved the features of this file
+    # with (`resolvedDefaultFeatures`), from the options of `crate2nix
+    # generate`; the features that featureUnification = "metadata" builds.
+    cargoMetadataFeatureOptions = [ "--all-features" ];
 
     # The cargo profiles of the workspace with the settings of the
     # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.
@@ -2797,11 +2806,12 @@ rec {
       Whether features are resolved separately for crates built for the build
       platform (build dependencies, proc-macros and everything they depend on),
       as cargo's feature resolver "2" and later do. With resolver "1", every
-      crate has one feature set for all its uses.
+      crate has one feature set for all its uses, and so it has with
+      featureUnification = "metadata" (`cargo metadata` doesn't split them).
     */
     splitHostFeatures =
       assert (builtins.isString resolverVersion);
-      resolverVersion != "1";
+      resolverVersion != "1" && featureUnification != "metadata";
 
     /*
       rustc's `target_env` for a nixpkgs platform, e.g. "gnu" for
@@ -4965,7 +4975,7 @@ rec {
         };
         testingOf =
           packageId:
-          if featureUnification == "workspace" then
+          if featureUnification != "package" then
             memberTesting packageId
           else
             memberTestingIn {
@@ -5003,6 +5013,7 @@ rec {
         lib.assertOneOf "featureUnification" featureUnification [
           "package"
           "workspace"
+          "metadata"
         ]
       );
       let
@@ -5011,7 +5022,9 @@ rec {
         };
         hostTarget = makeTarget stdenv.buildPlatform;
       in
-      if featureUnification == "package" then
+      if featureUnification == "metadata" then
+        checkMetadataFeatures features (metadataMergedFeatures crateConfigs)
+      else if featureUnification == "package" then
         mergePackageFeaturesByKind (
           args
           // {
@@ -5073,6 +5086,7 @@ rec {
         lib.assertOneOf "featureUnification" featureUnification [
           "package"
           "workspace"
+          "metadata"
         ]
       );
       let
@@ -5081,7 +5095,7 @@ rec {
         # the same derivations: share them (see `workspaceBuiltRustCrates`).
         applyProfile = cargoProfilesApply (args ? cargoProfile);
         usesWorkspaceBuiltRustCrates =
-          featureUnification == "workspace"
+          featureUnification != "package"
           && usesWorkspaceMergedFeatures args
           && !(args ? buildRustCrateForPkgsFunc)
           && cargoProfile == defaultCargoProfile
@@ -5376,6 +5390,7 @@ rec {
         lib.assertOneOf "featureUnification" featureUnification [
           "package"
           "workspace"
+          "metadata"
         ]
       );
       let
@@ -6164,7 +6179,9 @@ rec {
           mergedPackageFeatures =
             let
               byKind =
-                if featureUnification == "workspace" then
+                if featureUnification == "metadata" then
+                  metadataMergedFeatures crates
+                else if featureUnification == "workspace" then
                   mergeWorkspaceFeaturesByKind { inherit packageId target hostTarget; }
                 else
                   mergePackageFeaturesByKind {
@@ -6352,9 +6369,69 @@ rec {
             hostTarget = makeDefaultTarget stdenv.buildPlatform;
           };
       in
+      if featureUnification == "metadata" then
+        let
+          features = checkMetadataFeatures rootFeatures (metadataMergedFeatures crates);
+        in
+        {
+          build = features;
+          test = features;
+        }
+      else
+        {
+          build = mergeFor false;
+          test = mergeFor true;
+        };
+
+    /*
+      The features of each crate as cargo resolved them when `Cargo.nix` was
+      generated (`resolvedDefaultFeatures`), expanded through the crate's
+      feature map so that its `dep:<name>` and `<name>/<feature>` entries
+      enable optional dependencies, as `{ target; host; }` like
+      `mergePackageFeaturesByKind` (`host` is `target`: `cargo metadata`
+      does not split them). With featureUnification = "metadata", nothing is
+      resolved at evaluation time: the features are the same for every root,
+      platform and test build.
+    */
+    /*
+      Returns `result` if `features`, the features asked for a root crate, are
+      the default `[ "default" ]`, and throws otherwise: with
+      featureUnification = "metadata", the features are those that
+      `crate2nix generate` resolved.
+    */
+    checkMetadataFeatures =
+      features: result:
+      if features == [ "default" ] then
+        result
+      else
+        throw (
+          "crate2nix: with featureUnification = \"metadata\", every crate has the features that "
+          + "`crate2nix generate` resolved"
+          + (
+            if cargoMetadataFeatureOptions == null then
+              ""
+            else if cargoMetadataFeatureOptions == [ ] then
+              " (with the default features)"
+            else
+              " (with `${lib.concatStringsSep " " cargoMetadataFeatureOptions}`)"
+          )
+          + ", so the features of a root crate can't be chosen at evaluation time, but `rootFeatures` "
+          + "or `features` is ${builtins.toJSON features}. Leave them at the default and generate "
+          + "Cargo.nix with the features instead, e.g. `crate2nix generate --default-features "
+          + "--features ...`, or use featureUnification = \"workspace\"."
+        );
+
+    metadataMergedFeatures =
+      crateConfigs:
+      let
+        target = builtins.mapAttrs (
+          _: crateConfig:
+          expandFeatures (crateConfig.features or { }) (crateConfig.resolvedDefaultFeatures or [ ])
+        ) crateConfigs;
+      in
       {
-        build = mergeFor false;
-        test = mergeFor true;
+        inherit target;
+        host = target;
       };
 
     /*

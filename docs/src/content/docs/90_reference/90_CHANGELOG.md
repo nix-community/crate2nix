@@ -94,6 +94,14 @@ description: A list of all major changes per version.
 
 ### New features
 
+* `featureUnification = "metadata"`: every crate gets the features that
+  `cargo metadata` resolved when `Cargo.nix` was generated, as in JSON mode,
+  instead of resolving features at evaluation time. All builds, test builds
+  and build-platform crates share one build of each crate. Pass features to
+  `crate2nix generate`; `rootFeatures` and other `features` are refused.
+  `Cargo.nix` records the feature options it was generated with as
+  `internal.cargoMetadataFeatureOptions`. See "Features from cargo metadata"
+  in the feature unification docs.
 * Experimental: `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
   for `nix run` that runs the test executables of `testBuildOnly` outside of
   Nix, in the crate's directory in the checkout, with `CARGO_MANIFEST_DIR`

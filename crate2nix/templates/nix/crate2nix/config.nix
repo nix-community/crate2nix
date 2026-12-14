@@ -636,6 +636,7 @@ rec {
       type = types.enum [
         "package"
         "workspace"
+        "metadata"
       ];
       description = ''
         How the features of dependencies are unified between workspace
@@ -643,7 +644,10 @@ rec {
         member's build, like `cargo build -p <member>`; "workspace" across
         all workspace members, so that their builds share one build of each
         dependency (and their test builds another one), like cargo's
-        `resolver.feature-unification = "workspace"`.
+        `resolver.feature-unification = "workspace"`; "metadata" as cargo
+        resolved them when Cargo.nix was generated, for all members,
+        platforms and test builds (`rootFeatures` must then be left at its
+        default; pass features to `crate2nix generate` instead).
       '';
     };
     resolverVersion = mkOption {
