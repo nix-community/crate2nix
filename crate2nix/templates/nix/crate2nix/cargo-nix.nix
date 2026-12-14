@@ -134,6 +134,38 @@ let
 
   members = workspaceMembers;
 
+  /*
+    The data of a crate as the library uses it, from its compact form in
+    Cargo.nix: `localCrate = "<path>"`, the path of a local crate relative
+    to `localCratesSrc`, is `{ relativePath; src = localCratesSrc
+    relativePath; }`, and a local crate gets `src`, its source with the
+    default filter. (With `localCratesFileset`, it is built from
+    `internal.filesetLocalCrateSrc` instead.)
+  */
+  normalizeCrate =
+    crate:
+    let
+      localCrate =
+        if builtins.isString crate.localCrate then
+          {
+            relativePath = crate.localCrate;
+            src = crate2nixConfigArgumentValues.localCratesSrc crate.localCrate;
+          }
+        else
+          crate.localCrate;
+    in
+    if crate ? localCrate then
+      crate
+      // {
+        inherit localCrate;
+        src = lib.cleanSourceWith {
+          filter = internal.sourceFilter;
+          src = localCrate.src;
+        };
+      }
+    else
+      crate;
+
   registryHashes = registries;
   workspaceMemberIds = builtins.attrValues members;
 
@@ -180,8 +212,8 @@ let
       buildRustCrate = null;
     })
     // {
+      crates = builtins.mapAttrs (_: normalizeCrate) crates;
       inherit
-        crates
         workspaceMemberIds
         cargoMetadataFeatureOptions
         profilesFromCargoToml
@@ -189,8 +221,6 @@ let
         ;
       dotCargoConfigLib = dotCargoConfigLib { inherit lib; };
       crate2nixConfigLib = crate2nixConfigLib';
-      # For the data of the local crates.
-      inherit (crate2nixConfigArgumentValues) localCratesSrc;
     };
 
   # The attributes of a workspace member or the root crate.

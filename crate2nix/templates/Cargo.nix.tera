@@ -262,22 +262,16 @@ let
         src = pkgs.callPackage {{crate.source.Nix.file.package | safe}} { };
         {%- elif crate.source.LocalDirectory?.path is string %}
         {%- if crate.source.LocalDirectory.local_crates_src_path is string %}
-        localCrate = {
-          relativePath = {{crate.source.LocalDirectory.local_crates_src_path}};
-          src = cargoNix.internal.localCratesSrc {{crate.source.LocalDirectory.local_crates_src_path}};
-        };
+        {#- The library makes it `{ relativePath; src = localCratesSrc relativePath; }`
+            and adds `src`, the source with the default filter. #}
+        localCrate = {{crate.source.LocalDirectory.local_crates_src_path}};
         {%- else %}
+        {#- The library adds `src`, the source with the default filter. #}
         localCrate = {
           relativePath = null;
           src = {{crate.source.LocalDirectory.path | safe}};
         };
         {%- endif %}
-        # The source with the default filter. With `localCratesFileset`, the
-        # crate is built from `internal.filesetLocalCrateSrc` instead.
-        src = lib.cleanSourceWith {
-          filter = cargoNix.internal.sourceFilter;
-          src = localCrate.src;
-        };
         {%- elif crate.source.Git %}
         {%- if crate.git_subdirectory is string %}
         {#- The directory of the crate in the repository, "." for its root. #}
