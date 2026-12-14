@@ -1183,7 +1183,11 @@ Implemented, experimental:
   the binaries and the integration tests with `clippy-driver`, as the test
   build of the `tests` check compiles them: in the test graph, with the
   dev-dependencies, the test profile and `test.build`, with both kinds of
-  `featureUnification`. Lints only in test code (`#[cfg(test)]`,
+  `featureUnification`. Like `clippy`, it only checks the member's
+  targets, without code generation (`checkOnly`), so it doesn't link or
+  produce test executables; its output has only their metadata
+  (`.rmeta`), and it leaves out the same hooks. The dependencies and
+  dev-dependencies are built as usual. Lints only in test code (`#[cfg(test)]`,
   `tests/`) fail it, not `clippy`; with `clippy`, it covers the targets
   of `cargo clippy --all-targets` except for examples and benchmarks. It
   is a check of its own rather than part of `clippy`, so that both build in
@@ -1191,7 +1195,8 @@ Implemented, experimental:
   stays the same derivation. Its derivation is named
   `rust_<crate>-<version>-test-clippy` (`clippy`'s is
   `rust_<crate>-<version>-clippy`), which is what build logs show. Needs
-  crate2nix's `buildRustCrate`, as `clippy`; a crate2nixConfig library without the option (an older
+  crate2nix's `buildRustCrate`, as `clippy` (with one without `checkOnly`,
+  it compiles the test executables as the `tests` check does); a crate2nixConfig library without the option (an older
   crate2nix, for a `Cargo.nix` generated with a base config) has no
   `clippyTests`.
 * `test.run`: `enable`, `inputs`, `env`, `flags`, `preRun` and `postRun`

@@ -879,45 +879,87 @@ in
     ];
   };
 
-  # The `clippy` check: with a buildRustCrate that supports `checkOnly`,
-  # without code generation and without the hooks after compilation, which
-  # might use the missing libraries and executables; the hooks before
-  # compilation stay. With one that only supports `clippy`, as before.
+  # The `clippy` and `clippyTests` checks: with a buildRustCrate that
+  # supports `checkOnly`, without code generation and without the hooks
+  # after compilation, which might use the missing libraries and
+  # executables; the hooks before compilation stay. `clippyTests` then
+  # doesn't record the test executables (`crateTestBuild`'s postInstall).
+  # With one that only supports `clippy`, as before: `clippyTests` as the
+  # test build of `tests`.
   testClippyCheckOnly =
     let
       mockBuilder = features: lib.makeOverridable (args: pkgs.runCommand "rust_${args.crateName}-${args.version}"
         {
           checkOnly = args.checkOnly or false;
+          buildTests = args.buildTests or false;
+          # For `crateTestBuild`.
+          inherit (args) crateName;
+          metadata = "0123456789";
           preBuild = args.preBuild or "";
           postBuild = args.postBuild or "";
           postInstall = args.postInstall or "";
           passthru.crate2nix = { builder = "crate2nix"; inherit features; };
         } "touch $out");
-      clippyWith = features: (crate2nixWith {
+      checksWith = features: (crate2nixWith {
         buildRustCrateForPkgs = _: mockBuilder features;
         crate2nixConfigModules = [{
-          localCrates.checks.clippy.enable = true;
+          localCrates.checks.clippy = { enable = true; tests = true; };
           crates.root.preBuild = "echo before";
           crates.root.postBuild = "cp target/bin/root $out/";
           crates.root.postInstall = "test -x $out/bin/root";
         }];
       }).memberChecks "pkg_root";
       summary = drv: {
-        inherit (drv.drvAttrs) checkOnly preBuild postBuild postInstall;
+        inherit (drv.drvAttrs) name checkOnly buildTests preBuild postBuild;
+        postInstall = lib.head (lib.splitString "\n" drv.drvAttrs.postInstall);
+        recordsTests = lib.hasInfix "tests.json" drv.drvAttrs.postInstall;
       };
+      checkOnly = checksWith [ "clippy" "checkOnly" ];
+      fallback = checksWith [ "clippy" ];
     in
     {
       expr = {
-        checkOnly = summary (clippyWith [ "clippy" "checkOnly" ]).clippy;
-        fallback = summary (clippyWith [ "clippy" ]).clippy;
+        checkOnly = summary checkOnly.clippy;
+        checkOnlyTests = summary checkOnly.clippyTests;
+        fallback = summary fallback.clippy;
+        fallbackTests = summary fallback.clippyTests;
       };
       expected = {
-        checkOnly = { checkOnly = true; preBuild = "echo before"; postBuild = ""; postInstall = ""; };
+        checkOnly = {
+          name = "rust_root-1.0.0-clippy";
+          checkOnly = true;
+          buildTests = false;
+          preBuild = "echo before";
+          postBuild = "";
+          postInstall = "";
+          recordsTests = false;
+        };
+        checkOnlyTests = {
+          name = "rust_root-1.0.0-clippy";
+          checkOnly = true;
+          buildTests = true;
+          preBuild = "echo before";
+          postBuild = "";
+          postInstall = "";
+          recordsTests = false;
+        };
         fallback = {
+          name = "rust_root-1.0.0-clippy";
           checkOnly = false;
+          buildTests = false;
           preBuild = "echo before";
           postBuild = "cp target/bin/root $out/";
           postInstall = "test -x $out/bin/root";
+          recordsTests = false;
+        };
+        fallbackTests = {
+          name = "rust_root-1.0.0-clippy";
+          checkOnly = false;
+          buildTests = true;
+          preBuild = "echo before";
+          postBuild = "cp target/bin/root $out/";
+          postInstall = "test -x $out/bin/root";
+          recordsTests = true;
         };
       };
     };

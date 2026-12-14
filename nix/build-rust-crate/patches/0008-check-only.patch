@@ -33,7 +33,7 @@ cargo-bin-exe/. Nothing can depend on such a crate or run it.
 lib.sh and install-crate.nix are unchanged, and everything is conditional on
 `checkOnly`, so that the derivations of other builds don't change.
 
-For crate2nix's `clippy` check of a workspace member.
+For crate2nix's `clippy` and `clippyTests` checks of a workspace member.
 
 Upstream status: not proposed yet
 

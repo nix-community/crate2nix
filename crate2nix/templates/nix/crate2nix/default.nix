@@ -1893,9 +1893,9 @@ rec {
       # The member compiled once more with clippy-driver, in the graph of
       # `build` (`runTests = false`): the dependencies are those of `build`;
       # or in the graph of the tests (`runTests = true`): with the member's
-      # dev-dependencies, as `testCrate`. For `build`'s graph, like `cargo
-      # clippy`, without code generation (`checkOnly`), if the builder
-      # supports it.
+      # dev-dependencies, as `testCrate`. Like `cargo clippy`, the member's
+      # targets without code generation (`checkOnly`), if the builder
+      # supports it; the dependencies are built as usual.
       clippyIn =
         runTests:
         let
@@ -1931,7 +1931,7 @@ rec {
                 {
                   extraRustcOpts = (a.extraRustcOpts or [ ]) ++ flags;
                 }
-                // lib.optionalAttrs (!runTests && buildRustCrateSupports "checkOnly" d) {
+                // lib.optionalAttrs (buildRustCrateSupports "checkOnly" d) {
                   checkOnly = true;
                 }
               )
@@ -1948,22 +1948,21 @@ rec {
           };
         in
         drv;
-      clippy =
-        let
-          drv = clippyIn false;
-        in
-        (requireBuildRustCrateFeature "the `clippy` check" "clippy" drv).overrideAttrs (
+      # The name of a clippy check, and with `checkOnly`, no hooks after
+      # compilation: there are no libraries or executables (only their
+      # metadata, and empty placeholders for the executables in target/bin)
+      # and no `lib` output, so hooks that use them, e.g. a `postInstall`
+      # with `wrapProgram $out/bin/<name>`, would fail the check. They run
+      # after compilation and can't change what clippy reports. The hooks
+      # before compilation stay (they can, e.g. with environment variables
+      # or generated sources).
+      asClippyCheck =
+        drv:
+        drv.overrideAttrs (
           old:
           {
             name = "${old.name}-clippy";
           }
-          # With `checkOnly`, there are no libraries or executables (only
-          # their metadata, and empty placeholders for the executables in
-          # target/bin) and no `lib` output: hooks that use them, e.g. a
-          # `postInstall` with `wrapProgram $out/bin/<name>`, would fail the
-          # check. They run after compilation and can't change what clippy
-          # reports. The hooks before compilation stay (they can, e.g. with
-          # environment variables or generated sources).
           // lib.optionalAttrs (buildRustCrateSupports "checkOnly" drv) {
             postBuild = "";
             preInstall = "";
@@ -1972,18 +1971,29 @@ rec {
             postFixup = "";
           }
         );
+      clippy = asClippyCheck (
+        requireBuildRustCrateFeature "the `clippy` check" "clippy" (clippyIn false)
+      );
       # Like `cargo clippy --tests`: the library and the binaries compiled
       # as tests and the integration tests, as the test build of `tests`
-      # compiles them (`crateTestBuild`), with clippy-driver. `clippy`
-      # covers the library and the binaries themselves.
+      # compiles them, with clippy-driver. `clippy` covers the library and
+      # the binaries themselves. With `checkOnly`, only their metadata, so
+      # not with `crateTestBuild`, which records the test executables;
+      # without it, as `crateTestBuild` builds them.
       clippyTests =
-        (crateTestBuild {
+        let
           testCrate = requireBuildRustCrateFeature "the `clippyTests` check" "clippy" (clippyIn true);
-          inherit crateConfig;
-        }).overrideAttrs
-          (old: {
-            name = "${old.name}-clippy";
-          });
+        in
+        asClippyCheck (
+          if buildRustCrateSupports "checkOnly" testCrate then
+            testCrate.override (_: {
+              buildTests = true;
+            })
+          else
+            crateTestBuild {
+              inherit testCrate crateConfig;
+            }
+        );
       clippyEnabled = enabled.clippy.enable or false;
       # See `memberTestRunner`.
       testRunner =

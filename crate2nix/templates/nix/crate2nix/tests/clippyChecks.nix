@@ -19,13 +19,15 @@ let
 
   # A stand-in for crate2nix's buildRustCrate: the "derivation" has the
   # arguments as `args`, and `override` and `overrideAttrs` change them.
-  fakeCrate = args: {
+  # `features`: the crate2nix-specific features that it supports.
+  fakeCrateWith = features: args: {
     inherit args;
     name = args.name or "rust_${args.crateName}-${args.version}";
-    crate2nix = { builder = "crate2nix"; features = [ "clippy" ]; };
-    override = f: fakeCrate (args // f args);
-    overrideAttrs = f: fakeCrate (args // f (args // { name = (fakeCrate args).name; }));
+    crate2nix = { builder = "crate2nix"; inherit features; };
+    override = f: fakeCrateWith features (args // f args);
+    overrideAttrs = f: fakeCrateWith features (args // f (args // { name = (fakeCrateWith features args).name; }));
   };
+  fakeCrate = fakeCrateWith [ "clippy" ];
 
   crate2nixWith = args: pkgs.callPackage ../default.nix ({
     inherit crates;
@@ -137,6 +139,33 @@ in
           name = "rust_member-1.0.0-clippy";
         };
         clippyUnchanged = true;
+      };
+    };
+
+  # With a builder that supports `checkOnly`, both checks only check the
+  # member; its dependencies and dev-dependencies are built as usual.
+  testClippyTestsCheckOnlyOnlyMember =
+    let
+      both = checksWith
+        {
+          buildRustCrateForPkgs = _: fakeCrateWith [ "clippy" "checkOnly" ];
+        }
+        enabled;
+      checkOnly = crate: {
+        member = crate.args.checkOnly or false;
+        dependencies = map (d: d.args.checkOnly or false) crate.args.dependencies;
+      };
+    in
+    {
+      expr = {
+        clippy = checkOnly both.clippy;
+        clippyTests = checkOnly both.clippyTests;
+        buildTests = both.clippyTests.args.buildTests;
+      };
+      expected = {
+        clippy = { member = true; dependencies = [ false ]; };
+        clippyTests = { member = true; dependencies = [ false false ]; };
+        buildTests = true;
       };
     };
 
