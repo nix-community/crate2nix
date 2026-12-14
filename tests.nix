@@ -618,12 +618,12 @@ let
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
-    # A Cargo.nix generated for a base config takes crate2nix's library.
+    # A Cargo.nix generated without embedding crate2nix's library takes it.
     {
-      name = "crate2nix_config_generated_base_config";
+      name = "crate2nix_config_generated_no_embed_lib";
       src = ./sample_projects/crate2nix_config;
-      additionalCargoNixArgs = [ "--base-config" "0.16-workspace" ];
-      customBuild = "sample_projects/crate2nix_config/test-generated-base-config.nix";
+      additionalCargoNixArgs = [ "--no-embed-lib" ];
+      customBuild = "sample_projects/crate2nix_config/test-generated-no-embed-lib.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
@@ -631,7 +631,7 @@ let
     {
       name = "crate2nix_config_generated_no_lib_default";
       src = ./sample_projects/crate2nix_config;
-      additionalCargoNixArgs = [ "--base-config" "0.16" "--no-crate2nix-lib-default" ];
+      additionalCargoNixArgs = [ "--no-embed-lib" "--no-crate2nix-lib-default" ];
       customBuild = "sample_projects/crate2nix_config/test-generated-no-lib-default.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
@@ -640,7 +640,7 @@ let
     {
       name = "crate2nix_config_flake_module";
       src = ./sample_projects/crate2nix_config;
-      additionalCargoNixArgs = [ "--base-config" "0.16" ];
+      additionalCargoNixArgs = [ "--no-embed-lib" ];
       customBuild = "sample_projects/crate2nix_config/test-flake-module.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=true;";
     }
@@ -1586,15 +1586,18 @@ in
         touch $out
       '';
 
-    # appliedCargoNix with `baseConfig` generates a Cargo.nix without the
-    # embedded crate2nixConfig library and passes crate2nix's.
-    toolsAppliedCargoNixBaseConfig =
+    # appliedCargoNix with `embedLib = false` generates a Cargo.nix without
+    # the embedded library and passes crate2nix's.
+    toolsAppliedCargoNixNoEmbedLib =
       let
         cargoNix = tools.appliedCargoNix {
           name = "crate2nix_config";
           src = ./sample_projects/crate2nix_config;
-          baseConfig = "0.16";
-          crate2nixConfig.rootFeatures = [ "default" "extra" ];
+          embedLib = false;
+          crate2nixConfig = {
+            baseConfig = "0.16";
+            rootFeatures = [ "default" "extra" ];
+          };
         };
       in
       assert cargoNix.crate2nixConfig.baseConfig == "0.16";

@@ -37,7 +37,7 @@ fn self_up_to_date() {
             registry_hashes_json: PathBuf::from("./registry-hashes.json"),
             crate_metadata: false,
             generate_json: None,
-            base_config: None,
+            embed_lib: true,
             crate2nix_lib_default: true,
         },
     )
@@ -117,7 +117,7 @@ fn assert_up_to_date(project_dir: &Path) {
             .join("./registry-hashes.json"),
         crate_metadata: project_config.crate_metadata,
         generate_json: None,
-        base_config: project_config.base_config,
+        embed_lib: project_config.embed_lib.unwrap_or(true),
         crate2nix_lib_default: project_config.crate2nix_lib_default.unwrap_or(true),
     };
     let metadata = BuildInfo::for_config(

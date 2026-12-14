@@ -178,22 +178,23 @@ apply.
 
 ### Shipped with crate2nix, or embedded
 
-`crate2nixConfig`'s library (the options, base configs, merging) is
-embedded in every generated `Cargo.nix`, so that a `Cargo.nix` works on its
-own, as today. That costs about 1,420 lines per file.
+crate2nix's Nix library (`crate2nixConfig`'s options, base configs and
+merging, reading `.cargo/config.toml`, resolving features, building the
+crates) is embedded in every generated `Cargo.nix` by default, so that a
+`Cargo.nix` works on its own, as with crate2nix 0.15. That costs about
+6,300 lines per file.
 
-A project that opts into a base config when generating gets a `Cargo.nix`
-without it:
+A project can generate a `Cargo.nix` without it, which then contains only
+its crates and settings (the `crate2nix_config` sample: 540 lines instead
+of 6,830):
 
 ```bash
-crate2nix generate --base-config 0.16
-# or "baseConfig": "0.16" in crate2nix-generate.json, or
-# generatedCargoNix { baseConfig = "0.16"; ... } in tools.nix
+crate2nix generate --no-embed-lib
+# or "embedLib": false in crate2nix-generate.json, or
+# generatedCargoNix { embedLib = false; ... } in tools.nix
 ```
 
-Such a `Cargo.nix` (about 200 lines more than today's instead of 1,420)
-takes crate2nix's library as an argument and uses that base config unless
-a module chooses another (it is defined with `lib.mkDefault`):
+Such a `Cargo.nix` takes crate2nix's library as an argument:
 
 ```nix
 pkgs.callPackage ./Cargo.nix {
@@ -202,29 +203,32 @@ pkgs.callPackage ./Cargo.nix {
 }
 ```
 
-* The library comes with the crate2nix version the project uses, together
-  with its newer base configs, instead of with the `Cargo.nix`.
+* It builds the same derivations as a `Cargo.nix` that embeds the library
+  of the same crate2nix version. Which base config it uses is up to the
+  `crate2nixConfig` modules, as with an embedded library.
+* The library comes with the crate2nix version the project uses
+  (`crate2nixLib.cargoNixLib`, see `crate2nix/templates/nix/crate2nix/lib.nix`).
+  The generated file checks its `interfaceVersion`: a library that can't
+  build it is an error that says so.
 * `appliedCargoNix` of `tools.nix` and the [flake-parts
   module](#with-flake-parts) pass it automatically.
 * **Default: the generator's library.** A crate2nix built with Nix knows
-  the store path of its own library (`CRATE2NIX_CONFIG_LIB` at compile
-  time) and writes it into the `Cargo.nix` as the default of `crate2nixLib`:
-  the generated file then works on its own with the library of the
-  crate2nix version that generated it, like an embedded one. That works
-  while the path is in the store, e.g. on the machine that generated it,
-  after substituting crate2nix, or for a `Cargo.nix` generated during the
-  build (`generatedCargoNix`). When the path is missing (or the evaluation
-  may not read it), evaluation stops with an error that says what to pass.
-  A crate2nix built with cargo writes no default.
+  the store path of its own library (`CRATE2NIX_LIB` at compile time) and
+  writes it into the `Cargo.nix` as the default of `crate2nixLib`: the
+  generated file then works on its own with the library of the crate2nix
+  version that generated it, like an embedded one. That works while the
+  path is in the store, e.g. on the machine that generated it, after
+  substituting crate2nix, or for a `Cargo.nix` generated during the build
+  (`generatedCargoNix`). When the path is missing (or the evaluation may
+  not read it), evaluation stops with an error that says what to pass. A
+  crate2nix built with cargo writes no default.
 * **For files kept in a repository**, leave the default out with
   `crate2nix generate --no-crate2nix-lib-default` or
-  `"crate2nixLibDefault": false` in `crate2nix-generate.json`: the file then doesn't
-  depend on which crate2nix build generated it (its regeneration check stays
-  stable) and refers to no store path that may be garbage-collected. Such a
+  `"crate2nixLibDefault": false` in `crate2nix-generate.json`: the file
+  then doesn't depend on which crate2nix build generated it (its
+  regeneration check stays stable) and refers to no store path that may be
+  garbage-collected. Such a
   `Cargo.nix` always needs `crate2nixLib` passed.
-* A `Cargo.nix` generated without `--base-config` embeds the library, as
-  before: nothing changes for existing users. `baseConfig` in a module
-  works with both.
 
 ### Native dependencies
 
@@ -1129,18 +1133,16 @@ Implemented, experimental:
 * The library is `crate2nix/templates/nix/crate2nix/config.nix`, embedded
   into `Cargo.nix` as `internal.crate2nixConfigLib`, and imported by
   `lib/build-from-json.nix`.
-* Generating for a base config with the
+* Generating without the embedded library, with the
   [library shipped with crate2nix](#shipped-with-crate2nix-or-embedded):
-  `crate2nix generate --base-config` (or `"baseConfig"` in
-  `crate2nix-generate.json`, or `baseConfig` of `generatedCargoNix`), the
+  `crate2nix generate --no-embed-lib` (or `"embedLib": false` in
+  `crate2nix-generate.json`, or `embedLib = false` of `generatedCargoNix`), the
   `crate2nixLib` argument with the generator's library as its default
   (crate2nix built with Nix, while the path is in the store), and
   `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`);
-  `crate2nix.lib.crate2nixConfigLib` of the flake and `crate2nixConfigLib`
-  of `tools.nix`. The generated file checks the library's
-  `interfaceVersion`; `crate2nix generate` checks the form of the name
-  (whether it exists is checked at evaluation) and rejects
-  `--base-config` with `--format json`.
+  `crate2nix.lib.cargoNixLib` of the flake and `cargoNixLib` of
+  `tools.nix`. The generated file checks the library's
+  `interfaceVersion`.
 
 * The [flake-parts module](#with-flake-parts) `crate2nix.flakeModules.default`:
   `perSystem.crate2nix.{cargoNix, config, args}`, the result as
@@ -1236,8 +1238,11 @@ nextest), then 0.16.
 * A layer for every crate that isn't local: `dependencyCrates`.
 * A per-layer view (`crate2nixConfigLayers`), and an error for a passed
   `crate2nixConfigFile` that doesn't exist.
-* The library ships with crate2nix for a `Cargo.nix` generated with a base
-  config, and stays embedded otherwise.
+* The library is embedded by default; `"embedLib": false` (or
+  `--no-embed-lib`) leaves all of it out of `Cargo.nix`, and crate2nix
+  ships it. Whether it is embedded and which base config a project uses
+  are separate choices: the base config is chosen in a `crate2nixConfig`
+  module only.
 * JSON mode as similar as feasible, with JSON variants of the base configs;
   a flake-parts option `perSystem.crate2nix.config`.
 * Lists concatenate in layer order across layers: the order per crate is
@@ -1245,7 +1250,6 @@ nextest), then 0.16.
 * `crate2nixLib` defaults to the library of the crate2nix that generated
   the file, where that is possible (a crate2nix built with Nix, impure
   evaluation).
-* `--base-config` is validated at evaluation, not when generating.
 * The flake-parts module can fill `packages`, off by default; filling
   `checks` comes with the checks of `Cargo.nix`, without an interim API.
 * `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`) leaves

@@ -1,0 +1,22 @@
+# crate2nix's Nix library for a generated Cargo.nix that doesn't embed it
+# (`"embedLib": false` in crate2nix-generate.json, or `crate2nix generate
+# --no-embed-lib`). Such a Cargo.nix takes it as `crate2nixLib.cargoNixLib`,
+# e.g. `crate2nixLib = crate2nix.lib;` (crate2nix's flake).
+#
+# A Cargo.nix that embeds the library includes these files instead.
+{
+  # The interface between a generated Cargo.nix and this library: the
+  # arguments of `cargoNixInternal` and the data in `internal`. Increase it
+  # when a Cargo.nix generated before can't use this library any more.
+  interfaceVersion = 1;
+
+  # `{ lib }: { ... }`: the `crate2nixConfig` library.
+  crate2nixConfigLib = import ./config.nix;
+
+  # `{ lib }: { ... }`: reads `.cargo/config.toml`.
+  dotCargoConfigLib = import ./cargo-config.nix;
+
+  # The functions of `internal` of a Cargo.nix, for its data (`crates`,
+  # ...) and arguments.
+  cargoNixInternal = import ./default.nix;
+}

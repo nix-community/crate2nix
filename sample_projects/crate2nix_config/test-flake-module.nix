@@ -21,6 +21,7 @@ let
       # Two definitions merge as modules.
       { crate2nix.config.rootFeatures = [ "default" ]; }
       { crate2nix.config.rootFeatures = [ "extra" ]; }
+      { crate2nix.config.baseConfig = "0.16"; }
     ];
   };
   evaluated = evaluateWith { };
@@ -29,8 +30,8 @@ let
     crate2nix.packages.enable = true;
   };
   cargoNix = evaluated.config.crate2nix.cargoNixResult;
-  # Without `crate2nix.config`, no crate2nixConfig is passed: only the
-  # generated base config applies.
+  # Without `crate2nix.config`, no crate2nixConfig is passed: only
+  # crate2nix-config.nix applies.
   withoutConfig = (lib.evalModules {
     modules = [
       perSystem
@@ -51,7 +52,7 @@ let
     packages.default = pkgs.hello;
   };
 in
-assert withoutConfig.crate2nixConfig.baseConfig == "0.16";
+assert withoutConfig.crate2nixConfig.baseConfig == null;
 assert withoutConfig.crate2nixConfig.rootFeatures == [ "default" ];
 assert overridden.config.packages.default == pkgs.hello;
 assert cargoNix.crate2nixConfig.baseConfig == "0.16";

@@ -121,14 +121,16 @@ description: A list of all major changes per version.
   Every setting can still be changed; without a base config, nothing
   changes.
 * [#592](https://github.com/nix-community/crate2nix/pull/592): Experimental:
-  `crate2nix generate --base-config 0.16` (or `"baseConfig"` in
-  `crate2nix-generate.json`, or `baseConfig` of `generatedCargoNix`) generates a
-  `Cargo.nix` for that base config, which takes crate2nix's
-  `crate2nixConfig` library as its `crate2nixLib` argument instead of
-  embedding it, so newer crate2nix versions bring newer base configs. By
-  default, it uses the library of the crate2nix that generated it if that
-  is in the store; `--no-crate2nix-lib-default` leaves the default out for
-  files kept in a repository.
+  `crate2nix generate --no-embed-lib` (or `"embedLib": false` in
+  `crate2nix-generate.json`, or `embedLib = false` of `generatedCargoNix`)
+  generates a `Cargo.nix` without crate2nix's Nix library (about 6,300
+  lines less), which takes it as its `crate2nixLib` argument instead, e.g.
+  `crate2nixLib = crate2nix.lib;`. By default, it uses the library of the
+  crate2nix that generated it if that is in the store;
+  `--no-crate2nix-lib-default` leaves the default out for files kept in a
+  repository. The base config is chosen in a `crate2nixConfig` module
+  only: `"baseConfig"` in `crate2nix-generate.json` (of earlier
+  development versions) is an error that explains the migration.
 * [#593](https://github.com/nix-community/crate2nix/pull/593): Experimental:
   a flake-parts module, `crate2nix.flakeModules.default`:
   `perSystem.crate2nix.cargoNix` and `perSystem.crate2nix.config` call a
