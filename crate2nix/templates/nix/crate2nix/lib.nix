@@ -7,7 +7,9 @@
 {
   # The interface between a generated Cargo.nix and this library: the
   # arguments of `cargoNixInternal` and the data in `internal`. Increase it
-  # when a Cargo.nix generated before can't use this library any more.
+  # when either side changes in a way the other can't handle: a Cargo.nix
+  # generated before can't use this library, or one generated after passes
+  # arguments or data that a library of this version would refuse or ignore.
   interfaceVersion = 1;
 
   # `{ lib }: { ... }`: the `crate2nixConfig` library.

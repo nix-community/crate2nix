@@ -120,7 +120,8 @@ description: A list of all major changes per version.
   `.cargo/config.toml`) and show the warnings of the workspace's own crates.
   Every setting can still be changed; without a base config, nothing
   changes.
-* [#592](https://github.com/nix-community/crate2nix/pull/592): Experimental:
+* [#592](https://github.com/nix-community/crate2nix/pull/592),
+  [#629](https://github.com/nix-community/crate2nix/pull/629): Experimental:
   `crate2nix generate --no-embed-lib` (or `"embedLib": false` in
   `crate2nix-generate.json`, or `embedLib = false` of `generatedCargoNix`)
   generates a `Cargo.nix` without crate2nix's Nix library (about 6,300

@@ -81,7 +81,7 @@
           readOnly = true;
           description = ''
             `Cargo.nix` called with `config` and `args` (and crate2nix's
-            library, for a `Cargo.nix` generated with a base config).
+            library, for a `Cargo.nix` that doesn't embed it).
           '';
         };
       };

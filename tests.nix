@@ -84,7 +84,7 @@ let
           derivationAttrPath
           null
           (buildTestPkgs.callPackage generatedCargoNix ({ release = true; }
-            # A Cargo.nix generated with a base config takes crate2nix's library.
+            # A Cargo.nix generated without the embedded library takes crate2nix's.
             // lib.optionalAttrs ((lib.functionArgs (import generatedCargoNix)) ? crate2nixLib) { crate2nixLib = tools; }
             // lib.optionalAttrs manifestsOnly { localCratesSrc = path: src + path; }
             // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }));

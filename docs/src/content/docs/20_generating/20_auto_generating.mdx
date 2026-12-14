@@ -30,7 +30,8 @@ There are two commands in the `tools.nix` file:
     (`crate2nix generate --no-embed-lib`), `Cargo.nix` doesn't
     [embed crate2nix's library](/crate2nix/30_building/36_crate2nix_config/#shipped-with-crate2nix-or-embedded)
     but takes it as its `crate2nixLib` argument, which `appliedCargoNix`
-    passes.
+    passes. `"embedLib": false` in the project's `crate2nix-generate.json`
+    wins over the default.
 * `appliedCargoNix` takes the same arguments as `generatedCargoNix`, but also calls the
   generated file with the `pkgs` provided when calling `tools.nix`. It passes
   all other arguments on to `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`,

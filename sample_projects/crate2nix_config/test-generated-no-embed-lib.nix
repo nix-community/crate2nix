@@ -12,8 +12,9 @@ let
   };
   # Without it, the library of the (Nix-built) crate2nix that generated the
   # file, from the store: here the file was generated during the build, so
-  # the library is in the store. (Where the evaluation may not read it, the
-  # error explains what to pass.)
+  # the library is in the store, and the test is evaluated impurely, so it
+  # may read it. (Where the evaluation may not read it, the error explains
+  # what to pass.)
   withoutLib = pkgs.callPackage generatedCargoNix { };
   withoutLibBuild = builtins.tryEval withoutLib.rootCrate.build.drvPath;
   # The same Cargo.nix with the library embedded.
@@ -29,7 +30,7 @@ let
 in
 assert cargoNix.crate2nixConfig.baseConfig == "0.16-workspace";
 assert cargoNix.crate2nixConfig.featureUnification == "workspace";
-assert !withoutLibBuild.success || withoutLibBuild.value == (pkgs.callPackage generatedCargoNix { crate2nixLib = tools; }).rootCrate.build.drvPath;
+assert withoutLibBuild.success && withoutLibBuild.value == (pkgs.callPackage generatedCargoNix { crate2nixLib = tools; }).rootCrate.build.drvPath;
 # Both with the same sources: the generated files may be in different places.
 assert (cargoNix.override { localCratesSrc = path: ./. + path; }).rootCrate.build.drvPath
   == (embedded.override { localCratesSrc = path: ./. + path; }).rootCrate.build.drvPath;

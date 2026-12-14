@@ -50,7 +50,8 @@ rec {
     embedLib: whether `Cargo.nix` embeds crate2nix's Nix library (default
     `true`). With `false` (`crate2nix generate --no-embed-lib`), `Cargo.nix`
     takes it as its `crate2nixLib` argument instead; `appliedCargoNix`
-    passes it.
+    passes it. `"embedLib": false` in the project's
+    `crate2nix-generate.json` wins over the default.
   */
   generatedCargoNix =
     { name

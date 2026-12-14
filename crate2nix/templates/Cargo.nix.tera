@@ -99,7 +99,8 @@
   crate2nixConfigFile ? ./crate2nix-config.nix,
 {%- if not config.embed_lib %}
   # crate2nix's Nix library (`crate2nixLib.cargoNixLib`): `crate2nix.lib` of
-  # crate2nix's flake, or its tools.nix (`import <crate2nix>/tools.nix { }`).
+  # crate2nix's flake, or its tools.nix
+  # (`import <crate2nix>/tools.nix { inherit pkgs; }`).
   # This file was generated without embedding it (`"embedLib": false` in
   # crate2nix-generate.json or `--no-embed-lib`). `appliedCargoNix` of
   # tools.nix and crate2nix's flake-parts module pass it.

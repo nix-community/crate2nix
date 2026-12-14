@@ -1203,9 +1203,7 @@ Implemented, experimental:
   `rust_<crate>-<version>-test-clippy` (`clippy`'s is
   `rust_<crate>-<version>-clippy`), which is what build logs show. Needs
   crate2nix's `buildRustCrate`, as `clippy` (with one without `checkOnly`,
-  it compiles the test executables as the `tests` check does); a crate2nixConfig library without the option (an older
-  crate2nix, for a `Cargo.nix` generated with a base config) has no
-  `clippyTests`.
+  it compiles the test executables as the `tests` check does).
 * `test.run`: `enable`, `inputs`, `env`, `flags`, `preRun` and `postRun`
   at `test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>`,
   in every layer, for the `tests` and `doctests` checks. Not yet: runners, and
