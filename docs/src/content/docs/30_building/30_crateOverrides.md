@@ -27,17 +27,19 @@ let
 in generatedBuild.rootCrate.build
 ```
 
-Or obviously you can use the power of nix to add a dependency conditionally:
+You can also use the power of nix to add an input conditionally, e.g. only
+when the crate is built for Linux:
 
 ```nix
 let
   customBuildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
     defaultCrateOverrides = pkgs.defaultCrateOverrides // {
-      cssparser-macros = attrs: {
+      funky-things = attrs: {
         buildInputs =
-          lib.optionals
-            pkgs.stdenv.isDarwin
-            [ pkgs.darwin.apple_sdk.frameworks.Security ];
+          [ pkgs.openssl ]
+          ++ pkgs.lib.optionals
+            pkgs.stdenv.hostPlatform.isLinux
+            [ pkgs.dbus ];
       };
     };
   };
