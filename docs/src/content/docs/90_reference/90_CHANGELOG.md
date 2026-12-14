@@ -765,6 +765,24 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* The generated `Cargo.nix` is smaller (by 32,000 lines, 13%, for a
+  workspace of 2175 crates and 599 members) and builds the same
+  derivations:
+  * it passes its arguments and data to one function of crate2nix's
+    library, `cargoNix` (`cargoNixLib.cargoNix`, also when the library is
+    embedded), instead of repeating the glue between them in every file;
+  * `workspaceMembers` is a map from name to package id, and the library
+    adds the attributes of each member (`build`, `testBuildOnly`, `checks`,
+    `runTests`, `testRunner`, `debug`), as for `rootCrate`;
+  * a local crate is `localCrate = "/app";` instead of its `localCrate`
+    and `src` attributes;
+  * a dependency with only a name and a package id that are the same is
+    just its name, e.g. `"serde"`.
+
+  The public attributes are the same. `internal.crates` has the
+  dependencies and local sources in their full form, as before; only the
+  data written in `Cargo.nix` is compact. A `Cargo.nix` generated with
+  `--no-embed-lib` needs a library with `cargoNix`.
 * [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
   lists `devDependencies` only for the root crate and the workspace members,
   as the JSON output already did. Cargo resolves dev-dependencies only for
