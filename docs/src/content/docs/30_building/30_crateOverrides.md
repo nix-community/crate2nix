@@ -27,17 +27,19 @@ let
 in generatedBuild.rootCrate.build
 ```
 
-Or obviously you can use the power of nix to add a dependency conditionally:
+Or obviously you can use the power of nix to add a dependency conditionally,
+e.g. only for crates built for macOS:
 
 ```nix
 let
   customBuildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
     defaultCrateOverrides = pkgs.defaultCrateOverrides // {
-      cssparser-macros = attrs: {
+      funky-things = attrs: {
         buildInputs =
-          lib.optionals
-            pkgs.stdenv.isDarwin
-            [ pkgs.darwin.apple_sdk.frameworks.Security ];
+          [ pkgs.openssl ]
+          ++ pkgs.lib.optionals
+            pkgs.stdenv.hostPlatform.isDarwin
+            [ pkgs.libiconv ];
       };
     };
   };
