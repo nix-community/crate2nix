@@ -10,26 +10,75 @@ title: Building fetched sources
 Do you want to build a rust binary but you cannot simply add the necessary nix-files
 to the source repository? You don't need to.
 
-The `crate2nix` repo itself contains an example where it builds an external repository
-using the [tools.nix](./31_auto_generating) support:
+The `crate2nix` repo itself contains an example: it builds
+[nix-test-runner](https://github.com/stoeffel/nix-test-runner), an external
+repository without nix files, using the
+[tools.nix](/crate2nix/20_generating/20_auto_generating/) support.
+
+The sources are flake inputs that are not flakes themselves, so that their own
+inputs do not end up in the dependency graph:
 
 ```nix
-# nix/nix-test-runner.nix
-let
-  flakeInput = import ./flakeInput.nix;
-  src = builtins.fetchTree (flakeInput "nix-test-runner");
+# flake.nix
+{
+  # ...
+  inputs = {
+    # ...
 
-  # Use last pinned crate2nix packages and corresponding nixpkgs to build the
-  # test runner so that it works even if we have broken stuff!
-  crate2nix_stable = builtins.fetchTree (flakeInput "crate2nix_stable");
-  nixpkgs_stable = builtins.fetchTree (flakeInput "crate2nix_stable.nixpkgs");
+    nix-test-runner = {
+      url = "github:stoeffel/nix-test-runner";
+      flake = false;
+    };
+
+    # The last stable crate2nix release and the latest stable NixOS release
+    # build the test runner, so that it works even if the current branch has
+    # broken stuff.
+    crate2nix_stable = {
+      url = "github:nix-community/crate2nix/0.15.0";
+      flake = false;
+    };
+    nixpkgs_stable = {
+      url = "github:NixOS/nixpkgs/nixos-26.11";
+      flake = false;
+    };
+  };
+
+  # ...
+}
+```
+
+`nix/flakeInput.nix` reads the locked inputs from `flake.lock`, so that they
+can be fetched with `builtins.fetchTree` from non-flake Nix code, too:
+
+```nix
+# nix/nix-test-runner/default.nix (abridged)
+let
+  flakeInput = import ../flakeInput.nix;
 in
 { system ? builtins.currentSystem
+, crate2nix_stable ? builtins.fetchTree (flakeInput "crate2nix_stable")
+, nixpkgs_stable ? builtins.fetchTree (flakeInput "nixpkgs_stable")
+, nixTestRunnerSrc ? builtins.fetchTree (flakeInput "nix-test-runner")
 , pkgs ? import nixpkgs_stable { inherit system; }
-, tools ? pkgs.callPackage "${crate2nix_stable}/tools.nix" { }
+, crate2nixTools ? pkgs.callPackage "${crate2nix_stable}/tools.nix" { }
+}:
+{
+  package = pkgs.callPackage ./package.nix {
+    inherit crate2nixTools;
+    src = nixTestRunnerSrc;
+  };
+  # ...
+}
+```
+
+```nix
+# nix/nix-test-runner/package.nix
+{ pkgs
+, crate2nixTools
+, src
 }:
 let
-  nixTestRunner = tools.appliedCargoNix {
+  nixTestRunner = crate2nixTools.appliedCargoNix {
     name = "nix-test-runner";
     inherit src;
   };
@@ -37,32 +86,12 @@ in
 nixTestRunner.rootCrate.build
 ```
 
-```nix
-# nix/nixpkgs.nix
-let
-  flakeInput = import ./flakeInput.nix;
-in
-import (builtins.fetchTree (flakeInput "nixpkgs"))
-```
+In a flake, pass the inputs instead, as `crate2nix/flake-module.nix` does:
 
 ```nix
-# flake.nix
-{
-  # ...
-  inputs = {
-    nixpkgs.url = "nixpkgs";
-    # ...
-
-    crate2nix_stable = {
-      url = "github:nix-community/crate2nix/0.12.0";
-    };
-
-    nix-test-runner = {
-      url = "github:stoeffel/nix-test-runner";
-      flake = false;
-    };
-  };
-
-  # ...
+import ./nix/nix-test-runner {
+  inherit system;
+  inherit (inputs) crate2nix_stable nixpkgs_stable;
+  nixTestRunnerSrc = inputs.nix-test-runner;
 }
 ```
