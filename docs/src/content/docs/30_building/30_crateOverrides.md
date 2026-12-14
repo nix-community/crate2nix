@@ -27,8 +27,8 @@ let
 in generatedBuild.rootCrate.build
 ```
 
-Or obviously you can use the power of nix to add a dependency conditionally,
-e.g. only for crates built for macOS:
+You can also use the power of nix to add an input conditionally, e.g. only
+when the crate is built for Linux:
 
 ```nix
 let
@@ -38,8 +38,8 @@ let
         buildInputs =
           [ pkgs.openssl ]
           ++ pkgs.lib.optionals
-            pkgs.stdenv.hostPlatform.isDarwin
-            [ pkgs.libiconv ];
+            pkgs.stdenv.hostPlatform.isLinux
+            [ pkgs.dbus ];
       };
     };
   };
