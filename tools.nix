@@ -96,9 +96,17 @@ rec {
             internal.manifestsOnlySrc { src = cleanedSrc; inherit cargoToml; }
           else null;
         inputSrc = if manifestsOnly then manifests.src else cleanedSrc;
+        # crate2nix.json, the deprecated name of crate2nix-generate.json, in a
+        # path source. (crate2nix only warns in the build log, and about a copy.)
+        deprecatedGenerateJson =
+          if internal.isPathSource src
+          then (if builtins.isPath src then src else src.origSrc) + "/crate2nix.json"
+          else null;
       in
       stdenv.mkDerivation {
-        name = "${name}-crate2nix";
+        name = lib.warnIf (deprecatedGenerateJson != null && builtins.pathExists deprecatedGenerateJson)
+          "generatedCargoNix: ${toString deprecatedGenerateJson} is deprecated, rename it to crate2nix-generate.json (once everyone who generates Cargo.nix for the project uses crate2nix 0.16 or later)."
+          "${name}-crate2nix";
 
         buildInputs = [ cargo crate2nix pkgs.jq ];
         preferLocalBuild = true;
@@ -150,10 +158,12 @@ rec {
             "crate2nix-generate.json: merge them into crate2nix-generate.json and remove crate2nix.json." >&2
           exit 1
         fi
+        # Copied under the new name, so that crate2nix doesn't warn about a
+        # file in the store (generatedCargoNix warns while evaluating instead).
         for generate_json in crate2nix-generate.json crate2nix.json ; do
           if test -r "./$generate_json" ; then
-            cp "./$generate_json" "$out/$generate_json"
-            crate2nix_options+=" -c $out/$generate_json"
+            cp "./$generate_json" "$out/crate2nix-generate.json"
+            crate2nix_options+=" -c $out/crate2nix-generate.json"
           fi
         done
 

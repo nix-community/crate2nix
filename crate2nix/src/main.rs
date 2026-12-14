@@ -32,6 +32,7 @@ pub enum Opt {
         #[arg(
             short = 'c',
             long = "config",
+            value_name = "FILE",
             help = "The path to the settings of `crate2nix generate`. \
                     Default: ./crate2nix-generate.json, or the deprecated ./crate2nix.json \
                     if only that exists."
@@ -169,6 +170,7 @@ pub enum Opt {
         #[arg(
             short = 'c',
             long = "config",
+            value_name = "FILE",
             help = "The path to the settings of `crate2nix generate`. \
                     Default: ./crate2nix-generate.json, or the deprecated ./crate2nix.json \
                     if only that exists."
@@ -567,6 +569,7 @@ fn main() -> anyhow::Result<()> {
                 use_cargo_lock_checksums: !no_cargo_lock_checksums,
                 read_crate_hashes: !dont_read_crate_hashes,
                 crate_metadata: crate_metadata || config.crate_metadata,
+                generate_json: Some(crate2nix_json.clone()),
                 base_config,
                 crate2nix_lib_default: !no_crate2nix_lib_default
                     && config.crate2nix_lib_default.unwrap_or(true),

@@ -121,7 +121,7 @@ the crate2nix-generate.json file if necessary:
 For building the binaries, `Cargo.nix` is sufficient. But everyone regenerating
 it will appreciate if you also check in
 
-* `crate2nix-generate.json` (the source configuration)
+* `crate2nix-generate.json` (the settings of `crate2nix generate`, with the sources)
 * `crate-hashes.json` (the hashes for packages not in the lockfile)
 
 The generated `crate-sources*` files should go into `.gitignore` or similar:

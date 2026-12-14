@@ -148,13 +148,16 @@ impl BuildInfo {
         config: &GenerateConfig,
         metadata: IndexedMetadata,
     ) -> Result<BuildInfo, Error> {
-        let crate2nix_json =
-            crate::config::Config::read_from_or_default(&crate::config::generate_json_in(
+        let generate_json = match &config.generate_json {
+            Some(path) => path.clone(),
+            None => crate::config::generate_json_in(
                 config
                     .crate_hashes_json
                     .parent()
                     .expect("crate-hashes.json has parent dir"),
-            )?)?;
+            )?,
+        };
+        let crate2nix_json = crate::config::Config::read_from_or_default(&generate_json)?;
 
         Ok(BuildInfo {
             root_package_id: metadata.root.clone(),
@@ -449,6 +452,11 @@ pub struct GenerateConfig {
     /// (`description`, `license`, `repository`, `homepage`) into the output, e.g. for SBOM generators.
     #[serde(default)]
     pub crate_metadata: bool,
+    /// The settings of `crate2nix generate`, e.g. as given with `-c`. If `None`,
+    /// `crate2nix-generate.json` (or the deprecated `crate2nix.json`) next to
+    /// `crate_hashes_json`.
+    #[serde(skip)]
+    pub generate_json: Option<PathBuf>,
     /// The `crate2nixConfig` base config to generate `Cargo.nix` for, e.g.
     /// "0.16". With one, `Cargo.nix` doesn't embed the crate2nixConfig
     /// library but takes crate2nix's library as the argument `crate2nixLib`

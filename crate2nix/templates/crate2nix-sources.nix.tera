@@ -20,8 +20,10 @@
   crate2nixJson ?
     if builtins.pathExists ./crate2nix-generate.json then
       ./crate2nix-generate.json
+    else if builtins.pathExists ./crate2nix.json then
+      ./crate2nix.json
     else
-      ./crate2nix.json,
+      throw "crate2nix-sources.nix: no crate2nix-generate.json in ${toString ./.}",
 }:
 
 let
