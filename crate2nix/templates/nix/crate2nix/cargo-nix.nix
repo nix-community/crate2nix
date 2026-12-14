@@ -24,14 +24,10 @@
   # Cargo's feature resolver version, read from Cargo.toml (`resolver`, else
   # implied by the edition).
   resolverVersion,
-  # The attributes of the root crate (`rootCrate`), if any, for `internal`.
-  rootCrate ? null,
-  # The attributes of the workspace members (`workspaceMembers`), if any,
-  # for `internal`.
-  workspaceMembers ? null,
-  # The package ids of the workspace members, whose features are unified
-  # with featureUnification = "workspace".
-  workspaceMemberIds ? [ ],
+  # The package id of the root crate, if any.
+  rootPackageId ? null,
+  # The workspace members, by name: their package ids.
+  workspaceMembers ? { },
   # The hashes of the `config.json` of the alternative registries, by URL.
   registries ? null,
   # The data of the crates (`internal.crates`), by package id.
@@ -136,8 +132,10 @@ let
     defaultCrateOverrides
     ;
 
+  members = workspaceMembers;
+
   registryHashes = registries;
-  workspaceMembersOf = workspaceMembers;
+  workspaceMemberIds = builtins.attrValues members;
 
   # The functions of crate2nix's library for the data, and the data.
   internal =
@@ -195,9 +193,25 @@ let
       inherit (crate2nixConfigArgumentValues) localCratesSrc;
     };
 
+  # The attributes of a workspace member or the root crate.
+  memberAttrs = packageId: {
+    inherit packageId;
+    build = internal.buildRustCrateWithFeatures {
+      inherit packageId;
+    };
+    testBuildOnly = internal.buildRustCrateWithFeatures {
+      inherit packageId;
+      buildTests = true;
+    };
+    checks = internal.memberChecks packageId;
+    runTests = internal.memberRunTests packageId;
+    testRunner = internal.memberTestRunner packageId;
+    debug = internal.debugCrate { inherit packageId; };
+  };
+
   # The public attributes, which depend on the members.
   public = rec {
-    workspaceMembers = if workspaceMembersOf == null then { } else workspaceMembersOf internal;
+    workspaceMembers = builtins.mapAttrs (_: memberAttrs) members;
 
     # The checks of all workspace members, for a flake's `checks`:
     # `"<member>-<check>"`, e.g. `my_server-tests`.
@@ -249,10 +263,10 @@ let
       };
   };
 in
-lib.optionalAttrs (rootCrate != null) {
-  rootCrate = rootCrate internal;
+lib.optionalAttrs (rootPackageId != null) {
+  rootCrate = memberAttrs rootPackageId;
 }
-// lib.optionalAttrs (workspaceMembers != null) {
+// lib.optionalAttrs (members != { }) {
   inherit (public) workspaceMembers checks allWorkspaceMembersChecks;
 }
 // lib.optionalAttrs (registryHashes != null) {
