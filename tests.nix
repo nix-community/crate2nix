@@ -1604,6 +1604,20 @@ in
       assert cargoNix.crate2nixConfig.rootFeatures == [ "default" "extra" ];
       cargoNix.rootCrate.build;
 
+    # `embedLib = false` and `--no-embed-lib` in `additionalCargoNixArgs`
+    # pass the flag once: crate2nix refuses it twice.
+    toolsGeneratedCargoNixNoEmbedLibTwice =
+      let
+        generated = tools.generatedCargoNix {
+          name = "crate2nix_config";
+          src = ./sample_projects/crate2nix_config;
+          embedLib = false;
+          additionalCargoNixArgs = [ "--no-embed-lib" ];
+        };
+      in
+      assert (lib.functionArgs (import generated)) ? crate2nixLib;
+      generated;
+
     # The deprecation warning of `crateConfig` names its source: the
     # argument or crate-config.nix; none without either.
     crateConfigDeprecationWarning =
