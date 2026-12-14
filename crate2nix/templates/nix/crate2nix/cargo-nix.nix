@@ -136,15 +136,30 @@ let
 
   /*
     The data of a crate as the library uses it, from its compact form in
-    Cargo.nix: `localCrate = "<path>"`, the path of a local crate relative
-    to `localCratesSrc`, is `{ relativePath; src = localCratesSrc
-    relativePath; }`, and a local crate gets `src`, its source with the
-    default filter. (With `localCratesFileset`, it is built from
-    `internal.filesetLocalCrateSrc` instead.)
+    Cargo.nix:
+
+    * A dependency that is just a string, the name of a crate whose package
+      id is its name, is `{ name; packageId; }`.
+    * `localCrate = "<path>"`, the path of a local crate relative to
+      `localCratesSrc`, is `{ relativePath; src = localCratesSrc
+      relativePath; }`, and a local crate gets `src`, its source with the
+      default filter. (With `localCratesFileset`, it is built from
+      `internal.filesetLocalCrateSrc` instead.)
   */
   normalizeCrate =
     crate:
     let
+      dependency =
+        d:
+        if builtins.isString d then
+          {
+            name = d;
+            packageId = d;
+          }
+        else
+          d;
+      dependencies =
+        kind: lib.optionalAttrs (crate ? ${kind}) { ${kind} = map dependency crate.${kind}; };
       localCrate =
         if builtins.isString crate.localCrate then
           {
@@ -154,17 +169,17 @@ let
         else
           crate.localCrate;
     in
-    if crate ? localCrate then
-      crate
-      // {
-        inherit localCrate;
-        src = lib.cleanSourceWith {
-          filter = internal.sourceFilter;
-          src = localCrate.src;
-        };
-      }
-    else
-      crate;
+    crate
+    // dependencies "dependencies"
+    // dependencies "buildDependencies"
+    // dependencies "devDependencies"
+    // lib.optionalAttrs (crate ? localCrate) {
+      inherit localCrate;
+      src = lib.cleanSourceWith {
+        filter = internal.sourceFilter;
+        src = localCrate.src;
+      };
+    };
 
   registryHashes = registries;
   workspaceMemberIds = builtins.attrValues members;

@@ -5,6 +5,7 @@ let
   crate2nix = pkgs.callPackage ../default.nix { };
   testFiles = [
     "builtRustCratesForRoots"
+    "cargoNix"
     "cargoProfiles"
     "clippyChecks"
     "crate2nixConfig"
