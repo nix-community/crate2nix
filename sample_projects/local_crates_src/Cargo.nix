@@ -4950,19 +4950,25 @@ rec {
       let
         packageIds = builtins.attrValues members;
         canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
+        enabledOf =
+          packageId: if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
+        # Whether `packageId` has any checks, which use its graphs (as
+        # `usesTestGraph`, only an optimization).
+        hasChecks =
+          packageId: builtins.any (check: check.enable or false) (builtins.attrValues (enabledOf packageId));
         # Whether the checks of `packageId` use its test graph (see
         # `memberTestingIn`). Only an optimization: the graphs of other
         # members are built on their own.
         usesTestGraph =
           packageId:
           let
-            enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
+            enabled = enabledOf packageId;
           in
           (canRun && (enabled.tests.enable or false || enabled.doctests.enable or false))
           || (enabled.clippy.enable or false && enabled.clippy.tests or false);
         shared = sharedRootGraphs {
           roots = {
-            build = packageIds;
+            build = builtins.filter hasChecks packageIds;
             test = builtins.filter usesTestGraph packageIds;
           };
           features = rootFeatures;
@@ -5433,7 +5439,9 @@ rec {
             separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
             # Which graph the crates are in, as far as their derivations
             # differ (see `profileInputs`).
-            graphKind = if sameInBothGraphs then null else runTests;
+            # Only with roots in both graphs: otherwise, the test profile
+            # isn't needed.
+            graphKind = if roots.build == [ ] || roots.test == [ ] || sameInBothGraphs then null else runTests;
             # Resolved exactly as `builtRustCratesWithFeatures` resolves
             # them for this root, honouring `featureUnification`.
             mergedFeatures = rootMergedFeatures (
@@ -5589,7 +5597,9 @@ rec {
             isTestRoot = withDevDependencies;
             features = graph.features packageId;
             dependencyDerivation =
-              forBuild: dependency: derivationIn (if forBuild then graph.build else graph) dependency.packageId;
+              # Through `view.crates`, so that crates outside of the closure
+              # are memoized per graph, too.
+              forBuild: dependency: (if forBuild then graph.build else graph).view.crates.${dependency.packageId};
           };
         derivationsByKey = builtins.listToAttrs (
           map (node: {

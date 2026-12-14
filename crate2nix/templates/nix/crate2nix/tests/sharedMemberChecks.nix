@@ -214,6 +214,14 @@ in
     allCrates.test.build.extraRustcOpts = [ "--cfg=test_build" ];
   }]
     true;
+  # Only build roots: the test profile isn't evaluated.
+  testSharedRootsBuildWithoutTestProfile = compareRoots
+    {
+      release = false;
+      applyCargoProfiles = true;
+      profilesFromCargoToml = { dev = { }; release = { }; };
+    } [ ]
+    false;
   testSharedRootsCross = compareRoots
     {
       pkgs = cross;
