@@ -641,13 +641,15 @@ description: A list of all major changes per version.
     `crate2nix generate` with cargo's checkouts.
   * Where the directory is unknown, `workspace_member` stays `null` and
     `buildRustCrate` searches as before.
-  * A crate override or a crate2nixConfig setting (`src`,
-    `overrideBuildRustCrateArgs`) that replaces the `src` of such a crate
-    without setting `workspace_member`, e.g.
-    `lib1 = attrs: { src = "${attrs.src}/lib1"; }`, gets
+  * A crate override (also those of a `buildRustCrateForPkgs` like
+    `pkgs: pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`)
+    or a crate2nixConfig setting (`src`, `overrideBuildRustCrateArgs`) that
+    replaces the `src` of such a crate without setting `workspace_member`,
+    e.g. `lib1 = attrs: { src = "${attrs.src}/lib1"; }`, gets
     `workspace_member = null`, so `buildRustCrate` searches its new `src`
-    as before. Only overrides that a custom `buildRustCrateForPkgs` applies
-    itself need to set `workspace_member` (`"."` or `null`) themselves.
+    as before, with the same derivation as before. Only a builder without
+    `.override` that applies overrides itself needs to set
+    `workspace_member` (`"."` or `null`) in them.
   * The derivations of git dependencies and of the crates that depend on
     them change, so they are built once more; all others stay the same.
 * [#554](https://github.com/nix-community/crate2nix/pull/554): Crates are

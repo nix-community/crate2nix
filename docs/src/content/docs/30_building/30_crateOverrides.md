@@ -68,7 +68,9 @@ says in which directory the crate is, e.g. `"lib1"`. An override that replaces
 `src` without setting `workspace_member`, e.g. with the crate's own directory
 (`lib1 = attrs: { src = "${attrs.src}/lib1"; };`), gets `workspace_member =
 null`, so `buildRustCrate` searches the new `src` for the crate; set
-`workspace_member` in the override to choose the directory yourself.
+`workspace_member` in the override to choose the directory yourself. This
+also holds for the crate overrides of a custom `buildRustCrateForPkgs`, e.g.
+`pkgs: pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`.
 
 `crateOverrides` are a feature of the underlying [`buildRustCrate` support in
 NixOS](https://nixos.org/manual/nixpkgs/stable/#compiling-rust-crates-using-nix-instead-of-cargo)

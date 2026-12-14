@@ -2547,6 +2547,12 @@ in
           crates.lib1.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/lib1"; workspace_member = null; };
         };
         configOverride = withConfig { crates.lib1.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/lib1"; }; };
+        # Overrides that a custom `buildRustCrateForPkgs` applies itself.
+        customBuilder = depsOf (pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+          buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
+            defaultCrateOverrides = pkgs.defaultCrateOverrides // { lib1 = attrs: { src = "${attrs.src}/lib1"; }; };
+          };
+        });
         withNull = depsOf (cargoNixWith (attrs: { src = "${attrs.src}/lib1"; workspace_member = null; }));
         explicit = depsOf (cargoNixWith (attrs: { src = "${attrs.src}/lib1"; workspace_member = "."; }));
         deps = depsOf srcOverride;
@@ -2559,6 +2565,18 @@ in
         "crate2nixConfig's src doesn't search for the crate";
       assert lib.assertMsg (configOverride.lib1.drvPath == configNull.lib1.drvPath)
         "crate2nixConfig's overrideBuildRustCrateArgs with a new src doesn't search for the crate";
+      assert lib.assertMsg (customBuilder.lib1.drvPath == withNull.lib1.drvPath)
+        "the overrides of a custom buildRustCrateForPkgs with a new src don't search for the crate";
+      # The same with crate2nix's buildRustCrate, which keeps `.override`.
+      assert lib.assertMsg
+        (
+          (depsOf (pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+            buildRustCrateForPkgs = pkgs: (tools.buildRustCrateForPkgs pkgs).override {
+              defaultCrateOverrides = pkgs.defaultCrateOverrides // { lib1 = attrs: { src = "${attrs.src}/lib1"; }; };
+            };
+          })).lib1.workspace_member == null
+        )
+        "the overrides of crate2nix's buildRustCrate with a new src don't search for the crate";
       assert explicit.lib1.workspace_member == ".";
       assert deps.lib2.workspace_member == "lib2";
       pkgs.runCommand "git_workspace_member_src_override" { } ''
