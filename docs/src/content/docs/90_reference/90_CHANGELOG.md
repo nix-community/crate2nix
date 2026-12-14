@@ -354,6 +354,16 @@ description: A list of all major changes per version.
   identical to `workspaceMembers.<name>.build`, for flakes that expose members
   separately. See
   [Building all or many workspace members](/crate2nix/30_building/10_building_binaries/#building-all-or-many-workspace-members).
+* The new `allWorkspaceMembersChecks` evaluates the checks of all workspace
+  members over one shared table of crate derivations, for the builds and the
+  test builds (with the dev-dependencies) alike:
+  `allWorkspaceMembersChecks.checks` are the same derivations as
+  `cargoNix.checks`, but with `featureUnification = "package"` evaluating all
+  of them is several times faster for large workspaces, e.g. for
+  `nix flake check`. `allWorkspaceMembersChecks` itself links them all.
+  Evaluating one of them evaluates all members, so `cargoNix.checks` and
+  `workspaceMembers.<name>.checks` stay as lazy as before. See
+  [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 * [#540](https://github.com/nix-community/crate2nix/pull/540): With
   `featureUnification = "workspace"`, the builds of all workspace members share
   their crate derivations, lazily: evaluating every

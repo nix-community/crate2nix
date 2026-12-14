@@ -20,6 +20,7 @@ let
     "makeDefaultTarget"
     "packageFeatures"
     "resolverVersion"
+    "sharedMemberChecks"
     "targetArch"
     "workspaceBuiltRustCrates"
     "workspaceFeatures"
