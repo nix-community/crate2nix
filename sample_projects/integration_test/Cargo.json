@@ -16,6 +16,7 @@
       "libCrateTypes": [
         "lib"
       ],
+      "readme": "README.md",
       "authors": [
         "Eric Kidd <git@randomhacks.net>"
       ]
@@ -40,9 +41,25 @@
           "path": "src/main.rs"
         }
       ],
+      "testTargets": [
+        {
+          "name": "cli",
+          "path": "tests/cli.rs"
+        }
+      ],
       "authors": [
         "Symphorien Gibol <symphorien+git@xlumurb.eu>"
       ]
+    }
+  },
+  "profiles": {
+    "bench": {
+      "inherits": "release"
+    },
+    "dev": {},
+    "release": {},
+    "test": {
+      "inherits": "dev"
     }
   }
 }

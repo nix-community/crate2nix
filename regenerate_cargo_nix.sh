@@ -58,6 +58,9 @@ crate2nix=$(nix-build --extra-experimental-features flakes --arg release false $
 noisily "$crate2nix" generate -n ../nix/nixpkgs.nix \
   -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.nix || \
      { echo "Regeneration of ./Cargo.nix failed." >&2 ; exit 1; }
+noisily "$crate2nix" generate --format json \
+  -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.json || \
+     { echo "Regeneration of ./crate2nix/Cargo.json failed." >&2 ; exit 1; }
 
 nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict --json -A buildTestConfigs | \
  jq -r .[].pregeneratedBuild | \
@@ -84,7 +87,7 @@ nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict -
 
 # Pre-resolved JSON (`--format json`) used by the JSON-mode tests in tests.nix.
 for dir in sample_projects/sub_dir_crates sample_projects/bin_with_lib_git_dep \
-  sample_projects/cargo_config/workspace; do
+  sample_projects/cargo_config/workspace sample_projects/integration_test; do
   echo "=============== Regenerating ${dir}/Cargo.json ================"
   noisily "$crate2nix" generate --format json -f "$dir/Cargo.toml" -o "$dir/Cargo.json" \
     -h "$dir/crate-hashes.json" ||\
