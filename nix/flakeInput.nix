@@ -6,9 +6,10 @@
 # This function can also be used to get inputs of inputs using dot-separated
 # paths. For example,
 #
-#     pkgs = import (builtins.fetchTree (flakeInput "crate2nix_stable.nixpkgs")) { }
+#     pkgs = import (builtins.fetchTree (flakeInput "cachix.nixpkgs")) { }
 #
-# Gets the nixpkgs input of the crate2nix_stable input.
+# Gets the nixpkgs input of the cachix input. Inputs that "follow" another
+# input are not supported.
 
 let
   flakeLock = builtins.fromJSON (builtins.readFile ../flake.lock);

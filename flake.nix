@@ -34,8 +34,12 @@
 
     # The last stable crate2nix release and the latest stable NixOS release
     # build the test runner (nix/nix-test-runner), so that it works even if
-    # the current branch has broken stuff. Not flakes, so that their own inputs do not bloat the
-    # dependency graph (https://github.com/nix-community/crate2nix/issues/371).
+    # the current branch has broken stuff. Not flakes, so that their own
+    # inputs do not bloat the dependency graph
+    # (https://github.com/nix-community/crate2nix/issues/371).
+    # nixpkgs_stable is independent of crate2nix_stable's own nixpkgs: bump
+    # it to each new NixOS release, and crate2nix_stable to each new
+    # crate2nix release.
     crate2nix_stable = {
       url = "github:nix-community/crate2nix/7c33e664668faecf7655fa53861d7a80c9e464a2"; # 0.15.0
       flake = false;
