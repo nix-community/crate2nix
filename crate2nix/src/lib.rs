@@ -278,6 +278,59 @@ fn resolver_version_from_manifest() {
     );
 }
 
+/// `ext` is a path dependency of `ws` and its own workspace, so a member of
+/// the output generated for both, in which it gets the dev-dependencies of
+/// its own `cargo metadata`, whichever manifest comes first.
+#[test]
+fn merged_manifests_keep_dev_dependencies_of_members() {
+    let dir = Path::new("../sample_projects/multiple_manifests");
+    let hashes = tempfile::tempdir().unwrap();
+    for order in [["ws", "ext"], ["ext", "ws"]] {
+        let config = GenerateConfig {
+            cargo_toml: order
+                .iter()
+                .map(|manifest| dir.join(manifest).join("Cargo.toml"))
+                .collect(),
+            output: dir.join("Cargo.nix"),
+            nixpkgs_path: "<nixpkgs>".to_string(),
+            crate_hashes_json: hashes.path().join("crate-hashes.json"),
+            other_metadata_options: vec![],
+            use_cargo_lock_checksums: true,
+            read_crate_hashes: true,
+            registry_hashes_json: hashes.path().join("registry-hashes.json"),
+            crate_metadata: false,
+            generate_json: None,
+            embed_lib: true,
+            crate2nix_lib_default: true,
+        };
+        let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
+
+        let ext = build_info
+            .crates
+            .iter()
+            .find(|c| c.crate_name == "ext")
+            .unwrap();
+        assert!(ext.is_root_or_workspace_member, "{:?}", order);
+        let dev_dependencies: Vec<_> = ext
+            .dev_dependencies
+            .iter()
+            .map(|d| (d.name.as_str(), d.target.as_ref().map(|t| t.to_string())))
+            .collect();
+        assert_eq!(
+            dev_dependencies,
+            [("devonly", None), ("tdev", Some("cfg(unix)".to_string()))],
+            "{:?}",
+            order
+        );
+        let crates: Vec<_> = build_info
+            .crates
+            .iter()
+            .map(|c| c.crate_name.as_str())
+            .collect();
+        assert_eq!(crates, ["devonly", "ext", "tdev", "ws"], "{:?}", order);
+    }
+}
+
 /// Call `cargo metadata` and return result.
 fn cargo_metadata(config: &GenerateConfig, cargo_toml: &Path) -> Result<Metadata, Error> {
     let mut cmd = cargo_metadata::MetadataCommand::new();

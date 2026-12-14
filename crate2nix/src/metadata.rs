@@ -38,6 +38,9 @@ impl MergedMetadata {
         // The index in `nodes` of each package's node.
         let mut node_index: HashMap<PackageId, usize> = HashMap::new();
         let mut nodes: Vec<Node> = Vec::new();
+        // The packages whose node in `nodes` is from a metadata in which they
+        // are a workspace member.
+        let mut member_nodes: HashSet<PackageId> = HashSet::new();
         // Take workspace_root from the first metadata (primary workspace).
         let workspace_root = metadatas.first().map(|m| m.workspace_root.to_string());
 
@@ -52,6 +55,7 @@ impl MergedMetadata {
                     eprintln!("WARNING: root missing from workspace_members.");
                 }
             }
+            let members: HashSet<PackageId> = metadata.workspace_members.iter().cloned().collect();
             workspace_members.extend(metadata.workspace_members);
             packages.extend(
                 metadata
@@ -62,9 +66,19 @@ impl MergedMetadata {
             // A package resolved in several workspaces gets the features of
             // all of them, as `resolvedDefaultFeatures` are what
             // featureUnification = "metadata" and JSON mode build with.
-            for node in resolve.nodes {
+            //
+            // Its dependencies are those of the first workspace in which it
+            // is a member, or else of the first one that resolves it: cargo
+            // resolves the dev-dependencies of a package only in its own
+            // workspace, where its tests run, and they would be missing if
+            // it was a path dependency of an earlier workspace.
+            for mut node in resolve.nodes {
+                let is_member = members.contains(&node.id);
                 match node_index.get(&node.id) {
                     Some(&index) => {
+                        if is_member && member_nodes.insert(node.id.clone()) {
+                            std::mem::swap(&mut nodes[index], &mut node);
+                        }
                         let features = &mut nodes[index].features;
                         for feature in node.features {
                             if !features.contains(&feature) {
@@ -74,6 +88,9 @@ impl MergedMetadata {
                         features.sort();
                     }
                     None => {
+                        if is_member {
+                            member_nodes.insert(node.id.clone());
+                        }
                         node_index.insert(node.id.clone(), nodes.len());
                         nodes.push(node);
                     }
@@ -319,6 +336,64 @@ mod merge_tests {
             .map(|feature| feature.to_string())
             .collect();
         assert_eq!(features, ["a", "b"]);
+        env.close();
+    }
+
+    /// `ext` and `shared` are resolved in both workspaces, with an extra
+    /// dependency in `ext`'s. `ext`, a member of its own workspace only, gets
+    /// the dependencies of its node there in both orders and the features
+    /// of both; `shared`, a member of neither, gets those of the first.
+    #[test]
+    fn merge_takes_the_nodes_of_members_from_their_workspace() {
+        let feature = |name: &str| FeatureName::new(name.to_string());
+        let dep_names =
+            |node: &Node| -> Vec<String> { node.deps.iter().map(|dep| dep.name.clone()).collect() };
+
+        let mut env = MetadataEnv::default();
+        env.add_package_and_node("ws").make_root();
+        env.add_package_and_node("ext")
+            .update_node(|node| node.features = vec![feature("in_ws")]);
+        env.add_package_and_node("shared");
+        let ws = env.metadata();
+
+        let mut ext = ws.clone();
+        let package = |name: &str| {
+            ws.packages
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .id
+                .clone()
+        };
+        ext.workspace_members = vec![package("ext")];
+        let resolve = ext.resolve.as_mut().unwrap();
+        resolve.root = Some(package("ext"));
+        resolve.nodes.retain(|node| node.id != package("ws"));
+        for node in resolve.nodes.iter_mut() {
+            node.features = vec![feature("in_ext")];
+            node.deps
+                .push(crate::test::node_dep("in_ext", &package("shared")));
+        }
+
+        for (metadatas, order) in [
+            (vec![ws.clone(), ext.clone()], "ws, ext"),
+            (vec![ext.clone(), ws.clone()], "ext, ws"),
+        ] {
+            let merged = MergedMetadata::merge(metadatas).unwrap();
+            let node = |name: &str| {
+                merged
+                    .nodes
+                    .iter()
+                    .find(|node| node.id == package(name))
+                    .unwrap()
+            };
+            assert_eq!(dep_names(node("ext")), ["in_ext"], "{}", order);
+            let features: Vec<String> =
+                node("ext").features.iter().map(|f| f.to_string()).collect();
+            assert_eq!(features, ["in_ext", "in_ws"], "{}", order);
+            let shared_deps: &[&str] = if order == "ws, ext" { &[] } else { &["in_ext"] };
+            assert_eq!(dep_names(node("shared")), shared_deps, "{}", order);
+        }
         env.close();
     }
 }

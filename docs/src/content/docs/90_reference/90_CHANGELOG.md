@@ -490,6 +490,16 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#637](https://github.com/nix-community/crate2nix/pull/637): With
+  several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
+  or out-of-tree `sources` in `crate2nix-generate.json`), a workspace member
+  of one of them that is also a dependency in another, e.g. a path
+  dependency, now gets its dependencies from its own workspace's
+  `cargo metadata`, whichever manifest comes first. Before, it got them from
+  the first manifest that resolved it, where cargo doesn't resolve its
+  dev-dependencies, so that its tests (`testBuildOnly`, `runTests`,
+  `checks`) lacked them. The features are still those of all workspaces;
+  other crates are unchanged.
 * With `featureUnification = "package"` (the default), the test build of a
   crate (`testBuildOnly`, `runTests`, `checks.tests`, or `build.override
   { runTests = true; }`) whose dev-dependency depends back on the crate now

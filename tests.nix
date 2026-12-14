@@ -407,6 +407,34 @@ let
       derivationAttrPath = [ "workspaceMembers" "bin_with_cond_lib_dep" ];
     }
 
+    # `ext` is a path dependency of `ws` and its own workspace, so a member of
+    # the output generated with both manifests: its tests get the
+    # dev-dependencies that cargo resolves in `ext`, whichever manifest is
+    # first.
+    {
+      name = "multiple_manifests";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ws/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ext/Cargo.toml" ];
+      expectedTestOutputs = [
+        "test tests::uses_dev_dependencies ... ok"
+      ];
+      customBuild = "sample_projects/multiple_manifests/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "ext" ];
+    }
+
+    {
+      name = "multiple_manifests_reversed";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ext/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ws/Cargo.toml" ];
+      expectedTestOutputs = [
+        "test tests::uses_dev_dependencies ... ok"
+      ];
+      customBuild = "sample_projects/multiple_manifests/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "ext" ];
+    }
+
     {
       name = "workspace_feature_unification_package";
       src = ./sample_projects/workspace_feature_unification;

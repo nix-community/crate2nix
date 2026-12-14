@@ -1,0 +1,9 @@
+[package]
+name = "ws"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ext = { path = "../ext" }
+
+[workspace]
