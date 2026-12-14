@@ -739,6 +739,15 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* [#632](https://github.com/nix-community/crate2nix/pull/632): `Cargo.nix`
+  leaves out `libName` if it is the crate name with `-` replaced by `_`, the
+  name cargo gives a library by default, as the JSON output (`--format json`)
+  already did. This drops it for most crates with a `-` in their name (1422
+  of 1433 in a workspace of 2175 crates), so `internal.crates.<id>.libName`
+  is now mostly unset: only crates whose library has another name, and crates
+  without a library and with a `-` in their name, have it. crate2nix's
+  library passes the default name to `buildRustCrate`, so the derivations are
+  unchanged.
 * [#582](https://github.com/nix-community/crate2nix/pull/582): Use
   `stdenv.hostPlatform.isLinux`/`isDarwin` instead of the deprecated
   `stdenv.isLinux`/`isDarwin`, which printed evaluation warnings.

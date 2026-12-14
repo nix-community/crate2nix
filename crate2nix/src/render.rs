@@ -328,3 +328,78 @@ pub fn escape_nix_string(raw_string: &str) -> String {
     ret.push('"');
     ret
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CARGO_NIX;
+    use crate::{BuildInfo, GenerateConfig, GenerateInfo};
+    use std::path::PathBuf;
+
+    /// `libName` is only rendered if the library name is not the crate name
+    /// with `-` replaced by `_` (the name cargo gives the library by
+    /// default), as for `libName` in the JSON output. A crate without a
+    /// library and with a `-` in its name gets its name as it is, which is
+    /// what `buildRustCrate` gets without `libName`.
+    #[test]
+    fn lib_name_only_if_not_the_default() {
+        let config = GenerateConfig {
+            cargo_toml: vec![PathBuf::from("./Cargo.toml")],
+            output: PathBuf::from("./Cargo.nix"),
+            nixpkgs_path: "../nix/nixpkgs.nix".to_string(),
+            crate_hashes_json: PathBuf::from("./crate-hashes.json"),
+            other_metadata_options: vec![],
+            use_cargo_lock_checksums: true,
+            read_crate_hashes: true,
+            registry_hashes_json: PathBuf::from("./registry-hashes.json"),
+            crate_metadata: false,
+            generate_json: None,
+            embed_lib: false,
+            crate2nix_lib_default: false,
+        };
+        let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
+
+        let mut json = serde_json::to_value(&build_info).unwrap();
+        let crates = json["crates"].as_array_mut().unwrap();
+        let mut with_lib = crates.iter_mut().filter(|c| !c["lib"].is_null());
+        // (crate name, lib name or none, the rendered `libName`)
+        let cases = [
+            ("dashed-default", Some("dashed_default"), None),
+            ("dashed-asis", Some("dashed-asis"), None),
+            ("plain", Some("plain"), None),
+            ("dashed-custom", Some("custom_lib"), Some("custom_lib")),
+            ("plain_custom", Some("other"), Some("other")),
+            ("dashed-no-lib", None, Some("dashed-no-lib")),
+            ("plain_no_lib", None, None),
+        ];
+        for (crate_name, lib_name, _) in cases {
+            let c = with_lib.next().expect("not enough crates with a library");
+            c["crate_name"] = serde_json::json!(crate_name);
+            match lib_name {
+                Some(lib_name) => c["lib"]["name"] = serde_json::json!(lib_name),
+                None => c["lib"] = serde_json::Value::Null,
+            }
+        }
+        let build_info: BuildInfo = serde_json::from_value(json).unwrap();
+        let rendered = CARGO_NIX.render(&build_info).unwrap();
+
+        for (crate_name, _, rendered_lib_name) in cases {
+            let start = rendered
+                .find(&format!("crateName = \"{crate_name}\";"))
+                .unwrap_or_else(|| panic!("crate {crate_name} not rendered"));
+            let end = rendered[start..]
+                .find("\n      };")
+                .map_or(rendered.len(), |end| start + end);
+            let attrs = &rendered[start..end];
+            let lib_names: Vec<&str> = attrs
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("libName = \""))
+                .filter_map(|l| l.strip_suffix("\";"))
+                .collect();
+            assert_eq!(
+                lib_names,
+                rendered_lib_name.into_iter().collect::<Vec<_>>(),
+                "crate {crate_name}:\n{attrs}"
+            );
+        }
+    }
+}
