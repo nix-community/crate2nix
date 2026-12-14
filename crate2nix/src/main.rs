@@ -133,18 +133,17 @@ pub enum Opt {
         crate_metadata: bool,
 
         #[arg(
-            long = "base-config",
-            help = "The crate2nixConfig base config to generate Cargo.nix for, e.g. \"0.16\". \
-                    Cargo.nix then takes crate2nix's library as its crate2nixLib argument \
-                    (with the crate2nixConfig library) instead of embedding it. \
-                    Can also be set with \"baseConfig\" in crate2nix-generate.json."
+            long = "no-embed-lib",
+            help = "Don't embed crate2nix's Nix library in Cargo.nix: Cargo.nix then takes it \
+                    as its crate2nixLib argument (e.g. crate2nix.lib of crate2nix's flake). \
+                    Can also be set with \"embedLib\": false in crate2nix-generate.json."
         )]
-        base_config: Option<String>,
+        no_embed_lib: bool,
 
         #[arg(
             long = "no-crate2nix-lib-default",
-            help = "With --base-config: don't write the store path of this crate2nix's \
-                    crate2nixConfig library (if it was built with Nix) as the default of \
+            help = "With --no-embed-lib: don't write the store path of this crate2nix's \
+                    Nix library (if it was built with Nix) as the default of \
                     the crate2nixLib argument, e.g. for a Cargo.nix kept in a repository, \
                     which then doesn't depend on the crate2nix build. \
                     Can also be set with \"crate2nixLibDefault\": false in crate2nix-generate.json."
@@ -449,7 +448,7 @@ fn main() -> anyhow::Result<()> {
             no_cargo_lock_checksums,
             dont_read_crate_hashes,
             crate_metadata,
-            base_config,
+            no_embed_lib,
             no_crate2nix_lib_default,
             format,
             help: _,
@@ -537,26 +536,22 @@ fn main() -> anyhow::Result<()> {
                 Ok(options)
             };
 
-            let base_config = base_config.or(config.base_config);
-            match &base_config {
-                Some(name) => {
-                    crate2nix::config::check_base_config_name(name)?;
-                    if format == "json" {
-                        bail!(
-                            "--base-config (or \"baseConfig\" in crate2nix-generate.json) only applies to \
-                             --format nix. In JSON mode, choose it in a crate2nixConfig module, \
-                             e.g. crate2nix-config.nix: {{ baseConfig = \"{}\"; }}",
-                            name
-                        );
-                    }
-                }
-                None if no_crate2nix_lib_default || config.crate2nix_lib_default == Some(false) => {
-                    eprintln!(
-                        "warning: --no-crate2nix-lib-default (or \"crate2nixLibDefault\" in \
-                         crate2nix-generate.json) has no effect without --base-config."
-                    );
-                }
-                None => {}
+            config.check_no_base_config()?;
+            let embed_lib = !no_embed_lib && config.embed_lib.unwrap_or(true);
+            if !embed_lib && format == "json" {
+                eprintln!(
+                    "warning: --no-embed-lib (or \"embedLib\": false in crate2nix-generate.json) has no \
+                     effect with --format json: lib/build-from-json.nix always uses \
+                     crate2nix's library."
+                );
+            }
+            if embed_lib
+                && (no_crate2nix_lib_default || config.crate2nix_lib_default == Some(false))
+            {
+                eprintln!(
+                    "warning: --no-crate2nix-lib-default (or \"crate2nixLibDefault\" in \
+                     crate2nix-generate.json) has no effect without --no-embed-lib."
+                );
             }
 
             let generate_config = crate2nix::GenerateConfig {
@@ -570,7 +565,7 @@ fn main() -> anyhow::Result<()> {
                 read_crate_hashes: !dont_read_crate_hashes,
                 crate_metadata: crate_metadata || config.crate_metadata,
                 generate_json: Some(crate2nix_json.clone()),
-                base_config,
+                embed_lib,
                 crate2nix_lib_default: !no_crate2nix_lib_default
                     && config.crate2nix_lib_default.unwrap_or(true),
             };

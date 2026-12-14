@@ -55,14 +55,14 @@
         crate2nixLib = mkOption {
           type = types.nullOr types.raw;
           default = {
-            crate2nixConfigLib = import ../crate2nix/templates/nix/crate2nix/config.nix;
+            cargoNixLib = import ../crate2nix/templates/nix/crate2nix/lib.nix;
           };
           defaultText = lib.literalExpression "crate2nix.lib";
           description = ''
             crate2nix's library, passed as `crate2nixLib` to a `Cargo.nix`
-            generated with a base config: by default the one of this flake
-            input, which must know the base config and interface of the
-            `Cargo.nix`. `null` leaves the file's own default, the library of
+            that doesn't embed it (`crate2nix generate --no-embed-lib`): by
+            default the one of this flake input, which must have the
+            interface of the `Cargo.nix`. `null` leaves the file's own default, the library of
             the crate2nix that generated it, if that is in the store.
           '';
         };
@@ -81,7 +81,7 @@
           readOnly = true;
           description = ''
             `Cargo.nix` called with `config` and `args` (and crate2nix's
-            library, for a `Cargo.nix` generated with a base config).
+            library, for a `Cargo.nix` that doesn't embed it).
           '';
         };
       };

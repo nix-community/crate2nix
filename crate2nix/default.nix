@@ -18,10 +18,6 @@
 }:
 let
   cargoNix = callPackage cargoNixPath { inherit release; };
-  crate2nixConfigLib = builtins.path {
-    path = ./templates/nix/crate2nix/config.nix;
-    name = "crate2nix-config-lib.nix";
-  };
   withoutTemplates = name: type:
     let
       baseName = builtins.baseNameOf (builtins.toString name);
@@ -33,9 +29,9 @@ let
     ];
     crateOverrides = defaultCrateOverrides // {
       crate2nix = { src, ... }: {
-        # The crate2nixConfig library in the store, the default for a
-        # Cargo.nix generated with a base config (`--base-config`).
-        CRATE2NIX_CONFIG_LIB = crate2nixConfigLib;
+        # crate2nix's Nix library in the store, the default for a Cargo.nix
+        # that doesn't embed it (`--no-embed-lib`).
+        CRATE2NIX_LIB = import ../nix/crate2nix-lib.nix;
         src =
           if release
           then src

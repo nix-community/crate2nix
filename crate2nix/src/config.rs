@@ -79,24 +79,6 @@ impl Config {
     }
 }
 
-/// Checks the name of a `crate2nixConfig` base config, e.g. "0.16", given to
-/// `crate2nix generate --base-config` or as "baseConfig" in `crate2nix-generate.json`.
-/// Whether it exists is checked when `Cargo.nix` is evaluated, by the library
-/// it gets, which may be newer than this crate2nix.
-pub fn check_base_config_name(name: &str) -> Result<(), Error> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-    {
-        bail!(
-            "Invalid base config {:?}: use the name of a crate2nixConfig base config, e.g. \"0.16\".",
-            name
-        );
-    }
-    Ok(())
-}
-
 /// The settings of `crate2nix generate`, in `crate2nix-generate.json`
 /// (formerly `crate2nix.json`).
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -113,26 +95,50 @@ pub struct Config {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub crate_metadata: bool,
-    /// The `crate2nixConfig` base config to generate `Cargo.nix` for, as if
-    /// `--base-config` was given.
-    #[serde(
-        default,
-        rename = "baseConfig",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub base_config: Option<String>,
+    /// `false` as if `--no-embed-lib` was given: `Cargo.nix` doesn't embed
+    /// crate2nix's Nix library but takes it as its `crate2nixLib` argument.
+    #[serde(default, rename = "embedLib", skip_serializing_if = "Option::is_none")]
+    pub embed_lib: Option<bool>,
     /// `false` as if `--no-crate2nix-lib-default` was given: a `Cargo.nix`
-    /// generated with a base config gets no store path as the default of
-    /// `crate2nixLib`, e.g. for files kept in a repository.
+    /// that doesn't embed crate2nix's library gets no store path as the
+    /// default of `crate2nixLib`, e.g. for files kept in a repository.
     #[serde(
         default,
         rename = "crate2nixLibDefault",
         skip_serializing_if = "Option::is_none"
     )]
     pub crate2nix_lib_default: Option<bool>,
+    /// "baseConfig" of unreleased versions, which `crate2nix generate`
+    /// rejects (see [`Config::check_no_base_config`]); kept as it is when the
+    /// file is written.
+    #[serde(
+        default,
+        rename = "baseConfig",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub base_config: Option<serde_json::Value>,
 }
 
 impl Config {
+    /// Rejects "baseConfig": unreleased versions of crate2nix generated a
+    /// `Cargo.nix` for it, now a `crate2nixConfig` module chooses it. Ignoring
+    /// it would change the builds of a project silently.
+    pub fn check_no_base_config(&self) -> Result<(), Error> {
+        if let Some(base_config) = &self.base_config {
+            bail!(
+                "\"baseConfig\" in {} is not supported any more: choose the base config in \
+                 crate2nix-config.nix instead, e.g. {{ baseConfig = {}; }}, and set \
+                 \"embedLib\": false in {} to keep crate2nix's library out of Cargo.nix, \
+                 as \"baseConfig\" did. See \
+                 https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/#shipped-with-crate2nix-or-embedded",
+                GENERATE_JSON,
+                base_config,
+                GENERATE_JSON
+            );
+        }
+        Ok(())
+    }
+
     /// Add or replace a source. Returns the old source if there was one.
     pub fn upsert_source(
         &mut self,
@@ -335,19 +341,23 @@ fn crate_metadata_config() {
     let config: Config = serde_json::from_str(r#"{ "crateMetadata": true }"#).unwrap();
     assert!(config.crate_metadata);
     assert!(config.sources.is_empty());
-    assert_eq!(config.base_config, None);
+    assert_eq!(config.embed_lib, None);
+    assert!(config.check_no_base_config().is_ok());
 
     let config: Config = serde_json::from_str(r#"{ "baseConfig": "0.16" }"#).unwrap();
-    assert_eq!(config.base_config.as_deref(), Some("0.16"));
+    let error = config.check_no_base_config().unwrap_err().to_string();
+    assert!(error.contains(r#"{ baseConfig = "0.16"; }"#), "{}", error);
+    assert_eq!(
+        serde_json::to_string(&config).unwrap(),
+        r#"{"sources":{},"baseConfig":"0.16"}"#
+    );
+
+    let config: Config = serde_json::from_str(r#"{ "embedLib": false }"#).unwrap();
+    assert_eq!(config.embed_lib, Some(false));
     assert_eq!(config.crate2nix_lib_default, None);
 
     let config: Config = serde_json::from_str(r#"{ "crate2nixLibDefault": false }"#).unwrap();
     assert_eq!(config.crate2nix_lib_default, Some(false));
-
-    assert!(check_base_config_name("0.16").is_ok());
-    assert!(check_base_config_name("0.16-workspace").is_ok());
-    assert!(check_base_config_name("").is_err());
-    assert!(check_base_config_name("0.16\n, x ? 1").is_err());
 
     let config: Config = serde_json::from_str(r#"{ "sources": {} }"#).unwrap();
     assert!(!config.crate_metadata);

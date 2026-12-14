@@ -901,7 +901,7 @@ mod tests {
             read_crate_hashes: true,
             crate_metadata: false,
             generate_json: None,
-            base_config: None,
+            embed_lib: true,
             crate2nix_lib_default: true,
         };
         let crates = [
