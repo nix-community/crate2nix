@@ -739,6 +739,18 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
+  lists `devDependencies` only for the root crate and the workspace members,
+  as the JSON output already did. Cargo resolves dev-dependencies only for
+  them, so for other crates the list only held dev-dependencies that are also
+  normal or build dependencies of the crate (in a workspace of 2175 crates,
+  359 entries on 244 crates, none of them dev-only). The crates in
+  `Cargo.nix` and the derivations of `rootCrate`, `workspaceMembers`,
+  `checks` and `allWorkspaceMembers*` are unchanged.
+  `internal.crates.<id>.devDependencies` is no longer set for crates that
+  aren't workspace members, so the test build of such a crate through
+  `internal` (e.g. `internal.buildRustCrateWithFeatures { buildTests = true;
+  }`) no longer gets those duplicates.
 * [#632](https://github.com/nix-community/crate2nix/pull/632): `Cargo.nix`
   leaves out `libName` if it is the crate name with `-` replaced by `_`, the
   name cargo gives a library by default, as the JSON output (`--format json`)

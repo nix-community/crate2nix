@@ -2149,7 +2149,8 @@ rec {
     #   but with additional information which is used during dependency/feature resolution.
     # * `resolvedDependencies`: the selected default features reported by cargo - only included for debugging.
     # * `devDependencies` as of now not used by `buildRustCrate` but used to
-    #   inject test dependencies into the build
+    #   inject test dependencies into the build (only for the root crate and
+    #   workspace members)
 
     crates = {
       "aho-corasick" = rec {
@@ -2439,12 +2440,6 @@ rec {
           }
         ];
         buildDependencies = [
-          {
-            name = "glob";
-            packageId = "glob";
-          }
-        ];
-        devDependencies = [
           {
             name = "glob";
             packageId = "glob";

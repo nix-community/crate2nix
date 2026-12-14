@@ -2149,7 +2149,8 @@ rec {
     #   but with additional information which is used during dependency/feature resolution.
     # * `resolvedDependencies`: the selected default features reported by cargo - only included for debugging.
     # * `devDependencies` as of now not used by `buildRustCrate` but used to
-    #   inject test dependencies into the build
+    #   inject test dependencies into the build (only for the root crate and
+    #   workspace members)
 
     crates = {
       "ansi_term" = rec {
@@ -2488,18 +2489,6 @@ rec {
             packageId = "clap";
             usesDefaultFeatures = false;
             features = [ "std" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "clap";
-            packageId = "clap";
-            usesDefaultFeatures = false;
-            features = [
-              "std"
-              "derive"
-              "help"
-            ];
           }
         ];
         features = {
@@ -4099,18 +4088,6 @@ rec {
             ];
           }
         ];
-        devDependencies = [
-          {
-            name = "errno";
-            packageId = "errno";
-            rename = "libc_errno";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-          }
-        ];
         features = {
           "all-apis" = [
             "event"
@@ -4273,12 +4250,6 @@ rec {
             target = { target, features }: false;
           }
         ];
-        devDependencies = [
-          {
-            name = "serde_derive";
-            packageId = "serde_derive";
-          }
-        ];
         features = {
           "default" = [
             "std"
@@ -4364,13 +4335,6 @@ rec {
           {
             name = "zmij";
             packageId = "zmij";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
           }
         ];
         features = {
@@ -4688,13 +4652,6 @@ rec {
           {
             name = "serde";
             packageId = "serde";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
           }
         ];
         features = {
@@ -5043,16 +5000,6 @@ rec {
             packageId = "serde_derive";
             optional = true;
             usesDefaultFeatures = false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-          }
-          {
-            name = "serde_derive";
-            packageId = "serde_derive";
           }
         ];
         features = {
