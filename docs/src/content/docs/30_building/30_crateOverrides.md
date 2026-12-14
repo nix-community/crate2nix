@@ -57,7 +57,8 @@ the others. So take the inputs of an override from the `pkgs` argument of
 platform.
 
 To change the arguments of all crates, e.g. to pass extra options to `rustc`,
-use [`crateConfig`](/crate2nix/30_building/35_crate_config/) instead.
+use `allCrates` of
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) instead.
 
 `crateOverrides` are not restricted to buildInputs however. You should also be
 able to add patches and the like! (I didn't try that, though.)

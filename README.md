@@ -126,8 +126,9 @@ The consumer accepts three optional arguments for customisation:
   custom toolchain)
 - `defaultCrateOverrides` — per-crate build fixups, same as the existing
   `Cargo.nix` workflow
-- `crateConfig` — `buildRustCrate` arguments for every crate, same as the
-  [`crateConfig` argument of `Cargo.nix`](https://nix-community.github.io/crate2nix/30_building/35_crate_config/)
+- `crate2nixConfig` — settings for crates as a module, as for `Cargo.nix`,
+  merged with a `crate2nix-config.nix` in `src`; see
+  [JSON mode of `crate2nixConfig`](https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/#json-mode)
 
 ## Documentation
 

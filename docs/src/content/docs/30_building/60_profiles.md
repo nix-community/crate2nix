@@ -16,38 +16,39 @@ sections of `Cargo.toml` are ignored.
 
 By default, only the settings that a profile sets become `rustc` flags; the
 others keep `buildRustCrate`'s defaults. To also get cargo's defaults for
-them, e.g. 16 codegen units, pass `cargoProfileDefaults = true` (see
+them, e.g. 16 codegen units, set `cargoProfileDefaults = true` (see
 [`cargoProfileDefaults`](#cargoprofiledefaults)).
 
 :::note
 A later release may apply profiles, or cargo's defaults, without being asked.
-Pass `applyCargoProfiles` and `cargoProfileDefaults` explicitly to keep your
-builds as they are.
+Set `applyCargoProfiles` and `cargoProfileDefaults` explicitly, e.g. in
+`crate2nix-config.nix`, to keep your builds as they are.
 :::
 
 ## Choosing a profile
 
-`Cargo.nix` takes a `cargoProfile` argument, the name of the profile, like
-`cargo build --profile`:
+The `cargoProfile` option of
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) chooses the
+profile by its name, like `cargo build --profile`:
 
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
-    cargoProfile = "release-lto";
+    crate2nixConfig.cargoProfile = "release-lto";
   };
 in
 cargoNix.rootCrate.build
 ```
 
 ```bash
-nix build -f Cargo.nix --argstr cargoProfile dev rootCrate.build
+nix build -f Cargo.nix --arg crate2nixConfig '{ cargoProfile = "dev"; }' rootCrate.build
 ```
 
 Choosing a profile turns profiles on. The default is `null`, which means:
 `"release"` if `release = true` (the default), `"dev"` if `release = false`,
 and profiles only apply if something else turns them on (see
-[`applyCargoProfiles`](#applycargoprofiles)). If both are set,
-`cargoProfile` wins.
+[`applyCargoProfiles`](#applycargoprofiles)). `release` is a deprecated
+argument of `Cargo.nix`: if you pass it, it wins over `cargoProfile`.
 
 You can also choose the profile per crate you build:
 
@@ -68,12 +69,12 @@ Which profile is used for which kind of build follows cargo:
 
 ## `applyCargoProfiles`
 
-The `Cargo.nix` argument `applyCargoProfiles` turns profiles on and off,
+The option `applyCargoProfiles` turns profiles on and off,
 i.e. decides whether crates are built with the settings of the profile:
 
 | `applyCargoProfiles` | Profiles apply                                                                                                                                                                                                                             |
 | :------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default)     | if you pass `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }` |
+| `null` (default)     | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }`  |
 | `true`               | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                           |
 | `false`              | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                 |
 
@@ -87,18 +88,21 @@ To build with the `[profile.*]` sections of your `Cargo.toml` without
 choosing a profile:
 
 ```nix
-pkgs.callPackage ./Cargo.nix { applyCargoProfiles = true; }
+# crate2nix-config.nix
+{
+  applyCargoProfiles = true;
+}
 ```
 
 ```bash
-nix build -f Cargo.nix --arg applyCargoProfiles true rootCrate.build
+nix build -f Cargo.nix --arg crate2nixConfig '{ applyCargoProfiles = true; }' rootCrate.build
 ```
 
 ## `cargoProfileDefaults`
 
 Cargo has defaults for the settings that a profile leaves out, e.g. 16
 codegen units, and some of them differ from `buildRustCrate`'s. The
-`Cargo.nix` argument `cargoProfileDefaults` decides which ones apply when
+option `cargoProfileDefaults` decides which ones apply when
 profiles apply:
 
 * `false` (the default): only the settings of the profile become flags,
@@ -134,7 +138,8 @@ Turn it on to build like cargo, e.g. to get the same binaries as
 `cargo build --release` or to compile faster with 16 codegen units:
 
 ```nix
-pkgs.callPackage ./Cargo.nix {
+# crate2nix-config.nix
+{
   applyCargoProfiles = true;
   cargoProfileDefaults = true;
 }
@@ -142,7 +147,7 @@ pkgs.callPackage ./Cargo.nix {
 
 Leave it off if you add `rustc` flags yourself that need other settings, in
 particular `-C lto` in `extraRustcOpts` (crate overrides,
-[`crateConfig`](/crate2nix/30_building/35_crate_config/) or a
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) or a
 `buildRustCrate` wrapper): LTO needs the LLVM bitcode of the dependencies,
 and rustc rejects `-C lto` together with `-C embed-bitcode=no`. Better, set
 `lto` in the profile, which works in both modes (see
@@ -150,40 +155,63 @@ and rustc rejects `-C lto` together with `-C embed-bitcode=no`. Better, set
 
 `cargoProfileDefaults` has no effect when profiles don't apply.
 
-## Passing the arguments
+## Setting the options
 
 `applyCargoProfiles`, `cargoProfileDefaults`, `cargoProfile` and
-`cargoProfiles` are arguments of the generated `Cargo.nix`:
+`cargoProfiles` are options of
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build),
+not arguments of `Cargo.nix`. Set them for every import of `Cargo.nix` in
+`crate2nix-config.nix`, next to it:
 
 ```nix
-pkgs.callPackage ./Cargo.nix {
+# crate2nix-config.nix
+{
   cargoProfile = "release-small";
   cargoProfileDefaults = true;
 }
 ```
 
+Or set them for one import with the `crate2nixConfig` argument:
+
+```nix
+pkgs.callPackage ./Cargo.nix {
+  crate2nixConfig = {
+    cargoProfile = "release-small";
+    cargoProfileDefaults = true;
+  };
+}
+```
+
+Both are modules and are merged: setting an option to different values in
+both is a conflict, unless the file sets it with `lib.mkDefault`.
+
 With [`tools.nix`](/crate2nix/20_generating/20_auto_generating/),
-`appliedCargoNix` passes `cargoProfile`, `applyCargoProfiles`,
-`cargoProfileDefaults` and the other arguments of `Cargo.nix` on to it. To
-build with several profiles, use `.override` of its result, or call the
-result of `generatedCargoNix` yourself:
+`appliedCargoNix` passes `crate2nixConfig` on to `Cargo.nix`. To build with
+several profiles, use `.override` of its result, or call the result of
+`generatedCargoNix` yourself:
 
 ```nix
 let
   crate2nix-tools = pkgs.callPackage "${crate2nix}/tools.nix" { };
-  cargoNix = crate2nix-tools.appliedCargoNix {
-    name = "my-project";
-    src = ./.;
+  profileSettings = {
     applyCargoProfiles = true;
     cargoProfileDefaults = true;
   };
-  # Another profile.
-  small = (cargoNix.override { cargoProfile = "release-small"; }).rootCrate.build;
+  cargoNix = crate2nix-tools.appliedCargoNix {
+    name = "my-project";
+    src = ./.;
+    crate2nixConfig = profileSettings;
+  };
+  # Another profile. `.override` replaces the `crate2nixConfig` argument, so
+  # pass the other settings again.
+  small = (cargoNix.override {
+    crate2nixConfig = [ profileSettings { cargoProfile = "release-small"; } ];
+  }).rootCrate.build;
   # Another profile, with generatedCargoNix.
   small' = (pkgs.callPackage (crate2nix-tools.generatedCargoNix {
     name = "my-project";
     src = ./.;
-  }) { cargoProfile = "release-small"; }).rootCrate.build;
+  }) { crate2nixConfig.cargoProfile = "release-small"; }).rootCrate.build;
 in
 cargoNix.rootCrate.build
 ```
@@ -197,7 +225,7 @@ perSystem = { system, ... }:
     cargoNix = inputs.crate2nix.tools.${system}.appliedCargoNix {
       name = "my-project";
       src = ./.;
-      applyCargoProfiles = true;
+      crate2nixConfig.applyCargoProfiles = true;
     };
   in
   {
@@ -231,10 +259,12 @@ strip = true
 
 ```nix
 {
-  packages.default =
-    (pkgs.callPackage ./Cargo.nix { applyCargoProfiles = true; }).rootCrate.build;
-  packages.small =
-    (pkgs.callPackage ./Cargo.nix { cargoProfile = "release-small"; }).rootCrate.build;
+  packages.default = (pkgs.callPackage ./Cargo.nix {
+    crate2nixConfig.applyCargoProfiles = true;
+  }).rootCrate.build;
+  packages.small = (pkgs.callPackage ./Cargo.nix {
+    crate2nixConfig.cargoProfile = "release-small";
+  }).rootCrate.build;
 }
 ```
 
@@ -330,7 +360,8 @@ When you can't change `Cargo.toml`, you can change the profiles from Nix with
 from `Cargo.toml`, one setting at a time:
 
 ```nix
-pkgs.callPackage ./Cargo.nix {
+# crate2nix-config.nix
+{
   cargoProfiles = {
     release.debug = 1;
     release.package.image.opt-level = 3;
@@ -349,13 +380,14 @@ the settings of the profile they inherit from, including your changes to it.
 ## Interactions
 
 * [`crateOverrides`](/crate2nix/30_building/30_crateoverrides/) and
-  [`crateConfig`](/crate2nix/30_building/35_crate_config/): the profile's
-  flags are passed in `extraRustcOpts` (and `extraRustcOptsForBuildRs` for
-  build scripts). Flags that `crateConfig` or a crate override appends come
-  after the profile's flags and win, so you can still tweak single crates
-  without changing `Cargo.toml`. A crate override that sets `extraRustcOpts`
-  without appending to `attrs.extraRustcOpts` drops the profile's flags. Both
-  can also set `codegenUnits`.
+  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/): the
+  profile's flags are passed in `extraRustcOpts` (and
+  `extraRustcOptsForBuildRs` for build scripts). Flags that `crate2nixConfig`
+  or a crate override appends come after the profile's flags and win, so you
+  can still tweak single crates without changing `Cargo.toml`. A crate
+  override that sets `extraRustcOpts` without appending to
+  `attrs.extraRustcOpts` drops the profile's flags. A crate override can also
+  set `codegenUnits`.
 * Debug info for single crates
   ([#345](https://github.com/nix-community/crate2nix/issues/345)): prefer
   `cargoProfiles.release.package.<name>.debug = 1;` over adding
@@ -373,8 +405,8 @@ the settings of the profile they inherit from, including your changes to it.
   build platform (build scripts, proc-macros and their dependencies). The
   other settings apply to the crates built for the host platform.
 * `release`: deprecated in favour of `cargoProfile`, but fully functional: it
-  still selects `release` or `dev`. Unlike `cargoProfile`, it doesn't turn
-  profiles on.
+  still selects `release` or `dev`, and if you pass it, it wins over
+  `cargoProfile`. Unlike `cargoProfile`, it doesn't turn profiles on.
 
 ## Limitations
 
