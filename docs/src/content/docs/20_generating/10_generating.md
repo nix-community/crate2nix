@@ -50,8 +50,10 @@ also forward each crate's `description`, `license`, `repository` and
 crate2nix generate --crate-metadata
 ```
 
-or once for the project, in its `crate2nix.json` (`crate2nix generate` reads
-`./crate2nix.json` from the directory it runs in, or the file given with `-c`):
+or once for the project, in its `crate2nix-generate.json`, the settings of
+`crate2nix generate` (it reads `./crate2nix-generate.json` from the directory it
+runs in, or the file given with `-c`; `crate2nix.json` is its deprecated name,
+still read with a warning):
 
 ```json
 {
@@ -63,8 +65,8 @@ The values then show up in the crate attribute sets in
 `(import ./Cargo.nix { }).internal.crates`, e.g. `license = "MIT OR Apache-2.0";`,
 and in the output of `crate2nix generate --format json`. With
 [`generatedCargoNix`](../20_auto_generating/), pass
-`additionalCargoNixArgs = [ "--crate-metadata" ];` or put a `crate2nix.json`
-into the source directory.
+`additionalCargoNixArgs = [ "--crate-metadata" ];` or put a
+`crate2nix-generate.json` into the source directory.
 
 `buildRustCrate` also passes these values to the compiler as the environment
 variables `CARGO_PKG_DESCRIPTION`, `CARGO_PKG_LICENSE`,

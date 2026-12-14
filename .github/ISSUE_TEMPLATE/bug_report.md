@@ -46,5 +46,5 @@ See existing projects in `sample_projects/` for examples of the expected structu
 If you can't submit a PR, please share:
 
 - Your `Cargo.toml` and `Cargo.lock`
-- Any relevant `crate2nix.json` configuration
+- Any relevant `crate2nix-generate.json` (formerly `crate2nix.json`) or `crate2nix-config.nix` configuration
 - The generated `Cargo.nix` (or the error if generation fails)

@@ -900,6 +900,7 @@ mod tests {
             use_cargo_lock_checksums: true,
             read_crate_hashes: true,
             crate_metadata: false,
+            generate_json: None,
             base_config: None,
             crate2nix_lib_default: true,
         };

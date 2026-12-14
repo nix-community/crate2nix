@@ -36,6 +36,7 @@ fn self_up_to_date() {
             read_crate_hashes: true,
             registry_hashes_json: PathBuf::from("./registry-hashes.json"),
             crate_metadata: false,
+            generate_json: None,
             base_config: None,
             crate2nix_lib_default: true,
         },
@@ -81,8 +82,14 @@ fn assert_up_to_date(project_dir: &Path) {
     let cargo_toml = project_dir.join("Cargo.toml");
     let output = project_dir.join("Cargo.nix");
     println!("Checking pregenerated {}", output.to_str().unwrap());
-    // Like regenerate_cargo_nix.sh, use the project's crate2nix.json if it has one.
-    let crate2nix_json = project_dir.join("crate2nix.json");
+    // Like regenerate_cargo_nix.sh, use the project's crate2nix-generate.json
+    // (or the deprecated crate2nix.json) if it has one.
+    let crate2nix_json =
+        crate2nix::config::generate_json_in(&PathBuf::from("../").join(project_dir))
+            .expect("while looking for crate2nix-generate.json")
+            .strip_prefix("../")
+            .expect("in ../")
+            .to_path_buf();
     let crate2nix_json_args: Vec<String> = if PathBuf::from("../").join(&crate2nix_json).exists() {
         vec![
             "-c".to_string(),
@@ -94,7 +101,7 @@ fn assert_up_to_date(project_dir: &Path) {
     let project_config = crate2nix::config::Config::read_from_or_default(
         &PathBuf::from("../").join(&crate2nix_json),
     )
-    .expect("while reading crate2nix.json");
+    .expect("while reading crate2nix-generate.json");
     let config = GenerateConfig {
         cargo_toml: vec![PathBuf::from("../").join(cargo_toml.clone())],
         output: PathBuf::from("../").join(output.clone()),
@@ -109,6 +116,7 @@ fn assert_up_to_date(project_dir: &Path) {
             .join(project_dir)
             .join("./registry-hashes.json"),
         crate_metadata: project_config.crate_metadata,
+        generate_json: None,
         base_config: project_config.base_config,
         crate2nix_lib_default: project_config.crate2nix_lib_default.unwrap_or(true),
     };

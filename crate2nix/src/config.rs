@@ -1,4 +1,5 @@
-//! Managing the `crate2nix.json` config.
+//! Managing `crate2nix-generate.json`, the settings of `crate2nix generate`
+//! (formerly `crate2nix.json`).
 
 use anyhow::{bail, Context, Error};
 use serde::{Deserialize, Serialize};
@@ -7,8 +8,52 @@ use std::{
     fmt::Display,
     fs::File,
     io::{BufReader, BufWriter},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
 };
+
+/// The file name of the settings of `crate2nix generate`.
+pub const GENERATE_JSON: &str = "crate2nix-generate.json";
+
+/// The former name of [`GENERATE_JSON`], still read, with a deprecation warning.
+pub const DEPRECATED_GENERATE_JSON: &str = "crate2nix.json";
+
+/// Returns the path of the settings of `crate2nix generate` in `dir`:
+/// `crate2nix-generate.json`, or the deprecated `crate2nix.json` if only that
+/// exists (with a warning, printed once per process). If neither exists, it
+/// returns the path of `crate2nix-generate.json`, which e.g.
+/// `crate2nix source add` then creates. Both existing is an error, since it
+/// would be unclear which one applies.
+pub fn generate_json_in(dir: &Path) -> Result<PathBuf, Error> {
+    let new = dir.join(GENERATE_JSON);
+    let old = dir.join(DEPRECATED_GENERATE_JSON);
+    match (new.exists(), old.exists()) {
+        (true, true) => bail!(
+            "Found both {} and {}. {} is the former name of {}: \
+             merge them into {} and remove {}.",
+            new.to_string_lossy(),
+            old.to_string_lossy(),
+            DEPRECATED_GENERATE_JSON,
+            GENERATE_JSON,
+            GENERATE_JSON,
+            DEPRECATED_GENERATE_JSON,
+        ),
+        (false, true) => {
+            static WARNED: AtomicBool = AtomicBool::new(false);
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                eprintln!(
+                    "warning: {} is deprecated: rename it to {} once everyone who generates \
+                     Cargo.nix for the project uses crate2nix 0.16 or later (the old name \
+                     will stop working in a later release).",
+                    old.to_string_lossy(),
+                    GENERATE_JSON,
+                );
+            }
+            Ok(old)
+        }
+        _ => Ok(new),
+    }
+}
 
 impl Config {
     /// Read config from path.
@@ -35,7 +80,7 @@ impl Config {
 }
 
 /// Checks the name of a `crate2nixConfig` base config, e.g. "0.16", given to
-/// `crate2nix generate --base-config` or as "baseConfig" in `crate2nix.json`.
+/// `crate2nix generate --base-config` or as "baseConfig" in `crate2nix-generate.json`.
 /// Whether it exists is checked when `Cargo.nix` is evaluated, by the library
 /// it gets, which may be newer than this crate2nix.
 pub fn check_base_config_name(name: &str) -> Result<(), Error> {
@@ -52,7 +97,8 @@ pub fn check_base_config_name(name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// The `crate2nix.json` config data.
+/// The settings of `crate2nix generate`, in `crate2nix-generate.json`
+/// (formerly `crate2nix.json`).
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Config {
     /// Out of tree sources.
@@ -307,4 +353,31 @@ fn crate_metadata_config() {
     assert!(!config.crate_metadata);
     // Not written back when off, so `crate2nix source add` keeps existing files unchanged.
     assert_eq!(serde_json::to_string(&config).unwrap(), r#"{"sources":{}}"#);
+}
+
+#[test]
+fn generate_json_in_prefers_new_name_and_falls_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let new = dir.path().join(GENERATE_JSON);
+    let old = dir.path().join(DEPRECATED_GENERATE_JSON);
+
+    // Neither: the new name, to be created.
+    assert_eq!(generate_json_in(dir.path()).unwrap(), new);
+
+    // Only the old one: still read.
+    std::fs::write(&old, "{}").unwrap();
+    assert_eq!(generate_json_in(dir.path()).unwrap(), old);
+
+    // Both: an error that names both.
+    std::fs::write(&new, "{}").unwrap();
+    let err = generate_json_in(dir.path()).unwrap_err().to_string();
+    assert!(
+        err.contains(GENERATE_JSON) && err.contains(DEPRECATED_GENERATE_JSON),
+        "{}",
+        err
+    );
+
+    // Only the new one.
+    std::fs::remove_file(&old).unwrap();
+    assert_eq!(generate_json_in(dir.path()).unwrap(), new);
 }
