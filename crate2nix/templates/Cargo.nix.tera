@@ -77,10 +77,10 @@ let
     let
       loaded = crate2nixLib.cargoNixLib or { };
     in
-    if (loaded.interfaceVersion or null) == 1 then
+    if (loaded.interfaceVersion or null) == 2 then
       loaded
     else
-      throw "crate2nix: this Cargo.nix needs crate2nix's library (`crate2nixLib.cargoNixLib`) with interface version 1, `crate2nixLib` has ${
+      throw "crate2nix: this Cargo.nix needs crate2nix's library (`crate2nixLib.cargoNixLib`) with interface version 2, `crate2nixLib` has ${
         toString (loaded.interfaceVersion or "none")
       }: pass the library of a compatible crate2nix, or generate this file again with the crate2nix whose library you pass.";
 {%- else %}

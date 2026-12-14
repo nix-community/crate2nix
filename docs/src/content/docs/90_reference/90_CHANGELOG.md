@@ -785,7 +785,8 @@ description: A list of all major changes per version.
   with `--no-embed-lib` gets no or the wrong library. `internal.crates` has
   the dependencies and local sources in their full form, as before; only
   the data written in `Cargo.nix` is compact. A `Cargo.nix` generated with
-  `--no-embed-lib` needs a library with `cargoNix`.
+  `--no-embed-lib` needs a library with `cargoNix`: the library's
+  `interfaceVersion` is now 2.
 * [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
   lists `devDependencies` only for the root crate and the workspace members,
   as the JSON output already did. Cargo resolves dev-dependencies only for

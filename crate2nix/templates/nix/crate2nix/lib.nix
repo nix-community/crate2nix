@@ -11,7 +11,7 @@ rec {
   # Cargo.nix generated before can't use this library, or one generated
   # after passes arguments or data that a library of this version would
   # refuse or ignore.
-  interfaceVersion = 1;
+  interfaceVersion = 2;
 
   # `{ lib }: { ... }`: the `crate2nixConfig` library.
   crate2nixConfigLib = import ./config.nix;
