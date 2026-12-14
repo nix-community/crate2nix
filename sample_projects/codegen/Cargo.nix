@@ -818,6 +818,23 @@ let
         };
 
         /*
+          `overridden`, the attributes that a crate override or crate2nixConfig
+          replaces in the `buildRustCrate` arguments `attrs` of a crate, with
+          `workspace_member = null` if they replace the `src` of a crate whose
+          directory in its source Cargo.nix records as `workspace_member` (a git
+          crate) without setting `workspace_member`: `buildRustCrate` then searches
+          the new `src` for the crate, e.g. for `src = "${attrs.src}/lib1"`.
+        */
+        searchCrateInNewSrc =
+          attrs: overridden:
+          if
+            (attrs.workspace_member or null) != null && overridden ? src && !(overridden ? workspace_member)
+          then
+            overridden // { workspace_member = null; }
+          else
+            overridden;
+
+        /*
           Whether `crateOverrides` are nixpkgs' `defaultCrateOverrides` of
           `pkgs`, as `callPackage` passes them, also when the package set is
           spliced (cross-compiling with nixpkgs up to 25.05). Wrapped, so that
@@ -1802,7 +1819,7 @@ let
                   ) p.hooks
                   # As attributes of the derivation, like crate overrides set them.
                   // (if p.env != null then p.env else { })
-                  // single;
+                  // searchCrateInNewSrc attrs single;
                 single =
                   if (p.single.lints or null) == "cargo" then
                     let
@@ -1815,7 +1832,7 @@ let
                   else
                     p.single;
               in
-              lib.foldl' (acc: f: acc // f acc) applied p.overrides;
+              lib.foldl' (acc: f: acc // searchCrateInNewSrc acc (f acc)) applied p.overrides;
           in
           {
             # Each layer evaluated on its own, for inspection: its settings before
@@ -2371,7 +2388,7 @@ rec {
         version = "0.9.7";
         edition = "2018";
         readme = "../README.md";
-        workspace_member = null;
+        workspace_member = "dbus";
         src = pkgs.fetchgit {
           url = "https://github.com/diwic/dbus-rs.git";
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
@@ -2414,7 +2431,7 @@ rec {
         edition = "2018";
         readme = "README.md";
         crateBin = [ ];
-        workspace_member = null;
+        workspace_member = "dbus-codegen";
         src = pkgs.fetchgit {
           url = "https://github.com/diwic/dbus-rs.git";
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
@@ -2513,7 +2530,7 @@ It is used to build the target `x86_64-unknown-hermit`.
         edition = "2015";
         links = "dbus";
         readme = "README.md";
-        workspace_member = null;
+        workspace_member = "libdbus-sys";
         src = pkgs.fetchgit {
           url = "https://github.com/diwic/dbus-rs.git";
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
@@ -4858,8 +4875,22 @@ according to Unicode Standard Annex #11 rules.
       else
         pkgs:
         (buildRustCrateForPkgs pkgs).override {
-          defaultCrateOverrides = crateOverrides;
+          defaultCrateOverrides = searchCrateInOverriddenSrc crateOverrides;
         };
+
+    /*
+      `crateOverrides` with each override changed so that one that replaces
+      the `src` of a git crate, whose directory in its repository Cargo.nix
+      records as `workspace_member`, without setting `workspace_member` gets
+      `workspace_member = null`: `buildRustCrate` then searches the new `src`
+      for the crate, as it did before Cargo.nix recorded the directory, e.g.
+      for `src = "${attrs.src}/lib1"`. An override that sets `workspace_member`
+      keeps it. (nixpkgs' `defaultCrateOverrides` don't replace `src`.)
+    */
+    searchCrateInOverriddenSrc = builtins.mapAttrs (
+      _: override: attrs:
+      crate2nixConfigLib.searchCrateInNewSrc attrs (override attrs)
+    );
 
     # A restricted overridable version of builtRustCratesWithFeatures.
     buildRustCrateWithFeatures =
