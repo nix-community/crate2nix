@@ -34,7 +34,7 @@ inputs do not end up in the dependency graph:
     # build the test runner, so that it works even if the current branch has
     # broken stuff.
     crate2nix_stable = {
-      url = "github:nix-community/crate2nix/0.15.0";
+      url = "github:nix-community/crate2nix/0.15.0"; # the repo pins its commit
       flake = false;
     };
     nixpkgs_stable = {
@@ -72,10 +72,10 @@ in
 ```
 
 ```nix
-# nix/nix-test-runner/package.nix
+# nix/nix-test-runner/package.nix (abridged)
 { pkgs
 , crate2nixTools
-, src
+, src # defaults to the nix-test-runner input
 }:
 let
   nixTestRunner = crate2nixTools.appliedCargoNix {
@@ -86,7 +86,8 @@ in
 nixTestRunner.rootCrate.build
 ```
 
-In a flake, pass the inputs instead, as `crate2nix/flake-module.nix` does:
+In a flake, pass the inputs instead, as `crate2nix/flake-module.nix` does in
+flake-parts' `perSystem` (where `system` and `inputs` are in scope):
 
 ```nix
 import ./nix/nix-test-runner {
