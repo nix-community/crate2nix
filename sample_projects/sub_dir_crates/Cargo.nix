@@ -4357,6 +4357,34 @@ rec {
       for `src = "${attrs.src}/lib1"`. An override that sets `workspace_member`
       keeps it. (nixpkgs' `defaultCrateOverrides` don't replace `src`.)
     */
+    /*
+      `buildRustCrate` with `searchCrateInOverriddenSrc` applied to its own
+      crate overrides, e.g. those of a `buildRustCrateForPkgs` like
+      `pkgs: pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`,
+      if it has the `.override` of `lib.makeOverridable` (nixpkgs' and
+      crate2nix's `buildRustCrate`) and was given `defaultCrateOverrides`.
+      Otherwise (nixpkgs' `defaultCrateOverrides`, which don't replace `src`,
+      or a plain function), `buildRustCrate` as it is.
+    */
+    searchCrateInBuilderOverriddenSrc =
+      buildRustCrate:
+      if
+        builtins.isAttrs buildRustCrate
+        && buildRustCrate ? override
+        # `.override` of `lib.makeOverridable` (`callPackage`), which also takes
+        # a function of the previous arguments.
+        && builtins.isAttrs buildRustCrate.override
+        && lib.functionArgs buildRustCrate.override ? defaultCrateOverrides
+      then
+        buildRustCrate.override (
+          args:
+          lib.optionalAttrs (args ? defaultCrateOverrides) {
+            defaultCrateOverrides = searchCrateInOverriddenSrc args.defaultCrateOverrides;
+          }
+        )
+      else
+        buildRustCrate;
+
     searchCrateInOverriddenSrc = builtins.mapAttrs (
       _: override: attrs:
       crate2nixConfigLib.searchCrateInNewSrc attrs (override attrs)
@@ -5943,7 +5971,7 @@ rec {
     */
     cratePkgsContext = buildRustCrateForPkgsFunc: pkgs: {
       inherit pkgs;
-      buildRustCrate = buildRustCrateForPkgsFunc pkgs;
+      buildRustCrate = searchCrateInBuilderOverriddenSrc (buildRustCrateForPkgsFunc pkgs);
       # The setup hooks for `nativeBuildInputs` that all crates get.
       envHooks = [ (cargoEnvHook pkgs) ] ++ dotCargoConfigEnvHooks pkgs;
       fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
