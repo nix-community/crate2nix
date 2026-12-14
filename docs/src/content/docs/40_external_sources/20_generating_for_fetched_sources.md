@@ -84,7 +84,7 @@ ripgrep 12.0.1
 +SIMD +AVX (runtime)
 ```
 
-## Managing sources in crate2nix.json
+## Managing sources in crate2nix-generate.json
 
 Here are some examples for adding sources:
 
@@ -94,7 +94,10 @@ crate2nix source add git https://github.com/kolloch/crate2nix.git --rev 0832e5ac
 crate2nix source add nix --import ./nix/sources.nix my_crate
 ```
 
-If `crate2nix.json` does not exist yet, it will be created.
+If `crate2nix-generate.json` does not exist yet, it will be created. A
+project that still has a `crate2nix.json`, the deprecated name of
+`crate2nix-generate.json`, gets its sources added there, with a warning to
+rename it.
 
 As always, you can have a look at all available options and commands by using
 `crate2nix source --help`, `crate2nix source add --help` and so forth.
@@ -106,7 +109,7 @@ As always, you can have a look at all available options and commands by using
 ## crate2nix generate
 
 `crate2nix generate` will generally just do the right thing and pick up
-crate2nix.json file if necessary:
+the crate2nix-generate.json file if necessary:
 
 * Build a `crate-sources` directory with all of your sources.
   It uses a generated `crate-sources.nix` in your project directory.
@@ -118,7 +121,7 @@ crate2nix.json file if necessary:
 For building the binaries, `Cargo.nix` is sufficient. But everyone regenerating
 it will appreciate if you also check in
 
-* `crate2nix.json` (the source configuration)
+* `crate2nix-generate.json` (the source configuration)
 * `crate-hashes.json` (the hashes for packages not in the lockfile)
 
 The generated `crate-sources*` files should go into `.gitignore` or similar:

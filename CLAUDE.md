@@ -82,7 +82,8 @@ Core pipeline in `lib.rs` via `BuildInfo::for_config()`:
    `nix-prefetch-url`/`nix-prefetch-git`, caches in
    `crate-hashes.json` and `registry-hashes.json`
 5. **render.rs** - Renders output using Tera templates
-6. **config.rs** - Reads optional `crate2nix.json` for out-of-tree
+6. **config.rs** - Reads optional `crate2nix-generate.json` (formerly
+   `crate2nix.json`) for out-of-tree
    sources and configuration
 7. **sources.rs** - Manages source fetching for crates.io, git, and
    alternative registries

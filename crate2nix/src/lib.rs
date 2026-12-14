@@ -148,13 +148,13 @@ impl BuildInfo {
         config: &GenerateConfig,
         metadata: IndexedMetadata,
     ) -> Result<BuildInfo, Error> {
-        let crate2nix_json = crate::config::Config::read_from_or_default(
-            &config
-                .crate_hashes_json
-                .parent()
-                .expect("crate-hashes.json has parent dir")
-                .join("crate2nix.json"),
-        )?;
+        let crate2nix_json =
+            crate::config::Config::read_from_or_default(&crate::config::generate_json_in(
+                config
+                    .crate_hashes_json
+                    .parent()
+                    .expect("crate-hashes.json has parent dir"),
+            )?)?;
 
         Ok(BuildInfo {
             root_package_id: metadata.root.clone(),

@@ -176,10 +176,11 @@ With `manifestsOnly = true`, the input contains:
 
 * every `Cargo.toml` and `Cargo.lock`, and the [`cargoLock`](#using-another-cargolock)
   argument if given,
-* `crate2nix.json`, `crate-hashes.json`, `registry-hashes.json` and the
+* `crate2nix-generate.json` (or its deprecated name `crate2nix.json`),
+  `crate-hashes.json`, `registry-hashes.json` and the
   `crate2nix-sources` directory,
 * [`crate-config.nix`](/crate2nix/30_building/35_crate_config/) and the files
-  of `Nix` sources in `crate2nix.json` at the root of `src` (but not files
+  of `Nix` sources in `crate2nix-generate.json` at the root of `src` (but not files
   that they import),
 * `.cargo/config.toml` (and `.cargo/config`) files,
 * empty placeholder files for the target roots that `cargo metadata` needs to

@@ -283,6 +283,18 @@ let
     }
 
     {
+      # The deprecated name of crate2nix-generate.json still works: without
+      # its crateMetadata, the binary fails on the missing description.
+      name = "cargo_env_vars_deprecated_crate2nix_json";
+      src = pkgs.runCommand "cargo_env_vars_deprecated_crate2nix_json" { } ''
+        cp -r ${./sample_projects/cargo_env_vars} $out
+        chmod -R u+w $out
+        mv $out/crate2nix-generate.json $out/crate2nix.json
+      '';
+      expectedOutput = "all cargo env vars are set";
+    }
+
+    {
       name = "sub_dir_crates";
       src = ./sample_projects/sub_dir_crates;
       expectedOutput = "main with lib1 lib2";
@@ -1190,7 +1202,7 @@ in
         crate2nix source add git --name other-name https://github.com/kolloch/nix-base32.git \
           --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
 
-        jq .sources <crate2nix.json >$out/sources.json
+        jq .sources <crate2nix-generate.json >$out/sources.json
         diff -u $out/expected-sources.json $out/sources.json
       '';
     };
@@ -1242,7 +1254,7 @@ in
         crate2nix source add cratesIo ripgrep 12.0.1
         crate2nix source add cratesIo --name other-name ripgrep 12.0.1
 
-        jq .sources <crate2nix.json >$out/sources.json
+        jq .sources <crate2nix-generate.json >$out/sources.json
         diff -u $out/expected-sources.json $out/sources.json
       '';
     };
@@ -1301,7 +1313,7 @@ in
         crate2nix source add nix --name package-sources --package package.nix
         crate2nix source add nix --name package-sources-attr --package package2.nix attr.path
 
-        jq .sources <crate2nix.json >$out/sources.json
+        jq .sources <crate2nix-generate.json >$out/sources.json
         diff -u $out/expected-sources.json $out/sources.json
       '';
     };
@@ -3288,6 +3300,9 @@ in
       '';
     };
 
+    # Uses crate2nix.json, the deprecated name of crate2nix-generate.json, to
+    # check that `crate2nix source generate` and crate2nix-sources.nix still
+    # read it.
     crate2nixJsonWithRipgrep = pkgs.writeTextFile {
       name = "crate2nix_json";
       destination = "/crate2nix.json";

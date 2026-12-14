@@ -187,7 +187,7 @@ without it:
 
 ```bash
 crate2nix generate --base-config 0.16
-# or "baseConfig": "0.16" in crate2nix.json, or
+# or "baseConfig": "0.16" in crate2nix-generate.json, or
 # generatedCargoNix { baseConfig = "0.16"; ... } in tools.nix
 ```
 
@@ -218,7 +218,7 @@ pkgs.callPackage ./Cargo.nix {
   A crate2nix built with cargo writes no default.
 * **For files kept in a repository**, leave the default out with
   `crate2nix generate --no-crate2nix-lib-default` or
-  `"crate2nixLibDefault": false` in `crate2nix.json`: the file then doesn't
+  `"crate2nixLibDefault": false` in `crate2nix-generate.json`: the file then doesn't
   depend on which crate2nix build generated it (its regeneration check stays
   stable) and refers to no store path that may be garbage-collected. Such a
   `Cargo.nix` always needs `crate2nixLib` passed.
@@ -1132,7 +1132,7 @@ Implemented, experimental:
 * Generating for a base config with the
   [library shipped with crate2nix](#shipped-with-crate2nix-or-embedded):
   `crate2nix generate --base-config` (or `"baseConfig"` in
-  `crate2nix.json`, or `baseConfig` of `generatedCargoNix`), the
+  `crate2nix-generate.json`, or `baseConfig` of `generatedCargoNix`), the
   `crate2nixLib` argument with the generator's library as its default
   (crate2nix built with Nix, while the path is in the store), and
   `--no-crate2nix-lib-default` (or `"crate2nixLibDefault": false`);

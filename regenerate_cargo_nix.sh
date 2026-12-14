@@ -71,7 +71,10 @@ nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict -
    echo "=============== Regenerating ${cargo_nix} ================"
 
    config_args=()
-   if [ -r "$dir/crate2nix.json" ]; then
+   if [ -r "$dir/crate2nix-generate.json" ]; then
+     config_args=(-c "$dir/crate2nix-generate.json")
+   elif [ -r "$dir/crate2nix.json" ]; then
+     # The deprecated name of crate2nix-generate.json.
      config_args=(-c "$dir/crate2nix.json")
    fi
 

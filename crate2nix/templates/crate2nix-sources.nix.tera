@@ -15,8 +15,13 @@
   nixpkgs ? <nixpkgs>,
   pkgs ? import nixpkgs { },
   lib ? pkgs.lib,
-  # The path to crate2nix.json.
-  crate2nixJson ? ./crate2nix.json,
+  # The path to crate2nix-generate.json, or to crate2nix.json, its deprecated
+  # name.
+  crate2nixJson ?
+    if builtins.pathExists ./crate2nix-generate.json then
+      ./crate2nix-generate.json
+    else
+      ./crate2nix.json,
 }:
 
 let

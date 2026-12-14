@@ -143,10 +143,19 @@ rec {
           crate2nix_options+=" -f ./${cargoToml}"
         fi
 
-        if test -r "./crate2nix.json" ; then
-          cp "./crate2nix.json" "$out/crate2nix.json"
-          crate2nix_options+=" -c $out/crate2nix.json"
+        # The settings of `crate2nix generate`; crate2nix.json is their
+        # deprecated name, which crate2nix still reads (with a warning).
+        if test -r "./crate2nix-generate.json" && test -r "./crate2nix.json" ; then
+          echo "Found both crate2nix-generate.json and crate2nix.json, the former name of" \
+            "crate2nix-generate.json: merge them into crate2nix-generate.json and remove crate2nix.json." >&2
+          exit 1
         fi
+        for generate_json in crate2nix-generate.json crate2nix.json ; do
+          if test -r "./$generate_json" ; then
+            cp "./$generate_json" "$out/$generate_json"
+            crate2nix_options+=" -c $out/$generate_json"
+          fi
+        done
 
         if test -r "${inputSrc}/crate2nix-sources" ; then
           ln -s "${inputSrc}/crate2nix-sources" "$out/crate2nix-sources"
@@ -349,6 +358,8 @@ rec {
     generationInputNames = [
       "Cargo.toml"
       "Cargo.lock"
+      "crate2nix-generate.json"
+      # The deprecated name of crate2nix-generate.json.
       "crate2nix.json"
       "crate-hashes.json"
       "registry-hashes.json"
@@ -372,10 +383,11 @@ rec {
       or a cleaned source of a path. Returns `{ src; placeholders; }`:
 
       * `src`: a `lib.fileset.toSource` with every Cargo.toml and Cargo.lock,
-        crate2nix.json, crate-hashes.json and registry-hashes.json, the
+        crate2nix-generate.json (or crate2nix.json), crate-hashes.json and
+        registry-hashes.json, the
         crate2nix-sources directories, .cargo/config(.toml) files, and
         crate-config.nix, crate2nix-config.nix and the files of `Nix` sources
-        in crate2nix.json at the root,
+        in crate2nix-generate.json (or crate2nix.json) at the root,
       * `placeholders`: the files, relative to `src`, to create as empty
         files, so that `cargo metadata` finds the same targets and files:
         the `.rs` files that cargo discovers as targets (src/lib.rs,
@@ -404,8 +416,12 @@ rec {
           (dirOf (root + "/${cargoToml}") + "/crate2nix-sources")
         ];
         # Files next to the generated Cargo.nix that it reads: crate-config.nix,
-        # crate2nix-config.nix and the files of `Nix` sources in crate2nix.json.
-        crate2nixJson = root + "/crate2nix.json";
+        # crate2nix-config.nix and the files of `Nix` sources in crate2nix-generate.json (or in
+        # crate2nix.json, its deprecated name).
+        crate2nixJson =
+          if builtins.pathExists (root + "/crate2nix-generate.json")
+          then root + "/crate2nix-generate.json"
+          else root + "/crate2nix.json";
         nixSourceFiles = lib.optionals (builtins.pathExists crate2nixJson) (
           lib.concatMap
             (source: lib.optional (source.type or null == "Nix") (source.import or source.package or null))

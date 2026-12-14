@@ -71,6 +71,16 @@ description: A list of all major changes per version.
 
 ### New features
 
+* `crate2nix.json` is renamed to `crate2nix-generate.json`: it holds the
+  settings of `crate2nix generate` (out-of-tree `sources`, `crateMetadata`),
+  while `crate2nix-config.nix` configures how the generated `Cargo.nix`
+  builds. `crate2nix generate`, `crate2nix source`, `generatedCargoNix` and
+  `crate2nix-sources.nix` still read `crate2nix.json` if there is no
+  `crate2nix-generate.json`, with a deprecation warning; the old name will
+  stop working in a later release. Having both files is an error. Rename the
+  file, e.g. `git mv crate2nix.json crate2nix-generate.json`.
+  `crate2nix source add` creates `crate2nix-generate.json`, or updates an
+  existing `crate2nix.json`.
 * `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
   for `nix run` that runs the test executables of `testBuildOnly` outside of
   Nix, in the crate's directory in the checkout, with `CARGO_MANIFEST_DIR`
@@ -104,7 +114,7 @@ description: A list of all major changes per version.
   changes.
 * [#592](https://github.com/nix-community/crate2nix/pull/592): Experimental:
   `crate2nix generate --base-config 0.16` (or `"baseConfig"` in
-  `crate2nix.json`, or `baseConfig` of `generatedCargoNix`) generates a
+  `crate2nix-generate.json`, or `baseConfig` of `generatedCargoNix`) generates a
   `Cargo.nix` for that base config, which takes crate2nix's
   `crate2nixConfig` library as its `crate2nixLib` argument instead of
   embedding it, so newer crate2nix versions bring newer base configs. By
@@ -342,7 +352,7 @@ description: A list of all major changes per version.
   forwarding of each crate's `license`, `repository`, and `homepage` from its
   `Cargo.toml` into the generated `Cargo.nix`, for consumers such as SBOM
   generators. Enable it with `crate2nix generate --crate-metadata` or
-  `"crateMetadata": true` in `crate2nix.json`; see
+  `"crateMetadata": true` in `crate2nix-generate.json`; see
   [Generate Cargo.nix manually](/crate2nix/20_generating/10_generating/).
   Thank you, @charludo and @ksil!
 * [#538](https://github.com/nix-community/crate2nix/pull/538) (based on
