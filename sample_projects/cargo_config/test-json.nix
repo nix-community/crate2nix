@@ -4,5 +4,5 @@
   inherit pkgs;
   src = ./workspace;
   resolvedJson = ./workspace/Cargo.json;
-  dotCargoConfig = true;
+  crate2nixConfig.dotCargoConfig = true;
 }).rootCrate.build

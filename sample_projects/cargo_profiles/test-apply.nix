@@ -4,5 +4,5 @@
 , generatedCargoNix
 }:
 (pkgs.callPackage generatedCargoNix {
-  applyCargoProfiles = true;
+  crate2nixConfig.applyCargoProfiles = true;
 }).rootCrate.build

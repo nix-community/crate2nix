@@ -32,8 +32,11 @@ assert cargoNix.crate2nixConfig.baseConfig == "0.16-workspace";
 assert cargoNix.crate2nixConfig.featureUnification == "workspace";
 assert withoutLibBuild.success && withoutLibBuild.value == (pkgs.callPackage generatedCargoNix { crate2nixLib = tools; }).rootCrate.build.drvPath;
 # Both with the same sources: the generated files may be in different places.
-assert (cargoNix.override { localCratesSrc = path: ./. + path; }).rootCrate.build.drvPath
-  == (embedded.override { localCratesSrc = path: ./. + path; }).rootCrate.build.drvPath;
+let
+  sameSources = { baseConfig = "0.16-workspace"; localCratesSrc = path: ./. + path; };
+in
+assert (cargoNix.override { crate2nixConfig = sameSources; }).rootCrate.build.drvPath
+  == (embedded.override { crate2nixConfig = sameSources; }).rootCrate.build.drvPath;
 assert builtins.attrNames cargoNix.internal == builtins.attrNames embedded.internal;
 # None of the library is in the file. (`builtins.split` rather than
 # `lib.hasInfix`, which overflows the stack on a file this size.)

@@ -21,9 +21,6 @@ There are two commands in the `tools.nix` file:
   * `cargoLock`: optional. A `Cargo.lock` file to use instead of the one in `src`,
     if any. It is put next to `cargoToml`, which should therefore be the
     workspace root. See [Using another Cargo.lock](#using-another-cargolock).
-  * `localCratesFileset`: optional, chooses the files of the local crates, see
-    [Filtering local sources](/crate2nix/30_building/32_source_filtering/).
-    `appliedCargoNix` passes it on to `Cargo.nix`.
   * `manifestsOnly`: optional, `false` by default. See
     [Faster IFD](#faster-ifd-manifestsonly) below.
   * `embedLib`: optional, experimental, `true` by default. With `false`
@@ -34,9 +31,12 @@ There are two commands in the `tools.nix` file:
     wins over the default.
 * `appliedCargoNix` takes the same arguments as `generatedCargoNix`, but also calls the
   generated file with the `pkgs` provided when calling `tools.nix`. It passes
-  all other arguments on to `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`,
-  `crateConfig` or `dotCargoConfig`, and also `localCratesFileset`; arguments
-  that are `null` are left out, so `Cargo.nix` uses its defaults. It builds
+  all other arguments on to `Cargo.nix`, e.g. `rootFeatures` or
+  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/); arguments
+  that are `null` are left out, so `Cargo.nix` uses its defaults. Settings
+  of the whole build that aren't arguments of `Cargo.nix`, e.g.
+  `cargoProfile`, `dotCargoConfig` or `localCratesFileset`, go into
+  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. It builds
   with `pkgs.buildRustCrate` unless you pass a `buildRustCrateForPkgs`, e.g.
   the one of [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/).
 
@@ -155,9 +155,9 @@ Two things make this faster:
    [default filter](/crate2nix/30_building/32_source_filtering/) that is used
    for local crates (removing `.git`, `target`, editor files, ...), if `src` is
    a path or a filtered source (`lib.cleanSourceWith`,
-   `lib.fileset.toSource`). A `localCratesFileset` that you pass is passed on
-   to `Cargo.nix` by `appliedCargoNix`, but not used for the input of
-   `crate2nix generate`, since it selects the files of each crate.
+   `lib.fileset.toSource`). A `localCratesFileset` of `crate2nixConfig` is
+   not used for the input of `crate2nix generate`, since it selects the
+   files of each crate.
 2. With `manifestsOnly = true`, only the files that `crate2nix generate` needs
    are part of the input:
 
@@ -180,9 +180,9 @@ With `manifestsOnly = true`, the input contains:
 * `crate2nix-generate.json` (or its deprecated name `crate2nix.json`),
   `crate-hashes.json`, `registry-hashes.json` and the
   `crate2nix-sources` directory,
-* [`crate-config.nix`](/crate2nix/30_building/35_crate_config/) and the files
-  of `Nix` sources in `crate2nix-generate.json` at the root of `src` (but not files
-  that they import),
+* [`crate2nix-config.nix`](/crate2nix/30_building/36_crate2nix_config/) and
+  the files of `Nix` sources in `crate2nix-generate.json` at the root of
+  `src` (but not files that they import),
 * `.cargo/config.toml` (and `.cargo/config`) files,
 * empty placeholder files for the target roots that `cargo metadata` needs to
   discover targets: `src/lib.rs`, `src/main.rs`, `build.rs`, and the `.rs`
@@ -201,8 +201,8 @@ changed are rebuilt.
 The generated `Cargo.nix` then refers to the local crates via
 [`localCratesSrc`](/crate2nix/30_building/32_source_filtering/#choosing-the-source-directory-localcratessrc),
 pointing to the original `src`, not to the copy in the output.
-`appliedCargoNix` does that for you; with `generatedCargoNix`, pass it
-yourself:
+`appliedCargoNix` does that for you; with `generatedCargoNix`, set it
+yourself in a `crate2nixConfig` module:
 
 ```nix
 let
@@ -213,7 +213,7 @@ let
   };
 in
 pkgs.callPackage "${generated}/default.nix" {
-  localCratesSrc = path: ./. + path;
+  crate2nixConfig.localCratesSrc = path: ./. + path;
 }
 ```
 

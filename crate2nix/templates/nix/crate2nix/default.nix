@@ -32,16 +32,6 @@
     bench.inherits = "release";
   },
   resolverVersion ? "1",
-  crateConfig ? { },
-  # The deprecation warning for `crateConfig`, printed once when it is
-  # applied; `null` for none. Cargo.nix names the argument or
-  # crate-config.nix. Keep in sync with `crateConfigWarning` in
-  # Cargo.nix.tera and `crateConfigWarned` in lib/build-from-json.nix.
-  crateConfigWarning ?
-    if crateConfig == { } then
-      null
-    else
-      "crate2nix: `crateConfig` is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig",
   localCratesFileset ? null,
   dotCargoConfig ? null,
   # The directories to read `.cargo/config.toml` from, innermost first.
@@ -348,8 +338,8 @@ rec {
     `lib.fileset`: all files in `src` except for those removed by
     `sourceFilter` (version control, build results, editor files, ...).
 
-    Takes the same attribute set as the `localCratesFileset` argument of
-    Cargo.nix, but only uses `src`, which must be a path.
+    Takes the same attribute set as the `localCratesFileset` option of
+    crate2nixConfig, but only uses `src`, which must be a path.
   */
   defaultLocalCratesFileset =
     { src, ... }:
@@ -1454,7 +1444,7 @@ rec {
     the built-in `debug-assertions` and `overflow-checks`, see
     `graphCargoProfile`) turn into flags: no `codegenUnits` without
     `codegen-units`, and no `-C embed-bitcode=no`, which cargo adds without
-    LTO but which breaks `-C lto` added by crate overrides or `crateConfig`.
+    LTO but which breaks `-C lto` added by crate overrides or crate2nixConfig.
 
     `forHost` tells whether the crate is built for the build platform, i.e.
     `build-override` applies. `isTestRoot` tells whether the crate is the one
@@ -2934,56 +2924,6 @@ rec {
   isProcMacroDependency =
     crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
 
-  # The `buildRustCrate` arguments whose lists `crateConfig` appends to
-  # instead of replacing them: additional flags and inputs.
-  crateConfigAppendedAttrs = [
-    "extraRustcOpts"
-    "extraRustcOptsForBuildRs"
-    "extraLinkFlags"
-    "buildInputs"
-    "nativeBuildInputs"
-    "propagatedBuildInputs"
-  ];
-
-  /*
-    Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
-    `buildRustCrate` arguments of one crate.
-
-    `crateConfig` is an attribute set of `buildRustCrate` arguments for every
-    crate, or a function from `attrs` to such a set. The flag and input lists
-    named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
-    all other values replace the ones in `attrs`, like with `//`.
-
-    `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
-    loads `crate-config.nix`, adds them to the attribute set it returns.
-  */
-  inherit crateConfigWarning;
-
-  # Prints the deprecation warning of `crateConfig` once.
-  crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
-
-  applyCrateConfig =
-    attrs:
-    let
-      config = builtins.seq crateConfigWarned (
-        if lib.isFunction crateConfig then crateConfig attrs else crateConfig
-      );
-      extra = builtins.removeAttrs config [
-        "override"
-        "overrideDerivation"
-      ];
-    in
-    assert lib.assertMsg (builtins.isAttrs config)
-      "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
-    attrs
-    // lib.mapAttrs (
-      name: value:
-      if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
-        attrs.${name} ++ value
-      else
-        value
-    ) extra;
-
   # Whether the crates are built for another platform than the one they are
   # built on.
   isCrossCompiling = stdenv.buildPlatform.config != stdenv.hostPlatform.config;
@@ -3051,7 +2991,7 @@ rec {
       attrs;
 
   /*
-    The `dotCargoConfig` argument of Cargo.nix, resolved: the settings of
+    The `dotCargoConfig` option of crate2nixConfig, resolved: the settings of
     `.cargo/config.toml` that apply, see `dotCargoConfigLib.resolve`. Its
     warnings are printed when a crate is built or the profiles are resolved.
   */
@@ -3340,7 +3280,7 @@ rec {
         forTests = profile.unwind or false;
         usesBuildPackages = forHost && isCrossCompiling;
       };
-      crateAttrs = applyCrateConfig (
+      crateAttrs = (
         cargoEnvVars crateConfig
         // crateConfig
         // escapedPackageMetadata crateConfig

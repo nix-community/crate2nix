@@ -3,8 +3,10 @@
 , generatedCargoNix
 }:
 (pkgs.callPackage generatedCargoNix {
-  cargoProfileDefaults = true;
-  cargoProfiles = {
-    release.package."*".debug-assertions = true;
+  crate2nixConfig = {
+    cargoProfileDefaults = true;
+    cargoProfiles = {
+      release.package."*".debug-assertions = true;
+    };
   };
 }).rootCrate.build

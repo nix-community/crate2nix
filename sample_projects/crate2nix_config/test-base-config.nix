@@ -1,11 +1,14 @@
-# `baseConfig` chooses pre-configured defaults; a passed argument still wins.
+# `baseConfig` chooses pre-configured defaults; a module still
+# overrides them, also without `lib.mkDefault`.
 { pkgs ? import ../../nix/nixpkgs.nix { config = { }; }
 , generatedCargoNix
 }:
 let
   cargoNix = pkgs.callPackage generatedCargoNix {
-    cargoProfileDefaults = false;
-    crate2nixConfig.baseConfig = "0.16-workspace";
+    crate2nixConfig = {
+      baseConfig = "0.16-workspace";
+      cargoProfileDefaults = false;
+    };
   };
   config = cargoNix.crate2nixConfig;
 in
