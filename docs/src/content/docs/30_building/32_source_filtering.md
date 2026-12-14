@@ -19,8 +19,9 @@ crate2nix doesn't look at `.gitignore`, and it ignores `include`/`exclude` in
 
 ## Choosing the files: `localCratesFileset`
 
-`Cargo.nix` takes a `localCratesFileset` argument: a function that returns the
-files of a local crate as a
+The `localCratesFileset` option of
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build)
+is a function that returns the files of a local crate as a
 [`lib.fileset`](https://nixos.org/manual/nixpkgs/stable/#sec-functions-library-fileset).
 It is called with an attribute set describing the crate:
 
@@ -44,7 +45,7 @@ the same attribute set. To remove all Markdown files from the sources:
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
-    localCratesFileset = { src, ... }@crate:
+    crate2nixConfig.localCratesFileset = { src, ... }@crate:
       pkgs.lib.fileset.difference
         (cargoNix.defaultLocalCratesFileset crate)
         (pkgs.lib.fileset.fileFilter (file: file.hasExt "md") src);
@@ -61,7 +62,7 @@ exclusions:
 let
   tracked = pkgs.lib.fileset.gitTracked ./.;
   cargoNix = pkgs.callPackage ./Cargo.nix {
-    localCratesFileset = crate:
+    crate2nixConfig.localCratesFileset = crate:
       pkgs.lib.fileset.intersection tracked
         (cargoNix.defaultLocalCratesFileset crate);
   };
@@ -73,12 +74,15 @@ Different files for different crates:
 
 ```nix
 pkgs.callPackage ./Cargo.nix {
-  localCratesFileset = { src, crateName, ... }@crate:
+  crate2nixConfig.localCratesFileset = { src, crateName, ... }@crate:
     if crateName == "my-server"
     then pkgs.lib.fileset.unions [ (src + "/Cargo.toml") (src + "/src") ]
     else crate2nix.tools.${system}.defaultLocalCratesFileset crate;
 }
 ```
+
+With `crate2nix.tools.${system}.defaultLocalCratesFileset`, the function can
+also live in `crate2nix-config.nix`, for every import of `Cargo.nix`.
 
 ### Semantics
 
@@ -95,18 +99,20 @@ pkgs.callPackage ./Cargo.nix {
   the equivalent `lib.cleanSourceWith` filter, which also works for sources in
   the store and keeps empty directories.
 * A `src` set by a [`crateOverrides`](/crate2nix/30_building/30_crateoverrides/)
-  entry or by [`crateConfig`](/crate2nix/30_building/35_crate_config/) wins
-  over `localCratesFileset`.
+  entry or by the `src` setting of
+  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) wins over
+  `localCratesFileset`.
 
 ## Choosing the source directory: `localCratesSrc`
 
 `Cargo.nix` refers to local crates relative to its own location (`./.`).
-With `localCratesSrc`, you can choose the directory that contains them
-instead, e.g. a fetched or patched copy of the repository:
+With the `localCratesSrc` option of `crate2nixConfig`, you can choose the
+directory that contains them instead, e.g. a fetched or patched copy of the
+repository:
 
 ```nix
 pkgs.callPackage ./Cargo.nix {
-  localCratesSrc = path: patchedSrc + path;
+  crate2nixConfig.localCratesSrc = path: patchedSrc + path;
 }
 ```
 

@@ -12,15 +12,12 @@
 }:
 let
   cargoNix = pkgs.callPackage ./crate2nix/Cargo.nix { inherit strictDeprecation; };
-  # As in crate2nix/default.nix: the crate2nixConfig library in the store,
-  # the default for a Cargo.nix generated with a base config.
+  # As in crate2nix/default.nix: crate2nix's Nix library in the store, the
+  # default for a Cargo.nix that doesn't embed it (`--no-embed-lib`).
   crate2nix = cargoNix.rootCrate.build.override {
     crateOverrides = pkgs.defaultCrateOverrides // {
       crate2nix = _: {
-        CRATE2NIX_CONFIG_LIB = builtins.path {
-          path = ./crate2nix/templates/nix/crate2nix/config.nix;
-          name = "crate2nix-config-lib.nix";
-        };
+        CRATE2NIX_LIB = import ./nix/crate2nix-lib.nix;
       };
     };
   };
@@ -42,19 +39,19 @@ rec {
     `cargoToml` should be the workspace root. Useful for libraries without a
     checked-in Cargo.lock, or to test against several lock files, e.g. with
     minimal and latest dependency versions.
-    localCratesFileset: passed on to `Cargo.nix` by `appliedCargoNix`.
     manifestsOnly: if true, only the files that `crate2nix generate` needs
     (manifests, lock files including `cargoLock`, crate2nix configuration and
     empty placeholders for target roots and other files that cargo reads) are
     the input of the derivation, so that editing a source file doesn't
-    generate `Cargo.nix` again. Then `Cargo.nix` must be called with
-    `localCratesSrc = path: src + path`, which `appliedCargoNix` does.
+    generate `Cargo.nix` again. Then `Cargo.nix` must be called with a
+    `crate2nixConfig` module that sets `localCratesSrc = path: src + path`,
+    which `appliedCargoNix` does.
     Requires `src` to be a path or a filtered source.
-    baseConfig: optional, the `crate2nixConfig` base config to generate
-    `Cargo.nix` for (`crate2nix generate --base-config`), e.g. "0.16". Such a
-    `Cargo.nix` takes crate2nix's library as its `crate2nixLib` argument
-    rather than embedding the `crate2nixConfig` library; `appliedCargoNix`
-    passes it.
+    embedLib: whether `Cargo.nix` embeds crate2nix's Nix library (default
+    `true`). With `false` (`crate2nix generate --no-embed-lib`), `Cargo.nix`
+    takes it as its `crate2nixLib` argument instead; `appliedCargoNix`
+    passes it. `"embedLib": false` in the project's
+    `crate2nix-generate.json` wins over the default.
   */
   generatedCargoNix =
     { name
@@ -65,78 +62,74 @@ rec {
         (src + "/crate-hashes.json")
     , cargo ? pkgs.cargo
     , cargoLock ? null
-      # Only used by appliedCargoNix, see there.
-    , localCratesFileset ? null
     , manifestsOnly ? false
-    , baseConfig ? null
+    , embedLib ? true
     }:
-      assert lib.assertMsg (baseConfig == null || !(builtins.elem "--base-config" additionalCargoNixArgs))
-        "generatedCargoNix: pass the base config either as `baseConfig` or in `additionalCargoNixArgs`, not both.";
-      let
-        crateDir = dirOf (src + "/${cargoToml}");
-        vendor = internal.vendorSupport rec {
-          inherit crateDir;
-          lockFiles =
-            let
-              gathered = internal.gatherLockFiles crateDir;
-              fromCrateDir = crateDir + "/Cargo.lock";
-            in
-            if cargoLock == null
-            then gathered
-            # Replace the Cargo.lock from src, keep those of crate2nix-sources.
-            else [ cargoLock ] ++ lib.remove fromCrateDir gathered;
-          hashes = internal.gatherHashes (lockFiles) // additionalCrateHashes;
-        };
-        cleanedSrc = internal.cleanGenerationSrc src;
-        manifests =
-          if manifestsOnly
-          then
-            assert lib.assertMsg (internal.isPathSource src)
-              "generatedCargoNix: manifestsOnly requires src to be a path or a filtered source of a path (lib.cleanSourceWith, lib.fileset.toSource)";
-            internal.manifestsOnlySrc { src = cleanedSrc; inherit cargoToml; }
-          else null;
-        inputSrc = if manifestsOnly then manifests.src else cleanedSrc;
-        # crate2nix.json, the deprecated name of crate2nix-generate.json, in a
-        # path source. (crate2nix only warns in the build log, and about a copy.)
-        deprecatedGenerateJson =
-          if internal.isPathSource src
-          then (if builtins.isPath src then src else src.origSrc) + "/crate2nix.json"
-          else null;
-      in
-      stdenv.mkDerivation {
-        name = lib.warnIf (deprecatedGenerateJson != null && builtins.pathExists deprecatedGenerateJson)
-          "generatedCargoNix: ${toString deprecatedGenerateJson} is deprecated: rename it to crate2nix-generate.json once everyone who generates Cargo.nix for the project uses crate2nix 0.16 or later (the old name will stop working in a later release)."
-          "${name}-crate2nix";
+    let
+      crateDir = dirOf (src + "/${cargoToml}");
+      vendor = internal.vendorSupport rec {
+        inherit crateDir;
+        lockFiles =
+          let
+            gathered = internal.gatherLockFiles crateDir;
+            fromCrateDir = crateDir + "/Cargo.lock";
+          in
+          if cargoLock == null
+          then gathered
+          # Replace the Cargo.lock from src, keep those of crate2nix-sources.
+          else [ cargoLock ] ++ lib.remove fromCrateDir gathered;
+        hashes = internal.gatherHashes (lockFiles) // additionalCrateHashes;
+      };
+      cleanedSrc = internal.cleanGenerationSrc src;
+      manifests =
+        if manifestsOnly
+        then
+          assert lib.assertMsg (internal.isPathSource src)
+            "generatedCargoNix: manifestsOnly requires src to be a path or a filtered source of a path (lib.cleanSourceWith, lib.fileset.toSource)";
+          internal.manifestsOnlySrc { src = cleanedSrc; inherit cargoToml; }
+        else null;
+      inputSrc = if manifestsOnly then manifests.src else cleanedSrc;
+      # crate2nix.json, the deprecated name of crate2nix-generate.json, in a
+      # path source. (crate2nix only warns in the build log, and about a copy.)
+      deprecatedGenerateJson =
+        if internal.isPathSource src
+        then (if builtins.isPath src then src else src.origSrc) + "/crate2nix.json"
+        else null;
+    in
+    stdenv.mkDerivation {
+      name = lib.warnIf (deprecatedGenerateJson != null && builtins.pathExists deprecatedGenerateJson)
+        "generatedCargoNix: ${toString deprecatedGenerateJson} is deprecated: rename it to crate2nix-generate.json once everyone who generates Cargo.nix for the project uses crate2nix 0.16 or later (the old name will stop working in a later release)."
+        "${name}-crate2nix";
 
-        buildInputs = [ cargo crate2nix pkgs.jq ];
-        preferLocalBuild = true;
+      buildInputs = [ cargo crate2nix pkgs.jq ];
+      preferLocalBuild = true;
 
-        src = inputSrc;
-        phases = [ "unpackPhase" "buildPhase" ];
+      src = inputSrc;
+      phases = [ "unpackPhase" "buildPhase" ];
 
-        ${if manifestsOnly then "placeholders" else null} =
-          lib.concatMapStrings (path: path + "\n") manifests.placeholders;
-        ${if manifestsOnly then "passAsFile" else null} = [ "placeholders" ];
+      ${if manifestsOnly then "placeholders" else null} =
+        lib.concatMapStrings (path: path + "\n") manifests.placeholders;
+      ${if manifestsOnly then "passAsFile" else null} = [ "placeholders" ];
 
-        buildPhase = ''
-          set -e
+      buildPhase = ''
+        set -e
 
-          ${lib.optionalString manifestsOnly ''
-            # Empty placeholders for the target roots and other files that
-            # cargo metadata reads.
-            while IFS= read -r placeholder; do
-              mkdir -p "$(dirname "$placeholder")"
-              [ -e "$placeholder" ] || touch "$placeholder"
-            done < "$placeholdersPath"
-          ''}
+        ${lib.optionalString manifestsOnly ''
+          # Empty placeholders for the target roots and other files that
+          # cargo metadata reads.
+          while IFS= read -r placeholder; do
+            mkdir -p "$(dirname "$placeholder")"
+            [ -e "$placeholder" ] || touch "$placeholder"
+          done < "$placeholdersPath"
+        ''}
 
-          mkdir -p "$out/cargo"
+        mkdir -p "$out/cargo"
 
-          export CARGO_HOME="$out/cargo"
-          export HOME="$out"
+        export CARGO_HOME="$out/cargo"
+        export HOME="$out"
 
-          cp ${vendor.cargoConfig} $out/cargo/config
-        '' + lib.optionalString (cargoLock != null) ''
+        cp ${vendor.cargoConfig} $out/cargo/config
+      '' + lib.optionalString (cargoLock != null) ''
 
         install -m 644 ${cargoLock} ${lib.escapeShellArg (dirOf cargoToml)}/Cargo.lock
       '' + ''
@@ -177,7 +170,7 @@ rec {
           $crate2nix_options \
           -o "Cargo-generated.nix" \
           -h "$crate_hashes" \
-          ${lib.escapeShellArgs (lib.optionals (baseConfig != null) [ "--base-config" baseConfig ] ++ additionalCargoNixArgs)} || {
+          ${lib.escapeShellArgs (lib.optional (!embedLib && !(builtins.elem "--no-embed-lib" additionalCargoNixArgs)) "--no-embed-lib" ++ additionalCargoNixArgs)} || {
           { set +x; } 2>/dev/null
           echo "crate2nix failed." >&2
           echo "== cargo/config (BEGIN)" >&2
@@ -217,29 +210,32 @@ rec {
         ''}
       '';
 
-      };
+    };
 
   /* Generates `Cargo.nix` with `generatedCargoNix` and calls it with
     `pkgs.callPackage`.
 
     Takes the arguments of `generatedCargoNix` (name, src, cargoToml,
     cargoLock, manifestsOnly, ...) and of `Cargo.nix` (rootFeatures,
-    buildRustCrateForPkgs, cargoProfile, crateConfig, dotCargoConfig, ...):
-    every argument that `generatedCargoNix` doesn't take is passed on to
-    `Cargo.nix`, and so is `localCratesFileset`. An argument that is null is
-    not passed on, so that `Cargo.nix` uses its default, except
-    `crate2nixConfigFile`, for which null means no file. To set an option
-    of `crate2nixConfig` to null over a module, e.g. `cargoProfile`, use
-    `crate2nixConfig = { lib, ... }: { cargoProfile = lib.mkForce null; }`.
+    buildRustCrateForPkgs, crate2nixConfig, ...): every argument that
+    `generatedCargoNix` doesn't take is passed on to `Cargo.nix`. An
+    argument that is null is not passed on, so that `Cargo.nix` uses its
+    default, except `crate2nixConfigFile`, for which null means no file.
+    Settings of the whole build that aren't arguments of `Cargo.nix`
+    (`cargoProfile`, `dotCargoConfig`, `localCratesFileset`, ...) go into
+    `crate2nixConfig`, e.g. `crate2nixConfig = { cargoProfile = "dev"; }`.
 
     `Cargo.nix` uses `pkgs.buildRustCrate` by default. Pass
     `buildRustCrateForPkgs` (see below) to opt in to crate2nix's
     buildRustCrate.
 
-    With `manifestsOnly`, the local crates are built from `src`: it passes
-    `localCratesSrc = path: src + path` unless you pass `localCratesSrc`.
+    With `manifestsOnly`, the local crates are built from `src`: it adds a
+    `crate2nixConfig` module with `localCratesSrc = path: src + path` as a
+    default (priority 1300, weaker than `lib.mkDefault`), also after
+    `.override { crate2nixConfig = ...; }`, so that a module can still set
+    `localCratesSrc`, also with `lib.mkDefault`.
 
-    With `baseConfig` (see `generatedCargoNix`), it passes crate2nix's
+    With `embedLib = false` (see `generatedCargoNix`), it passes crate2nix's
     library as `crate2nixLib`.
 
     The result can also be changed with `.override { ... }`.
@@ -254,28 +250,30 @@ rec {
       # Null arguments mean the default, except for `crate2nixConfigFile`.
       cargoNixArgs = lib.filterAttrs (name: value: value != null || name == "crate2nixConfigFile")
         (builtins.removeAttrs args internal.generationOnlyArgNames);
-      cratesSrc = internal.localCratesSrcFor src;
-      # A default: crate2nixConfig modules can set `localCratesSrc`.
-      manifestsOnlyArgs = lib.optionalAttrs manifestsOnly {
-        localCratesSrc = {
-          __crate2nixArgumentDefault = true;
-          __functor = _: path: cratesSrc + path;
-        };
-      };
       generated = generatedCargoNix generationArgs;
-      # A Cargo.nix generated with a base config takes crate2nix's library.
+      # A Cargo.nix that doesn't embed crate2nix's library takes it.
       crate2nixLibArgs = lib.optionalAttrs ((lib.functionArgs (import generated)) ? crate2nixLib) {
-        crate2nixLib = { inherit crate2nixConfigLib; };
+        crate2nixLib = { inherit cargoNixLib; };
       };
+      cratesSrc = internal.localCratesSrcFor src;
+      cargoNix =
+        if manifestsOnly
+        then
+          internal.withCrate2nixConfigModules (import generated) [{
+            _file = "appliedCargoNix with manifestsOnly";
+            localCratesSrc = lib.mkOverride 1300 (path: cratesSrc + path);
+          }]
+        else generated;
     in
-    pkgs.callPackage generated (crate2nixLibArgs // manifestsOnlyArgs // cargoNixArgs);
+    pkgs.callPackage cargoNix (crate2nixLibArgs // cargoNixArgs);
 
-  # The `crate2nixConfig` library (`{ lib }: { ... }`) that `Cargo.nix`
-  # embeds, shipped separately for a `Cargo.nix` generated with a base
-  # config (`crate2nix generate --base-config`), which takes it as
-  # `crate2nixLib.crate2nixConfigLib`. Newer crate2nix versions bring newer
-  # base configs.
-  crate2nixConfigLib = import ./crate2nix/templates/nix/crate2nix/config.nix;
+  # crate2nix's Nix library that `Cargo.nix` embeds by default. A `Cargo.nix`
+  # generated with `crate2nix generate --no-embed-lib` takes it as
+  # `crate2nixLib.cargoNixLib`: pass `crate2nixLib = tools;` (this set).
+  cargoNixLib = import ./crate2nix/templates/nix/crate2nix/lib.nix;
+
+  # The `crate2nixConfig` library (`{ lib }: { ... }`), part of `cargoNixLib`.
+  inherit (cargoNixLib) crate2nixConfigLib;
 
   # crate2nix's variant of nixpkgs' `buildRustCrate`, see
   # ./nix/build-rust-crate/README.md.
@@ -298,7 +296,7 @@ rec {
 
   /* The files of a local crate that are part of its source by default, as a
     `lib.fileset`. Takes the same attribute set as the `localCratesFileset`
-    argument of `Cargo.nix`, but only uses `src`, e.g. `{ src = ./crates/foo; }`.
+    option of `crate2nixConfig`, but only uses `src`, e.g. `{ src = ./crates/foo; }`.
   */
   inherit (cargoNix) defaultLocalCratesFileset;
 
@@ -312,12 +310,20 @@ rec {
       appliedCargoNix;
 
   internal = rec {
-    # The arguments of `generatedCargoNix` that `appliedCargoNix` doesn't
-    # pass on to `Cargo.nix`. `localCratesFileset` is an argument of both;
-    # `generatedCargoNix` only accepts it. The others must not be arguments
-    # of `Cargo.nix`, which the `appliedCargoNixArgs` test checks.
-    generationOnlyArgNames = lib.remove "localCratesFileset"
-      (builtins.attrNames (builtins.functionArgs generatedCargoNix));
+    # The arguments of `generatedCargoNix`, which `appliedCargoNix` doesn't
+    # pass on to `Cargo.nix`. They must not be arguments of `Cargo.nix`,
+    # which the `appliedCargoNixArgs` test checks.
+    generationOnlyArgNames = builtins.attrNames (builtins.functionArgs generatedCargoNix);
+
+    # `cargoNix` (the function of a `Cargo.nix`) with `modules` before the
+    # `crate2nixConfig` it is called with, also when it is called again by
+    # `.override`.
+    withCrate2nixConfigModules = cargoNix: modules: {
+      __functionArgs = lib.functionArgs cargoNix;
+      __functor = _: args: cargoNix (args // {
+        crate2nixConfig = modules ++ lib.toList (args.crate2nixConfig or [ ]);
+      });
+    };
 
     # Whether `src` can be cleaned at evaluation time without building
     # anything: a path or the result of `lib.cleanSourceWith` (e.g.
@@ -342,25 +348,30 @@ rec {
       if builtins.isPath src then src else cleanGenerationSrc src;
 
     # `default.nix` of `generatedCargoNix` with `manifestsOnly`. The local
-    # crates in the output are only placeholders, so `localCratesSrc` must be
-    # passed. Keeps the function arguments of Cargo.nix for `callPackage`.
+    # crates in the output are only placeholders, so a `crate2nixConfig`
+    # module must set `localCratesSrc`. Adds a module whose default for it
+    # throws (with a priority that any module beats, also with
+    # `lib.mkDefault`), also when called again by `.override`. Keeps the
+    # function arguments of Cargo.nix for `callPackage`.
     manifestsOnlyDefaultNix = pkgs.writeText "default.nix" ''
       let
         cargoNix = import ./crate/Cargo-generated.nix;
+        toList = x: if builtins.isList x then x else [ x ];
       in
       {
         __functionArgs = builtins.functionArgs cargoNix;
-        __functor = _: args: cargoNix ({
-          # A default: crate2nixConfig modules can set `localCratesSrc`.
-          localCratesSrc = {
-            __crate2nixArgumentDefault = true;
-            __functor = _: path: throw (
-              "This Cargo.nix was generated by generatedCargoNix with manifestsOnly = true, "
-              + "so it doesn't contain the sources of the local crates. "
-              + "Pass localCratesSrc = path: src + path, or use appliedCargoNix."
-            );
-          };
-        } // args);
+        __functor = _: args: cargoNix (args // {
+          crate2nixConfig = [
+            ({ lib, ... }: {
+              _file = "generatedCargoNix with manifestsOnly";
+              localCratesSrc = lib.mkOverride 1400 (path: throw (
+                "This Cargo.nix was generated by generatedCargoNix with manifestsOnly = true, "
+                + "so it doesn't contain the sources of the local crates. "
+                + "Set localCratesSrc = path: src + path in a crate2nixConfig module, or use appliedCargoNix."
+              ));
+            })
+          ] ++ toList (args.crate2nixConfig or [ ]);
+        });
       }
     '';
 
@@ -396,8 +407,8 @@ rec {
         crate2nix-generate.json (or crate2nix.json), crate-hashes.json and
         registry-hashes.json, the
         crate2nix-sources directories, .cargo/config(.toml) files, and
-        crate-config.nix, crate2nix-config.nix and the files of `Nix` sources
-        in crate2nix-generate.json (or crate2nix.json) at the root,
+        crate2nix-config.nix and the files of `Nix` sources in
+        crate2nix-generate.json (or crate2nix.json) at the root,
       * `placeholders`: the files, relative to `src`, to create as empty
         files, so that `cargo metadata` finds the same targets and files:
         the `.rs` files that cargo discovers as targets (src/lib.rs,
@@ -425,9 +436,9 @@ rec {
           (root + "/crate2nix-sources")
           (dirOf (root + "/${cargoToml}") + "/crate2nix-sources")
         ];
-        # Files next to the generated Cargo.nix that it reads: crate-config.nix,
-        # crate2nix-config.nix and the files of `Nix` sources in crate2nix-generate.json (or in
-        # crate2nix.json, its deprecated name).
+        # Files next to the generated Cargo.nix that it reads:
+        # crate2nix-config.nix and the files of `Nix` sources in
+        # crate2nix-generate.json (or in crate2nix.json, its deprecated name).
         crate2nixJson =
           if builtins.pathExists (root + "/crate2nix-generate.json")
           then root + "/crate2nix-generate.json"
@@ -439,7 +450,7 @@ rec {
         );
         generatedFileInputs =
           map (path: root + "/${path}")
-            ([ "crate-config.nix" "crate2nix-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
+            ([ "crate2nix-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
         fileset = lib.fileset.unions (
           [ (filesNamed generationInputNames) ]
           ++ cargoConfigs

@@ -16,18 +16,6 @@
   defaultCrateOverrides ? pkgs.defaultCrateOverrides,
   # The features to enable for the root_crate or the workspace_members.
   rootFeatures ? [ "default" ],
-  # How the features of dependencies are unified between workspace members:
-  # "package": separately for each workspace member's build, like
-  #   `cargo build -p <member>`.
-  # "workspace": across all workspace members, so that their builds share one
-  #   build of each dependency (and their test builds another one), like
-  #   cargo's `resolver.feature-unification = "workspace"`.
-  featureUnification ? "package",
-  # Cargo's feature resolver version: "1", "2" or "3", read from Cargo.toml
-  # (`resolver`, else implied by the edition). "2" and "3" resolve the features
-  # of build dependencies, proc-macros and their dependencies separately from
-  # those of the crates built for the target, "1" merges them.
-  resolverVersion ? {{ resolver_version }},
   # If true, throw errors instead of issueing deprecation warnings.
   strictDeprecation ? false,
   # Elements to add to the `-C target-feature=` argument passed to `rustc`
@@ -41,153 +29,67 @@
   # It also overrides the attributes derived from the platform, e.g.
   # { has_atomic = [ "8" "16" "32" "ptr" ]; } for cfg(target_has_atomic = "...").
   extraTargetFlags ? { },
-  # The cargo profile to build with, like `cargo build --profile`, e.g.
-  # "release", "dev" or a custom profile from Cargo.toml. If null, "release"
-  # or "dev" depending on `release`.
-  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/
-  cargoProfile ? null,
-  # Deprecated, use `cargoProfile`: whether to build with the "release"
-  # (true) or the "dev" (false) profile if `cargoProfile` is null.
+  # Deprecated, use the `cargoProfile` option of `crate2nixConfig`: whether
+  # to build with the "release" (true) or the "dev" (false) profile if
+  # `cargoProfile` is null. Passed, it beats a `cargoProfile` of the modules.
   release ? true,
-  # Changes to the profiles of Cargo.toml, with the structure of its
-  # `[profile]` table, e.g. `{ release.debug = 1; }`. Merged over the profiles
-  # from Cargo.toml one setting at a time.
-  cargoProfiles ? { },
-  # Whether to build with the settings of the cargo profile: `null` applies
-  # the profile if `cargoProfile`, `cargoProfiles`, the `[profile.*]` settings
-  # of `dotCargoConfig` or `.override { cargoProfile = ...; }` ask for it, and
-  # otherwise builds like crate2nix without profile support (only `release`
-  # matters). `true` and `false` turn it on and off.
-  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/#applycargoprofiles
-  applyCargoProfiles ? null,
-  # Whether profiles start with cargo's built-in defaults (16 codegen units,
-  # `-C embed-bitcode=no` without LTO, `-C strip=debuginfo` without debug info,
-  # explicit `debug-assertions` and `overflow-checks`, ...), like with cargo.
-  # If false, only the settings that the profile sets (and the
-  # `debug-assertions` and `overflow-checks` of `dev` or `release`) turn into
-  # flags and `buildRustCrate`'s defaults apply to the others.
-  # See https://nix-community.github.io/crate2nix/30_building/60_profiles/#cargoprofiledefaults
-  cargoProfileDefaults ? false,
-  # Additional `buildRustCrate` arguments for every crate, e.g.
-  # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
-  # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
-  # inputs (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
-  # `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`) are appended
-  # to the crate's, other values replace them. Applied before
-  # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
-  # next to this file if it exists, called with `pkgs.callPackage` if it is a
-  # function. Deprecated: use `crate2nixConfig`, see
-  # https://nix-community.github.io/crate2nix/30_building/35_crate_config/
-  crateConfig ?
-    if builtins.pathExists ./crate-config.nix then
-      let
-        config = import ./crate-config.nix;
-      in
-      if lib.isFunction config then pkgs.callPackage ./crate-config.nix { } else config
-    else
-      { },
   # Settings for crates, as a module of the nixpkgs module system, or a list
   # of modules: for all crates, the local ones, the dependencies, or crates
   # by name and version, also only for the build platform or the test
-  # graph; and most arguments of this file, e.g. `rootFeatures`. Merged with
-  # the module in `crate2nixConfigFile`; a passed argument beats the
-  # modules. Experimental, see
+  # graph; and settings for the whole build, e.g. `cargoProfile`,
+  # `featureUnification`, `dotCargoConfig` or `localCratesSrc`. Merged with
+  # the module in `crate2nixConfigFile`. The arguments of this file that are
+  # also options (`rootFeatures`, `targetFeatures`, `extraTargetFlags`,
+  # `buildRustCrateForPkgs`, `defaultCrateOverrides`) beat the modules if
+  # passed. See
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ],
   # A file with a `crate2nixConfig` module, used if it exists; `null` for
   # none. A file that is passed must exist.
   crate2nixConfigFile ? ./crate2nix-config.nix,
-{%- if config.base_config %}
-  # crate2nix's Nix library, with the `crate2nixConfig` library as
-  # `crate2nixConfigLib`: `crate2nix.lib` of crate2nix's flake, or its
-  # tools.nix (`import <crate2nix>/tools.nix { inherit pkgs; }`). This file
-  # was generated for a base config ("{{ config.base_config | safe }}"), so the
-  # library is shipped with crate2nix rather than embedded, and new base
-  # configs come with new crate2nix versions. `appliedCargoNix` of tools.nix
-  # and crate2nix's flake-parts module pass it.
-{%- if info.crate2nix_config_lib and config.crate2nix_lib_default %}
+{%- if not config.embed_lib %}
+  # crate2nix's Nix library (`crate2nixLib.cargoNixLib`): `crate2nix.lib` of
+  # crate2nix's flake, or its tools.nix
+  # (`import <crate2nix>/tools.nix { inherit pkgs; }`).
+  # This file was generated without embedding it (`"embedLib": false` in
+  # crate2nix-generate.json or `--no-embed-lib`). `appliedCargoNix` of
+  # tools.nix and crate2nix's flake-parts module pass it.
+{%- if info.crate2nix_lib and config.crate2nix_lib_default %}
   # By default, the library of the crate2nix that generated this file, if
   # it is in the store (and the evaluation may read it).
   crate2nixLib ?
-    if builtins.pathExists "{{ info.crate2nix_config_lib | safe }}" then
+    if builtins.pathExists "{{ info.crate2nix_lib | safe }}/lib.nix" then
       {
-        crate2nixConfigLib = import "{{ info.crate2nix_config_lib | safe }}";
+        cargoNixLib = import "{{ info.crate2nix_lib | safe }}/lib.nix";
       }
     else
-      throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library, and the one of the crate2nix that generated it isn't available (not in the store, or the evaluation may not read it): pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+      throw "crate2nix: this Cargo.nix was generated without embedding crate2nix's library, and the one of the crate2nix that generated it isn't available (not in the store, or the evaluation may not read it): pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
 {%- else %}
-  crate2nixLib ? throw "crate2nix: this Cargo.nix was generated with a base config and needs crate2nix's library: pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+  crate2nixLib ? throw "crate2nix: this Cargo.nix was generated without embedding crate2nix's library: pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
 {%- endif %}
 {%- endif %}
-  # Where the sources of local crates (workspace members and path
-  # dependencies) come from: a function from the crate's directory relative to
-  # the directory of this file, e.g. "/crates/foo" ("" for this directory), to
-  # its source.
-  # See https://nix-community.github.io/crate2nix/30_building/32_source_filtering/
-  localCratesSrc ? path: ./. + path,
-  # Which files of a local crate are part of its source: a function from an
-  # attribute set with information about the crate (`src`, the result of
-  # `localCratesSrc`, `relativePath`, `packageId`, `crateName`, `version`,
-  # `features`, ...) to a `lib.fileset`. `null` (the default) cleans the
-  # sources with `internal.sourceFilter` instead, which selects the same files
-  # as `defaultLocalCratesFileset` but also works for sources in the store.
-  localCratesFileset ? null,
-  # Whether to apply the settings of `.cargo/config.toml` that affect how
-  # crates are built (rustflags, [env], [profile.*]): `true` reads the files in the
-  # workspace root and its parent directories when evaluating, an attribute
-  # set gives the settings instead, `false` does not apply them. `null` does
-  # not apply them either, but warns if they exist.
-  # See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
-  dotCargoConfig ? null,
 }@cargoNixArgs:
 
 let
-  # The deprecation warning for `crateConfig` (if not `{ }`) or for an
-  # existing crate-config.nix (also an empty one). Keep in sync with
-  # `crateConfigWarning` in nix/crate2nix/default.nix and
-  # `crateConfigWarned` in lib/build-from-json.nix.
-  crateConfigWarning =
-    if cargoNixArgs ? crateConfig then
-      if crateConfig == { } then
-        null
-      else
-        "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
-    else if builtins.pathExists ./crate-config.nix then
-      "crate2nix: crate-config.nix is deprecated and will be removed after crate2nix 0.16: move its settings to a `crate2nixConfig` module in crate2nix-config.nix, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
-    else
-      null;
-{%- if config.base_config %}
-  # The `crate2nixConfig` library, shipped with crate2nix, if this file can
-  # use its interface.
-  crate2nixConfigLib =
+{%- if not config.embed_lib %}
+  # crate2nix's Nix library, if this file can use its interface.
+  cargoNixLib =
     let
-      loaded =
-        if !(crate2nixLib ? crate2nixConfigLib) then
-          { }
-        else if lib.isFunction crate2nixLib.crate2nixConfigLib then
-          crate2nixLib.crate2nixConfigLib { inherit lib; }
-        else
-          crate2nixLib.crate2nixConfigLib;
+      loaded = crate2nixLib.cargoNixLib or { };
     in
     if (loaded.interfaceVersion or null) == 1 then
       loaded
     else
-      throw "crate2nix: this Cargo.nix needs a crate2nixConfig library with interface version 1, `crate2nixLib` has ${
+      throw "crate2nix: this Cargo.nix needs crate2nix's library (`crate2nixLib.cargoNixLib`) with interface version 1, `crate2nixLib` has ${
         toString (loaded.interfaceVersion or "none")
       }: pass the library of a compatible crate2nix, or generate this file again with the crate2nix whose library you pass.";
 
-  # The base config that this file was generated for, unless a module
-  # chooses another.
-  crate2nixConfigGeneratedModules = [
-    { baseConfig = lib.mkDefault {{ config.base_config | json_encode() | safe }}; }
-  ];
+  crate2nixConfigLib = cargoNixLib.crate2nixConfigLib { inherit lib; };
 {%- else %}
   crate2nixConfigLib =
     (
 {% filter indent(width=6, first=true) %}{% include "nix/crate2nix/config.nix" %}{% endfilter %}    )
       { inherit lib; };
-
-  crate2nixConfigGeneratedModules = [ ];
 {%- endif %}
 
   # The modules of `crate2nixConfig` of users: the file's, then the
@@ -204,52 +106,53 @@ let
         )
       )
     ) crate2nixConfigFile
-    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig)
-    ++ crate2nixConfigGeneratedModules;
+    ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
 
   # Whether there are such modules. Without, nothing is evaluated.
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
 
-  # The arguments of this file that are also options of `crate2nixConfig`.
+  # The values of the options for settings of the whole build
+  # (`crate2nixConfigLib.argumentOptions`) without modules, and their
+  # defaults with modules: the arguments of this file that are options, and
+  # the defaults of the others.
   crate2nixConfigArguments = {
     inherit
       rootFeatures
-      featureUnification
-      resolverVersion
-      cargoProfile
-      cargoProfiles
-      applyCargoProfiles
-      cargoProfileDefaults
       targetFeatures
       extraTargetFlags
-      dotCargoConfig
-      localCratesSrc
-      localCratesFileset
       buildRustCrateForPkgs
       defaultCrateOverrides
       ;
+    # How the features of dependencies are unified between workspace
+    # members, see the `featureUnification` option.
+    featureUnification = "package";
+    # Cargo's feature resolver version, read from Cargo.toml (`resolver`,
+    # else implied by the edition).
+    resolverVersion = {{ resolver_version }};
+    cargoProfile = null;
+    cargoProfiles = { };
+    applyCargoProfiles = null;
+    cargoProfileDefaults = false;
+    dotCargoConfig = null;
+    # The local crates are next to this file.
+    localCratesSrc = path: ./. + path;
+    localCratesFileset = null;
   };
 
   # The modules, and the arguments as definitions: passed arguments beat
-  # the modules, the modules beat the arguments' defaults. Defaults that
-  # wrappers pass (see `crate2nixConfigLib.isArgumentDefault`) count as not
-  # passed, and so do nixpkgs' crate overrides of `pkgs`, which
-  # `callPackage` always passes. The deprecated `release` decides the
-  # profile if `cargoProfile` is null: passed, it counts as passing
-  # `cargoProfile`.
+  # the modules, the modules beat the defaults. nixpkgs' crate overrides of
+  # `pkgs`, which `callPackage` always passes, count as not passed. The
+  # deprecated `release` decides the profile if `cargoProfile` is null:
+  # passed, it beats the modules' `cargoProfile`.
   crate2nixConfigModules = crate2nixConfigUserModules ++ [
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigArguments;
-      passed =
-        builtins.mapAttrs (
-          name: value: cargoNixArgs ? ${name} && !(crate2nixConfigLib.isArgumentDefault value)
-        ) crate2nixConfigArguments
-        // {
-          cargoProfile = cargoNixArgs ? cargoProfile || cargoNixArgs ? release;
-          defaultCrateOverrides =
-            cargoNixArgs ? defaultCrateOverrides
-            && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
-        };
+      passed = builtins.mapAttrs (name: value: cargoNixArgs ? ${name}) crate2nixConfigArguments // {
+        cargoProfile = cargoNixArgs ? release;
+        defaultCrateOverrides =
+          cargoNixArgs ? defaultCrateOverrides
+          && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
+      };
     })
   ];
 
@@ -284,6 +187,55 @@ let
     buildRustCrateForPkgs
     defaultCrateOverrides
     ;
+{%- if not config.embed_lib %}
+
+  # The functions of crate2nix's library for the data of this file
+  # (`internal`).
+  internalLibrary =
+    internal:
+    cargoNixLib.cargoNixInternal (
+      {
+        inherit
+          pkgs
+          fetchurl
+          lib
+          stdenv
+          buildRustCrateForPkgs
+          defaultCrateOverrides
+          strictDeprecation
+          rootFeatures
+          featureUnification
+          targetFeatures
+          extraTargetFlags
+          release
+          cargoProfile
+          cargoProfiles
+          applyCargoProfiles
+          cargoProfileDefaults
+          resolverVersion
+          localCratesFileset
+          dotCargoConfig
+          crate2nixConfigModules
+          crate2nixConfigUsed
+          crate2nixConfigTargetEvaluation
+          crate2nixConfigLib
+          ;
+        inherit (internal)
+          crates
+          workspaceMemberIds
+          profilesFromCargoToml
+          dotCargoConfigDirs
+          dotCargoConfigLib
+          ;
+        buildRustCrate = null;
+      }
+      # Only where it's used: a library without the argument (and without
+      # featureUnification = "metadata") still takes this file otherwise.
+      // lib.optionalAttrs (featureUnification == "metadata") {
+        inherit (internal) cargoMetadataFeatureOptions;
+      }
+    );
+{%- endif %}
 in
 rec {
   #
@@ -422,7 +374,7 @@ rec {
       members =
         let
           builtByPackageId =
-            if featureUnification == "workspace" then
+            if featureUnification != "package" then
               internal.workspaceBuiltRustCrates.build.crates
             else
               internal.builtRustCratesForRoots {
@@ -468,7 +420,7 @@ rec {
   # "internal" ("private") attributes that may change in every new version of crate2nix.
   #
 
-  internal = rec {
+  internal = {% if not config.embed_lib %}internalLibrary internal // {% endif %}rec {
     # Build and dependency information for crates.
     # Many of the fields are passed one-to-one to buildRustCrate.
     #
@@ -477,7 +429,8 @@ rec {
     #   but with additional information which is used during dependency/feature resolution.
     # * `resolvedDependencies`: the selected default features reported by cargo - only included for debugging.
     # * `devDependencies` as of now not used by `buildRustCrate` but used to
-    #   inject test dependencies into the build
+    #   inject test dependencies into the build (only for the root crate and
+    #   workspace members)
 
     crates = {
     {%- for crate in crates %}
@@ -527,7 +480,7 @@ rec {
         {%- elif crate.source.Registry?.sha256 is string %}
         src = fetchurl {
           name = "{{crate.source.Registry.name | safe}}-{{crate.source.Registry.version | safe}}.tar.gz";
-          url = registryUrl {
+          url = {% if not config.embed_lib %}internal.{% endif %}registryUrl {
             inherit registries;
             url = {{crate.source.Registry.registry}};
             crate = {{crate.source.Registry.name}};
@@ -560,7 +513,7 @@ rec {
         # The source with the default filter. With `localCratesFileset`, the
         # crate is built from `internal.filesetLocalCrateSrc` instead.
         src = lib.cleanSourceWith {
-          filter = sourceFilter;
+          filter = {% if not config.embed_lib %}internal.{% endif %}sourceFilter;
           src = localCrate.src;
         };
         {%- elif crate.source.Git %}
@@ -585,9 +538,15 @@ rec {
         build = {{crate.build.src_path}};
         {%- endif -%}
 
-        {%- if crate.lib and crate.lib.name is string and crate.lib.name != crate.crate_name -%}
-        {#- This defaults to crateName. #}
+        {%- if crate.lib and crate.lib.name is string
+            and crate.lib.name | replace(from="-", to="_") != crate.crate_name | replace(from="-", to="_") -%}
+        {#- This defaults to crateName with `-` replaced by `_`, like `lib_name` in the JSON output. #}
         libName = {{crate.lib.name}};
+        {%- elif not crate.lib and crate.crate_name is containing(pat="-") -%}
+        {#- No library: what buildRustCrate gets without `libName`, the crate name
+            as it is (crate2nix's library passes the crate name with `_` for `-`
+            otherwise). It is in the derivation, so that it stays the same. #}
+        libName = {{crate.crate_name}};
         {%- endif -%}
 
         {%- if crate.lib and crate.lib.src_path is string and crate.lib.src_path != "src/lib.rs" -%}
@@ -729,6 +688,11 @@ rec {
     # with featureUnification = "workspace".
     {{ workspace_members | values | nix_binding(name="workspaceMemberIds", indent=4) | safe }}
 
+    # The feature options `cargo metadata` resolved the features of this file
+    # with (`resolvedDefaultFeatures`), from the options of `crate2nix
+    # generate`; the features that featureUnification = "metadata" builds.
+    {{ config.other_metadata_options | nix_binding(name="cargoMetadataFeatureOptions", indent=4) | safe }}
+
     # The cargo profiles of the workspace with the settings of the
     # `[profile.*]` sections of the root Cargo.toml, `inherits` resolved.
     # Cargo's built-in defaults are added with `cargoProfileDefaults`.
@@ -739,6 +703,7 @@ rec {
     # parents, as far as they are in the same source.
     {{ cargo_config_dirs | nix_binding(name="dotCargoConfigDirs", code=true, indent=4) | safe }}
 
+{%- if config.embed_lib %}
     dotCargoConfigLib =
       (
 {% filter indent(width=8, first=true) %}{% include "nix/crate2nix/cargo-config.nix" %}{% endfilter %}      )
@@ -746,5 +711,10 @@ rec {
 
     inherit crate2nixConfigLib;
     {% filter indent(width=2) %}{% include "nix/crate2nix/default.nix" %}{% endfilter %}
+{%- else %}
+    dotCargoConfigLib = cargoNixLib.dotCargoConfigLib { inherit lib; };
+
+    inherit crate2nixConfigLib;
+{%- endif %}
   };
 }

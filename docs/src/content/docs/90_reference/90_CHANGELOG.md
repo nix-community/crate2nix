@@ -7,6 +7,11 @@ description: A list of all major changes per version.
 
 ### Breaking changes
 
+* `Cargo.nix` no longer takes a `crateConfig` argument, which 0.15 accepted
+  and ignored: passing it is an error now. Settings for all crates are
+  options of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/),
+  e.g. `allCrates.extraRustcOpts`, see
+  [`crateConfig` and `crate-config.nix`](/crate2nix/30_building/36_crate2nix_config/#crateconfig-and-crate-confignix).
 * `crate2nix.json` is renamed to `crate2nix-generate.json` (deprecation): it
   holds the settings of `crate2nix generate` (out-of-tree `sources`,
   `crateMetadata`), while `crate2nix-config.nix` configures how the generated
@@ -89,13 +94,21 @@ description: A list of all major changes per version.
 
 ### New features
 
-* `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
+* `featureUnification = "metadata"`: every crate gets the features that
+  `cargo metadata` resolved when `Cargo.nix` was generated, as in JSON mode,
+  instead of resolving features at evaluation time. All builds, test builds
+  and build-platform crates share one build of each crate. Pass features to
+  `crate2nix generate`; `rootFeatures` and other `features` are refused.
+  `Cargo.nix` records the feature options it was generated with as
+  `internal.cargoMetadataFeatureOptions`. See "Features from cargo metadata"
+  in the feature unification docs.
+* Experimental: `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
   for `nix run` that runs the test executables of `testBuildOnly` outside of
   Nix, in the crate's directory in the checkout, with `CARGO_MANIFEST_DIR`
   and `INSTA_WORKSPACE_ROOT` set to it, e.g. to write new snapshots of insta
   and review them with `cargo insta review`. See "Updating snapshot tests
   (insta)" in the tests docs.
-* [#588](https://github.com/nix-community/crate2nix/pull/588): Experimental:
+* [#588](https://github.com/nix-community/crate2nix/pull/588):
   `crate2nixConfig`, settings for crates as a module of the nixpkgs module
   system. The new `Cargo.nix` arguments `crate2nixConfig` and
   `crate2nixConfigFile` (default `./crate2nix-config.nix`) take settings for
@@ -106,41 +119,47 @@ description: A list of all major changes per version.
   unknown crates and settings are errors with suggestions. Without a config,
   nothing changes. See
   [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/).
-* [#589](https://github.com/nix-community/crate2nix/pull/589): Experimental:
-  the arguments of `Cargo.nix` (`rootFeatures`, `cargoProfile`,
-  `dotCargoConfig`, …) are options of `crate2nixConfig` too. A passed
-  argument beats the modules.
-* [#590](https://github.com/nix-community/crate2nix/pull/590): Experimental:
+* [#589](https://github.com/nix-community/crate2nix/pull/589): the settings
+  of the whole build (`rootFeatures`, `cargoProfile`, `dotCargoConfig`, …)
+  are options of `crate2nixConfig`, e.g. in `crate2nix-config.nix`. Those
+  that were arguments of `Cargo.nix` in 0.15 (`rootFeatures`,
+  `targetFeatures`, `extraTargetFlags`, `buildRustCrateForPkgs`,
+  `defaultCrateOverrides`) still are, and a passed argument beats the
+  modules. The settings added since 0.15 (`featureUnification`,
+  `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`,
+  `cargoProfileDefaults`, `dotCargoConfig`, `localCratesSrc`,
+  `localCratesFileset`) are options only: pass them to one import as
+  `crate2nixConfig = { cargoProfile = "dev"; }`. See
+  [Settings of the whole build](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build).
+* [#590](https://github.com/nix-community/crate2nix/pull/590):
   JSON mode (`lib/build-from-json.nix`) takes `crate2nixConfig` and
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
-* [#591](https://github.com/nix-community/crate2nix/pull/591): Experimental:
+* [#591](https://github.com/nix-community/crate2nix/pull/591):
   `crate2nixConfig.baseConfig = "0.16"` (or `"0.16-workspace"`) opts into
   new defaults: build like cargo (cargo profiles with cargo's defaults,
   `.cargo/config.toml`) and show the warnings of the workspace's own crates.
   Every setting can still be changed; without a base config, nothing
   changes.
-* [#592](https://github.com/nix-community/crate2nix/pull/592): Experimental:
-  `crate2nix generate --base-config 0.16` (or `"baseConfig"` in
-  `crate2nix-generate.json`, or `baseConfig` of `generatedCargoNix`) generates a
-  `Cargo.nix` for that base config, which takes crate2nix's
-  `crate2nixConfig` library as its `crate2nixLib` argument instead of
-  embedding it, so newer crate2nix versions bring newer base configs. By
-  default, it uses the library of the crate2nix that generated it if that
-  is in the store; `--no-crate2nix-lib-default` leaves the default out for
-  files kept in a repository.
-* [#593](https://github.com/nix-community/crate2nix/pull/593): Experimental:
+* [#592](https://github.com/nix-community/crate2nix/pull/592),
+  [#629](https://github.com/nix-community/crate2nix/pull/629):
+  `crate2nix generate --no-embed-lib` (or `"embedLib": false` in
+  `crate2nix-generate.json`, or `embedLib = false` of `generatedCargoNix`)
+  generates a `Cargo.nix` without crate2nix's Nix library (about 6,300
+  lines less), which takes it as its `crate2nixLib` argument instead, e.g.
+  `crate2nixLib = crate2nix.lib;`. By default, it uses the library of the
+  crate2nix that generated it if that is in the store;
+  `--no-crate2nix-lib-default` leaves the default out for files kept in a
+  repository. The base config is chosen in a `crate2nixConfig` module
+  only: `"baseConfig"` in `crate2nix-generate.json` (of earlier
+  development versions) is an error that explains the migration.
+* [#593](https://github.com/nix-community/crate2nix/pull/593):
   a flake-parts module, `crate2nix.flakeModules.default`:
   `perSystem.crate2nix.cargoNix` and `perSystem.crate2nix.config` call a
   generated `Cargo.nix` with a `crate2nixConfig` (and crate2nix's library);
   `perSystem.crate2nix.packages.enable` adds packages for the workspace
   members.
-* [#596](https://github.com/nix-community/crate2nix/pull/596): `crateConfig`
-  and `crate-config.nix` (unreleased) are deprecated in favour of
-  `crate2nixConfig`: they keep working and print a warning, and will be
-  removed after 0.16. See
-  [Migrating to crate2nixConfig](/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig).
-* [#598](https://github.com/nix-community/crate2nix/pull/598): Experimental:
+* [#598](https://github.com/nix-community/crate2nix/pull/598):
   the `[lints]` of Cargo.toml. `crate2nix generate` writes the `[lints]` of
   local crates (with `lints.workspace = true` resolved) into `Cargo.nix` and
   the JSON output, and the new `crate2nixConfig` option `lints = "cargo"`
@@ -307,15 +326,15 @@ description: A list of all major changes per version.
   can turn `opt-level`, `debug`, `strip`, `split-debuginfo`,
   `debug-assertions`, `overflow-checks`, `lto`, `panic`, `codegen-units`,
   `rpath`, `package.<name>`/`package."*"` overrides and `build-override` into
-  the corresponding `rustc` flags. The new `Cargo.nix` argument
+  the corresponding `rustc` flags. The new `crate2nixConfig` option
   `cargoProfile` selects the profile (also per build with
   `.build.override { cargoProfile = "dev"; }`), and `cargoProfiles` changes
-  profiles from Nix. The `release` argument is deprecated in favour of
-  `cargoProfile`, but keeps working.
+  profiles from Nix. The `release` argument of `Cargo.nix` is deprecated in
+  favour of `cargoProfile`, but keeps working.
 
-  Nothing changes unless you ask for profiles: they apply when you pass
+  Nothing changes unless you ask for profiles: they apply when you set
   `cargoProfile` or `cargoProfiles` (or `.cargo/config.toml` has `[profile.*]`
-  settings that `dotCargoConfig` applies), or with the new argument
+  settings that `dotCargoConfig` applies), or with the new option
   [`applyCargoProfiles = true`](/crate2nix/30_building/60_profiles/#applycargoprofiles);
   `applyCargoProfiles = false` turns them off. Without them, crates are built
   as before and `[profile.*]` sections are ignored.
@@ -323,31 +342,31 @@ description: A list of all major changes per version.
   When profiles apply, only the settings that the profile sets become flags,
   plus the `debug-assertions` and `overflow-checks` of `dev` or `release`
   (which rustc would otherwise derive from `opt-level`); for the others,
-  `buildRustCrate`'s defaults stay. The new argument
+  `buildRustCrate`'s defaults stay. The new option
   [`cargoProfileDefaults = true`](/crate2nix/30_building/60_profiles/#cargoprofiledefaults)
   adds cargo's defaults, to build like cargo: 16 codegen units instead of
   one, `-C embed-bitcode=no` without LTO (which breaks `-C lto` added to
   `extraRustcOpts`: set `lto` in the profile instead), `-C strip=debuginfo`
-  if no crate has debug info, and explicit `opt-level` and `debug`. `tools.nix`'s `appliedCargoNix`
-  passes both arguments on. A later release may apply profiles, and possibly
-  cargo's defaults, by default: pass both arguments explicitly to keep your
-  builds as they are. See
+  if no crate has debug info, and explicit `opt-level` and `debug`. A later release may apply
+  profiles, and possibly cargo's defaults, by default: set both options
+  explicitly to keep your builds as they are (or choose a
+  [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)). See
   [Cargo profiles](/crate2nix/30_building/60_profiles/).
 * [#338](https://github.com/nix-community/crate2nix/issues/338): Opt-in
-  support for `.cargo/config.toml`: with the new `Cargo.nix` argument
+  support for `.cargo/config.toml`: with the new `crate2nixConfig` option
   `dotCargoConfig = true`, the rustflags (`build.rustflags`,
   `target.<triple>.rustflags`, `target.'cfg(…)'.rustflags`), `[env]` and
   `[profile.*]` (merged into the cargo profiles) of the
   `.cargo/config.toml` files in the workspace root and its parent directories
   within the source are applied, read when evaluating. `dotCargoConfig` also takes the settings
-  as an attribute set. `lib/build-from-json.nix` takes the same argument. By
+  as an attribute set. JSON mode (`lib/build-from-json.nix`) takes the same option. By
   default nothing changes, but evaluating prints a warning if a
   `.cargo/config.toml` has settings that `dotCargoConfig = true` would apply:
-  a future release may apply them by default, as cargo does. Pass
+  a future release may apply them by default, as cargo does. Set
   `dotCargoConfig = false` to silence it. See
   [.cargo/config.toml](/crate2nix/30_building/65_cargo_config/).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
-  workspace feature unification: with the new `Cargo.nix` argument
+  workspace feature unification: with the new `crate2nixConfig` option
   `featureUnification = "workspace"`, the features of all workspace members are
   resolved together, so that the members share one build of each dependency
   (and their test builds another one), like cargo's
@@ -399,33 +418,26 @@ description: A list of all major changes per version.
   proc-macros and the crates they depend on get their own features, so that
   features only needed at build time no longer leak into the target build.
   `crate2nix generate` reads the resolver from `Cargo.toml` and renders it as
-  the default of the new `Cargo.nix` argument `resolverVersion`. Regenerating
+  the default of the new `crate2nixConfig` option `resolverVersion`. Regenerating
   the `Cargo.nix` of such a project changes the derivations of the crates
   used in both roles with different features, and of the crates depending on
   them. The new `mergePackageFeaturesByKind` and
   `mergeWorkspaceFeaturesByKind` return the features per kind; with resolver
   "2" or later, `debugCrate`'s `mergedPackageFeatures` does, too. See
   [Feature resolver](/crate2nix/30_building/20_choosing_features/#feature-resolver).
-* [Issue #339](https://github.com/nix-community/crate2nix/issues/339): The
-  `crateConfig` argument of `Cargo.nix`, which was accepted but ignored, now
-  adds `buildRustCrate` arguments to every crate, e.g.
-  `crateConfig = { extraRustcOpts = [ "-C" "debuginfo=1" ]; codegenUnits = 16; }`.
-  Flags and inputs such as `extraRustcOpts` and `buildInputs` are appended to
-  the crate's, other values replace them. It can also be a function of a
-  crate's `buildRustCrate` arguments, for settings per crate. Without the
-  argument, a `crate-config.nix` next to `Cargo.nix` is used if it exists. See
-  [Settings for all crates](/crate2nix/30_building/35_crate_config/).
-* [#479](https://github.com/nix-community/crate2nix/pull/479): JSON mode
-  (`lib/build-from-json.nix`) takes a `crateConfig` argument, too. In both modes,
-  a `crateConfig` can drop the dependencies of a
-  [cargo-hakari](https://docs.rs/cargo-hakari) workspace-hack crate, so that
-  members no longer depend on crates they do not use: see
-  [Workspace-hack crates](/crate2nix/30_building/35_crate_config/#workspace-hack-crates).
+* [Issue #339](https://github.com/nix-community/crate2nix/issues/339):
+  Settings for every crate, e.g. `allCrates.extraRustcOpts = [ "-C"
+  "debuginfo=1" ];`, with `crate2nixConfig` (see above).
+* [#479](https://github.com/nix-community/crate2nix/pull/479): In both
+  modes, `crates.<name>.dropDependencies = true` drops the dependencies of a
+  [cargo-hakari](https://docs.rs/cargo-hakari) workspace-hack crate, so
+  that members no longer depend on crates they do not use: see
+  [Workspace-hack crates](/crate2nix/30_building/36_crate2nix_config/#workspace-hack-crates).
   Thank you, @lovesegfault, for the idea!
 * [#287](https://github.com/nix-community/crate2nix/issues/287) (based on
   [#405](https://github.com/nix-community/crate2nix/pull/405) by @giodamelio
   and [#406](https://github.com/nix-community/crate2nix/pull/406) by
-  @lelongg): New `Cargo.nix` arguments for the sources of local crates:
+  @lelongg): New `crate2nixConfig` options for the sources of local crates:
   `localCratesFileset` chooses the files of each local crate as a
   `lib.fileset`, given the crate's directory, name, version and enabled
   features. The default is exported as `defaultLocalCratesFileset` by
@@ -441,8 +453,7 @@ description: A list of all major changes per version.
   `cargo metadata` reads. Editing a source file then doesn't generate
   `Cargo.nix` again, and the local crates are built from the original `src`
   via `localCratesSrc`. `manifestsOnly` is off by default and planned to
-  become the default in a future release. They also take `localCratesFileset`,
-  which `appliedCargoNix` passes on to `Cargo.nix`. See
+  become the default in a future release. See
   [Faster IFD](/crate2nix/20_generating/20_auto_generating/#faster-ifd-manifestsonly).
   The cleaning removes the same files from the input of `crate2nix generate`
   as from the sources of local crates, e.g. also directories named `target`
@@ -491,11 +502,10 @@ description: A list of all major changes per version.
   works with other features, overrides or profiles. All other derivations are
   unchanged.
 * `tools.nix`: `appliedCargoNix` passes every argument that
-  `generatedCargoNix` doesn't take (and `localCratesFileset`) on to
-  `Cargo.nix`, e.g. `rootFeatures`, `cargoProfile`, `crateConfig`,
-  `dotCargoConfig` or `targetFeatures`. Before, it only passed on
-  `localCratesFileset`, `buildRustCrateForPkgs`, `applyCargoProfiles` and
-  `cargoProfileDefaults`, and failed with "unexpected argument" for the others.
+  `generatedCargoNix` doesn't take on to `Cargo.nix`, e.g. `rootFeatures`,
+  `crate2nixConfig` or `targetFeatures`. Before, it only passed on
+  `buildRustCrateForPkgs`, and failed with "unexpected argument" for the
+  others.
   As before, arguments that are `null` are left out. A test checks that no
   argument of `generatedCargoNix` shadows one of `Cargo.nix`.
 * crate2nixConfig: the `tests` and `doctests` checks and `runTests` (and
@@ -729,6 +739,27 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
+  lists `devDependencies` only for the root crate and the workspace members,
+  as the JSON output already did. Cargo resolves dev-dependencies only for
+  them, so for other crates the list only held dev-dependencies that are also
+  normal or build dependencies of the crate (in a workspace of 2175 crates,
+  359 entries on 244 crates, none of them dev-only). The crates in
+  `Cargo.nix` and the derivations of `rootCrate`, `workspaceMembers`,
+  `checks` and `allWorkspaceMembers*` are unchanged.
+  `internal.crates.<id>.devDependencies` is no longer set for crates that
+  aren't workspace members, so the test build of such a crate through
+  `internal` (e.g. `internal.buildRustCrateWithFeatures { buildTests = true;
+  }`) no longer gets those duplicates.
+* [#632](https://github.com/nix-community/crate2nix/pull/632): `Cargo.nix`
+  leaves out `libName` if it is the crate name with `-` replaced by `_`, the
+  name cargo gives a library by default, as the JSON output (`--format json`)
+  already did. This drops it for most crates with a `-` in their name (1422
+  of 1433 in a workspace of 2175 crates), so `internal.crates.<id>.libName`
+  is now mostly unset: only crates whose library has another name, and crates
+  without a library and with a `-` in their name, have it. crate2nix's
+  library passes the default name to `buildRustCrate`, so the derivations are
+  unchanged.
 * [#582](https://github.com/nix-community/crate2nix/pull/582): Use
   `stdenv.hostPlatform.isLinux`/`isDarwin` instead of the deprecated
   `stdenv.isLinux`/`isDarwin`, which printed evaluation warnings.

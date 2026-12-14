@@ -66,11 +66,12 @@ workspace, as cargo does: the `resolver` field if there is one, otherwise the
 edition of the root package (2021 implies "2", 2024 "3", earlier editions
 "1"). A virtual workspace without `resolver` uses "1", so set
 `resolver = "2"` (or "3") there, as cargo recommends. The generated
-`Cargo.nix` has the result as the default of its `resolverVersion` argument,
-which you can override:
+`Cargo.nix` has the result as the default of the `resolverVersion` option of
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), which you
+can override:
 
 ```nix
-let cargo_nix = callPackage ./Cargo.nix { resolverVersion = "1"; };
+let cargo_nix = callPackage ./Cargo.nix { crate2nixConfig.resolverVersion = "1"; };
 in cargo_nix.rootCrate.build
 ```
 

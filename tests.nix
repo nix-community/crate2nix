@@ -84,9 +84,9 @@ let
           derivationAttrPath
           null
           (buildTestPkgs.callPackage generatedCargoNix ({ release = true; }
-            # A Cargo.nix generated with a base config takes crate2nix's library.
+            # A Cargo.nix generated without the embedded library takes crate2nix's.
             // lib.optionalAttrs ((lib.functionArgs (import generatedCargoNix)) ? crate2nixLib) { crate2nixLib = tools; }
-            // lib.optionalAttrs manifestsOnly { localCratesSrc = path: src + path; }
+            // lib.optionalAttrs manifestsOnly { crate2nixConfig.localCratesSrc = lib.mkOverride 1300 (path: src + path); }
             // lib.optionalAttrs (buildRustCrateForPkgs != null) { inherit buildRustCrateForPkgs; }));
       derivation =
         if builtins.isNull customBuild
@@ -103,12 +103,10 @@ let
             generatedCargoNix =
               if manifestsOnly
               then
-              # Like appliedCargoNix, pass localCratesSrc.
-                let cargoNix = import generatedCargoNix;
-                in
-                lib.setFunctionArgs
-                  (args: cargoNix ({ localCratesSrc = path: src + path; } // args))
-                  (lib.functionArgs cargoNix)
+              # Like appliedCargoNix, set localCratesSrc.
+                tools.internal.withCrate2nixConfigModules (import generatedCargoNix) [
+                  { localCratesSrc = lib.mkOverride 1300 (path: src + path); }
+                ]
               else generatedCargoNix;
           } // lib.optionalAttrs (buildRustCrateForPkgs != null) (
             assert lib.assertMsg (lib.functionArgs customBuildFn ? buildRustCrateForPkgs)
@@ -427,18 +425,6 @@ let
       derivationAttrPath = [ "workspaceMembers" "member_b" ];
     }
 
-    # The same with the recommended crate2nixConfig.
-    {
-      name = "workspace_feature_unification_crate2nix_config";
-      src = ./sample_projects/workspace_feature_unification;
-      customBuild = "sample_projects/workspace_feature_unification/test-crate2nix-config.nix";
-      expectedOutput = "member_b: shared features: a,b;";
-      expectedTestOutputs = [
-        "test tests::unified_features_in_tests ... ok"
-      ];
-      derivationAttrPath = [ "workspaceMembers" "member_b" ];
-    }
-
     {
       name = "undeclared_default_feature_with_defaults";
       src = ./sample_projects/undeclared_default_feature;
@@ -451,30 +437,6 @@ let
       src = ./sample_projects/undeclared_default_feature;
       expectedOutput = "without_defaults: no_default, empty_default default: false;";
       derivationAttrPath = [ "workspaceMembers" "without_defaults" ];
-    }
-
-    # The crate-config.nix next to Cargo.toml (and so next to the generated
-    # Cargo.nix) is applied to all crates.
-    {
-      name = "crate_config";
-      src = ./sample_projects/crate_config;
-      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
-    }
-
-    # crate-config.nix as the recommended crate2nixConfig.
-    {
-      name = "crate_config_crate2nix_config";
-      src = ./sample_projects/crate_config;
-      customBuild = "sample_projects/crate_config/test-crate2nix-config.nix";
-      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
-    }
-
-    # manifestsOnly keeps crate-config.nix next to the generated Cargo.nix.
-    {
-      name = "manifests_only_crate_config";
-      src = ./sample_projects/crate_config;
-      manifestsOnly = true;
-      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=true;";
     }
 
     # Without `applyCargoProfiles`, `cargoProfile` or `cargoProfiles`, the
@@ -495,20 +457,12 @@ let
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
     }
 
-    # `-C lto` from `crateConfig` works with profiles applied without
+    # `-C lto` for one crate works with profiles applied without
     # cargo's defaults: the dependencies keep their LLVM bitcode.
     {
       name = "cargo_profiles_lto_override";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-lto-override.nix";
-      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
-    }
-
-    # The same with the recommended crate2nixConfig.
-    {
-      name = "cargo_profiles_lto_override_crate2nix_config";
-      src = ./sample_projects/cargo_profiles;
-      customBuild = "sample_projects/cargo_profiles/test-lto-override-crate2nix-config.nix";
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
     }
 
@@ -529,7 +483,7 @@ let
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug";
     }
 
-    # The same with the recommended crate2nixConfig.
+    # The profile as an option of crate2nixConfig instead of for one build.
     {
       name = "cargo_profiles_dev_crate2nix_config";
       src = ./sample_projects/cargo_profiles;
@@ -542,22 +496,6 @@ let
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-cargo-profiles.nix";
       expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=release";
-    }
-
-    # An explicit `crateConfig` argument takes the place of crate-config.nix.
-    {
-      name = "crate_config_argument";
-      src = ./sample_projects/crate_config;
-      customBuild = "sample_projects/crate_config/test.nix";
-      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
-    }
-
-    # crate-config.nix may also contain a plain attribute set.
-    {
-      name = "crate_config_attrset";
-      src = ./sample_projects/crate_config;
-      customBuild = "sample_projects/crate_config/test-attrset.nix";
-      expectedOutput = "crate_config_all: lib=true bin=true; crate_config_root: lib=false bin=false;";
     }
 
     # `lints = "cargo"` applies the `[lints]` of Cargo.toml.
@@ -618,12 +556,12 @@ let
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
-    # A Cargo.nix generated for a base config takes crate2nix's library.
+    # A Cargo.nix generated without embedding crate2nix's library takes it.
     {
-      name = "crate2nix_config_generated_base_config";
+      name = "crate2nix_config_generated_no_embed_lib";
       src = ./sample_projects/crate2nix_config;
-      additionalCargoNixArgs = [ "--base-config" "0.16-workspace" ];
-      customBuild = "sample_projects/crate2nix_config/test-generated-base-config.nix";
+      additionalCargoNixArgs = [ "--no-embed-lib" ];
+      customBuild = "sample_projects/crate2nix_config/test-generated-no-embed-lib.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
 
@@ -631,7 +569,7 @@ let
     {
       name = "crate2nix_config_generated_no_lib_default";
       src = ./sample_projects/crate2nix_config;
-      additionalCargoNixArgs = [ "--base-config" "0.16" "--no-crate2nix-lib-default" ];
+      additionalCargoNixArgs = [ "--no-embed-lib" "--no-crate2nix-lib-default" ];
       customBuild = "sample_projects/crate2nix_config/test-generated-no-lib-default.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=false;";
     }
@@ -640,7 +578,7 @@ let
     {
       name = "crate2nix_config_flake_module";
       src = ./sample_projects/crate2nix_config;
-      additionalCargoNixArgs = [ "--base-config" "0.16" ];
+      additionalCargoNixArgs = [ "--no-embed-lib" ];
       customBuild = "sample_projects/crate2nix_config/test-flake-module.nix";
       expectedOutput = "c2n_local: lib=true bin=true; c2n_root: lib=false bin=false; env=from-file; extra=true;";
     }
@@ -654,21 +592,12 @@ let
       expectedOutput = "c2n_local: lib=false bin=false; c2n_root: lib=false bin=false; env=unset; extra=false;";
     }
 
-    # #479: `crateConfig` can drop the dependencies of a cargo-hakari
+    # #479: `dropDependencies` drops the dependencies of a cargo-hakari
     # workspace-hack crate, the features it enables stay.
     {
       name = "workspace_hack";
       src = ./sample_projects/workspace_hack;
       customBuild = "sample_projects/workspace_hack/test.nix";
-      expectedOutput = "extra enabled";
-      derivationAttrPath = [ "workspaceMembers" "app" ];
-    }
-
-    # The same with the recommended crate2nixConfig.
-    {
-      name = "workspace_hack_crate2nix_config";
-      src = ./sample_projects/workspace_hack;
-      customBuild = "sample_projects/workspace_hack/test-crate2nix-config.nix";
       expectedOutput = "extra enabled";
       derivationAttrPath = [ "workspaceMembers" "app" ];
     }
@@ -688,15 +617,6 @@ let
       src = ./sample_projects/cargo_config;
       cargoToml = "workspace/Cargo.toml";
       customBuild = "sample_projects/cargo_config/test.nix";
-      expectedOutput = "from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-nix relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true";
-    }
-
-    # The same with the recommended crate2nixConfig.
-    {
-      name = "cargo_config_true_crate2nix_config";
-      src = ./sample_projects/cargo_config;
-      cargoToml = "workspace/Cargo.toml";
-      customBuild = "sample_projects/cargo_config/test-crate2nix-config.nix";
       expectedOutput = "from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-nix relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true";
     }
 
@@ -1361,7 +1281,7 @@ in
           native = buildTestPkgs;
           cross-aarch64 = buildTestPkgs.pkgsCross.aarch64-multiplatform;
         };
-        featureUnifications = [ "package" "workspace" ];
+        featureUnifications = [ "package" "workspace" "metadata" ];
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
         # symlinkJoin keeps its `paths` as output paths (strings).
         outPath = drv: builtins.unsafeDiscardStringContext "${drv}";
@@ -1372,7 +1292,7 @@ in
               name = "shared_crate_table_${wsName}";
               inherit src;
             };
-            cargoNix = testPkgs.callPackage generated { inherit featureUnification; };
+            cargoNix = testPkgs.callPackage generated { crate2nixConfig = { inherit featureUnification; }; };
             inherit (cargoNix) internal workspaceMembers allWorkspaceMembers;
             packageIds = lib.mapAttrsToList (_: m: m.packageId) workspaceMembers;
             buildRustCrateForPkgsFunc =
@@ -1468,7 +1388,9 @@ in
     #   only empty .rs files (placeholders);
     # * it generates the same Cargo.nix as without manifestsOnly;
     # * the generated Cargo.nix refuses to build without localCratesSrc;
-    # * appliedCargoNix passes localCratesFileset on to Cargo.nix.
+    # * with appliedCargoNix, a crate2nixConfig module's localCratesFileset
+    #   applies, and the local crates still come from `src` after
+    #   `.override { crate2nixConfig = ...; }`.
     manifests_only_generation =
       let
         src = ./sample_projects/manifests_only;
@@ -1492,13 +1414,15 @@ in
           name = "manifests_only_local_crates_fileset";
           src = localCratesSrcSample;
           manifestsOnly = true;
-          localCratesFileset = { src, ... }@crate:
+          crate2nixConfig.localCratesFileset = { src, ... }@crate:
             lib.fileset.difference
               (tools.defaultLocalCratesFileset crate)
               (lib.fileset.fileFilter (file: file.hasExt "md") src);
         };
-        greeting = lib.findFirst (d: d.crateName == "greeting") (throw "no greeting dependency")
-          withFileset.workspaceMembers.local_crates_src.build.dependencies;
+        greetingOf = cargoNix: lib.findFirst (d: d.crateName == "greeting") (throw "no greeting dependency")
+          cargoNix.workspaceMembers.local_crates_src.build.dependencies;
+        greeting = greetingOf withFileset;
+        overridden = greetingOf (withFileset.override { crate2nixConfig = { }; });
         compareGenerated = src: ''
           diff -u \
             <(tail -n +4 ${generated src false}/crate/Cargo-generated.nix) \
@@ -1521,8 +1445,11 @@ in
         ${compareGenerated localCratesSrcSample}
         ${compareGenerated ./sample_projects/build_rs_reads_readme}
 
-        echo "localCratesFileset is passed on:"
+        echo "localCratesFileset applies:"
         test ! -e ${greeting.src}/NOTES.md
+        echo "The sources after .override are not placeholders:"
+        test -s ${overridden.src}/src/lib.rs
+        test -e ${overridden.src}/NOTES.md
         ${withFileset.workspaceMembers.local_crates_src.build}/bin/local_crates_src \
           | grep 'Hello from the original source, shouting!'
         touch $out
@@ -1530,9 +1457,9 @@ in
 
     # appliedCargoNix passes every argument that generatedCargoNix doesn't
     # take on to Cargo.nix:
-    # * no argument of generatedCargoNix but localCratesFileset is one of
-    #   Cargo.nix, which appliedCargoNix wouldn't pass on;
-    # * Cargo.nix arguments (rootFeatures, cargoProfile, crateConfig)
+    # * no argument of generatedCargoNix is one of Cargo.nix, which
+    #   appliedCargoNix wouldn't pass on;
+    # * Cargo.nix arguments (rootFeatures, crate2nixConfig)
     #   build the same as when calling the generated Cargo.nix with them;
     # * null arguments are not passed on.
     # appliedCargoNix passes `crate2nixConfigFile = null` on: no
@@ -1551,9 +1478,9 @@ in
         "appliedCargoNix ignores crate2nixConfigFile = null";
       pkgs.runCommand "applied_cargo_nix_crate2nix_config_file" { } "touch $out";
 
-    # Defaults that the wrappers pass count as not passed, so that
-    # crate2nixConfig modules can set them; appliedCargoNix doesn't pass
-    # null arguments on (`lib.mkForce null` sets an option to null); a
+    # A module sets `localCratesSrc` of a Cargo.nix generated with
+    # manifestsOnly; appliedCargoNix doesn't pass null arguments on, so that
+    # modules can set them (`lib.mkForce null` sets an option to null); a
     # passed `release` beats a module's `cargoProfile`.
     crate2nixConfigWrapperArguments =
       let
@@ -1567,69 +1494,65 @@ in
           {
             crate2nixConfig.localCratesSrc = path: src + path;
           };
-        applied = args: (tools.appliedCargoNix ({
+        appliedConfig = args: (tools.appliedCargoNix ({
           name = "crate2nix_config_wrapper_arguments";
           inherit src;
-        } // args)).crate2nixConfig.cargoProfile;
+        } // args)).crate2nixConfig;
+        applied = args: (appliedConfig args).cargoProfile;
       in
       assert lib.assertMsg
-        (applied { cargoProfile = null; crate2nixConfig.cargoProfile = "dev"; } == "dev")
-        "appliedCargoNix passes cargoProfile = null on";
+        ((appliedConfig { rootFeatures = null; crate2nixConfig.rootFeatures = [ "extra" ]; }).rootFeatures == [ "extra" ])
+        "appliedCargoNix passes rootFeatures = null on";
       assert lib.assertMsg
         (applied { crate2nixConfig = { lib, ... }: { cargoProfile = lib.mkForce null; }; } == null)
         "lib.mkForce null doesn't set cargoProfile to null";
       assert lib.assertMsg
         (applied { release = false; crate2nixConfig.cargoProfile = "release"; } == null)
         "a passed `release` doesn't beat a module's cargoProfile";
+      assert lib.assertMsg
+        (builtins.tryEval (tools.appliedCargoNix {
+          name = "crate2nix_config_wrapper_arguments";
+          inherit src;
+          manifestsOnly = true;
+          crate2nixConfig = { lib, ... }: { localCratesSrc = lib.mkDefault (path: src + path); };
+        }).rootCrate.build.drvPath).success
+        "a module's lib.mkDefault localCratesSrc conflicts with appliedCargoNix's manifestsOnly default";
       pkgs.runCommand "crate2nix_config_wrapper_arguments" { } ''
         ${manifestsOnly.rootCrate.build}/bin/crate2nix_config
         touch $out
       '';
 
-    # appliedCargoNix with `baseConfig` generates a Cargo.nix without the
-    # embedded crate2nixConfig library and passes crate2nix's.
-    toolsAppliedCargoNixBaseConfig =
+    # appliedCargoNix with `embedLib = false` generates a Cargo.nix without
+    # the embedded library and passes crate2nix's.
+    toolsAppliedCargoNixNoEmbedLib =
       let
         cargoNix = tools.appliedCargoNix {
           name = "crate2nix_config";
           src = ./sample_projects/crate2nix_config;
-          baseConfig = "0.16";
-          crate2nixConfig.rootFeatures = [ "default" "extra" ];
+          embedLib = false;
+          crate2nixConfig = {
+            baseConfig = "0.16";
+            rootFeatures = [ "default" "extra" ];
+          };
         };
       in
       assert cargoNix.crate2nixConfig.baseConfig == "0.16";
       assert cargoNix.crate2nixConfig.rootFeatures == [ "default" "extra" ];
       cargoNix.rootCrate.build;
 
-    # The deprecation warning of `crateConfig` names its source: the
-    # argument or crate-config.nix; none without either.
-    crateConfigDeprecationWarning =
+    # `embedLib = false` and `--no-embed-lib` in `additionalCargoNixArgs`
+    # pass the flag once: crate2nix refuses it twice.
+    toolsGeneratedCargoNixNoEmbedLibTwice =
       let
-        warningOf = name: src: args: (pkgs.callPackage
-          (tools.generatedCargoNix { inherit name src; })
-          args).internal.crateConfigWarning;
-        withFile = warningOf "crate_config_warning" ./sample_projects/crate_config;
-        withoutFile = warningOf "crate2nix_config_warning" ./sample_projects/crate2nix_config;
-        mentions = text: warning: warning != null && lib.hasInfix text warning;
+        generated = tools.generatedCargoNix {
+          name = "crate2nix_config";
+          src = ./sample_projects/crate2nix_config;
+          embedLib = false;
+          additionalCargoNixArgs = [ "--no-embed-lib" ];
+        };
       in
-      assert lib.assertMsg (mentions "crate-config.nix is deprecated" (withFile { }))
-        "crate-config.nix doesn't warn";
-      assert lib.assertMsg (mentions "the `crateConfig` argument" (withFile { crateConfig = { extraRustcOpts = [ "-g" ]; }; }))
-        "the crateConfig argument doesn't warn";
-      assert lib.assertMsg (withFile { crateConfig = { }; } == null)
-        "crateConfig = { } warns";
-      assert lib.assertMsg (withoutFile { } == null)
-        "a Cargo.nix without crateConfig warns";
-      assert lib.assertMsg
-        (mentions "the `crateConfig` argument"
-          (import ./lib/build-from-json.nix {
-            inherit pkgs;
-            src = ./sample_projects/crate2nix_config;
-            resolvedJson = "${tools.generatedCargoNix { name = "crate_config_warning_json"; src = ./sample_projects/crate2nix_config; additionalCargoNixArgs = [ "--format" "json" ]; }}/crate/Cargo-generated.nix";
-            crateConfig = { extraRustcOpts = [ "-g" ]; };
-          }).crateConfigWarning)
-        "JSON mode's crateConfig doesn't warn";
-      pkgs.runCommand "crate_config_deprecation_warning" { } "touch $out";
+      assert (lib.functionArgs (import generated)) ? crate2nixLib;
+      generated;
 
     appliedCargoNixArgs =
       let
@@ -1642,20 +1565,20 @@ in
         };
         cargoNixArgs = {
           rootFeatures = [ "default" "do_not_activate" ];
-          cargoProfile = "dev";
-          crateConfig = { extraRustcOpts = [ "--cfg" "applied_cargo_nix" ]; };
+          crate2nixConfig = {
+            cargoProfile = "dev";
+            allCrates.extraRustcOpts = [ "--cfg" "applied_cargo_nix" ];
+          };
         };
         applied = tools.appliedCargoNix (generationArgs // cargoNixArgs // {
           buildRustCrateForPkgs = null;
-          cargoProfileDefaults = null;
+          targetFeatures = null;
         });
         called = pkgs.callPackage (tools.generatedCargoNix generationArgs) cargoNixArgs;
         drvPath = cargoNix: builtins.unsafeDiscardStringContext cargoNix.rootCrate.build.drvPath;
       in
       assert lib.assertMsg (shadowed == [ ])
         "appliedCargoNix doesn't pass these Cargo.nix arguments on: ${toString shadowed}";
-      assert lib.assertMsg (lib.elem "localCratesFileset" cargoNixArgNames)
-        "localCratesFileset is no argument of Cargo.nix";
       assert lib.assertMsg (drvPath applied == drvPath called)
         "appliedCargoNix doesn't pass the Cargo.nix arguments on";
       pkgs.runCommand "applied_cargo_nix_args" { } ''
@@ -1664,18 +1587,18 @@ in
         touch $out
       '';
 
-    # appliedCargoNix passes `dotCargoConfig` on to Cargo.nix, and it can be
-    # overridden on the result (as `cargo_config_true` and
-    # `cargo_config_default`, without `crateConfig`).
+    # `dotCargoConfig` of a crate2nixConfig module passed to appliedCargoNix
+    # applies, and it can be overridden on the result (as `cargo_config_true`
+    # and `cargo_config_default`, without the variables of `allCrates.env`).
     applied_cargo_nix_dot_cargo_config =
       let
         applied = tools.appliedCargoNix {
           name = "applied_cargo_nix_dot_cargo_config";
           src = ./sample_projects/cargo_config;
           cargoToml = "workspace/Cargo.toml";
-          dotCargoConfig = true;
+          crate2nixConfig.dotCargoConfig = true;
         };
-        overridden = applied.override { dotCargoConfig = false; };
+        overridden = applied.override { crate2nixConfig.dotCargoConfig = false; };
       in
       pkgs.runCommand "applied_cargo_nix_dot_cargo_config" { } ''
         ${applied.rootCrate.build}/bin/cargo_config | tee applied
@@ -2228,8 +2151,7 @@ in
         };
         withConfig = featureUnification: config: pkgs.callPackage generated {
           inherit (tools) buildRustCrateForPkgs;
-          inherit featureUnification;
-          crate2nixConfig = config;
+          crate2nixConfig = [ config { inherit featureUnification; } ];
         };
         config.localCrates.checks.clippy = { enable = true; tests = true; };
         cargoNix = withConfig "package" config;
@@ -3030,7 +2952,7 @@ in
         let
           withConfig = pkgs.callPackage generated {
             inherit (tools) buildRustCrateForPkgs;
-            dotCargoConfig = { env.DOCTESTS_CONFIG_ENV = "from [env]"; };
+            crate2nixConfig.dotCargoConfig = { env.DOCTESTS_CONFIG_ENV = "from [env]"; };
           };
           log = (withConfig.workspaceMembers.doctests.build.override {
             runTests = [ "doc" ];
@@ -3102,65 +3024,14 @@ in
         grep -F 'Hello from the readme of build_rs_reads_readme and from the default README.md of default_readme' $out
       '';
 
-    # build-from-json.nix takes the same `crateConfig` as Cargo.nix, e.g. to
-    # drop the dependencies of a cargo-hakari workspace-hack crate (#479).
+    # build-from-json.nix takes crate2nixConfig with the same layers,
+    # merging and validation as the generated Cargo.nix, e.g. to drop the
+    # dependencies of a cargo-hakari workspace-hack crate (#479).
     json_workspace_hack =
       let
         src = ./sample_projects/workspace_hack;
         generated = tools.generatedCargoNix {
           name = "json_workspace_hack";
-          inherit src;
-          additionalCargoNixArgs = [ "--format" "json" ];
-        };
-        build = args: import ./lib/build-from-json.nix ({
-          inherit pkgs src;
-          resolvedJson = "${generated}/crate/Cargo-generated.nix";
-        } // args);
-        cargoNix = build {
-          crateConfig = crate: lib.optionalAttrs (crate.crateName == "workspace-hack") {
-            dependencies = [ ];
-            buildDependencies = [ ];
-          };
-        };
-        # The arguments of buildRustCrate instead of derivations, to check
-        # how a crateConfig merges into them.
-        argsOf = crateConfig: build {
-          inherit crateConfig;
-          buildRustCrateForPkgs = _: lib.id;
-        };
-        withSet = (argsOf {
-          extraRustcOpts = [ "--cfg" "crate_config_all" ];
-          crateBin = [ ];
-        }).builtCrates.crates;
-        # The function form gets the crate's arguments, in all graphs.
-        withFunction = argsOf (crate: {
-          extraRustcOpts = [ "--cfg" "for_${crate.crateName}" ];
-        });
-        checks = {
-          sets_flags = withSet.lib1.extraRustcOpts == [ "--cfg" "crate_config_all" ];
-          replaces_others = withSet.app.crateBin == [ ];
-          function_gets_crate = withFunction.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "for_lib1" ];
-          build_platform_graph = withFunction.builtCrates.build.crates.lib1.extraRustcOpts == [ "--cfg" "for_lib1" ];
-          test_root = withFunction.workspaceMembers.app.testBuildOnly.extraRustcOpts == [ "--cfg" "for_app" ];
-          stub_keeps_features = (argsOf {
-            dependencies = [ ];
-          }).builtCrates.crates.lib1.features == [ "extra" ];
-        };
-        failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
-      in
-      assert lib.assertMsg (failed == [ ]) "JSON crateConfig checks failed: ${toString failed}";
-      pkgs.runCommand "json_workspace_hack" { } ''
-        ${cargoNix.workspaceMembers.app.build}/bin/app | tee $out
-        grep 'extra enabled' $out
-      '';
-
-    # json_workspace_hack with crate2nixConfig instead of crateConfig: the
-    # same layers, merging and validation as in the generated Cargo.nix.
-    json_workspace_hack_crate2nix_config =
-      let
-        src = ./sample_projects/workspace_hack;
-        generated = tools.generatedCargoNix {
-          name = "json_workspace_hack_crate2nix_config";
           inherit src;
           additionalCargoNixArgs = [ "--format" "json" ];
         };
@@ -3208,7 +3079,7 @@ in
         failed = builtins.attrNames (lib.filterAttrs (_: ok: !ok) checks);
       in
       assert lib.assertMsg (failed == [ ]) "JSON crate2nixConfig checks failed: ${toString failed}";
-      pkgs.runCommand "json_workspace_hack_crate2nix_config" { } ''
+      pkgs.runCommand "json_workspace_hack" { } ''
         ${cargoNix.workspaceMembers.app.build}/bin/app | tee $out
         grep 'extra enabled' $out
       '';
@@ -3235,7 +3106,7 @@ in
               cargoLock = ./sample_projects/override_cargo_lock/locks + "/${lockName}/Cargo.lock";
             };
             cargoNix = pkgs.callPackage "${generated}/default.nix"
-              (lib.optionalAttrs manifestsOnly { localCratesSrc = path: src + path; });
+              (lib.optionalAttrs manifestsOnly { crate2nixConfig.localCratesSrc = path: src + path; });
           in
           ''
             grep -F 'crateName = "nix-base32";' -A1 ${generated}/crate/Cargo-generated.nix \

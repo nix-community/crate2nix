@@ -298,7 +298,7 @@ rec {
     ++ lib.concatMap targetWarnings (builtins.attrNames targets);
 
   /*
-    Resolves the `dotCargoConfig` argument of Cargo.nix:
+    Resolves the `dotCargoConfig` option of crate2nixConfig:
 
     * `null`: nothing is applied; a warning tells if the config files in
       `dirs` (see `readConfigFiles`) have settings that crate2nix would apply.

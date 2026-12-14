@@ -24,26 +24,15 @@
   buildRustCrateForPkgs ? pkgs: pkgs.buildRustCrate
 , # Optional: default crate overrides
   defaultCrateOverrides ? pkgs.defaultCrateOverrides
-, # Optional: additional buildRustCrate arguments for every crate, as the
-  # `crateConfig` argument of the generated Cargo.nix: an attribute set, or a
-  # function from the buildRustCrate arguments of a crate to one. Flags and
-  # inputs (`extraRustcOpts`, `buildInputs`, ...) are appended to the
-  # crate's, other values replace them. Applied before defaultCrateOverrides.
-  # Deprecated: use `crate2nixConfig`, see
-  # https://nix-community.github.io/crate2nix/30_building/35_crate_config/
-  crateConfig ? { }
-, # Optional: whether to apply the settings of `.cargo/config.toml` (rustflags,
-  # [env]), as for the generated Cargo.nix: `true` reads
-  # `<src>/.cargo/config.toml`, an attribute set gives the settings instead,
-  # `false` does not apply them, `null` does not either but warns if they
-  # exist. See https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
-  dotCargoConfig ? null
 , # Optional: settings for crates as in the generated Cargo.nix, a module of
   # the nixpkgs module system or a list of modules, merged with the module in
-  # `crate2nixConfigFile`. `buildRustCrateForPkgs`, `defaultCrateOverrides`
-  # and `dotCargoConfig` are options, too; the other argument options
-  # (features, profiles, `targetFeatures`, `localCratesSrc`, ...) don't apply
-  # in JSON mode and warn. Experimental, see
+  # `crate2nixConfigFile`. `dotCargoConfig` (whether to apply the settings of
+  # `.cargo/config.toml`: rustflags, [env]; `true` reads
+  # `<src>/.cargo/config.toml`) applies as in Cargo.nix, and
+  # `buildRustCrateForPkgs` and `defaultCrateOverrides` are options, too.
+  # The other options for the whole build (features, profiles,
+  # `targetFeatures`, `localCratesSrc`, ...) don't apply in JSON mode and
+  # warn. See
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ]
 , # Optional: a file with a crate2nixConfig module, used if it exists; `null`
@@ -73,9 +62,13 @@ let
     ++ builtins.filter (module: module != { }) (lib.toList crate2nixConfig);
   crate2nixConfigUsed = crate2nixConfigUserModules != [ ];
 
-  # The arguments that are options here; the module beats their defaults,
-  # passed arguments beat the module.
-  crate2nixConfigArguments = { inherit buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig; };
+  # The options that apply here, with the arguments that are options (the
+  # module beats their defaults, passed arguments beat the module) and the
+  # defaults of the others.
+  crate2nixConfigArguments = {
+    inherit buildRustCrateForPkgs defaultCrateOverrides;
+    dotCargoConfig = null;
+  };
   # The other argument options don't apply here (see
   # `crate2nixConfigIgnoredWarnings`), but modules shared with Cargo.nix may
   # read them: Cargo.nix's defaults.
@@ -97,7 +90,7 @@ let
     { _file = "lib/build-from-json.nix"; format = "json"; }
     (crate2nixConfigLib.argumentsModule {
       values = crate2nixConfigIgnoredDefaults // crate2nixConfigArguments;
-      passed = builtins.mapAttrs (name: value: jsonArgs ? ${name} && !(crate2nixConfigLib.isArgumentDefault value)) crate2nixConfigArguments // {
+      passed = builtins.mapAttrs (name: value: jsonArgs ? ${name}) crate2nixConfigArguments // {
         defaultCrateOverrides =
           jsonArgs ? defaultCrateOverrides
             && !(crate2nixConfigLib.isNixpkgsDefaultCrateOverrides pkgs defaultCrateOverrides);
@@ -159,8 +152,11 @@ let
   # Warns once, when the config is first used or inspected.
   crate2nixConfigIgnoredChecked =
     let
+      # featureUnification = "metadata" is what JSON mode does.
       ignored = builtins.filter
-        (name: crate2nixConfigLib.isSet crate2nixConfigTargetEvaluation.options.${name})
+        (name: crate2nixConfigLib.isSet crate2nixConfigTargetEvaluation.options.${name}
+          && !(name == "featureUnification"
+          && crate2nixConfigTargetEvaluation.config.featureUnification == "metadata"))
         (builtins.attrNames crate2nixConfigIgnoredDefaults);
       features = lib.intersectLists [ "rootFeatures" "featureUnification" "resolverVersion" ] ignored;
     in
@@ -465,52 +461,6 @@ let
     )
     deps;
 
-  # The buildRustCrate arguments whose lists `crateConfig` appends to instead
-  # of replacing them. Keep in sync with `crateConfigAppendedAttrs` in
-  # crate2nix/templates/nix/crate2nix/default.nix.
-  crateConfigAppendedAttrs = [
-    "extraRustcOpts"
-    "extraRustcOptsForBuildRs"
-    "extraLinkFlags"
-    "buildInputs"
-    "nativeBuildInputs"
-    "propagatedBuildInputs"
-  ];
-
-  # Merges `crateConfig` into `attrs`, the buildRustCrate arguments of one
-  # crate. Keep in sync with `applyCrateConfig` in
-  # crate2nix/templates/nix/crate2nix/default.nix.
-  # Prints the deprecation warning of `crateConfig` once. Keep in sync with
-  # `crateConfigWarning` in crate2nix/templates/Cargo.nix.tera and
-  # crate2nix/templates/nix/crate2nix/default.nix.
-  crateConfigWarning =
-    if crateConfig == { } then null
-    else "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig";
-  crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
-
-  applyCrateConfig =
-    attrs:
-    let
-      config = builtins.seq crateConfigWarned (if lib.isFunction crateConfig then crateConfig attrs else crateConfig);
-      # Added by pkgs.callPackage, e.g. when loading a crate-config.nix.
-      extra = builtins.removeAttrs config [
-        "override"
-        "overrideDerivation"
-      ];
-    in
-    assert lib.assertMsg (builtins.isAttrs config)
-      "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
-    attrs
-    // lib.mapAttrs
-      (
-        name: value:
-        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
-          attrs.${name} ++ value
-        else
-          value
-      )
-      extra;
-
   # Whether defaultCrateOverrides are nixpkgs' own, also as `callPackage`
   # passes them when cross-compiling with nixpkgs 25.05 or older: "spliced",
   # a copy whose functions no longer compare equal to the originals (#266).
@@ -629,7 +579,7 @@ let
         forTests = isTestRoot;
         usesBuildPackages = self.forBuildPlatform && isCrossCompiling;
       };
-      crateAttrs = applyCrateConfig (
+      crateAttrs = (
         {
           # Environment variables that cargo sets but buildRustCrate does not.
           # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
@@ -759,9 +709,6 @@ in
     };
 
   inherit resolved;
-
-  # The deprecation warning of `crateConfig`, or null.
-  inherit crateConfigWarning;
 
   # As in the generated Cargo.nix: the evaluated crate2nixConfig, the merged
   # settings per crate and the layers on their own.

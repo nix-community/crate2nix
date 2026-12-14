@@ -349,13 +349,8 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
 
         let dependencies = resolve_deps(&crate_deriv.dependencies, &activated);
         let build_dependencies = resolve_deps(&crate_deriv.build_dependencies, &activated);
-        // Only emit dev-deps for workspace members — transitive deps' tests
-        // are never built, so their dev-deps would just bloat the JSON.
-        let dev_dependencies = if crate_deriv.is_root_or_workspace_member {
-            resolve_deps(&crate_deriv.dev_dependencies, &activated)
-        } else {
-            vec![]
-        };
+        // Only workspace members have dev-dependencies (see `CrateDerivation::resolve`).
+        let dev_dependencies = resolve_deps(&crate_deriv.dev_dependencies, &activated);
 
         let lib_name = crate_deriv.lib.as_ref().map(|l| normalize_name(&l.name));
 

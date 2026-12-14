@@ -122,7 +122,7 @@ in
     expected = devOpts ++ noBitcode;
   };
 
-  # The `cargoProfile` argument of Cargo.nix.
+  # The `cargoProfile` option (an argument of the internal library).
   testDefaultCargoProfile = {
     expr = ((crate2nixWith { cargoProfile = "dev"; release = true; }).builtRustCratesWithFeatures {
       packageId = "pkg_root";

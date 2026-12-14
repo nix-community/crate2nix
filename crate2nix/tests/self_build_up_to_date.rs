@@ -31,13 +31,13 @@ fn self_up_to_date() {
             output: PathBuf::from("./Cargo.nix"),
             nixpkgs_path: "../nix/nixpkgs.nix".to_string(),
             crate_hashes_json: PathBuf::from("./crate-hashes.json"),
-            other_metadata_options: vec![],
+            other_metadata_options: vec!["--all-features".into()],
             use_cargo_lock_checksums: true,
             read_crate_hashes: true,
             registry_hashes_json: PathBuf::from("./registry-hashes.json"),
             crate_metadata: false,
             generate_json: None,
-            base_config: None,
+            embed_lib: true,
             crate2nix_lib_default: true,
         },
     )
@@ -109,7 +109,7 @@ fn assert_up_to_date(project_dir: &Path) {
         crate_hashes_json: PathBuf::from("../")
             .join(project_dir)
             .join("./crate-hashes.json"),
-        other_metadata_options: vec![],
+        other_metadata_options: vec!["--all-features".into()],
         use_cargo_lock_checksums: true,
         read_crate_hashes: true,
         registry_hashes_json: PathBuf::from("../")
@@ -117,7 +117,7 @@ fn assert_up_to_date(project_dir: &Path) {
             .join("./registry-hashes.json"),
         crate_metadata: project_config.crate_metadata,
         generate_json: None,
-        base_config: project_config.base_config,
+        embed_lib: project_config.embed_lib.unwrap_or(true),
         crate2nix_lib_default: project_config.crate2nix_lib_default.unwrap_or(true),
     };
     let metadata = BuildInfo::for_config(
@@ -192,4 +192,84 @@ fn get_test_configs() -> Result<Vec<TestConfig>, Error> {
         .map_err(|_e| format_err!("output of nix-instantiate is not UTF8!"))?;
 
     Ok(serde_json::from_str(&json_string)?)
+}
+
+/// A `Cargo.nix` generated without embedding crate2nix's library
+/// (`--no-embed-lib`) has crate data that refers to the library's functions
+/// through `internal`: with a crate of every kind of source, it must not use
+/// any name that is only defined in the library (an undefined variable is an
+/// error when parsing).
+#[test]
+fn no_embed_lib_parses_with_all_sources() {
+    let config = GenerateConfig {
+        cargo_toml: vec![PathBuf::from("./Cargo.toml")],
+        output: PathBuf::from("./Cargo.nix"),
+        nixpkgs_path: "../nix/nixpkgs.nix".to_string(),
+        crate_hashes_json: PathBuf::from("./crate-hashes.json"),
+        other_metadata_options: vec!["--all-features".into()],
+        use_cargo_lock_checksums: true,
+        read_crate_hashes: true,
+        registry_hashes_json: PathBuf::from("./registry-hashes.json"),
+        crate_metadata: false,
+        generate_json: None,
+        embed_lib: false,
+        crate2nix_lib_default: false,
+    };
+    let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
+
+    // Crates of crate2nix itself are from crates.io and local; give some
+    // of them the other kinds of sources.
+    let sha256 = "0".repeat(52);
+    let mut json = serde_json::to_value(&build_info).unwrap();
+    let crates = json["crates"].as_array_mut().unwrap();
+    assert!(crates.len() >= 4);
+    crates[0]["source"] = serde_json::json!({ "Registry": {
+        "registry": "https://registry.example.com/index",
+        "name": "example",
+        "version": "1.0.0",
+        "sha256": sha256,
+    }});
+    crates[1]["source"] = serde_json::json!({ "Git": {
+        "url": "https://example.com/example.git",
+        "rev": "0000000000000000000000000000000000000000",
+        "ref": null,
+        "sha256": sha256,
+    }});
+    crates[2]["source"] = serde_json::json!({ "Nix": {
+        "file": { "import": "./example.nix" },
+        "attr": "example",
+    }});
+    crates[3]["source"] = serde_json::json!({ "Nix": {
+        "file": { "package": "./example.nix" },
+        "attr": null,
+    }});
+    json["registries"] = serde_json::json!({ "https://registry.example.com/index": sha256 });
+    let build_info: BuildInfo = serde_json::from_value(json).unwrap();
+
+    let rendered = render::CARGO_NIX.render(&build_info).unwrap();
+    assert!(
+        rendered.contains("registryUrl")
+            && rendered.contains("pkgs.fetchgit")
+            && rendered.contains("./example.nix"),
+        "not all sources rendered"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Cargo.nix");
+    std::fs::write(&file, &rendered).unwrap();
+    let output = match Command::new("nix-instantiate")
+        .arg("--parse")
+        .arg(&file)
+        .output()
+    {
+        Ok(output) => output,
+        Err(e) => {
+            eprintln!("Skipping the parse check, no nix-instantiate: {}", e);
+            return;
+        }
+    };
+    assert!(
+        output.status.success(),
+        "The Cargo.nix without the embedded library doesn't parse:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

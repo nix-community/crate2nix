@@ -257,4 +257,35 @@ in
     };
     expected = { pkg_root_b = perRoot false "pkg_root_b"; };
   };
+
+  # Cargo.nix leaves out `libName` if it is the crate name with `-` replaced
+  # by `_`: `buildRustCrate` still gets it, so that the derivations are the
+  # same as with `libName` in Cargo.nix.
+  testLibNameDefaultsToCrateNameWithUnderscores = {
+    expr = lib.mapAttrs (_: crate: crate.libName)
+      (crate2nix.builtRustCratesWithFeatures {
+        crateConfigs = {
+          "pkg_app" = crate "my-app" {
+            dependencies = [
+              { name = "dashed-dep"; packageId = "pkg_dashed"; }
+              { name = "custom-dep"; packageId = "pkg_custom"; }
+              { name = "plain"; packageId = "pkg_plain"; }
+            ];
+          };
+          "pkg_dashed" = crate "dashed-dep" { };
+          "pkg_custom" = crate "custom-dep" { libName = "custom_lib"; };
+          "pkg_plain" = crate "plain" { };
+        };
+        inherit buildRustCrateForPkgsFunc;
+        packageId = "pkg_app";
+        features = [ "default" ];
+        runTests = false;
+      }).crates;
+    expected = {
+      pkg_app = "my_app";
+      pkg_dashed = "dashed_dep";
+      pkg_custom = "custom_lib";
+      pkg_plain = "plain";
+    };
+  };
 }

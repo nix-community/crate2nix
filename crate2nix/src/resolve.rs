@@ -102,14 +102,20 @@ impl CrateDerivation {
             d.kind == DependencyKind::Normal || d.kind == DependencyKind::Unknown
         });
 
-        let dev_dependencies =
-            resolved_dependencies.filtered_dependencies(|d| d.kind == DependencyKind::Development);
-
         let is_root_or_workspace_member = metadata
             .root
             .iter()
             .chain(metadata.workspace_members.iter())
             .any(|pkg_id| *pkg_id == package.id);
+
+        // Only for the crates whose tests run, as cargo resolves the
+        // dev-dependencies only for them. Those of other crates would only
+        // match packages that are also their normal or build dependencies.
+        let dev_dependencies = if is_root_or_workspace_member {
+            resolved_dependencies.filtered_dependencies(|d| d.kind == DependencyKind::Development)
+        } else {
+            vec![]
+        };
 
         let package_path = package.manifest_path.parent().unwrap_or_else(|| {
             panic!(
@@ -484,6 +490,103 @@ pub fn double_crate_with_rename() {
 }
 
 #[test]
+pub fn dev_dependencies_only_for_root_and_workspace_members() {
+    use cargo_metadata::DependencyKind;
+
+    let mut env = test::MetadataEnv::default();
+    let config = test::generate_config();
+
+    // Two workspace members.
+    let mut member = env.add_package_and_node("member");
+    member.make_root();
+    member
+        .add_dependency("member_tester")
+        .update_package_dep(|d| d.kind = DependencyKind::Development);
+
+    let mut main = env.add_package_and_node("main");
+    main.make_root();
+    main.add_dependency("tester")
+        .update_package_dep(|d| d.kind = DependencyKind::Development);
+    {
+        let mut lib = main.add_dependency("lib");
+        // `helper` is a normal and a dev-dependency of `lib`, in its manifest
+        // twice, but resolved once.
+        lib.update_package_and_node(|lib| {
+            lib.add_dependency("helper");
+            lib.update_package(|p| {
+                let mut dev = p.dependencies[0].clone();
+                dev.kind = DependencyKind::Development;
+                p.dependencies.push(dev);
+            });
+        });
+    }
+
+    let indexed = env.indexed_metadata();
+    let resolve = |package| {
+        CrateDerivation::resolve(
+            &config,
+            &crate::config::Config::default(),
+            &indexed,
+            package,
+        )
+        .unwrap()
+    };
+
+    // With several members, there is no root crate, as in a virtual
+    // workspace.
+    assert_eq!(indexed.root, None);
+    let main = resolve(
+        indexed
+            .pkgs_by_id
+            .values()
+            .find(|p| p.name == "main")
+            .unwrap(),
+    );
+    assert!(main.is_root_or_workspace_member);
+    assert_eq!(
+        main.dev_dependencies
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["tester"]
+    );
+
+    let member = indexed
+        .pkgs_by_id
+        .values()
+        .find(|p| p.name == "member")
+        .unwrap();
+    let member = resolve(member);
+    assert!(member.is_root_or_workspace_member);
+    assert_eq!(
+        member
+            .dev_dependencies
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["member_tester"]
+    );
+
+    let lib = indexed
+        .pkgs_by_id
+        .values()
+        .find(|p| p.name == "lib")
+        .unwrap();
+    let lib = resolve(lib);
+    assert!(!lib.is_root_or_workspace_member);
+    assert_eq!(
+        lib.dependencies
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["helper"]
+    );
+    assert!(lib.dev_dependencies.is_empty());
+
+    env.close();
+}
+
+#[test]
 pub fn crate_metadata_is_only_forwarded_when_requested() {
     let mut env = test::MetadataEnv::default();
 
@@ -502,7 +605,7 @@ pub fn crate_metadata_is_only_forwarded_when_requested() {
         let config = crate::GenerateConfig {
             crate_metadata,
             generate_json: None,
-            base_config: None,
+            embed_lib: true,
             crate2nix_lib_default: true,
             ..test::generate_config()
         };

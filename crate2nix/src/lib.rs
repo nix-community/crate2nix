@@ -79,10 +79,6 @@ pub struct BuildInfo {
 impl BuildInfo {
     /// Return the `NixBuildInfo` data ready for rendering the nix build file.
     pub fn for_config(info: &GenerateInfo, config: &GenerateConfig) -> Result<BuildInfo, Error> {
-        // The name is written into the generated file.
-        if let Some(base_config) = &config.base_config {
-            crate::config::check_base_config_name(base_config)?;
-        }
         let merged = {
             let mut metadatas = Vec::new();
             for cargo_toml in &config.cargo_toml {
@@ -410,11 +406,12 @@ pub struct GenerateInfo {
     pub crate2nix_version: String,
     /// The arguments that were passed to `crate2nix`.
     pub crate2nix_arguments: Vec<String>,
-    /// The store path of the `crate2nixConfig` library of this crate2nix, if
-    /// it was built with Nix (`CRATE2NIX_CONFIG_LIB` at compile time). A
-    /// `Cargo.nix` generated with a base config uses it by default.
+    /// The store path of the Nix library of this crate2nix (the directory
+    /// with `lib.nix`), if it was built with Nix (`CRATE2NIX_LIB` at compile
+    /// time). A `Cargo.nix` that doesn't embed the library uses it by
+    /// default.
     #[serde(default)]
-    pub crate2nix_config_lib: Option<String>,
+    pub crate2nix_lib: Option<String>,
 }
 
 impl Default for GenerateInfo {
@@ -422,7 +419,7 @@ impl Default for GenerateInfo {
         GenerateInfo {
             crate2nix_version: env!("CARGO_PKG_VERSION").to_string(),
             crate2nix_arguments: env::args().skip(1).collect(),
-            crate2nix_config_lib: option_env!("CRATE2NIX_CONFIG_LIB").map(str::to_string),
+            crate2nix_lib: option_env!("CRATE2NIX_LIB").map(str::to_string),
         }
     }
 }
@@ -457,17 +454,15 @@ pub struct GenerateConfig {
     /// `crate_hashes_json`.
     #[serde(skip)]
     pub generate_json: Option<PathBuf>,
-    /// The `crate2nixConfig` base config to generate `Cargo.nix` for, e.g.
-    /// "0.16". With one, `Cargo.nix` doesn't embed the crate2nixConfig
-    /// library but takes crate2nix's library as the argument `crate2nixLib`
-    /// (with `crate2nixConfigLib`), and uses this base config unless a module
-    /// chooses another.
-    #[serde(default)]
-    pub base_config: Option<String>,
-    /// Whether a `Cargo.nix` generated with a base config gets the store path
-    /// of this crate2nix's `crate2nixConfig` library (if it was built with
-    /// Nix) as the default of `crate2nixLib`. Off for files kept in a
-    /// repository, so that they don't depend on the crate2nix build.
+    /// Whether `Cargo.nix` embeds crate2nix's Nix library (the default).
+    /// Without, it takes the library as its argument `crate2nixLib`
+    /// (`crate2nixLib.cargoNixLib`).
+    #[serde(default = "default_true")]
+    pub embed_lib: bool,
+    /// Whether a `Cargo.nix` that doesn't embed crate2nix's library gets the
+    /// store path of this crate2nix's library (if it was built with Nix) as
+    /// the default of `crate2nixLib`. Off for files kept in a repository, so
+    /// that they don't depend on the crate2nix build.
     #[serde(default = "default_true")]
     pub crate2nix_lib_default: bool,
 }

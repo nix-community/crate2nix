@@ -415,15 +415,14 @@ in
   };
 
   # Without cross-compilation, the rustflags apply to all crates and build
-  # scripts, before targetFeatures and the crate config.
+  # scripts, before targetFeatures.
   testNativeAppliesToAll = {
     expr = addedFlags {
       dotCargoConfig = { build.rustflags = [ "--cfg" ''x="y"'' ]; };
       targetFeatures = [ "fma" ];
-      crateConfig = { extraRustcOpts = [ "--cfg" "crate_config" ]; };
     };
     expected = lib.genAttrs [ "root" "dep" "pm" "build_dep" ] (_: {
-      extraRustcOpts = [ "--cfg" ''x=\"y\"'' "-C target-feature=+fma" "--cfg" "crate_config" ];
+      extraRustcOpts = [ "--cfg" ''x=\"y\"'' "-C target-feature=+fma" ];
       extraRustcOptsForBuildRs = [ "--cfg" ''x=\"y\"'' ];
     });
   };

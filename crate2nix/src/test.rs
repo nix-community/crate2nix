@@ -19,7 +19,7 @@ pub fn generate_config() -> crate::GenerateConfig {
         registry_hashes_json: "registry-hashes.json".into(),
         crate_metadata: false,
         generate_json: None,
-        base_config: None,
+        embed_lib: true,
         crate2nix_lib_default: true,
     }
 }

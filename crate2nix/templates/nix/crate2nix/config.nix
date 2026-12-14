@@ -620,10 +620,12 @@ rec {
   };
 
   /*
-    The arguments of Cargo.nix that are also options, with the same names
-    and meanings. Their values come from `argumentsModule`: the argument if
-    it is passed, which beats every module, else what the modules set, else
-    the argument's default.
+    The settings of the whole build. Some are also arguments of Cargo.nix
+    with the same names and meanings (`rootFeatures`, `targetFeatures`,
+    `extraTargetFlags`, `buildRustCrateForPkgs`, `defaultCrateOverrides`).
+    Their values come from `argumentsModule`: the argument if it is passed,
+    which beats every module, else what the modules set, else the default
+    that Cargo.nix (or JSON mode) gives.
   */
   argumentOptions = {
     rootFeatures = mkOption {
@@ -634,11 +636,18 @@ rec {
       type = types.enum [
         "package"
         "workspace"
+        "metadata"
       ];
       description = ''
         How the features of dependencies are unified between workspace
-        members: "package" separately for each member, "workspace" across
-        all of them.
+        members: "package" (the default) separately for each workspace
+        member's build, like `cargo build -p <member>`; "workspace" across
+        all workspace members, so that their builds share one build of each
+        dependency (and their test builds another one), like cargo's
+        `resolver.feature-unification = "workspace"`; "metadata" as cargo
+        resolved them when Cargo.nix was generated, for all members,
+        platforms and test builds (`rootFeatures` must then be left at its
+        default; pass features to `crate2nix generate` instead).
       '';
     };
     resolverVersion = mkOption {
@@ -647,27 +656,58 @@ rec {
         "2"
         "3"
       ];
-      description = "Cargo's feature resolver version; the default is read from Cargo.toml.";
+      description = ''
+        Cargo's feature resolver version; the default is read from
+        Cargo.toml (`resolver`, else implied by the edition). "2" and "3"
+        resolve the features of build dependencies, proc-macros and their
+        dependencies separately from those of the crates built for the
+        target, "1" merges them.
+      '';
     };
     cargoProfile = mkOption {
       type = types.nullOr types.str;
-      description = "The cargo profile to build with, like `cargo build --profile`.";
+      description = ''
+        The cargo profile to build with, like `cargo build --profile`, e.g.
+        "release", "dev" or a custom profile from Cargo.toml. If null (the
+        default), "release" or "dev" depending on the deprecated `release`
+        argument of Cargo.nix. See
+        https://nix-community.github.io/crate2nix/30_building/60_profiles/
+      '';
     };
     cargoProfiles = mkOption {
       type = types.attrsOf types.anything;
       description = ''
         Changes to the profiles of Cargo.toml, with the structure of its
-        `[profile]` table, e.g. `{ release.debug = 1; }`. The definitions of
+        `[profile]` table, e.g. `{ release.debug = 1; }`. Merged over the
+        profiles from Cargo.toml one setting at a time. The definitions of
         several modules are merged.
       '';
     };
     applyCargoProfiles = mkOption {
       type = types.nullOr types.bool;
-      description = "Whether to build with the settings of the cargo profile; `null` decides automatically.";
+      description = ''
+        Whether to build with the settings of the cargo profile: `null` (the
+        default) applies the profile if `cargoProfile`, `cargoProfiles`, the
+        `[profile.*]` settings of `dotCargoConfig` or
+        `.override { cargoProfile = ...; }` of a build ask for it, and
+        otherwise builds like crate2nix without profile support (only the
+        `release` argument of Cargo.nix matters). `true` and `false` turn it
+        on and off. See
+        https://nix-community.github.io/crate2nix/30_building/60_profiles/#applycargoprofiles
+      '';
     };
     cargoProfileDefaults = mkOption {
       type = types.bool;
-      description = "Whether profiles start with cargo's built-in defaults.";
+      description = ''
+        Whether profiles start with cargo's built-in defaults (16 codegen
+        units, `-C embed-bitcode=no` without LTO, `-C strip=debuginfo`
+        without debug info, explicit `debug-assertions` and
+        `overflow-checks`, ...), like with cargo. If false (the default),
+        only the settings that the profile sets (and the `debug-assertions`
+        and `overflow-checks` of `dev` or `release`) turn into flags and
+        `buildRustCrate`'s defaults apply to the others. See
+        https://nix-community.github.io/crate2nix/30_building/60_profiles/#cargoprofiledefaults
+      '';
     };
     targetFeatures = mkOption {
       type = types.listOf types.str;
@@ -679,15 +719,38 @@ rec {
     };
     dotCargoConfig = mkOption {
       type = types.nullOr (types.either types.bool (types.attrsOf types.anything));
-      description = "Whether, or with which settings, to apply `.cargo/config.toml`.";
+      description = ''
+        Whether to apply the settings of `.cargo/config.toml` that affect
+        how crates are built (rustflags, [env], [profile.*]): `true` reads
+        the files in the workspace root and its parent directories when
+        evaluating, an attribute set gives the settings instead, `false`
+        does not apply them. `null` (the default) does not apply them
+        either, but warns if they exist. See
+        https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
+      '';
     };
     localCratesSrc = mkOption {
       type = types.raw;
-      description = "A function from a local crate's directory relative to Cargo.nix to its source.";
+      description = ''
+        Where the sources of local crates (workspace members and path
+        dependencies) come from: a function from the crate's directory
+        relative to the directory of Cargo.nix, e.g. "/crates/foo" ("" for
+        that directory), to its source. By default, the directories next to
+        Cargo.nix. See
+        https://nix-community.github.io/crate2nix/30_building/32_source_filtering/
+      '';
     };
     localCratesFileset = mkOption {
       type = types.nullOr types.raw;
-      description = "A function from information about a local crate to the `lib.fileset` of its source.";
+      description = ''
+        Which files of a local crate are part of its source: a function from
+        an attribute set with information about the crate (`src`, the result
+        of `localCratesSrc`, `relativePath`, `packageId`, `crateName`,
+        `version`, `features`, ...) to a `lib.fileset`. `null` (the default)
+        cleans the sources with `internal.sourceFilter` instead, which
+        selects the same files as `defaultLocalCratesFileset` but also works
+        for sources in the store.
+      '';
     };
     buildRustCrateForPkgs = mkOption {
       type = types.raw;
@@ -723,19 +786,12 @@ rec {
     );
 
   /*
-    Whether `value`, passed as an argument of Cargo.nix, is a default of a
-    wrapper (e.g. `generatedCargoNix` with `manifestsOnly`) that counts as
-    not passed: an attribute set with `__crate2nixArgumentDefault = true`,
-    e.g. a functor.
-  */
-  isArgumentDefault = value: value.__crate2nixArgumentDefault or false;
-
-  /*
-    The module that defines the argument options (`argumentOptions`) from
-    the values of the arguments of Cargo.nix, `values`: with priority 10
-    (stronger than `lib.mkForce`) for those in `passed` (the arguments that
-    the caller passed), so that they beat the modules, otherwise as option
-    defaults (`lib.mkOptionDefault`), so that any module beats them.
+    The module that defines the options for the whole build
+    (`argumentOptions`) from `values`, the arguments of Cargo.nix and the
+    defaults of the others: with priority 10 (stronger than `lib.mkForce`)
+    for those in `passed` (the arguments that the caller passed), so that
+    they beat the modules, otherwise as option defaults
+    (`lib.mkOptionDefault`), so that any module beats them.
   */
   argumentsModule =
     { values, passed }:
