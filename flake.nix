@@ -32,16 +32,16 @@
       flake = false;
     };
 
-    # The last stable release and its nixpkgs build the test runner
-    # (nix/nix-test-runner), so that it works even if the current branch has
-    # broken stuff. Not flakes, so that their own inputs do not bloat the
+    # The last stable crate2nix release and the latest stable NixOS release
+    # build the test runner (nix/nix-test-runner), so that it works even if
+    # the current branch has broken stuff. Not flakes, so that their own inputs do not bloat the
     # dependency graph (https://github.com/nix-community/crate2nix/issues/371).
     crate2nix_stable = {
       url = "github:nix-community/crate2nix/7c33e664668faecf7655fa53861d7a80c9e464a2"; # 0.15.0
       flake = false;
     };
     nixpkgs_stable = {
-      url = "github:NixOS/nixpkgs/addf7cf5f383a3101ecfba091b98d0a1263dc9b8"; # crate2nix 0.15.0's nixpkgs
+      url = "github:NixOS/nixpkgs/nixos-26.11";
       flake = false;
     };
 
