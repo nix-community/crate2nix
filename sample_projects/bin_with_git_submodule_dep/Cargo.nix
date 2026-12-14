@@ -1765,6 +1765,32 @@ let
               )
             ) allLayers;
 
+            # Whether any layer has `test.build` settings, for the target or (when
+            # cross-compiling) for the build platform: without, the crates of the
+            # test graph get the same settings as those of `build`.
+            hasTestBuildSettings =
+              let
+                buildLayers = layersFor evaluations.build;
+              in
+              lib.any
+                (
+                  { evaluation, ... }:
+                  lib.any (name: isSet evaluation.options.test.build.${name}) (
+                    builtins.filter (name: evaluation.options.test.build ? ${name}) settingNames
+                  )
+                )
+                (
+                  allLayers
+                  ++ lib.optionals isCross (
+                    [
+                      buildLayers.allCrates
+                      buildLayers.localCrates
+                      buildLayers.dependencyCrates
+                    ]
+                    ++ builtins.attrValues buildLayers.crates
+                  )
+                );
+
             # The merged settings of every crate, by `<name>@<version>` (with the
             # package id if that isn't unique), for inspection.
             byCrate = lib.mapAttrs' (
@@ -1844,6 +1870,7 @@ let
               byCrate
               touches
               hasBuildPlatformSettings
+              hasTestBuildSettings
               warnings
               ;
 
@@ -2059,6 +2086,23 @@ rec {
   # `"<member>-<check>"`, e.g. `my_server-tests`. Which checks exist is
   # decided by crate2nixConfig (`checks.<name>.enable`); none without it.
   checks = internal.flatChecks workspaceMembers;
+
+  # The checks of all workspace members in one derivation that links them,
+  # e.g. `nix build -f Cargo.nix allWorkspaceMembersChecks`.
+  #
+  # `allWorkspaceMembersChecks.checks` are the same derivations as `checks`,
+  # by the same names, but all members share the derivations of the crates
+  # they have in common, also between the builds and the tests of a member
+  # (`internal.sharedMemberChecks`). That makes evaluating all checks much
+  # cheaper with featureUnification = "package", e.g. for `nix flake check`
+  # with `checks = cargoNix.allWorkspaceMembersChecks.checks;`, but
+  # evaluating any one of them evaluates the crate graphs of all members:
+  # to build a single check, `checks` is faster.
+  allWorkspaceMembersChecks =
+    let
+      checks = internal.sharedMemberChecks (builtins.mapAttrs (_: m: m.packageId) workspaceMembers);
+    in
+    pkgs.linkFarm "all-workspace-members-checks" checks // { inherit checks; };
 
   # A derivation that joins the outputs of all workspace members together.
   #
@@ -6025,15 +6069,28 @@ rec {
     */
     memberTesting =
       packageId:
-      let
-        enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
-        canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
+      memberTestingIn {
+        inherit packageId;
         graphWith =
           runTests:
           builtRustCratesWithFeatures {
             inherit packageId runTests;
             features = rootFeatures;
           };
+      };
+
+    /*
+      `memberTesting packageId`, with the crate graphs `graphWith runTests`:
+      the graph of `build` (`runTests = false`) or of the tests, as
+      `builtRustCratesWithFeatures` returns it for the member with
+      `rootFeatures`, or the same graph with shared derivations (see
+      `sharedRootGraphs`).
+    */
+    memberTestingIn =
+      { packageId, graphWith }:
+      let
+        enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
+        canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
         builtWith = runTests: (graphWith runTests).crates.${packageId};
         crate = builtWith false;
         crateConfig = crates.${packageId} or { };
@@ -6431,6 +6488,63 @@ rec {
       ) members;
 
     /*
+      The checks of the workspace members `members` (`{ <name> = packageId;
+      }`), flat as `flatChecks` names them: the same derivations as the
+      `memberChecks` of each member, but with featureUnification = "package"
+      built from one crate table for all members, `build` and tests (see
+      `sharedRootGraphs`): each crate that several members (or the graphs of
+      `build` and of the tests of a member) have in common is instantiated
+      once. Evaluating any one check evaluates the crate graphs of all
+      members. With featureUnification = "workspace", the members share
+      `workspaceBuiltRustCrates` anyway.
+    */
+    sharedMemberChecks =
+      members:
+      let
+        packageIds = builtins.attrValues members;
+        canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
+        enabledOf =
+          packageId: if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
+        # Whether `packageId` has any checks, which use its graphs (as
+        # `usesTestGraph`, only an optimization).
+        hasChecks =
+          packageId: builtins.any (check: check.enable or false) (builtins.attrValues (enabledOf packageId));
+        # Whether the checks of `packageId` use its test graph (see
+        # `memberTestingIn`). Only an optimization: the graphs of other
+        # members are built on their own.
+        usesTestGraph =
+          packageId:
+          let
+            enabled = enabledOf packageId;
+          in
+          (canRun && (enabled.tests.enable or false || enabled.doctests.enable or false))
+          || (enabled.clippy.enable or false && enabled.clippy.tests or false);
+        shared = sharedRootGraphs {
+          roots = {
+            build = builtins.filter hasChecks packageIds;
+            test = builtins.filter usesTestGraph packageIds;
+          };
+          features = rootFeatures;
+          buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+        };
+        testingOf =
+          packageId:
+          if featureUnification == "workspace" then
+            memberTesting packageId
+          else
+            memberTestingIn {
+              inherit packageId;
+              graphWith =
+                runTests:
+                shared.${if runTests then "test" else "build"}.${packageId} or (builtRustCratesWithFeatures {
+                  inherit packageId runTests;
+                  features = rootFeatures;
+                });
+            };
+      in
+      flatChecks (lib.mapAttrs (_: packageId: { inherit (testingOf packageId) checks; }) members);
+
+    /*
       The resolved features of the crates in the closure of the root crate
       `packageId`, as `builtRustCratesWithFeatures` builds them: resolved for
       this root alone with featureUnification = "package", together with all
@@ -6725,32 +6839,9 @@ rec {
     /*
       Like `builtRustCratesWithFeatures`, but for several root crates at once:
       returns an attr set mapping each of `packageIds` to the derivation of that
-      root crate.
-
-      `builtRustCratesWithFeatures` memoizes per root, so building N roots that
-      share most of their dependency graph instantiates each shared crate N
-      times. Here every root still gets its features resolved exactly as
-      `builtRustCratesWithFeatures` resolves them (see `rootMergedFeatures`);
-      what is shared between the roots is the instantiation of the crate
-      derivations.
-
-      Within one call, a crate's derivation is determined by
-        * its packageId (crate config and source),
-        * the package set it is built for (host graph, or the build graph of
-          proc-macros and build dependencies when cross-compiling),
-        * its resolved features and whether dev-dependencies are wired in,
-        * the derivations of its enabled dependencies.
-      (`buildRustCrateForPkgsFunc`, `crateConfigs`, the cargo profile and
-      `targetFeatures` are the same for every root; whether a crate is built
-      for the build platform matters only if the profile gives such crates
-      other flags.) Each crate of each root is
-      keyed by a hash of exactly these inputs, using the keys of its
-      dependencies for the last one. `builtins.genericClosure` collects the
-      union of all roots' closures, deduplicating on the key, and each distinct
-      key is instantiated once. A crate whose features differ between two roots
-      gets two keys and two derivations, as it does with per-root memoization,
-      so every root derivation is identical to the one
-      `builtRustCratesWithFeatures` returns for that root.
+      root crate, with its dev-dependencies if `runTests` (the derivation that
+      `builtRustCratesWithFeatures` returns for it). See `sharedRootGraphs`,
+      which can also build the roots and their tests together.
 
       Trade-off: forcing any one root evaluates the closures of all roots. Use
       this when all of them are needed anyway. The generated Cargo.nix uses it
@@ -6766,11 +6857,85 @@ rec {
         makeTarget ? makeDefaultTarget,
         cargoProfile ? defaultCargoProfile,
       }@args:
-      assert (builtins.isAttrs crateConfigs);
       assert (builtins.isList packageIds);
+      assert (builtins.isBool runTests);
+      let
+        kind = if runTests then "test" else "build";
+        graphs = sharedRootGraphs (
+          builtins.removeAttrs args [
+            "packageIds"
+            "runTests"
+          ]
+          // {
+            roots = {
+              build = if runTests then [ ] else packageIds;
+              test = if runTests then packageIds else [ ];
+            };
+          }
+        );
+      in
+      lib.mapAttrs (packageId: graph: graph.crates.${packageId}) graphs.${kind};
+
+    /*
+      The crate graphs of several root crates, sharing the derivations of the
+      crates they have in common: `roots.build` are built as
+      `builtRustCratesWithFeatures { runTests = false; }` builds them,
+      `roots.test` with their dev-dependencies, as
+      `builtRustCratesWithFeatures { runTests = true; }` does (the test graph).
+      Returns `{ build.<packageId> = graph; test.<packageId> = graph; }`, where
+      each `graph` is like the graph that `builtRustCratesWithFeatures` returns
+      for that root (`{ crates; build; features; target; context; profile;
+      forHost; pkgs; }`, see `builtRustCratesGraph`), with the same
+      derivations, so that e.g. the checks of `memberTestingIn` can use it.
+
+      `builtRustCratesWithFeatures` memoizes per root, so building N roots that
+      share most of their dependency graph instantiates each shared crate N
+      times, and again in the test graph of each root. Here every root still
+      gets its features resolved exactly as `builtRustCratesWithFeatures`
+      resolves them (see `rootMergedFeatures`); what is shared between the
+      roots, and between the graphs of `build` and of the tests, is the
+      instantiation of the crate derivations.
+
+      Within one call, a crate's derivation is determined by
+        * its packageId (crate config and source),
+        * the package set it is built for (host graph, or the build graph of
+          proc-macros and build dependencies when cross-compiling),
+        * its resolved features and whether dev-dependencies are wired in,
+        * the derivations of its enabled dependencies,
+        * whether it is in a test graph, if that makes a difference: if the
+          cargo profile of the tests gives crates other flags than that of
+          `build`, or crate2nixConfig has `test.build` settings (see
+          `profileInputs`).
+      (`buildRustCrateForPkgsFunc`, `crateConfigs`, the name of the cargo
+      profile and `targetFeatures` are the same for every root; whether a crate
+      is built for the build platform matters only if the profile or
+      crate2nixConfig gives such crates other flags or settings.) Each crate of
+      each root is keyed by a hash of exactly these inputs, using the keys of
+      its dependencies for the dependencies. `builtins.genericClosure`
+      collects the union of all roots' closures, deduplicating on the key, and
+      each distinct key is instantiated once. A crate whose features differ
+      between two roots gets two keys and two derivations, as it does with
+      per-root memoization, so every derivation is identical to the one
+      `builtRustCratesWithFeatures` returns for that root.
+
+      Trade-off: forcing any derivation evaluates the closures of all roots.
+      Use this when all of them are needed anyway, as for
+      `allWorkspaceMembers` and `allWorkspaceMembersChecks`.
+    */
+    sharedRootGraphs =
+      {
+        roots,
+        features,
+        crateConfigs ? crates,
+        buildRustCrateForPkgsFunc,
+        makeTarget ? makeDefaultTarget,
+        cargoProfile ? defaultCargoProfile,
+      }@args:
+      assert (builtins.isAttrs crateConfigs);
+      assert (builtins.isList roots.build);
+      assert (builtins.isList roots.test);
       assert (builtins.isList features);
       assert (builtins.isAttrs (makeTarget stdenv.hostPlatform));
-      assert (builtins.isBool runTests);
       assert (
         lib.assertOneOf "featureUnification" featureUnification [
           "package"
@@ -6778,12 +6943,33 @@ rec {
         ]
       );
       let
-        profile = graphCargoProfile {
-          name = cargoProfile;
-          inherit runTests;
-          apply = cargoProfilesApply (args ? cargoProfile);
+        # The cargo profiles of the graphs of `build` and of the tests.
+        profiles = lib.genAttrs [ "build" "test" ] (
+          kind:
+          graphCargoProfile {
+            name = cargoProfile;
+            runTests = kind == "test";
+            apply = cargoProfilesApply (args ? cargoProfile);
+          }
+        );
+        # What makes the derivation of a crate in a graph with `profile`
+        # depend on the profile: the flags of `crateCargoProfileAttrs`
+        # (`unwind` only for `panic = "abort"`), and `forTests` for
+        # crate2nixConfig (`configArgs` of `buildCrateDerivation`), whose
+        # `test.build` settings apply in the test graph. With an older
+        # crate2nixConfig library, which can't tell, as if there were such
+        # settings.
+        profileInputs = profile: {
+          inherit (profile) apply release;
+          settings = builtins.removeAttrs profile.settings [ "inherits" ];
+          panicAbort = !profile.unwind && (profile.settings.panic or "unwind") == "abort";
+          testBuildSettings =
+            profile.unwind && usesCrate2nixConfig && (crate2nixConfigResolved.hasTestBuildSettings or true);
         };
-        separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
+        # Whether crates are built the same in both graphs, so that they can
+        # share derivations. Functions in the settings compare unequal: then
+        # they don't.
+        sameInBothGraphs = profileInputs profiles.build == profileInputs profiles.test;
         # The `cratePkgsContext` of `pkgs`, with that of its `buildPackages`
         # as `build` (and so on, lazily): shared by the graphs of all roots.
         contexts =
@@ -6794,18 +6980,29 @@ rec {
             };
           in
           mk pkgs;
-        # The per-root counterpart of `builtByPackageIdByPkgs` in
-        # `builtRustCratesWithFeatures`, with crate keys in place of crate
-        # derivations. `depth` counts `buildPackages` steps from `pkgs`; as
-        # every root starts from the same `pkgs`, it identifies the package
-        # set across roots.
+        # The per-root counterpart of `builtRustCratesGraph`, with crate keys
+        # in place of crate derivations, for the graph of `build` or (with
+        # `runTests`) of the tests. `depth` counts `buildPackages` steps from
+        # `pkgs`; as every root starts from the same `pkgs`, it identifies the
+        # package set across roots.
         keyedGraphForRoot =
-          rootPackageId:
+          runTests: rootPackageId:
           let
+            profile = if runTests then profiles.test else profiles.build;
+            separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
+            # Which graph the crates are in, as far as their derivations
+            # differ (see `profileInputs`).
+            # Only with roots in both graphs: otherwise, the test profile
+            # isn't needed.
+            graphKind = if roots.build == [ ] || roots.test == [ ] || sameInBothGraphs then null else runTests;
             # Resolved exactly as `builtRustCratesWithFeatures` resolves
             # them for this root, honouring `featureUnification`.
             mergedFeatures = rootMergedFeatures (
-              builtins.removeAttrs args [ "packageIds" ] // { packageId = rootPackageId; }
+              builtins.removeAttrs args [ "roots" ]
+              // {
+                packageId = rootPackageId;
+                inherit runTests;
+              }
             );
             mkKeyedGraph =
               depth: contexts: forHost:
@@ -6815,6 +7012,7 @@ rec {
                   inherit
                     pkgs
                     rootPackageId
+                    runTests
                     forHost
                     profile
                     ;
@@ -6833,8 +7031,8 @@ rec {
                       toBuildPackages: _pkgs:
                       if toBuildPackages then mkKeyedGraph (depth + 1) contexts.build else mkKeyedGraph depth contexts;
                   };
-                  features =
-                    packageId: (if forHost then mergedFeatures.host else mergedFeatures.target).${packageId} or [ ];
+                  featuresByPackageId = if forHost then mergedFeatures.host else mergedFeatures.target;
+                  features = packageId: self.featuresByPackageId.${packageId} or [ ];
                   # The enabled dependencies of `packageId`, with its
                   # dev-dependencies if `withDevDependencies`.
                   enabledFor =
@@ -6871,6 +7069,7 @@ rec {
                       builtins.toJSON [
                         depth
                         (forHost && separateHost)
+                        graphKind
                         packageId
                         (self.features packageId)
                         withDevDependencies
@@ -6900,21 +7099,35 @@ rec {
                         edges
                         ;
                     };
+                  # The graph as `builtRustCratesGraph` returns it, with the
+                  # shared derivations.
+                  view = {
+                    inherit pkgs forHost profile;
+                    inherit (contexts) context;
+                    inherit (self) target;
+                    features = self.featuresByPackageId;
+                    build = self.build.view;
+                    crates = lib.mapAttrs (packageId: _: derivationIn self packageId) crateConfigs;
+                  };
                 };
               in
               self;
           in
           mkKeyedGraph 0 contexts false;
 
-        graphs = map keyedGraphForRoot packageIds;
-        # The root crate of `graph`, with its dev-dependencies if `runTests`.
-        rootNode = graph: graph.node runTests graph.rootPackageId;
+        graphs = {
+          build = lib.genAttrs roots.build (keyedGraphForRoot false);
+          test = lib.genAttrs roots.test (keyedGraphForRoot true);
+        };
+        # The root crate of `graph`, with its dev-dependencies in the test
+        # graph.
+        rootNode = graph: graph.node graph.runTests graph.rootPackageId;
 
         # One item per distinct key, reached from any root. `graph` is the
         # graph of the first root that reached it; every root reaching the key
         # instantiates the same derivation.
         closure = builtins.genericClosure {
-          startSet = map rootNode graphs;
+          startSet = map rootNode (builtins.attrValues graphs.build ++ builtins.attrValues graphs.test);
           operator =
             { edges, ... }:
             map ({ graph, packageId }: graph.node false packageId) (
@@ -6922,37 +7135,54 @@ rec {
             );
         };
 
+        # The derivation of the crate of `node` (see `node` of the graphs).
+        nodeDerivation =
+          {
+            graph,
+            packageId,
+            withDevDependencies,
+            enabled,
+            ...
+          }:
+          buildCrateDerivation {
+            inherit crateConfigs packageId enabled;
+            inherit (graph) context profile forHost;
+            isTestRoot = withDevDependencies;
+            features = graph.features packageId;
+            dependencyDerivation =
+              # Through `view.crates`, so that crates outside of the closure
+              # are memoized per graph, too.
+              forBuild: dependency: (if forBuild then graph.build else graph).view.crates.${dependency.packageId};
+          };
         derivationsByKey = builtins.listToAttrs (
-          map (
-            {
-              key,
-              graph,
-              packageId,
-              withDevDependencies,
-              enabled,
-              ...
-            }:
-            {
-              name = key;
-              value = buildCrateDerivation {
-                inherit crateConfigs packageId enabled;
-                inherit (graph) context profile forHost;
-                isTestRoot = withDevDependencies;
-                features = graph.features packageId;
-                dependencyDerivation =
-                  forBuild: dependency:
-                  derivationsByKey.${(if forBuild then graph.build else graph).keys.${dependency.packageId}};
+          map (node: {
+            name = node.key;
+            value = nodeDerivation node;
+          }) closure
+        );
+        # The derivation of `node`, or of `packageId` in `graph` (without its
+        # dev-dependencies). Outside of the closure of the roots (e.g. a crate
+        # that the root of a graph doesn't depend on), a derivation of its own.
+        derivationOf = node: derivationsByKey.${node.key} or (nodeDerivation node);
+        derivationIn =
+          graph: packageId:
+          derivationsByKey.${graph.keys.${packageId}} or (nodeDerivation (graph.node false packageId));
+
+        # The graph of a root, with the root's derivation with its
+        # dev-dependencies in the test graph, as in `builtRustCratesWithFeatures`.
+        rootGraph =
+          graph:
+          if graph.runTests then
+            graph.view
+            // {
+              crates = graph.view.crates // {
+                ${graph.rootPackageId} = derivationOf (rootNode graph);
               };
             }
-          ) closure
-        );
+          else
+            graph.view;
       in
-      builtins.listToAttrs (
-        map (graph: {
-          name = graph.rootPackageId;
-          value = derivationsByKey.${(rootNode graph).key};
-        }) graphs
-      );
+      lib.mapAttrs (_: lib.mapAttrs (_: rootGraph)) graphs;
 
     /*
       The dependencies of the crate `packageId` that are enabled for `features`,

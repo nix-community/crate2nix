@@ -405,6 +405,11 @@ Checks are separate attributes, never part of the release build:
   `"<member>-test-<kind>-<target>"` for the targets with a `runner` of their
   own (they are not part of `tests`, so that `tests` stays a sandbox
   check that needs no VM).
+* `cargoNix.allWorkspaceMembersChecks.checks` are the same derivations as
+  `cargoNix.checks`, evaluated together, which is much faster for a
+  workspace with many members if all checks are evaluated anyway, e.g. by
+  `nix flake check`; see
+  [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 * The config decides which checks exist. Without any `checks` setting and
   without a base config, there are none, as in crate2nix 0.15;
   `baseConfig = "0.16"` enables `checks.tests` for the workspace members.

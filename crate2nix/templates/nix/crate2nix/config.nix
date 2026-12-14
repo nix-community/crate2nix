@@ -1630,6 +1630,32 @@ rec {
         )
       ) allLayers;
 
+      # Whether any layer has `test.build` settings, for the target or (when
+      # cross-compiling) for the build platform: without, the crates of the
+      # test graph get the same settings as those of `build`.
+      hasTestBuildSettings =
+        let
+          buildLayers = layersFor evaluations.build;
+        in
+        lib.any
+          (
+            { evaluation, ... }:
+            lib.any (name: isSet evaluation.options.test.build.${name}) (
+              builtins.filter (name: evaluation.options.test.build ? ${name}) settingNames
+            )
+          )
+          (
+            allLayers
+            ++ lib.optionals isCross (
+              [
+                buildLayers.allCrates
+                buildLayers.localCrates
+                buildLayers.dependencyCrates
+              ]
+              ++ builtins.attrValues buildLayers.crates
+            )
+          );
+
       # The merged settings of every crate, by `<name>@<version>` (with the
       # package id if that isn't unique), for inspection.
       byCrate = lib.mapAttrs' (
@@ -1709,6 +1735,7 @@ rec {
         byCrate
         touches
         hasBuildPlatformSettings
+        hasTestBuildSettings
         warnings
         ;
 

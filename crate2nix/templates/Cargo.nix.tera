@@ -365,6 +365,23 @@ rec {
   # `"<member>-<check>"`, e.g. `my_server-tests`. Which checks exist is
   # decided by crate2nixConfig (`checks.<name>.enable`); none without it.
   checks = internal.flatChecks workspaceMembers;
+
+  # The checks of all workspace members in one derivation that links them,
+  # e.g. `nix build -f Cargo.nix allWorkspaceMembersChecks`.
+  #
+  # `allWorkspaceMembersChecks.checks` are the same derivations as `checks`,
+  # by the same names, but all members share the derivations of the crates
+  # they have in common, also between the builds and the tests of a member
+  # (`internal.sharedMemberChecks`). That makes evaluating all checks much
+  # cheaper with featureUnification = "package", e.g. for `nix flake check`
+  # with `checks = cargoNix.allWorkspaceMembersChecks.checks;`, but
+  # evaluating any one of them evaluates the crate graphs of all members:
+  # to build a single check, `checks` is faster.
+  allWorkspaceMembersChecks =
+    let
+      checks = internal.sharedMemberChecks (builtins.mapAttrs (_: m: m.packageId) workspaceMembers);
+    in
+    pkgs.linkFarm "all-workspace-members-checks" checks // { inherit checks; };
 {%- endif %}
 {%- if registries %}
 

@@ -94,3 +94,35 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
 | build or check all (or most) members                  | `allWorkspaceMembers.members.<name>`             |
 | get all members' outputs in one directory             | `allWorkspaceMembers`                            |
 | change features, overrides or run tests of one member | `workspaceMembers.<name>.build.override { ... }` |
+| run one check of one member                           | `workspaceMembers.<name>.checks.<check>`         |
+| run the checks of all (or most) members               | `allWorkspaceMembersChecks.checks`               |
+
+### Checking all workspace members
+
+The [checks that crate2nixConfig enables](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake)
+have the same trade-off. `cargoNix.checks` evaluates the checks of each member
+on its own: the crates of a member's build and those of its tests (with its
+dev-dependencies) are instantiated separately, and again for every member.
+`allWorkspaceMembersChecks.checks` holds the same derivations by the same
+names (`"<member>-<check>"`), but evaluates all members together, and shares
+the crates that the members, and the build and the tests of a member, have in
+common:
+
+```nix
+{
+  # In a flake that checks every member anyway, e.g. in CI:
+  checks.x86_64-linux = cargoNix.allWorkspaceMembersChecks.checks;
+}
+```
+
+```bash
+# Builds all checks, linked into one directory:
+nix build -f Cargo.nix allWorkspaceMembersChecks
+```
+
+Evaluating any one of them evaluates the crate graphs of all members, so
+`nix build .#checks.x86_64-linux.my_server-tests` is faster with
+`cargoNix.checks`, and an evaluation error in one member breaks all of them.
+With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
+`cargoNix.checks` already shares the crates and `allWorkspaceMembersChecks`
+gains nothing.
