@@ -140,6 +140,24 @@ in
       [ "a" "b" "c" ];
   };
   testSharedChecks = compare { } [ ];
+  # The shared `clippyTests` checks are those of a builder with `checkOnly`:
+  # the test targets of the member, checked without code generation.
+  testSharedChecksClippyTestsCheckOnly =
+    let
+      checks = (crate2nixWith { } [ ]).sharedMemberChecks members;
+    in
+    {
+      expr = map
+        (m: {
+          inherit (checks."${m}-clippyTests") name;
+          checkOnly = lib.hasInfix "--emit=metadata" checks."${m}-clippyTests".buildPhase;
+        }) [ "a" "b" "c" ];
+      expected = map
+        (m: {
+          name = "rust_${m}-1.0.0-test-clippy";
+          checkOnly = true;
+        }) [ "a" "b" "c" ];
+    };
   testSharedChecksTestBuild = compare { } [{
     allCrates.test.build.extraRustcOpts = [ "--cfg=test_build" ];
     crates.common.test.build.env.CRATE2NIX_TEST = "1";
