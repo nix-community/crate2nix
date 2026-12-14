@@ -101,15 +101,13 @@ in
     };
   };
 
-  # The crate config of `crateConfig` comes first, the profile's flags
-  # before both.
-  testAfterCrateConfig = {
+  # The flags of the target features come before those of the modules.
+  testAfterTargetFeatures = {
     expr = (builtWith {
-      crateConfig = { extraRustcOpts = [ "crateConfig" ]; };
       targetFeatures = [ "fma" ];
       crate2nixConfigModules = [{ allCrates.extraRustcOpts = [ "module" ]; }];
     }).root.extraRustcOpts;
-    expected = [ "-C target-feature=+fma" "crateConfig" "module" ];
+    expected = [ "-C target-feature=+fma" "module" ];
   };
 
   # Inputs are appended, too; modules get `pkgs`.

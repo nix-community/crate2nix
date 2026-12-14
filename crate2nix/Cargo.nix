@@ -30,24 +30,6 @@
   # to build with the "release" (true) or the "dev" (false) profile if
   # `cargoProfile` is null. Passed, it beats a `cargoProfile` of the modules.
   release ? true,
-  # Additional `buildRustCrate` arguments for every crate, e.g.
-  # `{ extraRustcOpts = [ "-C" "debuginfo=1" ]; }`, or a function from the
-  # `buildRustCrate` arguments of a crate to such an attribute set. Flags and
-  # inputs (`extraRustcOpts`, `extraRustcOptsForBuildRs`, `extraLinkFlags`,
-  # `buildInputs`, `nativeBuildInputs`, `propagatedBuildInputs`) are appended
-  # to the crate's, other values replace them. Applied before
-  # `defaultCrateOverrides`. Defaults to the contents of ./crate-config.nix
-  # next to this file if it exists, called with `pkgs.callPackage` if it is a
-  # function. Deprecated: use `crate2nixConfig`, see
-  # https://nix-community.github.io/crate2nix/30_building/35_crate_config/
-  crateConfig ?
-    if builtins.pathExists ./crate-config.nix then
-      let
-        config = import ./crate-config.nix;
-      in
-      if lib.isFunction config then pkgs.callPackage ./crate-config.nix { } else config
-    else
-      { },
   # Settings for crates, as a module of the nixpkgs module system, or a list
   # of modules: for all crates, the local ones, the dependencies, or crates
   # by name and version, also only for the build platform or the test
@@ -65,20 +47,6 @@
 }@cargoNixArgs:
 
 let
-  # The deprecation warning for `crateConfig` (if not `{ }`) or for an
-  # existing crate-config.nix (also an empty one). Keep in sync with
-  # `crateConfigWarning` in nix/crate2nix/default.nix and
-  # `crateConfigWarned` in lib/build-from-json.nix.
-  crateConfigWarning =
-    if cargoNixArgs ? crateConfig then
-      if crateConfig == { } then
-        null
-      else
-        "crate2nix: the `crateConfig` argument is deprecated and will be removed after crate2nix 0.16: use `crate2nixConfig` instead, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
-    else if builtins.pathExists ./crate-config.nix then
-      "crate2nix: crate-config.nix is deprecated and will be removed after crate2nix 0.16: move its settings to a `crate2nixConfig` module in crate2nix-config.nix, see https://nix-community.github.io/crate2nix/30_building/35_crate_config/#migrating-to-crate2nixconfig"
-    else
-      null;
   crate2nixConfigLib =
     (
       # The `crate2nixConfig` module of the generated Cargo.nix: its options, and
@@ -7752,7 +7720,7 @@ rec {
       the built-in `debug-assertions` and `overflow-checks`, see
       `graphCargoProfile`) turn into flags: no `codegenUnits` without
       `codegen-units`, and no `-C embed-bitcode=no`, which cargo adds without
-      LTO but which breaks `-C lto` added by crate overrides or `crateConfig`.
+      LTO but which breaks `-C lto` added by crate overrides or crate2nixConfig.
 
       `forHost` tells whether the crate is built for the build platform, i.e.
       `build-override` applies. `isTestRoot` tells whether the crate is the one
@@ -9232,56 +9200,6 @@ rec {
     isProcMacroDependency =
       crateConfigs: dependency: crateConfigs.${dependency.packageId}.procMacro or false;
 
-    # The `buildRustCrate` arguments whose lists `crateConfig` appends to
-    # instead of replacing them: additional flags and inputs.
-    crateConfigAppendedAttrs = [
-      "extraRustcOpts"
-      "extraRustcOptsForBuildRs"
-      "extraLinkFlags"
-      "buildInputs"
-      "nativeBuildInputs"
-      "propagatedBuildInputs"
-    ];
-
-    /*
-      Merges the `crateConfig` argument of `Cargo.nix` into `attrs`, the
-      `buildRustCrate` arguments of one crate.
-
-      `crateConfig` is an attribute set of `buildRustCrate` arguments for every
-      crate, or a function from `attrs` to such a set. The flag and input lists
-      named in `crateConfigAppendedAttrs` are appended to the ones in `attrs`;
-      all other values replace the ones in `attrs`, like with `//`.
-
-      `override` and `overrideDerivation` are dropped: `pkgs.callPackage`, which
-      loads `crate-config.nix`, adds them to the attribute set it returns.
-    */
-    inherit crateConfigWarning;
-
-    # Prints the deprecation warning of `crateConfig` once.
-    crateConfigWarned = crateConfigWarning == null || lib.warn crateConfigWarning true;
-
-    applyCrateConfig =
-      attrs:
-      let
-        config = builtins.seq crateConfigWarned (
-          if lib.isFunction crateConfig then crateConfig attrs else crateConfig
-        );
-        extra = builtins.removeAttrs config [
-          "override"
-          "overrideDerivation"
-        ];
-      in
-      assert lib.assertMsg (builtins.isAttrs config)
-        "crateConfig must be an attribute set or a function returning one, got: ${builtins.typeOf config}";
-      attrs
-      // lib.mapAttrs (
-        name: value:
-        if builtins.elem name crateConfigAppendedAttrs && builtins.isList (attrs.${name} or null) then
-          attrs.${name} ++ value
-        else
-          value
-      ) extra;
-
     # Whether the crates are built for another platform than the one they are
     # built on.
     isCrossCompiling = stdenv.buildPlatform.config != stdenv.hostPlatform.config;
@@ -9638,7 +9556,7 @@ rec {
           forTests = profile.unwind or false;
           usesBuildPackages = forHost && isCrossCompiling;
         };
-        crateAttrs = applyCrateConfig (
+        crateAttrs = (
           cargoEnvVars crateConfig
           // crateConfig
           // escapedPackageMetadata crateConfig

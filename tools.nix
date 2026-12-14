@@ -406,8 +406,8 @@ rec {
         crate2nix-generate.json (or crate2nix.json), crate-hashes.json and
         registry-hashes.json, the
         crate2nix-sources directories, .cargo/config(.toml) files, and
-        crate-config.nix, crate2nix-config.nix and the files of `Nix` sources
-        in crate2nix-generate.json (or crate2nix.json) at the root,
+        crate2nix-config.nix and the files of `Nix` sources in
+        crate2nix-generate.json (or crate2nix.json) at the root,
       * `placeholders`: the files, relative to `src`, to create as empty
         files, so that `cargo metadata` finds the same targets and files:
         the `.rs` files that cargo discovers as targets (src/lib.rs,
@@ -435,9 +435,9 @@ rec {
           (root + "/crate2nix-sources")
           (dirOf (root + "/${cargoToml}") + "/crate2nix-sources")
         ];
-        # Files next to the generated Cargo.nix that it reads: crate-config.nix,
-        # crate2nix-config.nix and the files of `Nix` sources in crate2nix-generate.json (or in
-        # crate2nix.json, its deprecated name).
+        # Files next to the generated Cargo.nix that it reads:
+        # crate2nix-config.nix and the files of `Nix` sources in
+        # crate2nix-generate.json (or in crate2nix.json, its deprecated name).
         crate2nixJson =
           if builtins.pathExists (root + "/crate2nix-generate.json")
           then root + "/crate2nix-generate.json"
@@ -449,7 +449,7 @@ rec {
         );
         generatedFileInputs =
           map (path: root + "/${path}")
-            ([ "crate-config.nix" "crate2nix-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
+            ([ "crate2nix-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
         fileset = lib.fileset.unions (
           [ (filesNamed generationInputNames) ]
           ++ cargoConfigs

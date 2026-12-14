@@ -7,7 +7,6 @@ let
     "builtRustCratesForRoots"
     "cargoProfiles"
     "clippyChecks"
-    "crateConfig"
     "crate2nixConfig"
     "defaultCrateOverrides"
     "dependencyDerivations"
