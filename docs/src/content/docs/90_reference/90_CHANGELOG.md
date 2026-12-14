@@ -191,6 +191,13 @@ description: A list of all major changes per version.
   compiled with `clippy-driver`, in the test graph (with the
   dev-dependencies) as the `tests` check compiles them. Lints in test code
   fail it. Without the option, all derivations stay the same.
+* Experimental: the `clippyTests` check no longer generates code either:
+  like `cargo clippy --tests`, it only checks the test targets
+  (`--emit=metadata`, with crate2nix's `buildRustCrate`'s `checkOnly`), so
+  it doesn't link test executables, and leaves out the crate's hooks after
+  compilation, as `clippy` does. The dependencies and dev-dependencies are
+  built as usual. With a `buildRustCrate` without `checkOnly`, it still
+  builds the test executables.
 * crate2nix's `buildRustCrate`: build scripts can get
   `CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` like with
   cargo, from `rustc --print cfg` for the target with the crate's

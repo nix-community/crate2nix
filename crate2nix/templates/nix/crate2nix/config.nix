@@ -507,6 +507,8 @@ let
         library and of the binaries and the integration tests once more with
         `clippy-driver`, with the `args`, against the same dependencies as
         the `tests` check (with the dev-dependencies, in the test profile).
+        Like `clippy`, it only checks them, without code generation, if
+        the `buildRustCrate` supports it (`checkOnly`).
         Together, `clippy` and `clippyTests` lint the targets of
         `cargo clippy --all-targets` except for examples and benchmarks.
       '';

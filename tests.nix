@@ -2186,8 +2186,9 @@ in
     # `checks.clippy.tests`: the `clippyTests` check, like `cargo clippy
     # --tests`: the unit tests of the library and of the binaries and the
     # integration tests compiled with clippy-driver, in the test graph (with
-    # the dev-dependencies), with both kinds of feature unification. Only it
-    # finds lints in test code; `clippy` stays the same.
+    # the dev-dependencies), with both kinds of feature unification, without
+    # code generation (`checkOnly`). Only it finds lints in test code;
+    # `clippy` stays the same.
     clippy_tests_check =
       let
         generated = tools.generatedCargoNix {
@@ -2230,6 +2231,15 @@ in
           grep -F 'clippy::needless_return' ${failure cargoNix name}/testBuildFailure.log
           grep -F 'clippy::needless_return' ${failure workspace name}/testBuildFailure.log
         '') linted}
+        # Like `cargo clippy --tests`, without code generation (`checkOnly`):
+        # only the metadata of the targets, also of the test targets (the
+        # library's unit tests, the binary's and the integration test).
+        for check in ${(checks cargoNix "tested").clippyTests} ${(checks workspace "tested").clippyTests}; do
+          ! find $check -type f ! -name '*.rmeta' | grep .
+          test -f $check/lib/libtested-*-test.rmeta
+          test -f $check/bin/libtested.rmeta
+          test -f $check/bin/libanswer.rmeta
+        done
         touch $out
       '';
 
