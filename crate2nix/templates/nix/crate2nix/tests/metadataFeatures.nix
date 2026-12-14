@@ -15,7 +15,7 @@ let
     };
     leaf = { };
   };
-  metadataLib = cargoMetadataFeatureOptions: pkgs.callPackage ../default.nix {
+  metadataLib = cargoMetadataFeatureOptions: pkgs.callPackage ./cargoNixInternal.nix {
     featureUnification = "metadata";
     inherit cargoMetadataFeatureOptions;
   };

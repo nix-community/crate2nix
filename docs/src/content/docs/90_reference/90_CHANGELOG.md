@@ -145,7 +145,7 @@ description: A list of all major changes per version.
   [#629](https://github.com/nix-community/crate2nix/pull/629):
   `crate2nix generate --no-embed-lib` (or `"embedLib": false` in
   `crate2nix-generate.json`, or `embedLib = false` of `generatedCargoNix`)
-  generates a `Cargo.nix` without crate2nix's Nix library (about 6,300
+  generates a `Cargo.nix` without crate2nix's Nix library (about 6,800
   lines less), which takes it as its `crate2nixLib` argument instead, e.g.
   `crate2nixLib = crate2nix.lib;`. By default, it uses the library of the
   crate2nix that generated it if that is in the store;
@@ -779,9 +779,12 @@ description: A list of all major changes per version.
   * a dependency with only a name and a package id that are the same is
     just its name, e.g. `"serde"`.
 
-  The public attributes are the same. `internal.crates` has the
-  dependencies and local sources in their full form, as before; only the
-  data written in `Cargo.nix` is compact. A `Cargo.nix` generated with
+  The public attributes are the same, and the top level of `Cargo.nix` is
+  still a literal attribute set: listing its attributes (e.g. `callPackage`
+  or `nix flake show`) doesn't call the library, also when a file generated
+  with `--no-embed-lib` gets no or the wrong library. `internal.crates` has
+  the dependencies and local sources in their full form, as before; only
+  the data written in `Cargo.nix` is compact. A `Cargo.nix` generated with
   `--no-embed-lib` needs a library with `cargoNix`.
 * [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
   lists `devDependencies` only for the root crate and the workspace members,

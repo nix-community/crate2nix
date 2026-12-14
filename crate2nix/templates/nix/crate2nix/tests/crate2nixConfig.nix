@@ -31,7 +31,7 @@ let
     "pkg_pm" = local "pm" { procMacro = true; };
     "pkg_build_dep" = crate "build_dep" { };
   };
-  crate2nixWith = args: pkgs.callPackage ../default.nix ({
+  crate2nixWith = args: pkgs.callPackage ./cargoNixInternal.nix ({
     inherit crates;
     rootFeatures = [ "default" ];
     workspaceMemberIds = [ "pkg_root" ];
@@ -776,7 +776,7 @@ in
   # Crates with the same name and version (e.g. from crates.io and git)
   # get the package id in their name.
   testDuplicateNamesAndVersions = {
-    expr = builtins.attrNames (pkgs.callPackage ../default.nix {
+    expr = builtins.attrNames (pkgs.callPackage ./cargoNixInternal.nix {
       crates = {
         "a 1.0.0 (registry)" = crate "a" { };
         "a 1.0.0 (git)" = crate "a" { };

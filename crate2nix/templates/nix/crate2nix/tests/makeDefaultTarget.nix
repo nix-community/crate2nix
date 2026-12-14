@@ -270,7 +270,7 @@ in
 
   # extraTargetFlags overrides it.
   testHasAtomicOverride = {
-    expr = ((pkgs.callPackage ../default.nix {
+    expr = ((pkgs.callPackage ./cargoNixInternal.nix {
       extraTargetFlags.has_atomic = [ "8" ];
     }).makeDefaultTarget (lib.systems.elaborate "x86_64-linux")).has_atomic;
     expected = [ "8" ];

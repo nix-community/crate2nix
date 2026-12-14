@@ -29,7 +29,7 @@ let
   };
   fakeCrate = fakeCrateWith [ "clippy" ];
 
-  crate2nixWith = args: pkgs.callPackage ../default.nix ({
+  crate2nixWith = args: pkgs.callPackage ./cargoNixInternal.nix ({
     inherit crates;
     buildRustCrateForPkgs = _: fakeCrate;
     rootFeatures = [ "default" ];

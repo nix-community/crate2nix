@@ -70,7 +70,7 @@ let
   # The template functions as included in a Cargo.nix with these crates and
   # the roots as workspace members. Without explicit `crateConfigs`, the
   # builds of the members use the shared `workspaceMergedFeatures`.
-  crate2nixFor = featureUnification: pkgs.callPackage ../default.nix {
+  crate2nixFor = featureUnification: pkgs.callPackage ./cargoNixInternal.nix {
     crates = crateConfigs;
     rootFeatures = [ "default" ];
     workspaceMemberIds = roots;

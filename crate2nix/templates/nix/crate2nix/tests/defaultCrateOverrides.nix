@@ -67,7 +67,7 @@ let
     , buildRustCrateForPkgs ? fakeBuildRustCrate
     , defaultCrateOverrides ? null
     }:
-    pkgs'.callPackage ../default.nix ({
+    pkgs'.callPackage ./cargoNixInternal.nix ({
       inherit crates buildRustCrateForPkgs;
       rootFeatures = [ "default" ];
       workspaceMemberIds = [ "root" ];

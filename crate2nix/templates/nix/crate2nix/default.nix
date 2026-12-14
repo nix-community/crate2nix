@@ -3,12 +3,7 @@
   fetchurl,
   lib,
   stdenv,
-  buildRustCrate,
-  buildRustCrateForPkgs ?
-    if buildRustCrate != null then
-      lib.warn "`buildRustCrate` is deprecated, use `buildRustCrateForPkgs` instead" (_: buildRustCrate)
-    else
-      pkgs: pkgs.buildRustCrate,
+  buildRustCrateForPkgs ? pkgs: pkgs.buildRustCrate,
   defaultCrateOverrides,
   strictDeprecation ? true,
   crates ? { },
@@ -39,7 +34,10 @@
   dotCargoConfig ? null,
   # The directories to read `.cargo/config.toml` from, innermost first.
   dotCargoConfigDirs ? [ ],
-  dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; },
+  # `cargoNix` (cargo-nix.nix) passes this and `crate2nixConfigLib`; the
+  # defaults don't depend on where this file is, also when it is embedded
+  # into a Cargo.nix.
+  dotCargoConfigLib ? throw "crate2nix: cargoNixInternal needs dotCargoConfigLib (cargo-config.nix)",
   # The modules of `crate2nixConfig` (in Cargo.nix: of `crate2nixConfigFile`,
   # then of the `crate2nixConfig` argument).
   crate2nixConfigModules ? [ ],
@@ -50,7 +48,7 @@
   # The evaluation of `crate2nixConfigModules` for `pkgs`, if Cargo.nix
   # already has it.
   crate2nixConfigTargetEvaluation ? null,
-  crate2nixConfigLib ? import ./config.nix { inherit lib; },
+  crate2nixConfigLib ? throw "crate2nix: cargoNixInternal needs crate2nixConfigLib (config.nix)",
 }:
 rec {
   /*

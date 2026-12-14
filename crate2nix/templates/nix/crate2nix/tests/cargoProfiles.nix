@@ -25,9 +25,9 @@ let
   };
   # The cargo profiles as `crate2nix generate` writes them for a Cargo.toml
   # without profiles: the default of `profilesFromCargoToml` in default.nix.
-  noProfiles = (pkgs.callPackage ../default.nix { }).resolvedCargoProfiles;
+  noProfiles = (pkgs.callPackage ./cargoNixInternal.nix { }).resolvedCargoProfiles;
   # Cargo's built-in settings of `dev` and `release`.
-  builtinProfiles = (pkgs.callPackage ../default.nix { }).cargoBuiltinProfiles;
+  builtinProfiles = (pkgs.callPackage ./cargoNixInternal.nix { }).cargoBuiltinProfiles;
   # The template functions as included in a Cargo.nix with these crates and
   # the profiles from Cargo.toml `profiles` (merged over the ones without
   # settings), called with `args`.
@@ -35,7 +35,7 @@ let
   # Unless a test passes them, the profiles apply with cargo's built-in
   # defaults (`applyCargoProfiles = true; cargoProfileDefaults = true;`). The
   # tests from `testNotAppliedByDefault` on test the other modes.
-  crate2nixWith = { profiles ? { }, ... }@args: pkgs.callPackage ../default.nix ({
+  crate2nixWith = { profiles ? { }, ... }@args: pkgs.callPackage ./cargoNixInternal.nix ({
     inherit crates;
     rootFeatures = [ "default" ];
     workspaceMemberIds = [ "pkg_root" "pkg_member_lib" ];

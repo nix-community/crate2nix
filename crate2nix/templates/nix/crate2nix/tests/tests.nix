@@ -2,7 +2,7 @@
 , lib
 }:
 let
-  crate2nix = pkgs.callPackage ../default.nix { };
+  crate2nix = pkgs.callPackage ./cargoNixInternal.nix { };
   testFiles = [
     "builtRustCratesForRoots"
     "cargoNix"

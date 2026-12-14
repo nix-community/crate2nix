@@ -469,4 +469,25 @@ let
     };
   };
 in
-cargoNix
+# The attributes of `cargoNix`, written out so that they can be listed
+# without calling the library (e.g. `callPackage` or `nix flake show` on a
+# file whose library is missing).
+{
+{%- if root_package_id is string %}
+  inherit (cargoNix) rootCrate;
+{%- endif %}
+{%- if workspace_members %}
+  inherit (cargoNix) workspaceMembers checks allWorkspaceMembersChecks;
+{%- endif %}
+{%- if registries %}
+  inherit (cargoNix) registries;
+{%- endif %}
+  inherit (cargoNix)
+    allWorkspaceMembers
+    defaultLocalCratesFileset
+    crate2nixConfig
+    crate2nixConfigCrates
+    crate2nixConfigLayers
+    internal
+    ;
+}
