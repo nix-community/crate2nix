@@ -1,0 +1,13 @@
+# `ws/Cargo.lock` locks another version of `itoa` than `ext/Cargo.lock`.
+# `ws` passes an `itoa::Buffer` to `ext`, so `ext` must use `ws`'s version
+# in a `Cargo.nix` generated for both.
+[package]
+name = "ws"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ext = { path = "../ext" }
+itoa = "1"
+
+[workspace]

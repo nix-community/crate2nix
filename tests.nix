@@ -409,8 +409,8 @@ let
 
     # `ext` is a path dependency of `ws` and its own workspace, so a member of
     # the output generated with both manifests: its tests get the
-    # dev-dependencies that cargo resolves in `ext`, whichever manifest is
-    # first.
+    # dev-dependencies that cargo resolves in `ext`, and `ws` the optional
+    # dependency of `ext` that it enables, whichever manifest is first.
     {
       name = "multiple_manifests";
       src = ./sample_projects/multiple_manifests;
@@ -433,6 +433,25 @@ let
       ];
       customBuild = "sample_projects/multiple_manifests/test.nix";
       derivationAttrPath = [ "workspaceMembers" "ext" ];
+    }
+
+    {
+      # Without --all-features, only `ws`'s resolve has `ext`'s `opt`.
+      name = "multiple_manifests_default_features";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ws/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ext/Cargo.toml" "--default-features" ];
+      expectedOutput = "Hello from ext! with opt";
+      derivationAttrPath = [ "workspaceMembers" "ws" ];
+    }
+
+    {
+      name = "multiple_manifests_default_features_reversed";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ext/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ws/Cargo.toml" "--default-features" ];
+      expectedOutput = "Hello from ext! with opt";
+      derivationAttrPath = [ "workspaceMembers" "ws" ];
     }
 
     {

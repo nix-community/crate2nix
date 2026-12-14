@@ -492,14 +492,25 @@ description: A list of all major changes per version.
 
 * [#637](https://github.com/nix-community/crate2nix/pull/637): With
   several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
-  or out-of-tree `sources` in `crate2nix-generate.json`), a workspace member
-  of one of them that is also a dependency in another, e.g. a path
-  dependency, now gets its dependencies from its own workspace's
-  `cargo metadata`, whichever manifest comes first. Before, it got them from
-  the first manifest that resolved it, where cargo doesn't resolve its
-  dev-dependencies, so that its tests (`testBuildOnly`, `runTests`,
-  `checks`) lacked them. The features are still those of all workspaces;
-  other crates are unchanged.
+  or out-of-tree `sources` in `crate2nix-generate.json`), the output no
+  longer depends on their order for a package that is a workspace member of
+  one manifest and a dependency in another, e.g. `ext`, a path dependency of
+  `ws`:
+  * Its dev-dependencies, target-specific ones too, now come from its own
+    workspace, where cargo resolves them. Before, they were missing if `ws`
+    came first, so its tests (`testBuildOnly`, `runTests`, `checks`) lacked
+    them.
+  * Its normal and build dependencies now come from `ws`, also if `ext`
+    comes first: the versions that `ws/Cargo.lock` locks, and the optional
+    dependencies that the features `ws` enables activate. Before, with `ext`
+    first, they came from `ext`'s own resolve, and `ws` could fail to build,
+    e.g. with another version of a crate whose types it passes to `ext`, or
+    without an optional dependency that only `ws` enables (without
+    `--all-features`). With `ext` first, the derivations of `ext`, and of
+    the crates that depend on it, can change.
+
+  Its features are still those of all manifests. Packages that are members
+  of no manifest, or that no other manifest depends on, are unchanged.
 * With `featureUnification = "package"` (the default), the test build of a
   crate (`testBuildOnly`, `runTests`, `checks.tests`, or `build.override
   { runTests = true; }`) whose dev-dependency depends back on the crate now

@@ -2,6 +2,11 @@ pub fn greeting() -> &'static str {
     "Hello from ext!"
 }
 
+#[cfg(feature = "extra")]
+pub fn extra() -> &'static str {
+    opt::NAME
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

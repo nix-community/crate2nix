@@ -1,3 +1,3 @@
 fn main() {
-    println!("{}", ext::greeting());
+    println!("{} with {}", ext::greeting(), ext::extra());
 }
