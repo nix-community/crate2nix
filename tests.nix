@@ -2178,7 +2178,8 @@ in
         # No code generation: only the metadata of the library or binary.
         for check in ${(member "clean").checks.clippy} ${(member "allowed").checks.clippy}; do
           find $check -type f -name '*.rmeta' | grep .
-          ! find $check -type f ! -name '*.rmeta' | grep .
+          # (`! pipeline` doesn't stop the script under `set -e`.)
+          test -z "$(find $check -type f ! -name '*.rmeta')"
         done
         touch $out
       '';
@@ -2235,7 +2236,8 @@ in
         # only the metadata of the targets, also of the test targets (the
         # library's unit tests, the binary's and the integration test).
         for check in ${(checks cargoNix "tested").clippyTests} ${(checks workspace "tested").clippyTests}; do
-          ! find $check -type f ! -name '*.rmeta' | grep .
+          # (`! pipeline` doesn't stop the script under `set -e`.)
+          test -z "$(find $check -type f ! -name '*.rmeta')"
           test -f $check/lib/libtested-*-test.rmeta
           test -f $check/bin/libtested.rmeta
           test -f $check/bin/libanswer.rmeta
