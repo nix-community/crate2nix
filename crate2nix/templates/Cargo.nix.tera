@@ -555,7 +555,7 @@ rec {
         {%- elif crate.source.Registry?.sha256 is string %}
         src = fetchurl {
           name = "{{crate.source.Registry.name | safe}}-{{crate.source.Registry.version | safe}}.tar.gz";
-          url = registryUrl {
+          url = {% if not config.embed_lib %}internal.{% endif %}registryUrl {
             inherit registries;
             url = {{crate.source.Registry.registry}};
             crate = {{crate.source.Registry.name}};

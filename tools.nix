@@ -171,7 +171,7 @@ rec {
           $crate2nix_options \
           -o "Cargo-generated.nix" \
           -h "$crate_hashes" \
-          ${lib.escapeShellArgs (lib.optional (!embedLib) "--no-embed-lib" ++ additionalCargoNixArgs)} || {
+          ${lib.escapeShellArgs (lib.optional (!embedLib && !(builtins.elem "--no-embed-lib" additionalCargoNixArgs)) "--no-embed-lib" ++ additionalCargoNixArgs)} || {
           { set +x; } 2>/dev/null
           echo "crate2nix failed." >&2
           echo "== cargo/config (BEGIN)" >&2
