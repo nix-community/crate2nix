@@ -77,14 +77,14 @@ is a function that returns the files of a local crate as a
 [`lib.fileset`](https://nixos.org/manual/nixpkgs/stable/#sec-functions-library-fileset).
 It is called with an attribute set describing the crate:
 
-| Attribute      | Description                                                 |
-| -------------- | ----------------------------------------------------------- |
-| `src`          | The crate's directory, from `localCratesSrc`                |
-| `relativePath` | The directory relative to `Cargo.nix`, e.g. `"/crates/foo"` |
-| `crateName`    | The name of the crate                                       |
-| `version`      | The version of the crate                                    |
-| `packageId`    | The crate's package ID in `Cargo.nix`                       |
-| `features`     | The features that the crate is built with                   |
+| Attribute      | Description                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `src`          | The crate's directory, from `localCratesSrc`                                                                       |
+| `relativePath` | The directory relative to `Cargo.nix`, e.g. `"/crates/foo"`                                                        |
+| `crateName`    | The name of the crate                                                                                              |
+| `version`      | The version of the crate                                                                                           |
+| `packageId`    | The crate's package ID in `Cargo.nix`                                                                              |
+| `features`     | The features that the crate is built with                                                                          |
 | `nestedCrates` | The directories of the [nested crates](#nested-crates) relative to `src`, e.g. `[ "/crates/foo" ]`; absent if none |
 
 Further attributes may be added in later versions, so match the argument with
