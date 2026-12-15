@@ -1,3 +1,3 @@
 fn main() {
-    println!("{}", ext::format(itoa::Buffer::new()));
+    println!("ws: {}", ext::format(itoa::Buffer::new()));
 }

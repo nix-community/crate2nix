@@ -10,6 +10,14 @@ manage a nix-generated directory of the source roots for you.
 `crate2nix` will use the supplied `Cargo.lock` files in the sources to generate
 the binaries with the versions that the maintainers specified.
 
+Each crate has one derivation, though. If a source (or a manifest passed with
+`-f`) depends on a workspace member of another one, e.g. as a path
+dependency, the `Cargo.lock` of the dependent one wins for that member and
+everything it depends on, whatever the order of the sources. The member's own
+`Cargo.lock` only contributes its dev-dependencies, for its tests, and the
+dependencies that the dependent one doesn't resolve. `crate2nix generate` warns
+if this changes the versions of the member's dependencies.
+
 ## Demo
 
 Starting from scratch with an empty directory:

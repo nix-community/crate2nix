@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-# Only `ws` enables `extra`, and with it `ext`'s optional `opt`.
-ext = { path = "../ext", features = ["extra"] }
+# Only `ws` enables `extra`, and with it `ext`'s optional `opt`. It doesn't
+# enable `ext`'s default feature `extra2`, so its resolve lacks `opt2`.
+ext = { path = "../ext", default-features = false, features = ["extra"] }
 
 [workspace]

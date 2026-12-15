@@ -1,6 +1,7 @@
 # `ws/Cargo.lock` locks another version of `itoa` than `ext/Cargo.lock`.
-# `ws` passes an `itoa::Buffer` to `ext`, so `ext` must use `ws`'s version
-# in a `Cargo.nix` generated for both.
+# `itoa::Buffer`s go from `ws` to `ext` to `bar`, and in `ext`'s tests to
+# its dev-dependency `devhelper`, so all of them must use one version of
+# `itoa` in a `Cargo.nix` generated for both manifests: `ws`'s.
 [package]
 name = "ws"
 version = "0.1.0"

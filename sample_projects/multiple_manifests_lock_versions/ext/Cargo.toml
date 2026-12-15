@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+bar = { path = "../bar" }
 itoa = "1"
+
+[dev-dependencies]
+devhelper = { path = "../devhelper" }
 
 [workspace]

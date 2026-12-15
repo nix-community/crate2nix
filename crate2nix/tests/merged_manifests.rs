@@ -1,6 +1,7 @@
 //! `crate2nix generate` with several manifests (`-f ws/Cargo.toml -f
 //! ext/Cargo.toml`), where `ext` is a path dependency of `ws` and its own
-//! workspace: the output must not depend on the order of the manifests.
+//! workspace: the output must not depend on the order of the manifests, and
+//! all crates must use the versions of `ws`'s resolve.
 
 use crate2nix::{BuildInfo, GenerateConfig, GenerateInfo};
 use std::path::Path;
@@ -65,8 +66,9 @@ fn dep(name: &str, target: Option<&str>) -> (String, String, Option<String>) {
 }
 
 /// `ext`, a member, gets its dev-dependencies (a target-specific one too)
-/// from its own `cargo metadata`, and the optional `opt` that only `ws`
-/// enables from `ws`'s, with all features and with the default features.
+/// and the optional `opt2` that its default features enable from its own
+/// `cargo metadata`, and the optional `opt` that only `ws` enables from
+/// `ws`'s, with all features and with the default features.
 #[test]
 fn members_get_their_dev_dependencies_and_the_consumers_dependencies() {
     for metadata_options in [&["--all-features"][..], &[]] {
@@ -88,7 +90,7 @@ fn members_get_their_dev_dependencies_and_the_consumers_dependencies() {
             );
             assert_eq!(
                 dependencies(&build_info, "ext", "normal"),
-                [dep("opt", None)],
+                [dep("opt", None), dep("opt2", None)],
                 "{}",
                 context
             );
@@ -99,7 +101,7 @@ fn members_get_their_dev_dependencies_and_the_consumers_dependencies() {
                 .collect();
             assert_eq!(
                 crates,
-                ["devonly", "ext", "opt", "tdev", "ws"],
+                ["devonly", "ext", "opt", "opt2", "tdev", "ws"],
                 "{}",
                 context
             );
@@ -107,10 +109,12 @@ fn members_get_their_dev_dependencies_and_the_consumers_dependencies() {
     }
 }
 
-/// `ws/Cargo.lock` locks `itoa 1.0.10`, `ext/Cargo.lock` `itoa 1.0.11`. `ext`
-/// gets `ws`'s version, which `ws` passes to it.
+/// `ws/Cargo.lock` locks `itoa 1.0.10`, `ext/Cargo.lock` `itoa 1.0.11`.
+/// `ext`, its dependency `bar` and its dev-dependency `devhelper` get `ws`'s
+/// version, as `ws` passes an `itoa::Buffer` to `ext`, which passes it on to
+/// `bar`, and `ext`'s tests pass one to `devhelper`.
 #[test]
-fn members_get_the_versions_of_the_consumer() {
+fn all_crates_get_the_versions_of_the_consumer() {
     for order in [["ws", "ext"], ["ext", "ws"]] {
         let build_info = build_info(
             "multiple_manifests_lock_versions",
@@ -124,7 +128,31 @@ fn members_get_the_versions_of_the_consumer() {
                 .map(|(_, package_id, _)| package_id)
                 .unwrap()
         };
-        assert_eq!(itoa("ws"), "itoa 1.0.10", "{:?}", order);
-        assert_eq!(itoa("ext"), "itoa 1.0.10", "{:?}", order);
+        for crate_name in ["ws", "ext", "bar", "devhelper"] {
+            assert_eq!(
+                itoa(crate_name),
+                "itoa 1.0.10",
+                "{} {:?}",
+                crate_name,
+                order
+            );
+        }
+        let crates: Vec<_> = build_info
+            .crates
+            .iter()
+            .map(|c| (c.crate_name.as_str(), c.version.to_string()))
+            .collect();
+        assert_eq!(
+            crates,
+            [
+                ("bar", "0.1.0".to_string()),
+                ("devhelper", "0.1.0".to_string()),
+                ("ext", "0.1.0".to_string()),
+                ("itoa", "1.0.10".to_string()),
+                ("ws", "0.1.0".to_string()),
+            ],
+            "{:?}",
+            order
+        );
     }
 }
