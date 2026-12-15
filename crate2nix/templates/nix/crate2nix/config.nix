@@ -327,6 +327,18 @@ let
           other crates stay the ones resolved with its dependencies.
         '';
       };
+      skipNestedCrates = mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = ''
+          Whether the directories of the local crates nested in the
+          directory of this local crate are left out of its source, see
+          the `skipNestedCrates` option of the whole build, which applies
+          if this is `null` (the default). `false` gives the crate its
+          whole directory, and so its source from before crate2nix left
+          nested crates out, e.g. for a crate that reads their files.
+        '';
+      };
     }
     // {
       # Settings for the crate where it is built to run during the build: as
@@ -752,6 +764,19 @@ rec {
         for sources in the store.
       '';
     };
+    skipNestedCrates = mkOption {
+      type = types.bool;
+      description = ''
+        Whether the directories of other local crates inside the directory
+        of a local crate are left out of its source (the default), like
+        `cargo package` leaves out subdirectories with a `Cargo.toml`: they
+        are built from their own sources. Only crates that crate2nix builds
+        count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
+        reads files of a crate nested in it, e.g. with `include_str!` or in
+        its build script. See
+        https://nix-community.github.io/crate2nix/30_building/32_source_filtering/#nested-crates
+      '';
+    };
     buildRustCrateForPkgs = mkOption {
       type = types.raw;
       description = "A function from a package set to the `buildRustCrate` to build crates with.";
@@ -765,6 +790,23 @@ rec {
       '';
     };
   };
+
+  /*
+    `overridden`, the attributes that a crate override or crate2nixConfig
+    replaces in the `buildRustCrate` arguments `attrs` of a crate, with
+    `workspace_member = null` if they replace the `src` of a crate whose
+    directory in its source Cargo.nix records as `workspace_member` (a git
+    crate) without setting `workspace_member`: `buildRustCrate` then searches
+    the new `src` for the crate, e.g. for `src = "${attrs.src}/lib1"`.
+  */
+  searchCrateInNewSrc =
+    attrs: overridden:
+    if
+      (attrs.workspace_member or null) != null && overridden ? src && !(overridden ? workspace_member)
+    then
+      overridden // { workspace_member = null; }
+    else
+      overridden;
 
   /*
     Whether `crateOverrides` are nixpkgs' `defaultCrateOverrides` of
@@ -1045,7 +1087,10 @@ rec {
     };
 
   # The names of the settings that change how a crate is compiled.
-  settingNames = builtins.attrNames buildOptions ++ [ "dropDependencies" ];
+  settingNames = builtins.attrNames buildOptions ++ [
+    "dropDependencies"
+    "skipNestedCrates"
+  ];
 
   # Whether an evaluated option has a definition, other than its default.
   isSet = option: option.highestPrio or 1500 < 1500;
@@ -1485,6 +1530,15 @@ rec {
             or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
         );
 
+      # The crate's `skipNestedCrates` (`crates.<key>.skipNestedCrates`), or
+      # `null` if no layer sets it.
+      skipNestedCratesFor =
+        packageId:
+        (settingsFor {
+          inherit packageId;
+          variant = "normal";
+        }).skipNestedCrates or null;
+
       # The crate's `test.manifestDirInStore`.
       testManifestDirInStoreFor =
         packageId:
@@ -1751,7 +1805,7 @@ rec {
             ) p.hooks
             # As attributes of the derivation, like crate overrides set them.
             // (if p.env != null then p.env else { })
-            // single;
+            // searchCrateInNewSrc attrs single;
           single =
             if (p.single.lints or null) == "cargo" then
               let
@@ -1764,7 +1818,7 @@ rec {
             else
               p.single;
         in
-        lib.foldl' (acc: f: acc // f acc) applied p.overrides;
+        lib.foldl' (acc: f: acc // searchCrateInNewSrc acc (f acc)) applied p.overrides;
     in
     {
       # Each layer evaluated on its own, for inspection: its settings before
@@ -1787,6 +1841,7 @@ rec {
         settingsFor
         checksFor
         testRunFor
+        skipNestedCratesFor
         testManifestDirInStoreFor
         byCrate
         touches

@@ -49,7 +49,7 @@ let
     buildRustCrateForPkgs = _: buildRustCrate;
     inherit featureUnification;
   };
-  crate2nixWithArgs = args: pkgs.callPackage ../default.nix ({
+  crate2nixWithArgs = args: pkgs.callPackage ./cargoNixInternal.nix ({
     crates = crateConfigs;
     rootFeatures = [ "default" ];
     workspaceMemberIds = memberIds;

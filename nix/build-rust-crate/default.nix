@@ -50,7 +50,12 @@ let
           passthru = (crate.passthru or { }) // { crate2nix = marker; };
         });
       crate2nix = marker;
-      override = args: withMarker (buildRustCrate.override args);
+      # With the arguments of `buildRustCrate.override` (`lib.makeOverridable`),
+      # which also takes a function of the previous arguments.
+      override = {
+        __functor = _: args: withMarker (buildRustCrate.override args);
+        __functionArgs = buildRustCrate.override.__functionArgs or { };
+      };
     };
 in
 rec {

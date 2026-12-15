@@ -4,13 +4,14 @@
 # e.g. `crate2nixLib = crate2nix.lib;` (crate2nix's flake).
 #
 # A Cargo.nix that embeds the library includes these files instead.
-{
+rec {
   # The interface between a generated Cargo.nix and this library: the
-  # arguments of `cargoNixInternal` and the data in `internal`. Increase it
-  # when either side changes in a way the other can't handle: a Cargo.nix
-  # generated before can't use this library, or one generated after passes
-  # arguments or data that a library of this version would refuse or ignore.
-  interfaceVersion = 1;
+  # arguments of `cargoNix` and the data that Cargo.nix passes to it.
+  # Increase it when either side changes in a way the other can't handle: a
+  # Cargo.nix generated before can't use this library, or one generated
+  # after passes arguments or data that a library of this version would
+  # refuse or ignore.
+  interfaceVersion = 2;
 
   # `{ lib }: { ... }`: the `crate2nixConfig` library.
   crate2nixConfigLib = import ./config.nix;
@@ -19,6 +20,12 @@
   dotCargoConfigLib = import ./cargo-config.nix;
 
   # The functions of `internal` of a Cargo.nix, for its data (`crates`,
-  # ...) and arguments.
+  # ...) and settings.
   cargoNixInternal = import ./default.nix;
+
+  # The attributes of a Cargo.nix, from its arguments and data: what a
+  # generated Cargo.nix evaluates to.
+  cargoNix = import ./cargo-nix.nix {
+    inherit crate2nixConfigLib dotCargoConfigLib cargoNixInternal;
+  };
 }

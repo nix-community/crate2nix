@@ -137,6 +137,19 @@ pub enum SourceInfo {
     Local {
         /// Relative or absolute path to the crate directory.
         path: String,
+        /// The directories of the other local crates inside the crate
+        /// directory, relative to it (e.g. `pallets/foo`); only the
+        /// outermost ones, and none reached through a symbolic link. They
+        /// are not part of the crate's source, like `cargo package` leaves
+        /// out subdirectories with a `Cargo.toml`. Like `path`, without a
+        /// leading `/`, unlike `nestedCrates` in `Cargo.nix`
+        /// (`"/pallets/foo"`), which is appended to the crate's `src`.
+        #[serde(
+            rename = "nestedCrates",
+            default,
+            skip_serializing_if = "Vec::is_empty"
+        )]
+        nested_crates: Vec<String>,
     },
     /// Git dependency.
     Git {
@@ -306,6 +319,11 @@ fn convert_source(
             let path = if rel.is_empty() { "." } else { rel };
             Some(SourceInfo::Local {
                 path: path.to_string(),
+                nested_crates: local
+                    .nested_crates()
+                    .iter()
+                    .map(|dir| dir.trim_start_matches('/').to_string())
+                    .collect(),
             })
         }
         ResolvedSource::Git(git) => Some(SourceInfo::Git {

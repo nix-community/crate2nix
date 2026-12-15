@@ -857,6 +857,16 @@ let
       expectedOutput = "Hello from the alternative source, shouting!";
     }
 
+    # The directories of nested crates are not part of the source of the crate
+    # around them, see the `nested_crates_sources` check.
+    {
+      name = "nested_crates";
+      src = ./sample_projects/nested_crates;
+      pregeneratedBuild = "sample_projects/nested_crates/Cargo.nix";
+      derivationAttrPath = [ "workspaceMembers" "nested_crates" ];
+      expectedOutput = "Hello from inner with deeper and # the template!";
+    }
+
     {
       name = "numtest_new_cargo_lock";
       src = ./sample_projects/numtest_new_cargo_lock;
@@ -1711,6 +1721,94 @@ in
         grep -x 'from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-config relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true' applied
         ${overridden.rootCrate.build}/bin/cargo_config | tee overridden
         grep -x 'from_build=false outer_unix=false inner_unix=false windows_only=false quoted=false plain=unset forced=unset kept=unset relative=unset outer=unset build_rs=inner_unix:false,plain:unset debug_assertions=false' overridden
+        touch $out
+      '';
+
+    # The directories of nested local crates are not part of the source of
+    # the crate around them, with Cargo.nix (default filter, a source in the
+    # store, localCratesFileset) and build-from-json.nix; other directories
+    # with a Cargo.toml are. The sources of crates without nested crates are
+    # the same as before. `skipNestedCrates = false` keeps them.
+    nested_crates_sources =
+      let
+        src = ./sample_projects/nested_crates;
+        storeSrc = builtins.path { name = "nested_crates"; path = src; };
+        withConfig = crate2nixConfig: pkgs.callPackage ./sample_projects/nested_crates/Cargo.nix {
+          inherit crate2nixConfig;
+        };
+        fromJson = args: import ./lib/build-from-json.nix ({
+          inherit pkgs src;
+          resolvedJson = ./sample_projects/nested_crates/Cargo.json;
+        } // args);
+        cargoNix = withConfig { };
+        variants = {
+          default = cargoNix;
+          store = withConfig { localCratesSrc = path: "${storeSrc}" + path; };
+          fileset = withConfig { localCratesFileset = cargoNix.defaultLocalCratesFileset; };
+          json = fromJson { };
+          json-store = fromJson { src = storeSrc; };
+        };
+        keep = withConfig { skipNestedCrates = false; };
+        # Only the crate around `inner` keeps its nested crates, e.g. for its
+        # build script that counts the crates beside it.
+        perCrate = {
+          default = withConfig { crates.nested_crates.skipNestedCrates = false; };
+          fileset = withConfig {
+            localCratesFileset = cargoNix.defaultLocalCratesFileset;
+            crates.nested_crates.skipNestedCrates = false;
+          };
+          json = fromJson { crate2nixConfig.crates.nested_crates.skipNestedCrates = false; };
+        };
+        # Every crate with nested crates keeps them: the same derivations as
+        # `skipNestedCrates = false`.
+        keepEach = withConfig {
+          crates.nested_crates.skipNestedCrates = false;
+          crates.inner.skipNestedCrates = false;
+        };
+        crateSrc = cargoNix: name: cargoNix.workspaceMembers.${name}.build.src;
+        # The sources without nested crates, as before.
+        oldSrc = path: lib.cleanSourceWith {
+          src = src + path;
+          filter = cargoNix.internal.sourceFilter;
+        };
+        deeperJsonSrc = builtins.path { name = "deeper-src"; path = src + "/inner/deeper"; };
+        run = cargoNix: "${cargoNix.workspaceMembers.nested_crates.build}/bin/nested_crates";
+        check = name: cargoNix: ''
+          echo "${name}:"
+          test ! -e ${crateSrc cargoNix "nested_crates"}/inner
+          test -e ${crateSrc cargoNix "nested_crates"}/src/main.rs
+          test -e ${crateSrc cargoNix "nested_crates"}/fixtures/template/Cargo.toml
+          test ! -e ${crateSrc cargoNix "inner"}/deeper
+          test -e ${crateSrc cargoNix "inner"}/src/lib.rs
+          test -e ${crateSrc cargoNix "deeper"}/src/lib.rs
+          ${run cargoNix} > run.log
+          grep -F 'Hello from inner with deeper and # the template!' run.log
+          grep -Fx 'Crates beside: 0' run.log
+        '';
+        checkPerCrate = name: cargoNix: ''
+          echo "crates.nested_crates.skipNestedCrates = false (${name}):"
+          test -e ${crateSrc cargoNix "nested_crates"}/inner/deeper/src/lib.rs
+          test ! -e ${crateSrc cargoNix "inner"}/deeper
+          ${run cargoNix} | grep -Fx 'Crates beside: 1'
+        '';
+        drvPath = cargoNix: cargoNix.workspaceMembers.nested_crates.build.drvPath;
+      in
+      assert lib.assertMsg ("${crateSrc variants.default "deeper"}" == "${oldSrc "/inner/deeper"}")
+        "nested_crates_sources: the source of a crate without nested crates changed";
+      assert lib.assertMsg ("${crateSrc variants.json "deeper"}" == "${deeperJsonSrc}")
+        "nested_crates_sources: the JSON source of a crate without nested crates changed";
+      assert lib.assertMsg ("${crateSrc keep "nested_crates"}" == "${oldSrc ""}")
+        "nested_crates_sources: skipNestedCrates = false doesn't keep the nested crates";
+      assert lib.assertMsg ("${crateSrc perCrate.default "nested_crates"}" == "${oldSrc ""}")
+        "nested_crates_sources: crates.nested_crates.skipNestedCrates = false doesn't give the old source";
+      assert lib.assertMsg (drvPath keepEach == drvPath keep)
+        "nested_crates_sources: crates.<name>.skipNestedCrates = false for each crate isn't skipNestedCrates = false";
+      pkgs.runCommand "nested_crates_sources" { } ''
+        ${lib.concatStrings (lib.mapAttrsToList check variants)}
+        echo "skipNestedCrates = false:"
+        test -e ${crateSrc keep "nested_crates"}/inner/deeper/src/lib.rs
+        ${run keep} | grep -Fx 'Crates beside: 1'
+        ${lib.concatStrings (lib.mapAttrsToList checkPerCrate perCrate)}
         touch $out
       '';
 
@@ -2623,6 +2721,129 @@ in
       expectedPaths = [ "." ];
       expectedOutput = "Hello world from bin_with_lib_git_dep!";
     };
+
+    # A crate override that replaces the `src` of a git crate with the
+    # crate's own directory, without `workspace_member`, gets
+    # `workspace_member = null` (buildRustCrate searches the new `src`), and
+    # so the derivation as before Cargo.nix recorded the directory; one that
+    # sets `workspace_member` keeps it, and crates without overrides keep
+    # the recorded directory.
+    git_workspace_member_src_override =
+      let
+        cargoNixWith = lib1: pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+          defaultCrateOverrides = pkgs.defaultCrateOverrides // { inherit lib1; };
+        };
+        depsOf = cargoNix: builtins.listToAttrs (map (d: { name = d.crateName; value = d; })
+          cargoNix.rootCrate.build.dependencies);
+        srcOverride = cargoNixWith (attrs: { src = "${attrs.src}/lib1"; });
+        base = pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix { };
+        # The same through `.override` and through crate2nixConfig.
+        viaOverride = depsOf {
+          rootCrate.build = base.rootCrate.build.override {
+            crateOverrides = pkgs.defaultCrateOverrides // { lib1 = attrs: { src = "${attrs.src}/lib1"; }; };
+          };
+        };
+        withConfig = crate2nixConfig: depsOf (pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+          inherit crate2nixConfig;
+        });
+        configSrc = withConfig { crates.lib1.src = "${(depsOf base).lib1.src}/lib1"; };
+        configNull = withConfig {
+          crates.lib1.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/lib1"; workspace_member = null; };
+        };
+        configOverride = withConfig { crates.lib1.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/lib1"; }; };
+        # Overrides that a custom `buildRustCrateForPkgs` applies itself.
+        customBuilder = depsOf (pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+          buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
+            defaultCrateOverrides = pkgs.defaultCrateOverrides // { lib1 = attrs: { src = "${attrs.src}/lib1"; }; };
+          };
+        });
+        withNull = depsOf (cargoNixWith (attrs: { src = "${attrs.src}/lib1"; workspace_member = null; }));
+        explicit = depsOf (cargoNixWith (attrs: { src = "${attrs.src}/lib1"; workspace_member = "."; }));
+        deps = depsOf srcOverride;
+      in
+      assert lib.assertMsg (deps.lib1.drvPath == withNull.lib1.drvPath)
+        "an override with a new src doesn't search for the crate";
+      assert lib.assertMsg (viaOverride.lib1.drvPath == withNull.lib1.drvPath)
+        "rootCrate.build.override { crateOverrides } with a new src doesn't search for the crate";
+      assert lib.assertMsg (configSrc.lib1.drvPath == configNull.lib1.drvPath)
+        "crate2nixConfig's src doesn't search for the crate";
+      assert lib.assertMsg (configOverride.lib1.drvPath == configNull.lib1.drvPath)
+        "crate2nixConfig's overrideBuildRustCrateArgs with a new src doesn't search for the crate";
+      assert lib.assertMsg (customBuilder.lib1.drvPath == withNull.lib1.drvPath)
+        "the overrides of a custom buildRustCrateForPkgs with a new src don't search for the crate";
+      # The same with crate2nix's buildRustCrate, which keeps `.override`.
+      assert lib.assertMsg
+        (
+          (depsOf (pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+            buildRustCrateForPkgs = pkgs: (tools.buildRustCrateForPkgs pkgs).override {
+              defaultCrateOverrides = pkgs.defaultCrateOverrides // { lib1 = attrs: { src = "${attrs.src}/lib1"; }; };
+            };
+          })).lib1.workspace_member == null
+        )
+        "the overrides of crate2nix's buildRustCrate with a new src don't search for the crate";
+      assert explicit.lib1.workspace_member == ".";
+      assert deps.lib2.workspace_member == "lib2";
+      pkgs.runCommand "git_workspace_member_src_override" { } ''
+        ${srcOverride.rootCrate.build}/bin/sub_dir_crates | tee $out
+        grep 'main with lib1 lib2' $out
+        ${(pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+          crate2nixConfig.crates.lib1.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/lib1"; };
+        }).rootCrate.build}/bin/sub_dir_crates | grep 'main with lib1 lib2'
+      '';
+
+    # Cargo.nix also records the directory of each git crate in its
+    # repository, as `workspace_member` (so that buildRustCrate doesn't search
+    # the repository for it): the checked-in Cargo.nix (generated by the CLI
+    # from cargo's checkouts), the one of generatedCargoNix (from tools.nix's
+    # vendored sources) and the "path" in Cargo.json all agree.
+    git_workspace_member =
+      let
+        gitDirs = cargoNix: lib.mapAttrs (_: c: c.workspace_member)
+          (lib.filterAttrs (_: c: c ? workspace_member) cargoNix.internal.crates);
+        check = { name, expected }:
+          let
+            src = ./sample_projects + "/${name}";
+            ifd = gitDirs (pkgs.callPackage (tools.generatedCargoNix { inherit name src; }) { });
+            pregenerated = lib.optionalAttrs (builtins.pathExists (src + "/Cargo.nix"))
+              { cli = gitDirs (pkgs.callPackage (src + "/Cargo.nix") { }); };
+            json = lib.optionalAttrs (builtins.pathExists (src + "/Cargo.json")) {
+              json = lib.mapAttrs (_: c: c.source.path)
+                (lib.filterAttrs (_: c: (c.source.type or null) == "git") (lib.importJSON (src + "/Cargo.json")).crates);
+            };
+            results = { inherit ifd; } // pregenerated // json;
+          in
+          assert lib.assertMsg (lib.all (r: r == expected) (lib.attrValues results))
+            "${name}: expected the git crate directories ${builtins.toJSON expected}, got ${builtins.toJSON results}";
+          results;
+      in
+      pkgs.writeText "git_workspace_member.json" (builtins.toJSON {
+        sub_dir_crates = check {
+          name = "sub_dir_crates";
+          expected = { lib1 = "lib1"; lib2 = "lib2"; };
+        };
+        bin_with_lib_git_dep = check {
+          name = "bin_with_lib_git_dep";
+          expected = { nix-base32 = "."; };
+        };
+        bin_with_workspace_git_dep = check {
+          name = "bin_with_workspace_git_dep";
+          expected = { nix-conf-parser = "nix-conf-parser"; };
+        };
+        bin_with_git_submodule_dep = check {
+          name = "bin_with_git_submodule_dep";
+          expected = { librocksdb-sys = "librocksdb-sys"; rocksdb = "."; };
+        };
+        # Three crates from one repository.
+        codegen = check {
+          name = "codegen";
+          expected = { dbus = "dbus"; dbus-codegen = "dbus-codegen"; libdbus-sys = "libdbus-sys"; };
+        };
+        # One repository at two revisions (tags).
+        aliased-dependencies = check {
+          name = "aliased-dependencies";
+          expected = { "ludndev-hello-world 0.1.0" = "."; "ludndev-hello-world 0.1.1" = "."; };
+        };
+      });
   }
   // (
     # #144: `runTests` takes a list of the kinds of tests to run, which the

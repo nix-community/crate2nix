@@ -68,6 +68,9 @@ let
   crate2nixConfigArguments = {
     inherit buildRustCrateForPkgs defaultCrateOverrides;
     dotCargoConfig = null;
+    # Whether the directories of nested local crates (`nestedCrates` in the
+    # JSON) are left out of the source of the crate around them.
+    skipNestedCrates = true;
   };
   # The other argument options don't apply here (see
   # `crate2nixConfigIgnoredWarnings`), but modules shared with Cargo.nix may
@@ -109,7 +112,7 @@ let
       crate2nixConfigArguments;
 in
 let
-  inherit (crate2nixConfigArgumentValues) buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig;
+  inherit (crate2nixConfigArgumentValues) buildRustCrateForPkgs defaultCrateOverrides dotCargoConfig skipNestedCrates;
 
   resolved = builtins.fromJSON (builtins.readFile resolvedJson);
 
@@ -227,18 +230,34 @@ let
   # Source resolution: given a crate's source info, produce a src path.
   # Local paths in the JSON are relative to workspace root.
   resolveSrc =
-    crateInfo:
+    packageId: crateInfo:
     let
       source = crateInfo.source or null;
       sourceType = if source == null then "local" else source.type or "local";
       relPath = if source == null then "." else source.path or ".";
     in
     if sourceType == "local" then
-      builtins.path
-        {
-          name = "${crateInfo.crateName}-src";
-          path = if relPath == "." then src else src + "/${relPath}";
-        }
+      let
+        path = if relPath == "." then src else src + "/${relPath}";
+        # The directories of other local crates inside this one, relative to
+        # it: not part of its source, like `cargo package` leaves out
+        # subdirectories with a `Cargo.toml`. They are built from their own
+        # sources.
+        # `crates.<key>.skipNestedCrates`, else the option of the whole build.
+        skipNested =
+          let ofCrate = if crate2nixConfigUsed then crate2nixConfigResolved.skipNestedCratesFor packageId else null;
+          in if ofCrate != null then ofCrate else skipNestedCrates;
+        nestedCrates = if skipNested then source.nestedCrates or [ ] else [ ];
+        nested = lib.genAttrs nestedCrates (_: true);
+        root = "${toString path}/";
+      in
+      builtins.path ({
+        name = "${crateInfo.crateName}-src";
+        inherit path;
+      } // lib.optionalAttrs (nestedCrates != [ ]) {
+        filter = name: type:
+          !(type == "directory" && nested ? ${lib.removePrefix root (toString name)});
+      })
     else if sourceType == "crates-io" then
       pkgs.fetchurl
         {
@@ -555,7 +574,7 @@ let
         in
         lib.mapAttrs (_name: builtins.map versionAndRename) grouped;
 
-      crateSrc = resolveSrc crateInfo;
+      crateSrc = resolveSrc packageId crateInfo;
       source = crateInfo.source or null;
       isGit = source != null && (source.type or null) == "git";
 

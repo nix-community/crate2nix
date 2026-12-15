@@ -42,7 +42,7 @@ let
   };
   builtWith = { crates ? crateConfigs, featureUnification ? "package", attr ? "dependencies" }: features:
     map (d: d.crateName)
-      ((pkgs.callPackage ../default.nix {
+      ((pkgs.callPackage ./cargoNixInternal.nix {
         inherit crates featureUnification;
         rootFeatures = features;
         workspaceMemberIds = [ "root" ];

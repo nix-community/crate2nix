@@ -204,7 +204,10 @@ pkgs.callPackage ./Cargo.nix {
 * The library comes with the crate2nix version the project uses
   (`crate2nixLib.cargoNixLib`, see `crate2nix/templates/nix/crate2nix/lib.nix`).
   The generated file checks its `interfaceVersion`: a library that can't
-  build it is an error that says so.
+  build it is an error that says so. Apart from its arguments, the
+  generated file is data: it passes its arguments, the members and the
+  crates to the library's `cargoNix`, which returns its attributes. A
+  `Cargo.nix` that embeds the library calls the same function.
 * `appliedCargoNix` of `tools.nix` and the [flake-parts
   module](#with-flake-parts) pass it automatically.
 * **Default: the generator's library.** A crate2nix built with Nix knows
@@ -513,7 +516,8 @@ The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
 `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`,
 `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`,
 `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
-`buildRustCrateForPkgs` and `defaultCrateOverrides`, see the
+`skipNestedCrates`, `buildRustCrateForPkgs` and `defaultCrateOverrides`, see
+the
 [option reference](#option-reference). Their defaults are those of crate2nix
 0.15 (or of a [base config](#base-configs-baseconfig)), e.g. the resolver
 version of `Cargo.toml` and the directories next to `Cargo.nix` as the
@@ -617,6 +621,7 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `src`                                                                   | `null` or a path                       | single value                                                 |
 | `overrideBuildRustCrateArgs`                                            | function or list of functions          | all called, in layer order, last                             |
 | `dropDependencies`                                                      | bool (only `crates.<key>`)             | any                                                          |
+| `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)   | single value; `null`: the option of the whole build          |
 | `buildPlatform`                                                         | the build options above                | merged for crates built for the build platform               |
 | `test.build`                                                            | the build options above                | merged in the test graph                                     |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
@@ -665,15 +670,15 @@ block, which a definition with a higher priority replaces.
 
 Top level:
 
-| Option                                                                                                                                                                                                                                                                                   | Content                                                                                   |
-| :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
-| `allCrates`                                                                                                                                                                                                                                                                              | every crate in `Cargo.nix`                                                                |
-| `localCrates`                                                                                                                                                                                                                                                                            | workspace members and path dependencies                                                   |
-| `dependencyCrates`                                                                                                                                                                                                                                                                       | every crate that isn't local: registries and git                                          |
-| `crates`                                                                                                                                                                                                                                                                                 | `crates.<name>` and `crates."<name>@<version>"`                                           |
-| `warnings`                                                                                                                                                                                                                                                                               | extra warnings, printed when the config is used                                           |
-| `baseConfig`                                                                                                                                                                                                                                                                             | pre-configured defaults, see [Base configs](#base-configs-baseconfig)                     |
-| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](#settings-of-the-whole-build)                           |
+| Option                                                                                                                                                                                                                                                                                                       | Content                                                               |
+| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------- |
+| `allCrates`                                                                                                                                                                                                                                                                                                  | every crate in `Cargo.nix`                                            |
+| `localCrates`                                                                                                                                                                                                                                                                                                | workspace members and path dependencies                               |
+| `dependencyCrates`                                                                                                                                                                                                                                                                                           | every crate that isn't local: registries and git                      |
+| `crates`                                                                                                                                                                                                                                                                                                     | `crates.<name>` and `crates."<name>@<version>"`                       |
+| `warnings`                                                                                                                                                                                                                                                                                                   | extra warnings, printed when the config is used                       |
+| `baseConfig`                                                                                                                                                                                                                                                                                                 | pre-configured defaults, see [Base configs](#base-configs-baseconfig) |
+| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `skipNestedCrates`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](#settings-of-the-whole-build)       |
 
 For inspection, `Cargo.nix` (and JSON mode) also has
 `crate2nixConfigCrates."<name>@<version>".<variant>`, the merged settings of

@@ -83,7 +83,7 @@ let
     };
   };
 
-  crate2nixWith = args: modules: pkgs.callPackage ../default.nix ({
+  crate2nixWith = args: modules: pkgs.callPackage ./cargoNixInternal.nix ({
     inherit crates buildRustCrateForPkgs;
     rootFeatures = [ "default" ];
     workspaceMemberIds = builtins.attrValues members;

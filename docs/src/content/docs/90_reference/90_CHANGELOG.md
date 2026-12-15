@@ -7,6 +7,37 @@ description: A list of all major changes per version.
 
 ### Breaking changes
 
+* The directories of local crates inside the directory of another local
+  crate (e.g. workspace members below a root package) are no longer part
+  of the outer crate's source, in the generated `Cargo.nix` and in
+  `build-from-json.nix`, like `cargo package` leaves out subdirectories
+  with a `Cargo.toml`. Only crates that crate2nix builds from their own
+  sources count: `crate2nix generate` writes them as `nestedCrates` of the
+  crate (and in the JSON). Editing a nested crate no longer rebuilds the
+  crates around it and everything that depends on them, and the store
+  gets no second copy of them (in a workspace of 599 local crates, 87
+  have nested crates; all local sources take 168 instead of 251 MiB).
+  After regenerating, the crates with nested crates get new sources and
+  are built once more, with the crates that depend on them; all other
+  crates keep their sources and derivations, and `skipNestedCrates = false`
+  gives the derivations from before. A `localCratesFileset` function that
+  doesn't use `defaultLocalCratesFileset` keeps the nested crates.
+
+  A crate that reads files of a nested crate (e.g. with `include_str!`,
+  `#[path]` or in its build script) usually fails to build then, with a bare
+  `No such file or directory` from rustc or the build script. Code that
+  enumerates or probes directories changes behavior silently instead: a
+  build script that counts `plugins/*/Cargo.toml`, `include_dir!` or
+  rust-embed over a directory with a crate in it, `Path::exists` checks,
+  tests that iterate over member directories. Give that crate its whole
+  directory with the crate2nixConfig setting
+  `crates.<name>.skipNestedCrates = false` (the source from before), or set
+  `skipNestedCrates = false` for all crates (also in JSON mode), see
+  [nested crates](/crate2nix/30_building/32_source_filtering/#nested-crates).
+  A `Cargo.nix` generated with `--no-embed-lib` passes `nestedCrates` to
+  the library with interface version 2, which is new in this release too
+  (see `cargoNix` below), so every released library that takes it knows
+  `nestedCrates`.
 * `Cargo.nix` no longer takes a `crateConfig` argument, which 0.15 accepted
   and ignored: passing it is an error now. Settings for all crates are
   options of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/),
@@ -145,7 +176,7 @@ description: A list of all major changes per version.
   [#629](https://github.com/nix-community/crate2nix/pull/629):
   `crate2nix generate --no-embed-lib` (or `"embedLib": false` in
   `crate2nix-generate.json`, or `embedLib = false` of `generatedCargoNix`)
-  generates a `Cargo.nix` without crate2nix's Nix library (about 6,300
+  generates a `Cargo.nix` without crate2nix's Nix library (about 6,800
   lines less), which takes it as its `crate2nixLib` argument instead, e.g.
   `crate2nixLib = crate2nix.lib;`. By default, it uses the library of the
   crate2nix that generated it if that is in the store;
@@ -662,6 +693,32 @@ description: A list of all major changes per version.
   `Cargo.toml`, as with the generated `Cargo.nix`; regenerate older JSON to
   get `path`. Git dependencies are now also fetched with their submodules, as
   Cargo does.
+* [#634](https://github.com/nix-community/crate2nix/pull/634): `Cargo.nix`
+  records the directory of each git dependency in its repository as
+  `workspace_member`, as the JSON output records it as `path` since
+  [#549](https://github.com/nix-community/crate2nix/pull/549), and
+  `buildRustCrate` builds the crate there instead of searching the
+  repository for it at build time. The search ran `cargo metadata` on every
+  `Cargo.toml` of the repository and took the first package with the
+  crate's name, which was slow for repositories with many crates and could
+  pick another crate of the same name (cf.
+  [#492](https://github.com/nix-community/crate2nix/issues/492)).
+  * `generatedCargoNix` (`tools.nix`) records the directory it took the
+    vendored crate from, so that it generates the same `Cargo.nix` as
+    `crate2nix generate` with cargo's checkouts.
+  * Where the directory is unknown, `workspace_member` stays `null` and
+    `buildRustCrate` searches as before.
+  * A crate override (also those of a `buildRustCrateForPkgs` like
+    `pkgs: pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`)
+    or a crate2nixConfig setting (`src`, `overrideBuildRustCrateArgs`) that
+    replaces the `src` of such a crate without setting `workspace_member`,
+    e.g. `lib1 = attrs: { src = "${attrs.src}/lib1"; }`, gets
+    `workspace_member = null`, so `buildRustCrate` searches its new `src`
+    as before, with the same derivation as before. Only a builder without
+    `.override` that applies overrides itself needs to set
+    `workspace_member` (`"."` or `null`) in them.
+  * The derivations of git dependencies and of the crates that depend on
+    them change, so they are built once more; all others stay the same.
 * [#554](https://github.com/nix-community/crate2nix/pull/554): Crates are
   compiled with more of the environment variables that cargo sets:
   * `CARGO`, the path of the cargo binary, which build scripts and proc-macros
@@ -775,6 +832,28 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* The generated `Cargo.nix` is smaller (by 32,000 lines, 13%, for a
+  workspace of 2175 crates and 599 members) and builds the same
+  derivations:
+  * it passes its arguments and data to one function of crate2nix's
+    library, `cargoNix` (`cargoNixLib.cargoNix`, also when the library is
+    embedded), instead of repeating the glue between them in every file;
+  * `workspaceMembers` is a map from name to package id, and the library
+    adds the attributes of each member (`build`, `testBuildOnly`, `checks`,
+    `runTests`, `testRunner`, `debug`), as for `rootCrate`;
+  * a local crate is `localCrate = "/app";` instead of its `localCrate`
+    and `src` attributes;
+  * a dependency with only a name and a package id that are the same is
+    just its name, e.g. `"serde"`.
+
+  The public attributes are the same, and the top level of `Cargo.nix` is
+  still a literal attribute set: listing its attributes (e.g. `callPackage`
+  or `nix flake show`) doesn't call the library, also when a file generated
+  with `--no-embed-lib` gets no or the wrong library. `internal.crates` has
+  the dependencies and local sources in their full form, as before; only
+  the data written in `Cargo.nix` is compact. A `Cargo.nix` generated with
+  `--no-embed-lib` needs a library with `cargoNix`: the library's
+  `interfaceVersion` is now 2.
 * [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
   lists `devDependencies` only for the root crate and the workspace members,
   as the JSON output already did. Cargo resolves dev-dependencies only for

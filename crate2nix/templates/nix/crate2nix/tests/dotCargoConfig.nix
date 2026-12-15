@@ -41,7 +41,7 @@ let
   builtWith =
     { pkgs' ? pkgs, ... }@args:
     let
-      root = ((pkgs'.callPackage ../default.nix ({
+      root = ((pkgs'.callPackage ./cargoNixInternal.nix ({
         inherit crates;
         rootFeatures = [ "default" ];
         workspaceMemberIds = [ "pkg_root" ];
@@ -468,7 +468,7 @@ in
   testProfilesFromCargoConfig = {
     expr =
       let
-        c2n = pkgs.callPackage ../default.nix {
+        c2n = pkgs.callPackage ./cargoNixInternal.nix {
           inherit crates;
           dotCargoConfig = {
             profile.release = { opt-level = 2; debug = 1; };

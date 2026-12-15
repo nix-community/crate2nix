@@ -1,15 +1,9 @@
-#{#
 {
   pkgs,
   fetchurl,
   lib,
   stdenv,
-  buildRustCrate,
-  buildRustCrateForPkgs ?
-    if buildRustCrate != null then
-      lib.warn "`buildRustCrate` is deprecated, use `buildRustCrateForPkgs` instead" (_: buildRustCrate)
-    else
-      pkgs: pkgs.buildRustCrate,
+  buildRustCrateForPkgs ? pkgs: pkgs.buildRustCrate,
   defaultCrateOverrides,
   strictDeprecation ? true,
   crates ? { },
@@ -40,7 +34,10 @@
   dotCargoConfig ? null,
   # The directories to read `.cargo/config.toml` from, innermost first.
   dotCargoConfigDirs ? [ ],
-  dotCargoConfigLib ? import ./cargo-config.nix { inherit lib; },
+  # `cargoNix` (cargo-nix.nix) passes this and `crate2nixConfigLib`; the
+  # defaults don't depend on where this file is, also when it is embedded
+  # into a Cargo.nix.
+  dotCargoConfigLib ? throw "crate2nix: cargoNixInternal needs dotCargoConfigLib (cargo-config.nix)",
   # The modules of `crate2nixConfig` (in Cargo.nix: of `crate2nixConfigFile`,
   # then of the `crate2nixConfig` argument).
   crate2nixConfigModules ? [ ],
@@ -51,13 +48,9 @@
   # The evaluation of `crate2nixConfigModules` for `pkgs`, if Cargo.nix
   # already has it.
   crate2nixConfigTargetEvaluation ? null,
-  crate2nixConfigLib ? import ./config.nix { inherit lib; },
+  crate2nixConfigLib ? throw "crate2nix: cargoNixInternal needs crate2nixConfigLib (config.nix)",
 }:
 rec {
-  # #}
-  # crate2nix/default.nix (excerpt start)
-  #
-
   /*
     Whether features are resolved separately for crates built for the build
     platform (build dependencies, proc-macros and everything they depend on),
@@ -339,19 +332,52 @@ rec {
     );
 
   /*
-    The files of a local crate that are part of its source by default, as a
-    `lib.fileset`: all files in `src` except for those removed by
-    `sourceFilter` (version control, build results, editor files, ...).
+    The default filter for the source of a local crate: `sourceFilter`, and
+    without the directories of the local crates nested in its directory,
+    which are built from their own sources, like `cargo package` leaves out
+    subdirectories with a `Cargo.toml`.
 
     Takes the same attribute set as the `localCratesFileset` option of
-    crate2nixConfig, but only uses `src`, which must be a path.
+    crate2nixConfig, but only uses `src` and `nestedCrates`: the directories
+    of the nested crates relative to `src`, with a leading "/", e.g.
+    `[ "/pallets/foo" ]` (none with `skipNestedCrates = false`). Without
+    nested crates, it is `sourceFilter`, so that the source stays the same.
+  */
+  localCrateSourceFilter =
+    {
+      src,
+      nestedCrates ? [ ],
+      ...
+    }:
+    if nestedCrates == [ ] then
+      sourceFilter
+    else
+      let
+        # The paths that the filter gets start with the original source,
+        # also if `src` is already filtered.
+        root = toString (src.origSrc or src);
+        nested = lib.genAttrs nestedCrates (_: true);
+      in
+      name: type:
+      sourceFilter name type
+      && !(type == "directory" && nested ? ${lib.removePrefix root (toString name)});
+
+  /*
+    The files of a local crate that are part of its source by default, as a
+    `lib.fileset`: all files in `src` except for those removed by
+    `localCrateSourceFilter` (version control, build results, editor files,
+    nested crates, ...).
+
+    Takes the same attribute set as the `localCratesFileset` option of
+    crate2nixConfig, but only uses `src`, which must be a path, and
+    `nestedCrates` (see `localCrateSourceFilter`), which defaults to none.
   */
   defaultLocalCratesFileset =
-    { src, ... }:
+    { src, ... }@crate:
     lib.fileset.fromSource (
       lib.cleanSourceWith {
         inherit src;
-        filter = sourceFilter;
+        filter = localCrateSourceFilter crate;
       }
     );
 
@@ -1583,8 +1609,50 @@ rec {
     else
       pkgs:
       (buildRustCrateForPkgs pkgs).override {
-        defaultCrateOverrides = crateOverrides;
+        defaultCrateOverrides = searchCrateInOverriddenSrc crateOverrides;
       };
+
+  /*
+    `crateOverrides` with each override changed so that one that replaces
+    the `src` of a git crate, whose directory in its repository Cargo.nix
+    records as `workspace_member`, without setting `workspace_member` gets
+    `workspace_member = null`: `buildRustCrate` then searches the new `src`
+    for the crate, as it did before Cargo.nix recorded the directory, e.g.
+    for `src = "${attrs.src}/lib1"`. An override that sets `workspace_member`
+    keeps it. (nixpkgs' `defaultCrateOverrides` don't replace `src`.)
+  */
+  /*
+    `buildRustCrate` with `searchCrateInOverriddenSrc` applied to its own
+    crate overrides, e.g. those of a `buildRustCrateForPkgs` like
+    `pkgs: pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`,
+    if it has the `.override` of `lib.makeOverridable` (nixpkgs' and
+    crate2nix's `buildRustCrate`) and was given `defaultCrateOverrides`.
+    Otherwise (nixpkgs' `defaultCrateOverrides`, which don't replace `src`,
+    or a plain function), `buildRustCrate` as it is.
+  */
+  searchCrateInBuilderOverriddenSrc =
+    buildRustCrate:
+    if
+      builtins.isAttrs buildRustCrate
+      && buildRustCrate ? override
+      # `.override` of `lib.makeOverridable` (`callPackage`), which also takes
+      # a function of the previous arguments.
+      && builtins.isAttrs buildRustCrate.override
+      && lib.functionArgs buildRustCrate.override ? defaultCrateOverrides
+    then
+      buildRustCrate.override (
+        args:
+        lib.optionalAttrs (args ? defaultCrateOverrides) {
+          defaultCrateOverrides = searchCrateInOverriddenSrc args.defaultCrateOverrides;
+        }
+      )
+    else
+      buildRustCrate;
+
+  searchCrateInOverriddenSrc = builtins.mapAttrs (
+    _: override: attrs:
+    crate2nixConfigLib.searchCrateInNewSrc attrs (override attrs)
+  );
 
   # A restricted overridable version of builtRustCratesWithFeatures.
   buildRustCrateWithFeatures =
@@ -3167,7 +3235,7 @@ rec {
   */
   cratePkgsContext = buildRustCrateForPkgsFunc: pkgs: {
     inherit pkgs;
-    buildRustCrate = buildRustCrateForPkgsFunc pkgs;
+    buildRustCrate = searchCrateInBuilderOverriddenSrc (buildRustCrateForPkgsFunc pkgs);
     # The setup hooks for `nativeBuildInputs` that all crates get.
     envHooks = [ (cargoEnvHook pkgs) ] ++ dotCargoConfigEnvHooks pkgs;
     fromCargoConfig = dotCargoConfigCrateAttrs pkgs;
@@ -3209,6 +3277,9 @@ rec {
         "resolvedDefaultFeatures"
         "devDependencies"
         "localCrate"
+        # Moved into `localCrate` by `cargoNix`, never an attribute of the
+        # crate for buildRustCrate.
+        "nestedCrates"
         # Only for `runTests`, see crateWithTest.
         "libDoctest"
         # The `[lints]` of Cargo.toml, applied by crate2nixConfig's
@@ -4095,9 +4166,4 @@ rec {
       builtins.throw "strictDeprecation enabled, aborting: ${message}"
     else
       builtins.trace message value;
-
-  #
-  # crate2nix/default.nix (excerpt end)
-  #{#
 }
-# -#}
