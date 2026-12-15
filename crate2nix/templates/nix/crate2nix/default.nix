@@ -3277,6 +3277,9 @@ rec {
         "resolvedDefaultFeatures"
         "devDependencies"
         "localCrate"
+        # Moved into `localCrate` by `cargoNix`, never an attribute of the
+        # crate for buildRustCrate.
+        "nestedCrates"
         # Only for `runTests`, see crateWithTest.
         "libDoctest"
         # The `[lints]` of Cargo.toml, applied by crate2nixConfig's

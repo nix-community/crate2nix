@@ -34,17 +34,39 @@ crate2nix only leaves out the directories of crates in the generated
 `Cargo.nix` (or `Cargo.json`), i.e. workspace members and path dependencies,
 which it knows when generating it: `crate2nix generate` writes them as
 `nestedCrates` next to the crate's `relativePath`, e.g.
-`nestedCrates = [ "/crates/foo" ];`. Other subdirectories with a `Cargo.toml`,
-e.g. test fixtures or a template that a build script reads, stay part of the
-source, unlike with `cargo package`. Sources of crates without nested crates
-are the same as before. An existing `Cargo.nix` keeps its sources until it is
-regenerated.
+`nestedCrates = [ "/crates/foo" ];` (in the JSON relative to the crate's
+`path` without the leading `/`, e.g. `"crates/foo"`). Other subdirectories
+with a `Cargo.toml`, e.g. test fixtures or a template that a build script
+reads, stay part of the source, unlike with `cargo package`. So do crates
+reached through a symbolic link inside the crate's directory: only
+directories are left out, and the link stays. Sources of crates without
+nested crates are the same as before. An existing `Cargo.nix` keeps its
+sources until it is regenerated.
 
-A crate that reads the files of a nested crate, e.g. with `include_str!` or in
-its build script, needs them back. Turn it off for all crates with the
-`skipNestedCrates` option of
+A crate that reads the files of a nested crate needs them back. Reading a
+specific file, e.g. with `include_str!`, `#[path]` or `read_to_string` in a
+build script, usually fails to build with a bare `No such file or directory`
+from rustc or the build script. Code that enumerates or probes directories
+silently behaves differently instead: a build script that counts
+`plugins/*/Cargo.toml`, `include_dir!` or rust-embed over a directory that
+contains a crate, `Path::exists` checks, or tests that iterate over the
+member directories (and pass with none).
+
+Give one crate its whole directory again with the setting
+`crates.<name>.skipNestedCrates` of
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
 `crate2nix-config.nix`:
+
+```nix
+{
+  crates.my-crate.skipNestedCrates = false;
+}
+```
+
+This gives that crate exactly its source from before (with the default
+filter, `localCratesFileset` or `build-from-json.nix`), while all other crates
+leave their nested crates out. Turn it off for all crates with the
+`skipNestedCrates` option of the whole build:
 
 ```nix
 {
@@ -52,22 +74,20 @@ its build script, needs them back. Turn it off for all crates with the
 }
 ```
 
-or give only that crate its whole directory, with a crate2nixConfig setting:
-
-```nix
-{ lib, ... }: {
-  crates.my-crate.src = lib.cleanSource ./my-crate;
-}
-```
+which gives the derivations from before. A crate's own setting wins over it,
+so `skipNestedCrates = false` with `crates.my-crate.skipNestedCrates = true`
+only leaves out the nested crates of `my-crate`.
 
 With `localCratesFileset`, the attribute set describing the crate contains
-`nestedCrates`, which `defaultLocalCratesFileset` leaves out. Pass it only
-`src` (`defaultLocalCratesFileset { inherit src; }`) to keep them for all
-crates.
+`nestedCrates` if they are left out, which `defaultLocalCratesFileset`
+uses. With `skipNestedCrates = false` (for the crate or the whole build) it is
+absent, so `defaultLocalCratesFileset` keeps them. A `localCratesFileset`
+function that doesn't use `defaultLocalCratesFileset` and ignores
+`nestedCrates` keeps the nested crates, as before.
 
 `build-from-json.nix` leaves out the same directories, from `nestedCrates` in
-the JSON. Crates from git repositories are out of scope: their source is the
-whole checkout.
+the JSON, and takes the same options. Crates from git repositories are out of
+scope: their source is the whole checkout.
 
 ## Choosing the files: `localCratesFileset`
 
@@ -77,15 +97,15 @@ is a function that returns the files of a local crate as a
 [`lib.fileset`](https://nixos.org/manual/nixpkgs/stable/#sec-functions-library-fileset).
 It is called with an attribute set describing the crate:
 
-| Attribute      | Description                                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src`          | The crate's directory, from `localCratesSrc`                                                                       |
-| `relativePath` | The directory relative to `Cargo.nix`, e.g. `"/crates/foo"`                                                        |
-| `crateName`    | The name of the crate                                                                                              |
-| `version`      | The version of the crate                                                                                           |
-| `packageId`    | The crate's package ID in `Cargo.nix`                                                                              |
-| `features`     | The features that the crate is built with                                                                          |
-| `nestedCrates` | The directories of the [nested crates](#nested-crates) relative to `src`, e.g. `[ "/crates/foo" ]`; absent if none |
+| Attribute      | Description                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src`          | The crate's directory, from `localCratesSrc`                                                                                                           |
+| `relativePath` | The directory relative to `Cargo.nix`, e.g. `"/crates/foo"`                                                                                            |
+| `crateName`    | The name of the crate                                                                                                                                  |
+| `version`      | The version of the crate                                                                                                                               |
+| `packageId`    | The crate's package ID in `Cargo.nix`                                                                                                                  |
+| `features`     | The features that the crate is built with                                                                                                              |
+| `nestedCrates` | The directories of the [nested crates](#nested-crates) relative to `src`, e.g. `[ "/crates/foo" ]`; absent if none, or with `skipNestedCrates = false` |
 
 Further attributes may be added in later versions, so match the argument with
 `...`.

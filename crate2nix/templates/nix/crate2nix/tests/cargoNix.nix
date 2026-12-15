@@ -123,6 +123,33 @@ in
     };
   };
 
+  # `crates.<key>.skipNestedCrates` decides for one crate, over the option
+  # of the whole build.
+  testSkipNestedCratesPerCrate = {
+    expr =
+      let
+        crate = name: {
+          crateName = name;
+          version = "0.1.0";
+          edition = "2021";
+          localCrate = "/${name}";
+          nestedCrates = [ "/nested" ];
+        };
+        input = { app = crate "app"; other = crate "other"; };
+        nested = config: lib.mapAttrs (_: c: c.localCrate ? nestedCrates) (cargoNixForConfig config input).internal.crates;
+      in
+      {
+        keepApp = nested { crates.app.skipNestedCrates = false; };
+        onlyApp = nested { skipNestedCrates = false; crates.app.skipNestedCrates = true; };
+        keepAppSrc = (cargoNixForConfig { crates.app.skipNestedCrates = false; } input).internal.crates.app.localCrate;
+      };
+    expected = {
+      keepApp = { app = false; other = true; };
+      onlyApp = { app = true; other = false; };
+      keepAppSrc = { relativePath = "/app"; src = /fake/root/app; };
+    };
+  };
+
   testLocalCrateSourceFilter =
     let
       filter = cargoNix.internal.localCrateSourceFilter {

@@ -881,6 +881,15 @@ pub fn fill_nested_local_crates(crates: &mut [CrateDerivation], output_dir: &Pat
     fill_nested_crates(&mut sources, output_dir);
 }
 
+/// Whether `outer.join(rest)` passes through a symbolic link below `outer`.
+fn through_symlink(outer: &Path, rest: &Path) -> bool {
+    let mut path = outer.to_path_buf();
+    rest.components().any(|component| {
+        path.push(component);
+        std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink())
+    })
+}
+
 fn fill_nested_crates(sources: &mut [&mut LocalDirectorySource], output_dir: &Path) {
     let dirs: Vec<PathBuf> = sources
         .iter()
@@ -894,6 +903,10 @@ fn fill_nested_crates(sources: &mut [&mut LocalDirectorySource], output_dir: &Pa
                 .iter()
                 .filter_map(|inner| inner.strip_prefix(outer).ok())
                 .filter(|rest| !rest.as_os_str().is_empty())
+                // Not those reached through a symbolic link inside `outer`:
+                // the source filters only leave out directories, so a link
+                // stays part of the source anyway.
+                .filter(|rest| !through_symlink(outer, rest))
                 .collect();
             inside
                 .iter()
@@ -1500,6 +1513,22 @@ pub fn local_crates_src_path() {
     assert_eq!(local_crates_src_path("../foo"), Some("/../foo".to_string()));
     assert_eq!(local_crates_src_path("../."), Some("/..".to_string()));
     assert_eq!(local_crates_src_path("/abs/foo"), None);
+}
+
+#[test]
+pub fn nested_crates_not_through_symlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(ws.join("crates/a/real")).unwrap();
+    std::fs::create_dir_all(ws.join("elsewhere/linked")).unwrap();
+    std::os::unix::fs::symlink(ws.join("elsewhere"), ws.join("crates/a/link")).unwrap();
+    let paths = ["./crates/a", "./crates/a/real", "./crates/a/link/linked"];
+    let mut sources: Vec<LocalDirectorySource> = paths
+        .iter()
+        .map(|p| LocalDirectorySource::new(PathBuf::from(p)))
+        .collect();
+    fill_nested_crates(&mut sources.iter_mut().collect::<Vec<_>>(), &ws);
+    assert_eq!(sources[0].nested_crates(), ["/real".to_string()]);
 }
 
 #[test]

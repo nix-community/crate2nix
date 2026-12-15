@@ -149,8 +149,22 @@ let
       `nestedCrates`, the directories of the local crates inside the crate,
       move into `localCrate`, so that they are not part of its source.
   */
+  # Whether the nested crates of the crate `packageId` are left out of its
+  # source: its `crates.<key>.skipNestedCrates`, else the option of the
+  # whole build.
+  skipNestedCratesOf =
+    packageId:
+    let
+      ofCrate =
+        if crate2nixConfigUsed then
+          internal.crate2nixConfigResolved.skipNestedCratesFor packageId
+        else
+          null;
+    in
+    if ofCrate != null then ofCrate else crate2nixConfigArgumentValues.skipNestedCrates;
+
   normalizeCrate =
-    crate:
+    packageId: crate:
     let
       dependency =
         d:
@@ -173,7 +187,7 @@ let
           else
             crate.localCrate
         )
-        // lib.optionalAttrs (crate2nixConfigArgumentValues.skipNestedCrates && crate ? nestedCrates) {
+        // lib.optionalAttrs (crate ? nestedCrates && skipNestedCratesOf packageId) {
           inherit (crate) nestedCrates;
         };
     in
@@ -234,7 +248,7 @@ let
         ;
     })
     // {
-      crates = builtins.mapAttrs (_: normalizeCrate) crates;
+      crates = builtins.mapAttrs normalizeCrate crates;
       inherit
         workspaceMemberIds
         cargoMetadataFeatureOptions

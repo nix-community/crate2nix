@@ -20,11 +20,24 @@ description: A list of all major changes per version.
   After regenerating, the crates with nested crates get new sources and
   are built once more, with the crates that depend on them; all other
   crates keep their sources and derivations, and `skipNestedCrates = false`
-  gives the derivations from before. A crate that reads files of a nested crate (e.g. with
-  `include_str!` or in its build script) fails to build then: set the
-  crate2nixConfig option `skipNestedCrates = false` (also in JSON mode),
-  or give that crate its whole directory with `crates.<name>.src`, see
+  gives the derivations from before. A `localCratesFileset` function that
+  doesn't use `defaultLocalCratesFileset` keeps the nested crates.
+
+  A crate that reads files of a nested crate (e.g. with `include_str!`,
+  `#[path]` or in its build script) usually fails to build then, with a bare
+  `No such file or directory` from rustc or the build script. Code that
+  enumerates or probes directories changes behavior silently instead: a
+  build script that counts `plugins/*/Cargo.toml`, `include_dir!` or
+  rust-embed over a directory with a crate in it, `Path::exists` checks,
+  tests that iterate over member directories. Give that crate its whole
+  directory with the crate2nixConfig setting
+  `crates.<name>.skipNestedCrates = false` (the source from before), or set
+  `skipNestedCrates = false` for all crates (also in JSON mode), see
   [nested crates](/crate2nix/30_building/32_source_filtering/#nested-crates).
+  A `Cargo.nix` generated with `--no-embed-lib` passes `nestedCrates` to
+  the library with interface version 2, which is new in this release too
+  (see `cargoNix` below), so every released library that takes it knows
+  `nestedCrates`.
 * `Cargo.nix` no longer takes a `crateConfig` argument, which 0.15 accepted
   and ignored: passing it is an error now. Settings for all crates are
   options of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/),

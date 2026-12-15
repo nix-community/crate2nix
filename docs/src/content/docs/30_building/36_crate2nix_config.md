@@ -621,6 +621,7 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `src`                                                                   | `null` or a path                       | single value                                                 |
 | `overrideBuildRustCrateArgs`                                            | function or list of functions          | all called, in layer order, last                             |
 | `dropDependencies`                                                      | bool (only `crates.<key>`)             | any                                                          |
+| `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)   | single value; `null`: the option of the whole build          |
 | `buildPlatform`                                                         | the build options above                | merged for crates built for the build platform               |
 | `test.build`                                                            | the build options above                | merged in the test graph                                     |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |

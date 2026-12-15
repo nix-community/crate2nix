@@ -327,6 +327,18 @@ let
           other crates stay the ones resolved with its dependencies.
         '';
       };
+      skipNestedCrates = mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = ''
+          Whether the directories of the local crates nested in the
+          directory of this local crate are left out of its source, see
+          the `skipNestedCrates` option of the whole build, which applies
+          if this is `null` (the default). `false` gives the crate its
+          whole directory, and so its source from before crate2nix left
+          nested crates out, e.g. for a crate that reads their files.
+        '';
+      };
     }
     // {
       # Settings for the crate where it is built to run during the build: as
@@ -1075,7 +1087,10 @@ rec {
     };
 
   # The names of the settings that change how a crate is compiled.
-  settingNames = builtins.attrNames buildOptions ++ [ "dropDependencies" ];
+  settingNames = builtins.attrNames buildOptions ++ [
+    "dropDependencies"
+    "skipNestedCrates"
+  ];
 
   # Whether an evaluated option has a definition, other than its default.
   isSet = option: option.highestPrio or 1500 < 1500;
@@ -1515,6 +1530,15 @@ rec {
             or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
         );
 
+      # The crate's `skipNestedCrates` (`crates.<key>.skipNestedCrates`), or
+      # `null` if no layer sets it.
+      skipNestedCratesFor =
+        packageId:
+        (settingsFor {
+          inherit packageId;
+          variant = "normal";
+        }).skipNestedCrates or null;
+
       # The crate's `test.manifestDirInStore`.
       testManifestDirInStoreFor =
         packageId:
@@ -1817,6 +1841,7 @@ rec {
         settingsFor
         checksFor
         testRunFor
+        skipNestedCratesFor
         testManifestDirInStoreFor
         byCrate
         touches
