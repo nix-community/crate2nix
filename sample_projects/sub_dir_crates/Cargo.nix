@@ -202,8 +202,22 @@ let
               `nestedCrates`, the directories of the local crates inside the crate,
               move into `localCrate`, so that they are not part of its source.
           */
+          # Whether the nested crates of the crate `packageId` are left out of its
+          # source: its `crates.<key>.skipNestedCrates`, else the option of the
+          # whole build.
+          skipNestedCratesOf =
+            packageId:
+            let
+              ofCrate =
+                if crate2nixConfigUsed then
+                  internal.crate2nixConfigResolved.skipNestedCratesFor packageId
+                else
+                  null;
+            in
+            if ofCrate != null then ofCrate else crate2nixConfigArgumentValues.skipNestedCrates;
+
           normalizeCrate =
-            crate:
+            packageId: crate:
             let
               dependency =
                 d:
@@ -226,7 +240,7 @@ let
                   else
                     crate.localCrate
                 )
-                // lib.optionalAttrs (crate2nixConfigArgumentValues.skipNestedCrates && crate ? nestedCrates) {
+                // lib.optionalAttrs (crate ? nestedCrates && skipNestedCratesOf packageId) {
                   inherit (crate) nestedCrates;
                 };
             in
@@ -287,7 +301,7 @@ let
                 ;
             })
             // {
-              crates = builtins.mapAttrs (_: normalizeCrate) crates;
+              crates = builtins.mapAttrs normalizeCrate crates;
               inherit
                 workspaceMemberIds
                 cargoMetadataFeatureOptions
@@ -780,6 +794,18 @@ let
                       Build the crate without its dependencies and build dependencies,
                       e.g. a workspace-hack crate of cargo-hakari: the features of the
                       other crates stay the ones resolved with its dependencies.
+                    '';
+                  };
+                  skipNestedCrates = mkOption {
+                    type = types.nullOr types.bool;
+                    default = null;
+                    description = ''
+                      Whether the directories of the local crates nested in the
+                      directory of this local crate are left out of its source, see
+                      the `skipNestedCrates` option of the whole build, which applies
+                      if this is `null` (the default). `false` gives the crate its
+                      whole directory, and so its source from before crate2nix left
+                      nested crates out, e.g. for a crate that reads their files.
                     '';
                   };
                 }
@@ -1530,7 +1556,10 @@ let
                 };
 
               # The names of the settings that change how a crate is compiled.
-              settingNames = builtins.attrNames buildOptions ++ [ "dropDependencies" ];
+              settingNames = builtins.attrNames buildOptions ++ [
+                "dropDependencies"
+                "skipNestedCrates"
+              ];
 
               # Whether an evaluated option has a definition, other than its default.
               isSet = option: option.highestPrio or 1500 < 1500;
@@ -1970,6 +1999,15 @@ let
                         or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
                     );
 
+                  # The crate's `skipNestedCrates` (`crates.<key>.skipNestedCrates`), or
+                  # `null` if no layer sets it.
+                  skipNestedCratesFor =
+                    packageId:
+                    (settingsFor {
+                      inherit packageId;
+                      variant = "normal";
+                    }).skipNestedCrates or null;
+
                   # The crate's `test.manifestDirInStore`.
                   testManifestDirInStoreFor =
                     packageId:
@@ -2272,6 +2310,7 @@ let
                     settingsFor
                     checksFor
                     testRunFor
+                    skipNestedCratesFor
                     testManifestDirInStoreFor
                     byCrate
                     touches
@@ -6147,6 +6186,9 @@ let
                     "resolvedDefaultFeatures"
                     "devDependencies"
                     "localCrate"
+                    # Moved into `localCrate` by `cargoNix`, never an attribute of the
+                    # crate for buildRustCrate.
+                    "nestedCrates"
                     # Only for `runTests`, see crateWithTest.
                     "libDoctest"
                     # The `[lints]` of Cargo.toml, applied by crate2nixConfig's
@@ -7114,7 +7156,11 @@ let
     # The directories whose `.cargo/config.toml` is read with
     # `dotCargoConfig = true`, innermost first: the workspace root and its
     # parents, as far as they are in the same source.
-    dotCargoConfigDirs = [ ./. ];
+    dotCargoConfigDirs = [
+      ./.
+      ../.
+      ../..
+    ];
 
     # Build and dependency information for crates (`internal.crates`).
     # Many of the fields are passed one-to-one to buildRustCrate.
