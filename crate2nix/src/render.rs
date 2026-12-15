@@ -38,6 +38,10 @@ const CARGO_CONFIG_NIX: Template<()> = template!("nix/crate2nix/cargo-config.nix
 /// Included in Cargo.nix.tera: the options of `crate2nixConfig` and applying them.
 const CONFIG_NIX: Template<()> = template!("nix/crate2nix/config.nix");
 
+/// Included in Cargo.nix.tera: `cargoNix`, the attributes of Cargo.nix from
+/// its arguments and data.
+const CARGO_NIX_NIX: Template<()> = template!("nix/crate2nix/cargo-nix.nix");
+
 /// The template for generating a directory with all out of tree sources.
 pub const SOURCES_NIX: Template<GenerateInfo> = template!("crate2nix-sources.nix.tera");
 
@@ -143,6 +147,7 @@ const TEMPLATES: &[&'static dyn AbstractTemplate] = &[
     &DEFAULT_NIX,
     &CARGO_CONFIG_NIX,
     &CONFIG_NIX,
+    &CARGO_NIX_NIX,
     &SOURCES_NIX,
 ];
 

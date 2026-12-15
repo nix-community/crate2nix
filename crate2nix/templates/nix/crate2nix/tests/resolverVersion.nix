@@ -69,7 +69,7 @@ let
     , pkgs' ? pkgs
     , crates ? crateConfigs
     }:
-    pkgs'.callPackage ../default.nix {
+    pkgs'.callPackage ./cargoNixInternal.nix {
       inherit crates buildRustCrateForPkgs;
       rootFeatures = [ "default" ];
       workspaceMemberIds = memberIds;

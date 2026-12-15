@@ -31,7 +31,7 @@ let
     "pkg_pm" = local "pm" { procMacro = true; };
     "pkg_build_dep" = crate "build_dep" { };
   };
-  crate2nixWith = args: pkgs.callPackage ../default.nix ({
+  crate2nixWith = args: pkgs.callPackage ./cargoNixInternal.nix ({
     inherit crates;
     rootFeatures = [ "default" ];
     workspaceMemberIds = [ "pkg_root" ];
@@ -440,6 +440,37 @@ in
     };
   };
 
+  # A git crate whose `src` crate2nixConfig replaces without setting
+  # `workspace_member` gets `workspace_member = null`, so that
+  # buildRustCrate searches the new `src`; an explicit one wins.
+  testGitCrateNewSrcSearches = {
+    expr =
+      let
+        gitCrates = crates // {
+          "pkg_dep" = crate "dep" { version = "1.2.3"; workspace_member = "sub"; };
+        };
+        depWith = module: (builtWith {
+          crates = gitCrates;
+          crate2nixConfigModules = [ module ];
+        }).dep;
+        pick = d: { inherit (d) src workspace_member; };
+      in
+      {
+        src = pick (depWith { crates.dep.src = /fake/new; });
+        override = pick (depWith { crates.dep.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/sub"; }; });
+        explicit = pick (depWith {
+          crates.dep.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/sub"; workspace_member = "."; };
+        });
+        unchanged = pick (depWith { crates.dep.preBuild = "echo"; });
+      };
+    expected = {
+      src = { src = /fake/new; workspace_member = null; };
+      override = { src = "/fake/src/dep/sub"; workspace_member = null; };
+      explicit = { src = "/fake/src/dep/sub"; workspace_member = "."; };
+      unchanged = { src = "/fake/src/dep"; workspace_member = "sub"; };
+    };
+  };
+
   # The other settings that are prototyped.
   testOtherSettings = {
     expr =
@@ -745,7 +776,7 @@ in
   # Crates with the same name and version (e.g. from crates.io and git)
   # get the package id in their name.
   testDuplicateNamesAndVersions = {
-    expr = builtins.attrNames (pkgs.callPackage ../default.nix {
+    expr = builtins.attrNames (pkgs.callPackage ./cargoNixInternal.nix {
       crates = {
         "a 1.0.0 (registry)" = crate "a" { };
         "a 1.0.0 (git)" = crate "a" { };

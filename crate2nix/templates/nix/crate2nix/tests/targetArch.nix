@@ -79,7 +79,7 @@ in
 
   testArchOverride =
     let
-      crate2nixOverride = pkgs.callPackage ../default.nix { extraTargetFlags.arch = "custom"; };
+      crate2nixOverride = pkgs.callPackage ./cargoNixInternal.nix { extraTargetFlags.arch = "custom"; };
     in
     {
       expr = (crate2nixOverride.makeDefaultTarget (lib.systems.elaborate "i686-linux")).arch;

@@ -2,9 +2,10 @@
 , lib
 }:
 let
-  crate2nix = pkgs.callPackage ../default.nix { };
+  crate2nix = pkgs.callPackage ./cargoNixInternal.nix { };
   testFiles = [
     "builtRustCratesForRoots"
+    "cargoNix"
     "cargoProfiles"
     "clippyChecks"
     "crate2nixConfig"
@@ -20,6 +21,7 @@ let
     "metadataFeatures"
     "packageFeatures"
     "resolverVersion"
+    "searchCrateInOverriddenSrc"
     "sharedMemberChecks"
     "targetArch"
     "workspaceBuiltRustCrates"

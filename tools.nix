@@ -1030,6 +1030,11 @@ rec {
                   cp ${resolvedCargoTomlFile} $out/Cargo.toml
                 ''}
                 echo '{"package":null,"files":{}}' > $out/.cargo-checksum.json
+                # The directory of the crate in the repository, for
+                # `workspace_member` in Cargo.nix, as crate2nix finds it in
+                # a checkout of cargo (see `vendored_git_subdirectory` in
+                # crate2nix/src/resolve.rs).
+                echo ${lib.escapeShellArg (if crateDir == "" then "." else crateDir)} > $out/.crate2nix-git-subdirectory
               '';
 
         };

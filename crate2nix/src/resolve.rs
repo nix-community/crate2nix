@@ -162,6 +162,7 @@ impl CrateDerivation {
         let git_subdirectory = match (&source, &package.source) {
             (ResolvedSource::Git(_), Some(cargo_source)) => {
                 git_checkout_subdirectory(package_path.as_std_path(), cargo_source)
+                    .or_else(|| vendored_git_subdirectory(package_path.as_std_path()))
             }
             _ => None,
         };
@@ -317,6 +318,63 @@ fn git_checkout_subdirectory(package_path: &Path, source: &Source) -> Option<Str
                 subdir
             }
         })
+}
+
+/// The name of the file in which `tools.nix` (`generatedCargoNix`) records
+/// the directory of a vendored git dependency in its repository, as
+/// `git_checkout_subdirectory` returns it for a cargo checkout.
+pub const VENDORED_GIT_SUBDIRECTORY_FILE: &str = ".crate2nix-git-subdirectory";
+
+/// Returns the directory of a vendored git dependency relative to the root
+/// of its repository, as recorded in `VENDORED_GIT_SUBDIRECTORY_FILE` in
+/// the crate's directory. `None` if there is no such file or it does not
+/// hold a relative path within the repository.
+///
+/// This is the fallback for every git dependency outside of a cargo
+/// checkout, not only for those that `tools.nix` vendored: e.g. for
+/// `cargo vendor` output, the file could come from the crate's repository.
+/// It is only used as the directory that `buildRustCrate` changes into
+/// within the fetched repository, so it is only accepted as a relative
+/// path without `..`, which stays inside the repository.
+fn vendored_git_subdirectory(package_path: &Path) -> Option<String> {
+    let content =
+        std::fs::read_to_string(package_path.join(VENDORED_GIT_SUBDIRECTORY_FILE)).ok()?;
+    let subdir = content.trim().trim_end_matches('/');
+    if subdir.is_empty() || subdir == "." {
+        return Some(".".to_string());
+    }
+    let is_relative_within = Path::new(subdir)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if is_relative_within {
+        Some(subdir.to_string())
+    } else {
+        eprintln!(
+            "warning: ignoring {} in {}: not a directory within the repository: {:?}",
+            VENDORED_GIT_SUBDIRECTORY_FILE,
+            package_path.display(),
+            content
+        );
+        None
+    }
+}
+
+#[test]
+fn vendored_git_subdirectory_reads_marker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assert_eq!(vendored_git_subdirectory(dir), None);
+
+    let write = |content: &str| {
+        std::fs::write(dir.join(VENDORED_GIT_SUBDIRECTORY_FILE), content).unwrap();
+        vendored_git_subdirectory(dir)
+    };
+    assert_eq!(write("crates/lib1\n"), Some("crates/lib1".to_string()));
+    assert_eq!(write("lib1/"), Some("lib1".to_string()));
+    assert_eq!(write(""), Some(".".to_string()));
+    assert_eq!(write("."), Some(".".to_string()));
+    assert_eq!(write("../outside"), None);
+    assert_eq!(write("/abs/path"), None);
 }
 
 #[test]
@@ -750,6 +808,14 @@ pub struct LocalDirectorySource {
     /// path with a leading "/", e.g. "/crates/foo" or "/../foo".
     /// `None` if `path` is absolute.
     local_crates_src_path: Option<String>,
+    /// The directories of the other local crates inside this crate's
+    /// directory, relative to it with a leading "/" (e.g. "/pallets/foo"),
+    /// sorted. Only the outermost ones: a crate nested in a nested crate is
+    /// left out. These directories are not part of the crate's source, like
+    /// `cargo package` leaves out subdirectories with a `Cargo.toml`.
+    /// Filled by [`fill_nested_local_crates`].
+    #[serde(default)]
+    nested_crates: Vec<String>,
 }
 
 impl LocalDirectorySource {
@@ -767,7 +833,101 @@ impl LocalDirectorySource {
         LocalDirectorySource {
             path,
             local_crates_src_path,
+            nested_crates: Vec::new(),
         }
+    }
+
+    /// The directories of the other local crates inside this crate's
+    /// directory, see the field `nested_crates`.
+    pub fn nested_crates(&self) -> &[String] {
+        &self.nested_crates
+    }
+
+    /// The directory as an absolute path, `path` resolved against
+    /// `output_dir` (the directory of the generated file) without `.` and
+    /// `..`, for comparing the directories of local crates.
+    fn absolute_path(&self, output_dir: &Path) -> PathBuf {
+        use std::path::Component;
+        let mut absolute = PathBuf::new();
+        for component in output_dir.join(&self.path).components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    absolute.pop();
+                }
+                other => absolute.push(other),
+            }
+        }
+        absolute
+    }
+}
+
+/// Fills `nested_crates` of the local crates in `crates`: the directories of
+/// the other local crates in `crates` inside their directories. `output_dir`
+/// is the directory of the generated file, which the paths of local crates are
+/// relative to.
+///
+/// Only crates in `crates` count, i.e. crates that are built from their own
+/// source anyway, not every subdirectory with a `Cargo.toml` (e.g. test
+/// fixtures or templates that a build script reads).
+pub fn fill_nested_local_crates(crates: &mut [CrateDerivation], output_dir: &Path) {
+    let mut sources: Vec<&mut LocalDirectorySource> = crates
+        .iter_mut()
+        .filter_map(|c| match &mut c.source {
+            ResolvedSource::LocalDirectory(local) => Some(local),
+            _ => None,
+        })
+        .collect();
+    fill_nested_crates(&mut sources, output_dir);
+}
+
+/// Whether `outer.join(rest)` passes through a symbolic link below `outer`.
+fn through_symlink(outer: &Path, rest: &Path) -> bool {
+    let mut path = outer.to_path_buf();
+    rest.components().any(|component| {
+        path.push(component);
+        std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink())
+    })
+}
+
+fn fill_nested_crates(sources: &mut [&mut LocalDirectorySource], output_dir: &Path) {
+    let dirs: Vec<PathBuf> = sources
+        .iter()
+        .map(|s| s.absolute_path(output_dir))
+        .collect();
+    let nested: Vec<Vec<String>> = dirs
+        .iter()
+        .map(|outer| {
+            // The directories strictly inside `outer`, relative to it.
+            let inside: Vec<&Path> = dirs
+                .iter()
+                .filter_map(|inner| inner.strip_prefix(outer).ok())
+                .filter(|rest| !rest.as_os_str().is_empty())
+                // Not those reached through a symbolic link inside `outer`:
+                // the source filters only leave out directories, so a link
+                // stays part of the source anyway.
+                .filter(|rest| !through_symlink(outer, rest))
+                .collect();
+            inside
+                .iter()
+                // Only the outermost ones.
+                .filter(|dir| {
+                    !inside
+                        .iter()
+                        .any(|other| other != *dir && dir.starts_with(other))
+                })
+                .map(|dir| {
+                    dir.components()
+                        .map(|c| format!("/{}", c.as_os_str().to_string_lossy()))
+                        .collect::<String>()
+                })
+                .sorted()
+                .dedup()
+                .collect()
+        })
+        .collect();
+    for (source, nested) in sources.iter_mut().zip(nested) {
+        source.nested_crates = nested;
     }
 }
 
@@ -888,6 +1048,26 @@ impl ResolvedSource {
     ) -> Result<PathBuf, Error> {
         // Use local directory. This is the local cargo crate directory in the worst case.
 
+        let output_build_file_directory = Self::output_directory(config)?;
+
+        Ok(if package_path.as_ref() == output_build_file_directory {
+            "./.".into()
+        } else {
+            let path = diff_paths(package_path.as_ref(), &output_build_file_directory)
+                .unwrap_or_else(|| package_path.as_ref().to_path_buf());
+            if &path == "../" {
+                path.join(PathBuf::from("."))
+            } else if path.starts_with("../") {
+                path
+            } else {
+                PathBuf::from("./").join(path)
+            }
+        })
+    }
+
+    /// The canonicalized directory of the generated file, which the paths of
+    /// local crates are relative to.
+    pub(crate) fn output_directory(config: &GenerateConfig) -> Result<PathBuf, Error> {
         let mut output_build_file_directory = config
             .output
             .parent()
@@ -904,26 +1084,12 @@ impl ResolvedSource {
             output_build_file_directory = Path::new(".").join(output_build_file_directory);
         }
 
-        output_build_file_directory = output_build_file_directory.canonicalize().map_err(|e| {
+        output_build_file_directory.canonicalize().map_err(|e| {
             format_err!(
                 "could not canonicalize output file directory '{}': {}",
                 output_build_file_directory.to_string_lossy(),
                 e
             )
-        })?;
-
-        Ok(if package_path.as_ref() == output_build_file_directory {
-            "./.".into()
-        } else {
-            let path = diff_paths(package_path.as_ref(), &output_build_file_directory)
-                .unwrap_or_else(|| package_path.as_ref().to_path_buf());
-            if &path == "../" {
-                path.join(PathBuf::from("."))
-            } else if path.starts_with("../") {
-                path
-            } else {
-                PathBuf::from("./").join(path)
-            }
         })
     }
 
@@ -1347,4 +1513,67 @@ pub fn local_crates_src_path() {
     assert_eq!(local_crates_src_path("../foo"), Some("/../foo".to_string()));
     assert_eq!(local_crates_src_path("../."), Some("/..".to_string()));
     assert_eq!(local_crates_src_path("/abs/foo"), None);
+}
+
+#[test]
+pub fn nested_crates_not_through_symlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(ws.join("crates/a/real")).unwrap();
+    std::fs::create_dir_all(ws.join("elsewhere/linked")).unwrap();
+    std::os::unix::fs::symlink(ws.join("elsewhere"), ws.join("crates/a/link")).unwrap();
+    let paths = ["./crates/a", "./crates/a/real", "./crates/a/link/linked"];
+    let mut sources: Vec<LocalDirectorySource> = paths
+        .iter()
+        .map(|p| LocalDirectorySource::new(PathBuf::from(p)))
+        .collect();
+    fill_nested_crates(&mut sources.iter_mut().collect::<Vec<_>>(), &ws);
+    assert_eq!(sources[0].nested_crates(), ["/real".to_string()]);
+}
+
+#[test]
+pub fn nested_crates() {
+    let paths = [
+        "./.",
+        "./crates/foo",
+        "./crates/foo/nested",
+        "./crates/foo/nested/deeper",
+        "./crates/foobar",
+        "./crates/foo/other",
+        "../outside",
+        "../.",
+        "/abs/foo",
+        "/abs/foo/bar",
+        "/top/ws/crates/foo/abs",
+    ];
+    let mut sources: Vec<LocalDirectorySource> = paths
+        .iter()
+        .map(|p| LocalDirectorySource::new(PathBuf::from(p)))
+        .collect();
+    fill_nested_crates(
+        &mut sources.iter_mut().collect::<Vec<_>>(),
+        Path::new("/top/ws"),
+    );
+    let nested: BTreeMap<&str, Vec<&str>> = paths
+        .iter()
+        .zip(&sources)
+        .map(|(p, s)| (*p, s.nested_crates().iter().map(String::as_str).collect()))
+        .collect();
+    let expected: BTreeMap<&str, Vec<&str>> = [
+        // Not "/crates/foo/nested" etc., which are inside "/crates/foo".
+        ("./.", vec!["/crates/foo", "/crates/foobar"]),
+        ("./crates/foo", vec!["/abs", "/nested", "/other"]),
+        ("./crates/foo/nested", vec!["/deeper"]),
+        ("./crates/foo/nested/deeper", vec![]),
+        ("./crates/foobar", vec![]),
+        ("./crates/foo/other", vec![]),
+        ("../outside", vec![]),
+        ("../.", vec!["/outside", "/ws"]),
+        ("/abs/foo", vec!["/bar"]),
+        ("/abs/foo/bar", vec![]),
+        ("/top/ws/crates/foo/abs", vec![]),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(nested, expected);
 }
