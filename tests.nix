@@ -469,7 +469,8 @@ let
 
     # `ws/Cargo.lock` and `ext/Cargo.lock` lock different versions of `itoa`,
     # whose types go from `ws` to `ext` and its dependencies, and from
-    # `ext`'s tests to its dev-dependencies: all use `ws`'s version.
+    # `ext`'s tests to its dev-dependencies: all use `ws`'s version. `ext`'s
+    # tests enable `memchr`'s `logging`, whose `log` only `ext`'s resolve has.
     {
       name = "multiple_manifests_lock_versions";
       src = multipleManifestsLockVersions;

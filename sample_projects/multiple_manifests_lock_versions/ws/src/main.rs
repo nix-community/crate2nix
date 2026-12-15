@@ -1,3 +1,4 @@
 fn main() {
-    println!("ws: {}", ext::format(itoa::Buffer::new()));
+    let formatted = ext::format(itoa::Buffer::new());
+    println!("ws: {} {:?}", formatted, ext::find(formatted.as_bytes()));
 }

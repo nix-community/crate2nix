@@ -113,6 +113,10 @@ fn members_get_their_dev_dependencies_and_the_consumers_dependencies() {
 /// `ext`, its dependency `bar` and its dev-dependency `devhelper` get `ws`'s
 /// version, as `ws` passes an `itoa::Buffer` to `ext`, which passes it on to
 /// `bar`, and `ext`'s tests pass one to `devhelper`.
+///
+/// Both lock `memchr 2.8.4`, but only `ext`'s tests enable its feature
+/// `logging`, and with it its optional `log`: `memchr` gets `log` from
+/// `ext`'s resolve.
 #[test]
 fn all_crates_get_the_versions_of_the_consumer() {
     for order in [["ws", "ext"], ["ext", "ws"]] {
@@ -137,6 +141,15 @@ fn all_crates_get_the_versions_of_the_consumer() {
                 order
             );
         }
+        assert_eq!(
+            dependencies(&build_info, "memchr", "normal")
+                .into_iter()
+                .map(|(name, _, _)| name)
+                .collect::<Vec<_>>(),
+            ["log"],
+            "{:?}",
+            order
+        );
         let crates: Vec<_> = build_info
             .crates
             .iter()
@@ -149,10 +162,58 @@ fn all_crates_get_the_versions_of_the_consumer() {
                 ("devhelper", "0.1.0".to_string()),
                 ("ext", "0.1.0".to_string()),
                 ("itoa", "1.0.10".to_string()),
+                ("log", "0.4.35".to_string()),
+                ("memchr", "2.8.4".to_string()),
                 ("ws", "0.1.0".to_string()),
             ],
             "{:?}",
             order
         );
+    }
+}
+
+/// With `u`, which resolves `bar` with `itoa 1.0.9`, first, `ext`'s closure has
+/// two versions of `itoa`: its dev-dependency `devhelper` gets the nearer one,
+/// `ext`'s own `itoa 1.0.10`.
+#[test]
+fn brought_in_crates_get_the_nearest_version() {
+    let build_info = build_info(
+        "multiple_manifests_lock_versions",
+        &["u", "ws", "ext"],
+        &["--all-features"],
+    );
+    for (crate_name, itoa) in [
+        ("u", "itoa 1.0.9"),
+        ("bar", "itoa 1.0.9"),
+        ("ws", "itoa 1.0.10"),
+        ("ext", "itoa 1.0.10"),
+        ("devhelper", "itoa 1.0.10"),
+    ] {
+        let package_id = dependencies(&build_info, crate_name, "normal")
+            .into_iter()
+            .find(|(name, _, _)| name == "itoa")
+            .map(|(_, package_id, _)| package_id);
+        assert_eq!(package_id.as_deref(), Some(itoa), "{}", crate_name);
+    }
+}
+
+/// The output doesn't depend on the order of hash maps, which differs between
+/// runs.
+#[test]
+fn the_output_is_deterministic() {
+    for (dir, order) in [
+        ("multiple_manifests_lock_versions", &["ws", "ext"][..]),
+        ("multiple_manifests_lock_versions", &["ext", "ws"]),
+        ("multiple_manifests_lock_versions", &["u", "ws", "ext"]),
+        ("multiple_manifests", &["ext", "ws"]),
+    ] {
+        let render = || {
+            let build_info = build_info(dir, order, &["--all-features"]);
+            crate2nix::render::CARGO_NIX.render(&build_info).unwrap()
+        };
+        let first = render();
+        for _ in 0..4 {
+            assert!(first == render(), "{} {:?}", dir, order);
+        }
     }
 }

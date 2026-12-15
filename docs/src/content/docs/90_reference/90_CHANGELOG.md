@@ -490,33 +490,34 @@ description: A list of all major changes per version.
 
 ### Fixes
 
-* [#637](https://github.com/nix-community/crate2nix/pull/637): With
+* [#637](https://github.com/nix-community/crate2nix/pull/637): Generating for
   several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
-  or out-of-tree `sources` in `crate2nix-generate.json`, whose order you
-  don't choose), where one manifest depends on a workspace member of another,
-  e.g. `ws` on `ext` as a path dependency:
-  * The first manifest that depends on `ext` wins: `ext` and all crates
-    are built with the dependencies, versions and optional dependencies of
-    that manifest's resolve (`ws/Cargo.lock`), whatever the order of the
-    manifests. Before,
-    every crate got those of the first manifest that resolved it, so with
-    `ext` first, `ext` and its dependencies used `ext/Cargo.lock` and `ws`
-    could fail to build, e.g. with another version of a crate whose types
-    it passes to `ext`. crate2nix warns if `ext`'s normal dependencies get
-    other versions than in `ext/Cargo.lock`. With several manifests that
-    depend on `ext`, their order still decides.
-  * `ext`'s dev-dependencies, target-specific ones too, are added from its
-    own resolve, where cargo resolves them. Before, they were missing if
-    `ws` came first, so its tests (`testBuildOnly`, `runTests`, `checks`)
-    lacked them. They and their dependencies use the versions of `ws`'s
-    resolve where those are semver-compatible and meet their requirements.
-  * So are the dependencies of `ext` that `ws`'s resolve lacks, e.g. an
-    optional dependency that `ext`'s default features enable while `ws`
-    disables them, as the features are those of all manifests.
+  or out-of-tree `sources` in `crate2nix-generate.json`) where one depends on
+  a workspace member of another, e.g. `ws` on `ext` as a path dependency:
+  * A manifest that depends on another one's member is merged before it.
+    Otherwise the given order is kept, and `sources` are now in the order of
+    their names. Each crate still gets the dependencies and versions of the
+    first manifest that resolves it, so `ext` and the crates it depends on
+    now get those of `ws`'s `Cargo.lock` also with `ext` first. Before, they
+    got `ext`'s, and `ws` could fail to build, e.g. with another version of
+    a crate whose types it passes to `ext`. crate2nix warns when `ext`'s
+    dependencies get other versions than in `ext/Cargo.lock`. Crates shared
+    with a manifest that doesn't depend on `ext`, or with several manifests
+    that do, still get those of the first of them.
+  * A crate also gets the dependencies of later manifests on crates that the
+    first one doesn't resolve for it, with their own dependencies: `ext`'s
+    dev-dependencies, target-specific ones too, which cargo only resolves in
+    `ext`'s workspace (before, they were missing with `ws` first, so `ext`'s
+    tests lacked them), and optional dependencies that only the features
+    of another manifest enable, e.g. `log` of `memchr`'s `logging` feature
+    in `ext`'s dev-dependencies, or of `ext`'s default features that `ws`
+    disables. The features are those of all manifests, as before. These
+    crates use the versions of the first manifest's resolve where those are
+    semver-compatible and meet their requirements, otherwise their own, with
+    a warning.
 
   The derivations of `ext` and of the crates that depend on it can change,
-  most with `ext` first. Manifests that don't depend on each other's members
-  are unchanged.
+  most with `ext` first.
 * With `featureUnification = "package"` (the default), the test build of a
   crate (`testBuildOnly`, `runTests`, `checks.tests`, or `build.override
   { runTests = true; }`) whose dev-dependency depends back on the crate now

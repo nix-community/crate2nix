@@ -1,7 +1,8 @@
 # `ws/Cargo.lock` locks another version of `itoa` than `ext/Cargo.lock`.
 # `itoa::Buffer`s go from `ws` to `ext` to `bar`, and in `ext`'s tests to
 # its dev-dependency `devhelper`, so all of them must use one version of
-# `itoa` in a `Cargo.nix` generated for both manifests: `ws`'s.
+# `itoa` in a `Cargo.nix` generated for both manifests: `ws`'s. Both lock
+# the same `memchr`, but only `ext`'s tests enable its `logging` feature.
 [package]
 name = "ws"
 version = "0.1.0"

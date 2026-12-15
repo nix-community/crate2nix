@@ -1,0 +1,14 @@
+# Unrelated to `ws` and `ext`, but resolves `bar` with `itoa 1.0.9`. With
+# `-f u -f ws -f ext`, `bar` gets `u`'s node, so `ext`'s closure has two
+# versions of `itoa`, and `ext`'s dev-dependency `devhelper` gets the nearer
+# one, `ext`'s `itoa 1.0.10`.
+[package]
+name = "u"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bar = { path = "../bar" }
+itoa = "=1.0.9"
+
+[workspace]

@@ -7,7 +7,7 @@ use anyhow::{Error, Result};
 use cargo_metadata::Node;
 use cargo_metadata::Package;
 use cargo_metadata::PackageId;
-use cargo_metadata::{DepKindInfo, DependencyKind, Metadata, NodeDep};
+use cargo_metadata::{Metadata, NodeDep};
 use itertools::Itertools;
 use serde::Deserialize;
 use serde::Serialize;
@@ -32,16 +32,23 @@ pub struct MergedMetadata {
 impl MergedMetadata {
     /// Merges the metadatas of several manifests.
     ///
-    /// A manifest that resolves a workspace member of another manifest as a
-    /// dependency, e.g. `ws` with `ext` as a path dependency, comes before
-    /// that other manifest (see [`consumers_first`]). Each package then gets
-    /// the node of the first manifest that resolves it, so the normal
-    /// dependencies of `ext` and of everything it depends on come from one
-    /// resolve: the first one that depends on `ext`. Their features are those
-    /// of all manifests.
+    /// The invariants:
     ///
-    /// Cargo resolves the dev-dependencies of `ext` only in its own
-    /// workspace, so they are added from there, see [`add_member_dependencies`].
+    /// * A manifest that resolves a workspace member of another manifest as a
+    ///   dependency, e.g. `ws` with `ext` as a path dependency, is merged
+    ///   before that other manifest (see [`consumers_first`]). Otherwise the
+    ///   given order is kept.
+    /// * Each package gets the node of the first manifest that resolves it,
+    ///   so `ext` gets the dependencies and versions of `ws`'s resolve, and
+    ///   so do the crates it depends on, unless a manifest merged before `ws`
+    ///   resolves them too.
+    /// * Its features are those of all manifests, as `resolvedDefaultFeatures`
+    ///   are what featureUnification = "metadata" and JSON mode build with.
+    /// * The dependencies of later nodes of the package on packages that the
+    ///   first node lacks are added to it (see [`add_missing_deps`]): e.g.
+    ///   `ext`'s dev-dependencies, which cargo only resolves in `ext`'s own
+    ///   workspace, or optional dependencies that only the features of
+    ///   another manifest enable.
     pub fn merge(metadatas: Vec<Metadata>) -> Result<MergedMetadata> {
         assert!(!metadatas.is_empty());
         // Take workspace_root from the first metadata (primary workspace).
@@ -66,29 +73,20 @@ impl MergedMetadata {
                 workspace_root: metadata.workspace_root.to_string(),
             });
         }
-        let workspaces: Vec<Workspace> = {
-            let order = consumers_first(&workspaces);
-            let mut workspaces: Vec<Option<Workspace>> = workspaces.into_iter().map(Some).collect();
-            order
-                .into_iter()
-                .map(|index| workspaces[index].take().unwrap())
-                .collect()
-        };
+        let order = consumers_first(&workspaces);
+        let mut workspaces: Vec<Option<Workspace>> = workspaces.into_iter().map(Some).collect();
+        let workspaces: Vec<Workspace> = order
+            .into_iter()
+            .map(|index| workspaces[index].take().unwrap())
+            .collect();
 
         let mut workspace_members = Vec::new();
         let mut package_ids = HashSet::new();
         let mut packages = Vec::new();
-        // The index in `nodes` of each package's node.
-        let mut node_index: HashMap<PackageId, usize> = HashMap::new();
-        let mut nodes: Vec<Node> = Vec::new();
-        // The index in `workspaces` of the workspace of each node in `nodes`.
-        let mut node_workspace: Vec<usize> = Vec::new();
-        // The members whose node is from a workspace that depends on them, with
-        // their node in their own workspace and its index.
-        let mut consumed_members: Vec<(Node, usize)> = Vec::new();
-
+        let mut graph = Graph::default();
+        // The nodes of packages that an earlier workspace resolved already.
+        let mut later_nodes: Vec<(&Node, usize)> = Vec::new();
         for (workspace_index, workspace) in workspaces.iter().enumerate() {
-            let members: HashSet<&PackageId> = workspace.members.iter().collect();
             workspace_members.extend(workspace.members.iter().cloned());
             packages.extend(
                 workspace
@@ -97,45 +95,35 @@ impl MergedMetadata {
                     .filter(|p| package_ids.insert(p.id.clone()))
                     .cloned(),
             );
-            // A package resolved in several workspaces gets the features of
-            // all of them, as `resolvedDefaultFeatures` are what
-            // featureUnification = "metadata" and JSON mode build with.
             for node in &workspace.nodes {
-                match node_index.get(&node.id) {
+                match graph.index.get(&node.id) {
                     Some(&index) => {
-                        if members.contains(&node.id)
-                            && !workspaces[node_workspace[index]].members.contains(&node.id)
-                            && !consumed_members.iter().any(|(n, _)| n.id == node.id)
-                        {
-                            consumed_members.push((node.clone(), workspace_index));
-                        }
-                        let features = &mut nodes[index].features;
+                        let features = &mut graph.nodes[index].features;
                         for feature in &node.features {
                             if !features.contains(feature) {
                                 features.push(feature.clone());
                             }
                         }
                         features.sort();
+                        later_nodes.push((node, workspace_index));
                     }
-                    None => {
-                        node_index.insert(node.id.clone(), nodes.len());
-                        nodes.push(node.clone());
-                        node_workspace.push(workspace_index);
-                    }
+                    None => graph.push(node.clone(), workspace_index),
                 }
             }
         }
 
         let packages_by_id: HashMap<&PackageId, &Package> =
             packages.iter().map(|p| (&p.id, p)).collect();
-        for (member_node, workspace_index) in &consumed_members {
-            add_member_dependencies(
-                &mut nodes,
-                &node_index,
-                &node_workspace,
-                &workspaces[*workspace_index],
-                *workspace_index,
-                member_node,
+        for (later, workspace_index) in later_nodes {
+            let workspace = &workspaces[workspace_index];
+            if workspace.members.contains(&later.id) {
+                warn_about_other_versions(&graph, later, workspace, &packages_by_id);
+            }
+            add_missing_deps(
+                &mut graph,
+                later,
+                workspace,
+                workspace_index,
                 &packages_by_id,
             );
         }
@@ -150,7 +138,7 @@ impl MergedMetadata {
             packages,
             root,
             workspace_members: workspace_members.into_iter().unique().collect(),
-            nodes,
+            nodes: graph.nodes,
             workspace_root,
         })
     }
@@ -162,6 +150,55 @@ struct Workspace {
     packages: Vec<Package>,
     nodes: Vec<Node>,
     workspace_root: String,
+}
+
+/// The merged nodes, with the index of the workspace each one is from.
+#[derive(Default)]
+struct Graph {
+    nodes: Vec<Node>,
+    workspaces: Vec<usize>,
+    index: HashMap<PackageId, usize>,
+}
+
+impl Graph {
+    fn push(&mut self, node: Node, workspace_index: usize) {
+        self.index.insert(node.id.clone(), self.nodes.len());
+        self.nodes.push(node);
+        self.workspaces.push(workspace_index);
+    }
+
+    fn node(&self, id: &PackageId) -> Option<&Node> {
+        self.index.get(id).map(|&index| &self.nodes[index])
+    }
+
+    fn node_mut(&mut self, id: &PackageId) -> &mut Node {
+        &mut self.nodes[self.index[id]]
+    }
+
+    fn workspace(&self, id: &PackageId) -> Option<usize> {
+        self.index.get(id).map(|&index| self.workspaces[index])
+    }
+
+    /// The packages that `id` depends on, transitively, `id` included, in
+    /// breadth-first order (nearer dependencies first), following only the
+    /// dependencies of the packages for which `follow` holds.
+    fn closure(&self, id: &PackageId, follow: impl Fn(&PackageId) -> bool) -> Vec<PackageId> {
+        let mut closure = vec![id.clone()];
+        let mut seen: HashSet<PackageId> = closure.iter().cloned().collect();
+        let mut next = 0;
+        while let Some(id) = closure.get(next).cloned() {
+            next += 1;
+            if !follow(&id) {
+                continue;
+            }
+            for dep in self.node(&id).into_iter().flat_map(|node| &node.deps) {
+                if seen.insert(dep.pkg.clone()) {
+                    closure.push(dep.pkg.clone());
+                }
+            }
+        }
+        closure
+    }
 }
 
 /// The order in which to merge the workspaces, as indices: a workspace that
@@ -193,165 +230,181 @@ fn consumers_first(workspaces: &[Workspace]) -> Vec<usize> {
     order
 }
 
-/// Adds to the node of `member`, a workspace member whose node is from a
-/// workspace that depends on it (the consumer), the dependencies of its node
-/// `member_node` in its own workspace, `workspace` at `workspace_index`, that
-/// the consumer's resolve lacks:
+/// Adds to the merged node of a package the dependencies of `later`, its node
+/// in a later workspace, on packages that the merged node lacks.
 ///
-/// * Its dev-dependencies, as cargo resolves them only in the member's own
-///   workspace.
-/// * Its normal and build dependencies on packages that the consumer's node
-///   doesn't depend on at all: optional dependencies that only the member's
-///   resolve enables, e.g. with its default features, which are part of the
-///   merged features.
+/// E.g. `ext`'s node from `ws`'s resolve lacks `ext`'s dev-dependencies, and
+/// `memchr`'s node from `ws`'s resolve lacks `log`, which only a feature that
+/// `ext` enables brings in. A package that the merged node depends on in a
+/// semver-compatible version counts as present, also from another source,
+/// e.g. `[patch]`ed in only one workspace: the merged node's version wins,
+/// and there is only one candidate for the dependency.
 ///
-/// The packages that only these dependencies bring in, e.g. a dev-dependency
-/// and its own dependencies, use the version that the consumer's resolve
-/// uses for the member, if it is semver-compatible and satisfies their
-/// requirement, as cargo would use only one version of it. Otherwise they keep
-/// the version of the member's own resolve.
-///
-/// Warns if the member's normal dependencies have other versions in the
-/// consumer's resolve than in its own.
-fn add_member_dependencies(
-    nodes: &mut [Node],
-    node_index: &HashMap<PackageId, usize>,
-    node_workspace: &[usize],
+/// The added dependencies, and the packages that only they bring in from the
+/// later workspace, are then remapped to the versions of the merged node's
+/// closure where they can be (see [`remap_brought_in`]).
+fn add_missing_deps(
+    graph: &mut Graph,
+    later: &Node,
     workspace: &Workspace,
     workspace_index: usize,
-    member_node: &Node,
     packages_by_id: &HashMap<&PackageId, &Package>,
 ) {
-    let member_index = node_index[&member_node.id];
     let package = |id: &PackageId| packages_by_id.get(id).copied();
-    let Some(member) = package(&member_node.id) else {
-        return;
-    };
-
-    // The packages that the member is built with: the closure of its node.
-    let consumer_closure: Vec<&Package> = {
-        let mut seen: HashSet<&PackageId> = HashSet::new();
-        let mut queue = vec![&nodes[member_index].id];
-        while let Some(id) = queue.pop() {
-            if seen.insert(id) {
-                if let Some(&index) = node_index.get(id) {
-                    queue.extend(nodes[index].deps.iter().map(|dep| &dep.pkg));
-                }
-            }
-        }
-        seen.into_iter().filter_map(package).collect()
-    };
-    // The package of `consumer_closure` to use instead of `id` as a
-    // dependency of `dependent`, if any.
-    let remap = |dependent: &Package, id: &PackageId| -> Option<PackageId> {
-        let resolved = package(id)?;
-        if consumer_closure.iter().any(|p| &p.id == id) {
-            return None;
-        }
-        let reqs: Vec<&semver::VersionReq> = dependent
-            .dependencies
-            .iter()
-            .filter(|d| resolved.name == d.name && d.req.matches(&resolved.version))
-            .map(|d| &d.req)
-            .collect();
-        if reqs.is_empty() {
-            return None;
-        }
-        consumer_closure
-            .iter()
-            .find(|candidate| {
-                semver_compatible(candidate, resolved)
-                    && reqs.iter().all(|req| req.matches(&candidate.version))
+    let node = graph.node(&later.id).expect("merged node");
+    let present: Vec<&Package> = node
+        .deps
+        .iter()
+        .filter_map(|dep| package(&dep.pkg))
+        .collect();
+    let missing: Vec<NodeDep> = later
+        .deps
+        .iter()
+        .filter(|dep| {
+            package(&dep.pkg).is_some_and(|p| {
+                !present
+                    .iter()
+                    .any(|q| p.name == q.name && same_version_bucket(&p.version, &q.version))
             })
-            .map(|candidate| candidate.id.clone())
-    };
+        })
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let versions = graph.closure(&later.id, |_| true);
+    let node = graph.node_mut(&later.id);
+    for dep in missing {
+        node.dependencies.push(dep.pkg.clone());
+        node.deps.push(dep);
+    }
+    remap_brought_in(
+        graph,
+        &later.id,
+        &versions,
+        workspace,
+        workspace_index,
+        packages_by_id,
+    );
+}
 
-    let mut differing = Vec::new();
-    // The packages that the added dependencies bring in.
-    let mut added: Vec<PackageId> = Vec::new();
-    for member_dep in &member_node.deps {
-        let Some(dep_package) = package(&member_dep.pkg) else {
+/// Remaps the dependencies of `id`, and of the packages from the later
+/// workspace at `workspace_index` that they bring in, to the nearest package
+/// of `versions` with the same name and source, if it is semver-compatible
+/// and meets the requirements of the dependent: cargo would use only one of
+/// them in one resolve, and e.g. `ext`'s tests pass an `itoa::Buffer` of
+/// `ws`'s version to a dev-dependency. If it doesn't meet them, crate2nix
+/// warns.
+///
+/// `versions` is the closure of `id` in the merged graph before the
+/// dependencies were added, nearest first, so those are left as they are.
+/// So are packages from another source, e.g. `[patch]`ed ones, and the
+/// packages that the later workspace uses for its own members, whose nodes
+/// are from it: e.g. the dependencies of `ext2`, another member of `ext`'s
+/// workspace that no other manifest depends on, keep `ext/Cargo.lock`'s
+/// versions.
+fn remap_brought_in(
+    graph: &mut Graph,
+    id: &PackageId,
+    versions: &[PackageId],
+    workspace: &Workspace,
+    workspace_index: usize,
+    packages_by_id: &HashMap<&PackageId, &Package>,
+) {
+    let from_workspace = |graph: &Graph, p: &PackageId| graph.workspace(p) == Some(workspace_index);
+    let own: HashSet<PackageId> = workspace
+        .members
+        .iter()
+        .filter(|member| from_workspace(graph, member))
+        .flat_map(|member| graph.closure(member, |p| from_workspace(graph, p)))
+        .collect();
+    let versions: Vec<&Package> = versions
+        .iter()
+        .filter_map(|v| packages_by_id.get(v).copied())
+        .collect();
+
+    let mut queue = vec![id.clone()];
+    let mut next = 0;
+    while let Some(dependent_id) = queue.get(next).cloned() {
+        next += 1;
+        let Some(dependent) = packages_by_id.get(&dependent_id) else {
             continue;
         };
-        let node = &nodes[member_index];
-        let same_name = node
-            .deps
-            .iter()
-            .find(|dep| package(&dep.pkg).is_some_and(|p| p.name == dep_package.name));
-        let is_normal = member_dep
-            .dep_kinds
-            .iter()
-            .any(|kind| kind.kind != DependencyKind::Development);
-        if is_normal {
-            if let Some(dep) = same_name {
-                if dep.pkg != member_dep.pkg {
-                    if let Some(consumers) = package(&dep.pkg) {
-                        differing.push(format!(
-                            "{} {} (its own Cargo.lock: {})",
-                            dep_package.name, consumers.version, dep_package.version
-                        ));
-                    }
-                }
-            } else {
-                // Not in the consumer's resolve at all, e.g. an optional
-                // dependency that only the member's resolve enables.
-                let mut dep = member_dep.clone();
-                if let Some(id) = remap(member, &dep.pkg) {
-                    dep.pkg = id;
-                }
-                added.push(dep.pkg.clone());
-                push_dep(&mut nodes[member_index], dep);
+        let node = graph.node_mut(&dependent_id);
+        for dep in node.deps.iter_mut() {
+            let Some(resolved) = packages_by_id.get(&dep.pkg) else {
+                continue;
+            };
+            let Some(other) = versions.iter().find(|v| semver_compatible(v, resolved)) else {
+                continue;
+            };
+            if other.id == resolved.id {
                 continue;
             }
+            let reqs: Vec<_> = dependent
+                .dependencies
+                .iter()
+                .filter(|d| resolved.name == d.name && d.req.matches(&resolved.version))
+                .collect();
+            if !reqs.is_empty() && reqs.iter().all(|d| d.req.matches(&other.version)) {
+                dep.pkg = other.id.clone();
+            } else {
+                eprintln!(
+                    "WARNING: {} {} depends on {} {}, as {} doesn't meet its requirements.",
+                    dependent.name,
+                    dependent.version,
+                    resolved.name,
+                    resolved.version,
+                    other.version,
+                );
+            }
         }
-
-        let dev_kinds: Vec<DepKindInfo> = member_dep
-            .dep_kinds
-            .iter()
-            .filter(|kind| kind.kind == DependencyKind::Development)
-            .cloned()
-            .collect();
-        if dev_kinds.is_empty() {
-            continue;
-        }
-        // The kinds only matter for the fidelity of the node:
-        // `ResolvedDependencies` matches the packages in `deps` by name,
-        // version and source.
-        let node = &mut nodes[member_index];
-        let existing = node
+        node.dependencies = node
             .deps
             .iter()
-            .position(|dep| {
-                dep.pkg == member_dep.pkg
-                    || package(&dep.pkg).is_some_and(|p| semver_compatible(p, dep_package))
-            })
-            // A dependency with the same name but another package, e.g. from
-            // a source that only one workspace `[patch]`es: the consumer's
-            // package wins, and there is never a second candidate for the
-            // name.
-            .or_else(|| node.deps.iter().position(|dep| dep.name == member_dep.name));
-        match existing {
-            Some(index) => {
-                let dep = &mut node.deps[index];
-                for kind in dev_kinds {
-                    if !dep.dep_kinds.contains(&kind) {
-                        dep.dep_kinds.push(kind);
-                    }
-                }
-            }
-            None => {
-                let mut dep = member_dep.clone();
-                dep.dep_kinds = dev_kinds;
-                if let Some(id) = remap(member, &dep.pkg) {
-                    dep.pkg = id;
-                }
-                added.push(dep.pkg.clone());
-                push_dep(node, dep);
+            .map(|dep| dep.pkg.clone())
+            .unique()
+            .collect();
+        let deps: Vec<PackageId> = node.dependencies.clone();
+        for dep in deps {
+            if from_workspace(graph, &dep) && !own.contains(&dep) && !queue.contains(&dep) {
+                queue.push(dep);
             }
         }
     }
+}
 
-    if !differing.is_empty() {
+/// Warns if a member that an earlier workspace depends on, and which gets its
+/// node, has other versions of its dependencies there than in `later`, its
+/// node in its own workspace.
+fn warn_about_other_versions(
+    graph: &Graph,
+    later: &Node,
+    workspace: &Workspace,
+    packages_by_id: &HashMap<&PackageId, &Package>,
+) {
+    let packages = |node: &Node| -> Vec<&Package> {
+        node.deps
+            .iter()
+            .filter_map(|dep| packages_by_id.get(&dep.pkg).copied())
+            .collect()
+    };
+    let used = packages(graph.node(&later.id).expect("merged node"));
+    let differing: Vec<String> = packages(later)
+        .into_iter()
+        .filter_map(|own| {
+            let used = used.iter().find(|p| {
+                p.name == own.name
+                    && p.id != own.id
+                    && same_version_bucket(&p.version, &own.version)
+            })?;
+            Some(format!(
+                "{} {} (its own Cargo.lock: {})",
+                own.name, used.version, own.version
+            ))
+        })
+        .collect();
+    if let (false, Some(member)) = (differing.is_empty(), packages_by_id.get(&later.id)) {
         eprintln!(
             "WARNING: {} {} is a workspace member in {} and a dependency of another manifest, \
              whose Cargo.lock it is built with: {}.",
@@ -361,80 +414,20 @@ fn add_member_dependencies(
             differing.join(", ")
         );
     }
-
-    // The packages that only the member's own workspace resolves, which the
-    // added dependencies bring in, use the consumer's versions where they can.
-    // Not those that the member's own workspace uses without them, e.g. for
-    // another member.
-    let native: HashSet<PackageId> = {
-        let mut seen = HashSet::new();
-        let mut queue: Vec<PackageId> = workspace
-            .members
-            .iter()
-            .filter(|id| {
-                node_index
-                    .get(*id)
-                    .is_some_and(|&i| node_workspace[i] == workspace_index)
-            })
-            .cloned()
-            .collect();
-        while let Some(id) = queue.pop() {
-            if let Some(&index) = node_index.get(&id) {
-                if node_workspace[index] == workspace_index && !seen.contains(&id) {
-                    queue.extend(nodes[index].deps.iter().map(|dep| dep.pkg.clone()));
-                }
-            }
-            seen.insert(id);
-        }
-        seen
-    };
-    let mut seen: HashSet<PackageId> = HashSet::new();
-    while let Some(id) = added.pop() {
-        let Some(&index) = node_index.get(&id) else {
-            continue;
-        };
-        if node_workspace[index] != workspace_index
-            || native.contains(&id)
-            || !seen.insert(id.clone())
-        {
-            continue;
-        }
-        let Some(dependent) = package(&id) else {
-            continue;
-        };
-        let mut remapped = nodes[index].clone();
-        for dep in remapped.deps.iter_mut() {
-            match remap(dependent, &dep.pkg) {
-                Some(new_id) => {
-                    remapped.dependencies.retain(|d| d != &dep.pkg);
-                    if !remapped.dependencies.contains(&new_id) {
-                        remapped.dependencies.push(new_id.clone());
-                    }
-                    dep.pkg = new_id;
-                }
-                None => added.push(dep.pkg.clone()),
-            }
-        }
-        nodes[index] = remapped;
-    }
-}
-
-fn push_dep(node: &mut Node, dep: NodeDep) {
-    if !node.dependencies.contains(&dep.pkg) {
-        node.dependencies.push(dep.pkg.clone());
-    }
-    node.deps.push(dep);
 }
 
 /// Whether `a` and `b` are semver-compatible versions of the same package
 /// from the same source, of which cargo uses only one in a resolve.
 fn semver_compatible(a: &Package, b: &Package) -> bool {
-    let (va, vb) = (&a.version, &b.version);
-    a.name == b.name
-        && a.source == b.source
-        && va.major == vb.major
-        && (va.major > 0 || va.minor == vb.minor)
-        && (va.major > 0 || va.minor > 0 || va.patch == vb.patch)
+    a.name == b.name && a.source == b.source && same_version_bucket(&a.version, &b.version)
+}
+
+/// Whether `a` and `b` are semver-compatible: the same major version, or minor
+/// version for 0.x, or patch version for 0.0.x.
+fn same_version_bucket(a: &semver::Version, b: &semver::Version) -> bool {
+    a.major == b.major
+        && (a.major > 0 || a.minor == b.minor)
+        && (a.major > 0 || a.minor > 0 || a.patch == b.patch)
 }
 
 /// The metadata with maps indexed by {{PackageId}} instead of flat lists.
@@ -707,9 +700,11 @@ mod merge_tests {
     ///   which requires `=1.0.11`, keeps its own;
     /// * the features of both.
     ///
-    /// `shared`, a member of neither, gets the node of `ws`.
+    /// `shared`, a member of neither, gets the node of `ws`, and its
+    /// dependency `devonly` from `ext`'s resolve, e.g. an optional dependency
+    /// that a feature only `ext` enables brings in.
     #[test]
-    fn merge_adds_the_dependencies_of_members_to_the_consumers_node() {
+    fn merge_adds_later_dependencies_to_the_first_node() {
         let package = |name: &str, version: &str| crate::test::package(name, version);
         let (ws, ext, opt, opt2, shared) = (
             package("ws", "0.1.0"),
@@ -829,7 +824,7 @@ mod merge_tests {
             )
         };
         let expected_ext_deps = vec![
-            dep("itoa", &itoa_ws, &["Normal", "Development"]),
+            dep("itoa", &itoa_ws, &["Normal"]),
             dep("opt", &opt, &["Normal"]),
             dep("devonly", &devonly, &["Development"]),
             dep("opt2", &opt2, &["Normal"]),
@@ -881,7 +876,12 @@ mod merge_tests {
                 "{}",
                 order
             );
-            assert!(node(&shared).deps.is_empty(), "{}", order);
+            assert_eq!(
+                deps(&node(&shared)),
+                [dep("devonly", &devonly, &["Normal"])],
+                "{}",
+                order
+            );
             assert_eq!(
                 merged.workspace_members,
                 [ws.id.clone(), ext.id.clone()],
