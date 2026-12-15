@@ -752,6 +752,19 @@ rec {
         for sources in the store.
       '';
     };
+    skipNestedCrates = mkOption {
+      type = types.bool;
+      description = ''
+        Whether the directories of other local crates inside the directory
+        of a local crate are left out of its source (the default), like
+        `cargo package` leaves out subdirectories with a `Cargo.toml`: they
+        are built from their own sources. Only crates that crate2nix builds
+        count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
+        reads files of a crate nested in it, e.g. with `include_str!` or in
+        its build script. See
+        https://nix-community.github.io/crate2nix/30_building/32_source_filtering/#nested-crates
+      '';
+    };
     buildRustCrateForPkgs = mkOption {
       type = types.raw;
       description = "A function from a package set to the `buildRustCrate` to build crates with.";

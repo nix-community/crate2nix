@@ -1,7 +1,8 @@
 { pkgs, lib, crate2nix }:
 let
   cargoNixLib = import ../lib.nix;
-  cargoNixFor = crates: cargoNixLib.cargoNix {
+  cargoNixFor = cargoNixForConfig [ ];
+  cargoNixForConfig = crate2nixConfig: crates: cargoNixLib.cargoNix {
     cargoNixArgs = { };
     args = {
       inherit pkgs lib;
@@ -13,7 +14,7 @@ let
       targetFeatures = [ ];
       extraTargetFlags = { };
       release = true;
-      crate2nixConfig = [ ];
+      inherit crate2nixConfig;
       crate2nixConfigFile = null;
     };
     localCratesSrc = path: /fake/root + path;
@@ -30,6 +31,7 @@ let
       version = "0.1.0";
       edition = "2021";
       localCrate = "/app";
+      nestedCrates = [ "/nested" ];
       dependencies = [
         "dep"
         { name = "renamed"; packageId = "dep2"; rename = "r"; }
@@ -67,7 +69,7 @@ in
       dep = crates.dep ? localCrate || crates.dep ? src;
     };
     expected = {
-      localCrate = { relativePath = "/app"; src = /fake/root/app; };
+      localCrate = { relativePath = "/app"; src = /fake/root/app; nestedCrates = [ "/nested" ]; };
       other = { relativePath = null; src = /abs/other; };
       dep = false;
     };
@@ -95,4 +97,41 @@ in
       top = [ "allWorkspaceMembers" "allWorkspaceMembersChecks" "checks" "crate2nixConfig" "crate2nixConfigCrates" "crate2nixConfigLayers" "defaultLocalCratesFileset" "internal" "workspaceMembers" ];
     };
   };
+
+  testNestedCratesNotPassedOn = {
+    expr = crates.app ? nestedCrates;
+    expected = false;
+  };
+
+  testSkipNestedCratesFalse = {
+    expr =
+      let
+        c = (cargoNixForConfig { skipNestedCrates = false; } {
+          app = {
+            crateName = "app";
+            version = "0.1.0";
+            edition = "2021";
+            localCrate = "/app";
+            nestedCrates = [ "/nested" ];
+          };
+        }).internal.crates.app;
+      in
+      { inherit (c) localCrate; nested = c ? nestedCrates; };
+    expected = {
+      localCrate = { relativePath = "/app"; src = /fake/root/app; };
+      nested = false;
+    };
+  };
+
+  testLocalCrateSourceFilter =
+    let
+      filter = cargoNix.internal.localCrateSourceFilter {
+        src = /fake/root/app;
+        nestedCrates = [ "/nested" "/a/b" ];
+      };
+    in
+    {
+      expr = map (p: filter p "directory") [ /fake/root/app/nested /fake/root/app/a /fake/root/app/a/b /fake/root/app/src /fake/root/app/nested2 ];
+      expected = [ false true false true true ];
+    };
 }

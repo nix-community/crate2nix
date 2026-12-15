@@ -516,7 +516,8 @@ The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
 `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`,
 `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`,
 `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
-`buildRustCrateForPkgs` and `defaultCrateOverrides`, see the
+`skipNestedCrates`, `buildRustCrateForPkgs` and `defaultCrateOverrides`, see
+the
 [option reference](#option-reference). Their defaults are those of crate2nix
 0.15 (or of a [base config](#base-configs-baseconfig)), e.g. the resolver
 version of `Cargo.toml` and the directories next to `Cargo.nix` as the
@@ -676,7 +677,7 @@ Top level:
 | `crates`                                                                                                                                                                                                                                                                                 | `crates.<name>` and `crates."<name>@<version>"`                                           |
 | `warnings`                                                                                                                                                                                                                                                                               | extra warnings, printed when the config is used                                           |
 | `baseConfig`                                                                                                                                                                                                                                                                             | pre-configured defaults, see [Base configs](#base-configs-baseconfig)                     |
-| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](#settings-of-the-whole-build)                           |
+| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `skipNestedCrates`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](#settings-of-the-whole-build)                           |
 
 For inspection, `Cargo.nix` (and JSON mode) also has
 `crate2nixConfigCrates."<name>@<version>".<variant>`, the merged settings of

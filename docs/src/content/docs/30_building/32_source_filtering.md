@@ -11,11 +11,63 @@ matter for a build and would only cause rebuilds:
 * editor and IDE files: `.idea`, `.vscode`, `*.iml`, backup files (`*~`,
   `*.bak`, `*.tmp`) and swap files
 * the generated `Cargo.nix` and `tests.nix`
+* the directories of other local crates inside the crate's directory, see
+  [nested crates](#nested-crates)
 
 Every other file of the crate's directory ends up in the source, so editing a
 `README.md` or a CI configuration next to `Cargo.toml` rebuilds the crate.
 crate2nix doesn't look at `.gitignore`, and it ignores `include`/`exclude` in
 `Cargo.toml`, because they only apply to `cargo package`.
+
+## Nested crates
+
+If the directory of a local crate contains other local crates, e.g. a root
+package with workspace members in `crates/`, or `polkadot/` with all of
+`polkadot/**`, these directories are not part of its source: they are built
+from their own sources anyway. Without this, the outer crate's source would
+contain all of them, so editing any nested crate would rebuild the outer crate
+and everything that depends on it, and the store would get another copy of
+all nested crates. `cargo package` also leaves out subdirectories with a
+`Cargo.toml`, so a crate that is published to a registry builds without them.
+
+crate2nix only leaves out the directories of crates in the generated
+`Cargo.nix` (or `Cargo.json`), i.e. workspace members and path dependencies,
+which it knows when generating it: `crate2nix generate` writes them as
+`nestedCrates` next to the crate's `relativePath`, e.g.
+`nestedCrates = [ "/crates/foo" ];`. Other subdirectories with a `Cargo.toml`,
+e.g. test fixtures or a template that a build script reads, stay part of the
+source, unlike with `cargo package`. Sources of crates without nested crates
+are the same as before. An existing `Cargo.nix` keeps its sources until it is
+regenerated.
+
+A crate that reads the files of a nested crate, e.g. with `include_str!` or in
+its build script, needs them back. Turn it off for all crates with the
+`skipNestedCrates` option of
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
+`crate2nix-config.nix`:
+
+```nix
+{
+  skipNestedCrates = false;
+}
+```
+
+or give only that crate its whole directory, with a crate2nixConfig setting:
+
+```nix
+{ lib, ... }: {
+  crates.my-crate.src = lib.cleanSource ./my-crate;
+}
+```
+
+With `localCratesFileset`, the attribute set describing the crate contains
+`nestedCrates`, which `defaultLocalCratesFileset` leaves out. Pass it only
+`src` (`defaultLocalCratesFileset { inherit src; }`) to keep them for all
+crates.
+
+`build-from-json.nix` leaves out the same directories, from `nestedCrates` in
+the JSON. Crates from git repositories are out of scope: their source is the
+whole checkout.
 
 ## Choosing the files: `localCratesFileset`
 
@@ -33,6 +85,7 @@ It is called with an attribute set describing the crate:
 | `version`      | The version of the crate                                    |
 | `packageId`    | The crate's package ID in `Cargo.nix`                       |
 | `features`     | The features that the crate is built with                   |
+| `nestedCrates` | The directories of the [nested crates](#nested-crates) relative to `src`, e.g. `[ "/crates/foo" ]`; absent if none |
 
 Further attributes may be added in later versions, so match the argument with
 `...`.

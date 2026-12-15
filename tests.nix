@@ -751,6 +751,16 @@ let
       expectedOutput = "Hello from the alternative source, shouting!";
     }
 
+    # The directories of nested crates are not part of the source of the crate
+    # around them, see the `nested_crates_sources` check.
+    {
+      name = "nested_crates";
+      src = ./sample_projects/nested_crates;
+      pregeneratedBuild = "sample_projects/nested_crates/Cargo.nix";
+      derivationAttrPath = [ "workspaceMembers" "nested_crates" ];
+      expectedOutput = "Hello from inner with deeper and # the template!";
+    }
+
     {
       name = "numtest_new_cargo_lock";
       src = ./sample_projects/numtest_new_cargo_lock;
@@ -1605,6 +1615,66 @@ in
         grep -x 'from_build=false outer_unix=true inner_unix=true windows_only=false quoted=true plain=plain forced=forced kept=from-config relative=unset outer=outer build_rs=inner_unix:true,plain:plain debug_assertions=true' applied
         ${overridden.rootCrate.build}/bin/cargo_config | tee overridden
         grep -x 'from_build=false outer_unix=false inner_unix=false windows_only=false quoted=false plain=unset forced=unset kept=unset relative=unset outer=unset build_rs=inner_unix:false,plain:unset debug_assertions=false' overridden
+        touch $out
+      '';
+
+    # The directories of nested local crates are not part of the source of
+    # the crate around them, with Cargo.nix (default filter, a source in the
+    # store, localCratesFileset) and build-from-json.nix; other directories
+    # with a Cargo.toml are. The sources of crates without nested crates are
+    # the same as before. `skipNestedCrates = false` keeps them.
+    nested_crates_sources =
+      let
+        src = ./sample_projects/nested_crates;
+        storeSrc = builtins.path { name = "nested_crates"; path = src; };
+        withConfig = crate2nixConfig: pkgs.callPackage ./sample_projects/nested_crates/Cargo.nix {
+          inherit crate2nixConfig;
+        };
+        cargoNix = withConfig { };
+        variants = {
+          default = cargoNix;
+          store = withConfig { localCratesSrc = path: "${storeSrc}" + path; };
+          fileset = withConfig { localCratesFileset = cargoNix.defaultLocalCratesFileset; };
+          json = import ./lib/build-from-json.nix {
+            inherit pkgs src;
+            resolvedJson = ./sample_projects/nested_crates/Cargo.json;
+          };
+          json-store = import ./lib/build-from-json.nix {
+            inherit pkgs;
+            src = storeSrc;
+            resolvedJson = ./sample_projects/nested_crates/Cargo.json;
+          };
+        };
+        keep = withConfig { skipNestedCrates = false; };
+        crateSrc = cargoNix: name: cargoNix.workspaceMembers.${name}.build.src;
+        # The sources without nested crates, as before.
+        deeperSrc = lib.cleanSourceWith {
+          src = src + "/inner/deeper";
+          filter = cargoNix.internal.sourceFilter;
+        };
+        deeperJsonSrc = builtins.path { name = "deeper-src"; path = src + "/inner/deeper"; };
+        check = name: cargoNix: ''
+          echo "${name}:"
+          test ! -e ${crateSrc cargoNix "nested_crates"}/inner
+          test -e ${crateSrc cargoNix "nested_crates"}/src/main.rs
+          test -e ${crateSrc cargoNix "nested_crates"}/fixtures/template/Cargo.toml
+          test ! -e ${crateSrc cargoNix "inner"}/deeper
+          test -e ${crateSrc cargoNix "inner"}/src/lib.rs
+          test -e ${crateSrc cargoNix "deeper"}/src/lib.rs
+          ${cargoNix.workspaceMembers.nested_crates.build}/bin/nested_crates \
+            | grep -F 'Hello from inner with deeper and # the template!'
+        '';
+      in
+      assert lib.assertMsg ("${crateSrc variants.default "deeper"}" == "${deeperSrc}")
+        "nested_crates_sources: the source of a crate without nested crates changed";
+      assert lib.assertMsg ("${crateSrc variants.json "deeper"}" == "${deeperJsonSrc}")
+        "nested_crates_sources: the JSON source of a crate without nested crates changed";
+      assert lib.assertMsg ("${crateSrc keep "nested_crates"}" == "${lib.cleanSourceWith { inherit src; filter = cargoNix.internal.sourceFilter; }}")
+        "nested_crates_sources: skipNestedCrates = false doesn't keep the nested crates";
+      pkgs.runCommand "nested_crates_sources" { } ''
+        ${lib.concatStrings (lib.mapAttrsToList check variants)}
+        echo "skipNestedCrates = false:"
+        test -e ${crateSrc keep "nested_crates"}/inner/deeper/src/lib.rs
         touch $out
       '';
 

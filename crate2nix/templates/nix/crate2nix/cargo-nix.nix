@@ -93,6 +93,7 @@ let
     dotCargoConfig = null;
     inherit localCratesSrc;
     localCratesFileset = null;
+    skipNestedCrates = true;
   };
 
   # The modules, and the arguments as definitions: passed arguments beat
@@ -144,7 +145,9 @@ let
       `localCratesSrc`, is `{ relativePath; src = localCratesSrc
       relativePath; }`, and a local crate gets `src`, its source with the
       default filter. (With `localCratesFileset`, it is built from
-      `internal.filesetLocalCrateSrc` instead.)
+      `internal.filesetLocalCrateSrc` instead.) With `skipNestedCrates`,
+      `nestedCrates`, the directories of the local crates inside the crate,
+      move into `localCrate`, so that they are not part of its source.
   */
   normalizeCrate =
     crate:
@@ -161,22 +164,27 @@ let
       dependencies =
         kind: lib.optionalAttrs (crate ? ${kind}) { ${kind} = map dependency crate.${kind}; };
       localCrate =
-        if builtins.isString crate.localCrate then
-          {
-            relativePath = crate.localCrate;
-            src = crate2nixConfigArgumentValues.localCratesSrc crate.localCrate;
-          }
-        else
-          crate.localCrate;
+        (
+          if builtins.isString crate.localCrate then
+            {
+              relativePath = crate.localCrate;
+              src = crate2nixConfigArgumentValues.localCratesSrc crate.localCrate;
+            }
+          else
+            crate.localCrate
+        )
+        // lib.optionalAttrs (crate2nixConfigArgumentValues.skipNestedCrates && crate ? nestedCrates) {
+          inherit (crate) nestedCrates;
+        };
     in
-    crate
+    removeAttrs crate [ "nestedCrates" ]
     // dependencies "dependencies"
     // dependencies "buildDependencies"
     // dependencies "devDependencies"
     // lib.optionalAttrs (crate ? localCrate) {
       inherit localCrate;
       src = lib.cleanSourceWith {
-        filter = internal.sourceFilter;
+        filter = internal.localCrateSourceFilter localCrate;
         src = localCrate.src;
       };
     };

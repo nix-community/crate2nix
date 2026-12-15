@@ -7,6 +7,24 @@ description: A list of all major changes per version.
 
 ### Breaking changes
 
+* The directories of local crates inside the directory of another local
+  crate (e.g. workspace members below a root package) are no longer part
+  of the outer crate's source, in the generated `Cargo.nix` and in
+  `build-from-json.nix`, like `cargo package` leaves out subdirectories
+  with a `Cargo.toml`. Only crates that crate2nix builds from their own
+  sources count: `crate2nix generate` writes them as `nestedCrates` of the
+  crate (and in the JSON). Editing a nested crate no longer rebuilds the
+  crates around it and everything that depends on them, and the store
+  gets no second copy of them (in a workspace of 599 local crates, 87
+  have nested crates; all local sources take 168 instead of 251 MiB).
+  After regenerating, the crates with nested crates get new sources and
+  are built once more, with the crates that depend on them; all other
+  crates keep their sources and derivations, and `skipNestedCrates = false`
+  gives the derivations from before. A crate that reads files of a nested crate (e.g. with
+  `include_str!` or in its build script) fails to build then: set the
+  crate2nixConfig option `skipNestedCrates = false` (also in JSON mode),
+  or give that crate its whole directory with `crates.<name>.src`, see
+  [nested crates](/crate2nix/30_building/32_source_filtering/#nested-crates).
 * `Cargo.nix` no longer takes a `crateConfig` argument, which 0.15 accepted
   and ignored: passing it is an error now. Settings for all crates are
   options of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/),

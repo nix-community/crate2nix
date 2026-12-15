@@ -1,0 +1,14 @@
+# A crate with other crates in its directory (`inner`, which contains
+# `deeper`): they are not part of its source, like `cargo package` leaves
+# them out. `fixtures/template` has a `Cargo.toml` but isn't a crate of the
+# workspace, so it stays.
+[package]
+name = "nested_crates"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+inner = { path = "inner" }
+
+[workspace]
+members = ["inner", "inner/deeper"]

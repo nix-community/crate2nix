@@ -273,6 +273,11 @@ let
           src = {{crate.source.LocalDirectory.path | safe}};
         };
         {%- endif %}
+        {%- if crate.source.LocalDirectory.nested_crates|length > 0 %}
+        {#- The directories of the local crates inside this one, relative to it:
+            not part of its source with `skipNestedCrates` (the default). #}
+        {{ crate.source.LocalDirectory.nested_crates | nix_binding(name="nestedCrates", indent=8) | safe }}
+        {%- endif %}
         {%- elif crate.source.Git %}
         {%- if crate.git_subdirectory is string %}
         {#- The directory of the crate in the repository, "." for its root. #}

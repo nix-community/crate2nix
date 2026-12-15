@@ -102,6 +102,17 @@ impl BuildInfo {
 
         default_nix.prune_unneeded_crates();
 
+        if default_nix
+            .crates
+            .iter()
+            .any(|c| matches!(c.source, ResolvedSource::LocalDirectory(_)))
+        {
+            resolve::fill_nested_local_crates(
+                &mut default_nix.crates,
+                &ResolvedSource::output_directory(config)?,
+            );
+        }
+
         prefetch_and_fill_crates_sha256(config, &merged, &mut default_nix)?;
 
         prefetch_and_fill_registries(config, &mut default_nix)?;

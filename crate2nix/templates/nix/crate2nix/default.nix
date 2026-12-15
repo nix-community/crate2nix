@@ -332,19 +332,52 @@ rec {
     );
 
   /*
-    The files of a local crate that are part of its source by default, as a
-    `lib.fileset`: all files in `src` except for those removed by
-    `sourceFilter` (version control, build results, editor files, ...).
+    The default filter for the source of a local crate: `sourceFilter`, and
+    without the directories of the local crates nested in its directory,
+    which are built from their own sources, like `cargo package` leaves out
+    subdirectories with a `Cargo.toml`.
 
     Takes the same attribute set as the `localCratesFileset` option of
-    crate2nixConfig, but only uses `src`, which must be a path.
+    crate2nixConfig, but only uses `src` and `nestedCrates`: the directories
+    of the nested crates relative to `src`, with a leading "/", e.g.
+    `[ "/pallets/foo" ]` (none with `skipNestedCrates = false`). Without
+    nested crates, it is `sourceFilter`, so that the source stays the same.
+  */
+  localCrateSourceFilter =
+    {
+      src,
+      nestedCrates ? [ ],
+      ...
+    }:
+    if nestedCrates == [ ] then
+      sourceFilter
+    else
+      let
+        # The paths that the filter gets start with the original source,
+        # also if `src` is already filtered.
+        root = toString (src.origSrc or src);
+        nested = lib.genAttrs nestedCrates (_: true);
+      in
+      name: type:
+      sourceFilter name type
+      && !(type == "directory" && nested ? ${lib.removePrefix root (toString name)});
+
+  /*
+    The files of a local crate that are part of its source by default, as a
+    `lib.fileset`: all files in `src` except for those removed by
+    `localCrateSourceFilter` (version control, build results, editor files,
+    nested crates, ...).
+
+    Takes the same attribute set as the `localCratesFileset` option of
+    crate2nixConfig, but only uses `src`, which must be a path, and
+    `nestedCrates` (see `localCrateSourceFilter`), which defaults to none.
   */
   defaultLocalCratesFileset =
-    { src, ... }:
+    { src, ... }@crate:
     lib.fileset.fromSource (
       lib.cleanSourceWith {
         inherit src;
-        filter = sourceFilter;
+        filter = localCrateSourceFilter crate;
       }
     );
 
