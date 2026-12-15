@@ -146,6 +146,7 @@ let
             dotCargoConfig = null;
             inherit localCratesSrc;
             localCratesFileset = null;
+            skipNestedCrates = true;
           };
 
           # The modules, and the arguments as definitions: passed arguments beat
@@ -197,7 +198,9 @@ let
               `localCratesSrc`, is `{ relativePath; src = localCratesSrc
               relativePath; }`, and a local crate gets `src`, its source with the
               default filter. (With `localCratesFileset`, it is built from
-              `internal.filesetLocalCrateSrc` instead.)
+              `internal.filesetLocalCrateSrc` instead.) With `skipNestedCrates`,
+              `nestedCrates`, the directories of the local crates inside the crate,
+              move into `localCrate`, so that they are not part of its source.
           */
           normalizeCrate =
             crate:
@@ -214,22 +217,27 @@ let
               dependencies =
                 kind: lib.optionalAttrs (crate ? ${kind}) { ${kind} = map dependency crate.${kind}; };
               localCrate =
-                if builtins.isString crate.localCrate then
-                  {
-                    relativePath = crate.localCrate;
-                    src = crate2nixConfigArgumentValues.localCratesSrc crate.localCrate;
-                  }
-                else
-                  crate.localCrate;
+                (
+                  if builtins.isString crate.localCrate then
+                    {
+                      relativePath = crate.localCrate;
+                      src = crate2nixConfigArgumentValues.localCratesSrc crate.localCrate;
+                    }
+                  else
+                    crate.localCrate
+                )
+                // lib.optionalAttrs (crate2nixConfigArgumentValues.skipNestedCrates && crate ? nestedCrates) {
+                  inherit (crate) nestedCrates;
+                };
             in
-            crate
+            removeAttrs crate [ "nestedCrates" ]
             // dependencies "dependencies"
             // dependencies "buildDependencies"
             // dependencies "devDependencies"
             // lib.optionalAttrs (crate ? localCrate) {
               inherit localCrate;
               src = lib.cleanSourceWith {
-                filter = internal.sourceFilter;
+                filter = internal.localCrateSourceFilter localCrate;
                 src = localCrate.src;
               };
             };
@@ -1197,6 +1205,19 @@ let
                     cleans the sources with `internal.sourceFilter` instead, which
                     selects the same files as `defaultLocalCratesFileset` but also works
                     for sources in the store.
+                  '';
+                };
+                skipNestedCrates = mkOption {
+                  type = types.bool;
+                  description = ''
+                    Whether the directories of other local crates inside the directory
+                    of a local crate are left out of its source (the default), like
+                    `cargo package` leaves out subdirectories with a `Cargo.toml`: they
+                    are built from their own sources. Only crates that crate2nix builds
+                    count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
+                    reads files of a crate nested in it, e.g. with `include_str!` or in
+                    its build script. See
+                    https://nix-community.github.io/crate2nix/30_building/32_source_filtering/#nested-crates
                   '';
                 };
                 buildRustCrateForPkgs = mkOption {
@@ -3181,19 +3202,52 @@ let
                 );
 
               /*
-                The files of a local crate that are part of its source by default, as a
-                `lib.fileset`: all files in `src` except for those removed by
-                `sourceFilter` (version control, build results, editor files, ...).
+                The default filter for the source of a local crate: `sourceFilter`, and
+                without the directories of the local crates nested in its directory,
+                which are built from their own sources, like `cargo package` leaves out
+                subdirectories with a `Cargo.toml`.
 
                 Takes the same attribute set as the `localCratesFileset` option of
-                crate2nixConfig, but only uses `src`, which must be a path.
+                crate2nixConfig, but only uses `src` and `nestedCrates`: the directories
+                of the nested crates relative to `src`, with a leading "/", e.g.
+                `[ "/pallets/foo" ]` (none with `skipNestedCrates = false`). Without
+                nested crates, it is `sourceFilter`, so that the source stays the same.
+              */
+              localCrateSourceFilter =
+                {
+                  src,
+                  nestedCrates ? [ ],
+                  ...
+                }:
+                if nestedCrates == [ ] then
+                  sourceFilter
+                else
+                  let
+                    # The paths that the filter gets start with the original source,
+                    # also if `src` is already filtered.
+                    root = toString (src.origSrc or src);
+                    nested = lib.genAttrs nestedCrates (_: true);
+                  in
+                  name: type:
+                  sourceFilter name type
+                  && !(type == "directory" && nested ? ${lib.removePrefix root (toString name)});
+
+              /*
+                The files of a local crate that are part of its source by default, as a
+                `lib.fileset`: all files in `src` except for those removed by
+                `localCrateSourceFilter` (version control, build results, editor files,
+                nested crates, ...).
+
+                Takes the same attribute set as the `localCratesFileset` option of
+                crate2nixConfig, but only uses `src`, which must be a path, and
+                `nestedCrates` (see `localCrateSourceFilter`), which defaults to none.
               */
               defaultLocalCratesFileset =
-                { src, ... }:
+                { src, ... }@crate:
                 lib.fileset.fromSource (
                   lib.cleanSourceWith {
                     inherit src;
-                    filter = sourceFilter;
+                    filter = localCrateSourceFilter crate;
                   }
                 );
 
@@ -7059,11 +7113,7 @@ let
     # The directories whose `.cargo/config.toml` is read with
     # `dotCargoConfig = true`, innermost first: the workspace root and its
     # parents, as far as they are in the same source.
-    dotCargoConfigDirs = [
-      ./.
-      ../.
-      ../..
-    ];
+    dotCargoConfigDirs = [ ./. ];
 
     # Build and dependency information for crates (`internal.crates`).
     # Many of the fields are passed one-to-one to buildRustCrate.
@@ -7098,6 +7148,7 @@ let
           }
         ];
         localCrate = "";
+        nestedCrates = [ "/crates/greeting" ];
         dependencies = [
           {
             name = "greeting";
