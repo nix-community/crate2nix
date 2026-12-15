@@ -235,10 +235,12 @@ fn consumers_first(workspaces: &[Workspace]) -> Vec<usize> {
 ///
 /// E.g. `ext`'s node from `ws`'s resolve lacks `ext`'s dev-dependencies, and
 /// `memchr`'s node from `ws`'s resolve lacks `log`, which only a feature that
-/// `ext` enables brings in. A package that the merged node depends on in a
-/// semver-compatible version counts as present, also from another source,
-/// e.g. `[patch]`ed in only one workspace: the merged node's version wins,
-/// and there is only one candidate for the dependency.
+/// `ext` enables brings in. A dependency counts as present if the merged node
+/// has one with the same (extern) name, or on a semver-compatible version of
+/// the package, also from another source, e.g. `[patch]`ed in only one
+/// workspace: the merged node's package wins. So there is only one candidate
+/// for each dependency, also for a requirement that spans semver-compatible
+/// versions, e.g. `">=0.1.5, <2"`, resolved to `0.1.5` and `1.6.1`.
 ///
 /// The added dependencies, and the packages that only they bring in from the
 /// later workspace, are then remapped to the versions of the merged node's
@@ -260,6 +262,7 @@ fn add_missing_deps(
     let missing: Vec<NodeDep> = later
         .deps
         .iter()
+        .filter(|dep| !node.deps.iter().any(|present| present.name == dep.name))
         .filter(|dep| {
             package(&dep.pkg).is_some_and(|p| {
                 !present
@@ -293,8 +296,8 @@ fn add_missing_deps(
 /// of `versions` with the same name and source, if it is semver-compatible
 /// and meets the requirements of the dependent: cargo would use only one of
 /// them in one resolve, and e.g. `ext`'s tests pass an `itoa::Buffer` of
-/// `ws`'s version to a dev-dependency. If it doesn't meet them, crate2nix
-/// warns.
+/// `ws`'s version to a dev-dependency. If it doesn't meet them, or is from
+/// another source, e.g. `[patch]`ed, crate2nix warns.
 ///
 /// `versions` is the closure of `id` in the merged graph before the
 /// dependencies were added, nearest first, so those are left as they are.
@@ -336,6 +339,19 @@ fn remap_brought_in(
                 continue;
             };
             let Some(other) = versions.iter().find(|v| semver_compatible(v, resolved)) else {
+                if let Some(other) = versions.iter().find(|v| {
+                    v.name == resolved.name && same_version_bucket(&v.version, &resolved.version)
+                }) {
+                    eprintln!(
+                        "WARNING: {} {} depends on {} {}, as {} {} is from another source.",
+                        dependent.name,
+                        dependent.version,
+                        resolved.name,
+                        resolved.version,
+                        other.name,
+                        other.version,
+                    );
+                }
                 continue;
             };
             if other.id == resolved.id {
@@ -893,6 +909,57 @@ mod merge_tests {
         for package in [
             ws, ext, opt, opt2, shared, itoa_ws, itoa_ext, devonly, tdev, devhelper, pinned,
         ] {
+            package.close().unwrap();
+        }
+    }
+
+    /// `router` requires `bytestring = ">=0.1.5, <2"`, which `u` resolves to
+    /// `0.1.5` and `w` to `1.6.1`: it keeps the first one, as a second one
+    /// would be ambiguous for `ResolvedDependencies`.
+    #[test]
+    fn merge_adds_no_second_package_for_a_dependency() {
+        let package = |name: &str, version: &str| crate::test::package(name, version);
+        let (u, w, mut router) = (
+            package("u", "0.1.0"),
+            package("w", "0.1.0"),
+            package("router", "0.5.2"),
+        );
+        let (old, new) = (
+            package("bytestring", "0.1.5"),
+            package("bytestring", "1.6.1"),
+        );
+        depend_on(&mut router, &old, ">=0.1.5, <2");
+        let normal = serde_json::json!([{ "kind": null, "target": null }]);
+        let workspace = |member: &Package, bytestring: &Package| {
+            metadata(
+                &[member],
+                &[member, &router, bytestring],
+                vec![
+                    node(
+                        member,
+                        vec![node_dep("router", &router, normal.clone())],
+                        &[],
+                    ),
+                    node(
+                        &router,
+                        vec![node_dep("bytestring", bytestring, normal.clone())],
+                        &[],
+                    ),
+                    node(bytestring, vec![], &[]),
+                ],
+            )
+        };
+        for (metadatas, first) in [
+            (vec![workspace(&u, &old), workspace(&w, &new)], &old),
+            (vec![workspace(&w, &new), workspace(&u, &old)], &new),
+        ] {
+            let merged = MergedMetadata::merge(metadatas).unwrap();
+            let router_node = merged.nodes.iter().find(|n| n.id == router.id).unwrap();
+            let deps: Vec<&PackageId> = router_node.deps.iter().map(|dep| &dep.pkg).collect();
+            assert_eq!(deps, [&first.id]);
+            assert_eq!(router_node.dependencies, std::slice::from_ref(&first.id));
+        }
+        for package in [u, w, router, old, new] {
             package.close().unwrap();
         }
     }

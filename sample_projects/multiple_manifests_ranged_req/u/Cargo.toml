@@ -1,0 +1,12 @@
+# `actix-router` requires `bytestring = ">=0.1.5, <2"`. `u/Cargo.lock` locks
+# `bytestring 0.1.5`, `w/Cargo.lock` `1.6.1`. In a `Cargo.nix` generated for
+# both, `actix-router` must depend on only one of them.
+[package]
+name = "u"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+actix-router = { version = "=0.5.2", default-features = false }
+
+[workspace]

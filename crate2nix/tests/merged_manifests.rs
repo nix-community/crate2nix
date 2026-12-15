@@ -197,6 +197,25 @@ fn brought_in_crates_get_the_nearest_version() {
     }
 }
 
+/// `actix-router` requires `bytestring = ">=0.1.5, <2"`, which `u` resolves to
+/// `0.1.5` and `w` to `1.6.1`: it depends on the first manifest's only, and
+/// generating doesn't fail with an ambiguous match.
+#[test]
+fn a_ranged_requirement_gets_one_package() {
+    for (order, bytestring) in [
+        (["u", "w"], "bytestring 0.1.5"),
+        (["w", "u"], "bytestring 1.6.1"),
+    ] {
+        let build_info = build_info("multiple_manifests_ranged_req", &order, &["--all-features"]);
+        let deps: Vec<String> = dependencies(&build_info, "actix-router", "normal")
+            .into_iter()
+            .filter(|(name, _, _)| name == "bytestring")
+            .map(|(_, package_id, _)| package_id)
+            .collect();
+        assert_eq!(deps, [bytestring], "{:?}", order);
+    }
+}
+
 /// The output doesn't depend on the order of hash maps, which differs between
 /// runs.
 #[test]
