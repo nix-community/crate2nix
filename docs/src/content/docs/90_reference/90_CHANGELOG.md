@@ -521,6 +521,42 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#637](https://github.com/nix-community/crate2nix/pull/637): Generating for
+  several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
+  or out-of-tree `sources` in `crate2nix-generate.json`) where one depends on
+  a workspace member of another, e.g. `ws` on `ext` as a path dependency:
+  * A manifest that depends on another one's member is merged before it.
+    Otherwise the given order is kept, and `sources` are now in the order of
+    their names. So the first source can change, and with it what comes
+    from the first manifest's workspace: the resolver version, the
+    `[profile]`s and the `.cargo/config.toml` directories
+    (`dotCargoConfigDirs`). Each crate still gets the dependencies and
+    versions of the first manifest that resolves it, so `ext` and the crates
+    it depends on now get those of `ws`'s `Cargo.lock` also with `ext`
+    first. Before, they got `ext`'s, and `ws` could fail to build, e.g. with
+    another version of a crate whose types it passes to `ext`. crate2nix
+    warns when `ext`'s dependencies get other versions than in
+    `ext/Cargo.lock`. Crates shared with a manifest that doesn't depend on
+    `ext`, or with several manifests that do, still get those of the first
+    of them.
+  * A crate also gets the dependencies of later manifests on crates that the
+    first one doesn't resolve for it, with their own dependencies: `ext`'s
+    dev-dependencies, target-specific ones too, which cargo only resolves in
+    `ext`'s workspace (before, they were missing with `ws` first, so `ext`'s
+    tests lacked them), and optional dependencies that only the features
+    of another manifest enable, e.g. `log` of `memchr`'s `logging` feature
+    in `ext`'s dev-dependencies, or of `ext`'s default features that `ws`
+    disables. The features are those of all manifests, as before. These
+    crates use the versions of the first manifest's resolve where those are
+    semver-compatible and meet their requirements, otherwise their own, with
+    a warning.
+
+  The derivations of `ext` and of the crates that depend on it can change,
+  most with `ext` first. The second point applies to any crate that several
+  manifests resolve, also for manifests that don't depend on each other:
+  e.g. `memchr` gets `log` if only one of them enables `logging`. Before, the
+  feature was enabled without its optional dependency, and the build failed.
+  So the derivations of such crates can change there too.
 * With `featureUnification = "package"` (the default), the test build of a
   crate (`testBuildOnly`, `runTests`, `checks.tests`, or `build.override
   { runTests = true; }`) whose dev-dependency depends back on the crate now

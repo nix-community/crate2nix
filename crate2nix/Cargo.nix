@@ -7580,6 +7580,11 @@ let
         ];
         testTargets = [
           {
+            name = "merged_manifests";
+            path = "tests/merged_manifests.rs";
+            requiredFeatures = [ ];
+          }
+          {
             name = "self_build_up_to_date";
             path = "tests/self_build_up_to_date.rs";
             requiredFeatures = [ ];

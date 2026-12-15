@@ -218,6 +218,8 @@ impl<'a> FetchedSources<'a> {
                 cargo_tomls.push(cargo_toml);
             }
         }
+        // In a fixed order, as the merged metadata can depend on it.
+        cargo_tomls.sort();
 
         Ok(cargo_tomls)
     }

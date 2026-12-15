@@ -1,0 +1,26 @@
+# Its own workspace and a path dependency of `ws`, so a workspace member
+# when generating with `-f ext/Cargo.toml`. `cargo metadata` of `ws`
+# doesn't resolve its dev-dependencies, nor `opt2`, which its default
+# features enable, and its own doesn't resolve `opt` without
+# `--all-features`, as only `ws` enables `extra`.
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["extra2"]
+extra = ["dep:opt"]
+extra2 = ["dep:opt2"]
+
+[dependencies]
+opt = { path = "../opt", optional = true }
+opt2 = { path = "../opt2", optional = true }
+
+[dev-dependencies]
+devonly = { path = "../devonly" }
+
+[target.'cfg(unix)'.dev-dependencies]
+tdev = { path = "../tdev" }
+
+[workspace]

@@ -30,6 +30,18 @@ let
     '';
   };
 
+  # multiple_manifests_lock_versions with the Cargo.lock of each manifest in
+  # the `crate2nix-sources` of the other one: generatedCargoNix vendors the
+  # crates of the Cargo.lock of `cargoToml` and of those, as for out-of-tree
+  # sources, and `crate2nix generate` with another `-f` needs both.
+  multipleManifestsLockVersions = pkgs.runCommand "multiple_manifests_lock_versions" { } ''
+    cp -r ${./sample_projects/multiple_manifests_lock_versions} $out
+    chmod -R u+w $out
+    mkdir -p $out/ws/crate2nix-sources/ext $out/ext/crate2nix-sources/ws
+    cp $out/ext/Cargo.lock $out/ws/crate2nix-sources/ext/
+    cp $out/ws/Cargo.lock $out/ext/crate2nix-sources/ws/
+  '';
+
   buildTest =
     { name
     , src
@@ -405,6 +417,100 @@ let
         stdenv.hostPlatform.isUnix
         "Hello, bin_with_cond_lib_dep!";
       derivationAttrPath = [ "workspaceMembers" "bin_with_cond_lib_dep" ];
+    }
+
+    # `ext` is a path dependency of `ws` and its own workspace, so a member of
+    # the output generated with both manifests: its tests get the
+    # dev-dependencies that cargo resolves in `ext` and the optional
+    # dependency that its default features enable, and `ws` the optional
+    # dependency of `ext` that it enables, whichever manifest is first.
+    {
+      name = "multiple_manifests";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ws/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ext/Cargo.toml" ];
+      expectedTestOutputs = [
+        "test tests::uses_dev_dependencies ... ok"
+      ];
+      customBuild = "sample_projects/multiple_manifests/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "ext" ];
+    }
+
+    {
+      name = "multiple_manifests_reversed";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ext/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ws/Cargo.toml" ];
+      expectedTestOutputs = [
+        "test tests::uses_dev_dependencies ... ok"
+      ];
+      customBuild = "sample_projects/multiple_manifests/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "ext" ];
+    }
+
+    {
+      # Without --all-features, only `ws`'s resolve has `ext`'s `opt`.
+      name = "multiple_manifests_default_features";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ws/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ext/Cargo.toml" "--default-features" ];
+      expectedOutput = "Hello from ext! with opt";
+      derivationAttrPath = [ "workspaceMembers" "ws" ];
+    }
+
+    {
+      name = "multiple_manifests_default_features_reversed";
+      src = ./sample_projects/multiple_manifests;
+      cargoToml = "ext/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ws/Cargo.toml" "--default-features" ];
+      expectedOutput = "Hello from ext! with opt";
+      derivationAttrPath = [ "workspaceMembers" "ws" ];
+    }
+
+    # `ws/Cargo.lock` and `ext/Cargo.lock` lock different versions of `itoa`,
+    # whose types go from `ws` to `ext` and its dependencies, and from
+    # `ext`'s tests to its dev-dependencies: all use `ws`'s version. `ext`'s
+    # tests enable `memchr`'s `logging`, whose `log` only `ext`'s resolve has.
+    {
+      name = "multiple_manifests_lock_versions";
+      src = multipleManifestsLockVersions;
+      cargoToml = "ws/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ext/Cargo.toml" ];
+      expectedOutput = "ws: 42";
+      derivationAttrPath = [ "workspaceMembers" "ws" ];
+    }
+
+    {
+      name = "multiple_manifests_lock_versions_reversed";
+      src = multipleManifestsLockVersions;
+      cargoToml = "ext/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ws/Cargo.toml" ];
+      expectedOutput = "ws: 42";
+      derivationAttrPath = [ "workspaceMembers" "ws" ];
+    }
+
+    {
+      name = "multiple_manifests_lock_versions_tests";
+      src = multipleManifestsLockVersions;
+      cargoToml = "ws/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ext/Cargo.toml" ];
+      expectedTestOutputs = [
+        "test tests::shares_itoa_with_dev_dependencies ... ok"
+      ];
+      customBuild = "sample_projects/multiple_manifests/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "ext" ];
+    }
+
+    {
+      name = "multiple_manifests_lock_versions_tests_reversed";
+      src = multipleManifestsLockVersions;
+      cargoToml = "ext/Cargo.toml";
+      additionalCargoNixArgs = [ "-f" "./ws/Cargo.toml" ];
+      expectedTestOutputs = [
+        "test tests::shares_itoa_with_dev_dependencies ... ok"
+      ];
+      customBuild = "sample_projects/multiple_manifests/test.nix";
+      derivationAttrPath = [ "workspaceMembers" "ext" ];
     }
 
     {

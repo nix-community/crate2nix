@@ -1,0 +1,10 @@
+[package]
+name = "w"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+actix-router = { version = "=0.5.2", default-features = false }
+bytestring = "1"
+
+[workspace]

@@ -1,0 +1,16 @@
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bar = { path = "../bar" }
+itoa = "1"
+memchr = "2"
+
+[dev-dependencies]
+devhelper = { path = "../devhelper" }
+# `logging` enables `memchr`'s optional `log`, which `ws`'s resolve lacks.
+memchr = { version = "2", features = ["logging"] }
+
+[workspace]
