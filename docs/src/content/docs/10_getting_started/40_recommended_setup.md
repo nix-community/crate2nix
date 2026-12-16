@@ -13,7 +13,8 @@ This setup is a good default for a project or workspace in a flake:
   and features unified in the workspace,
 * a package for each workspace member, and its tests and clippy as separate
   flake checks,
-* works for cross-compilation.
+* a toolchain that also works [for
+  cross-compilation](/crate2nix/35_toolchains/20_using_a_rust_overlay/#cross-compilation).
 
 ## Files
 
@@ -54,8 +55,9 @@ This setup is a good default for a project or workspace in a flake:
                 file = ./rust-toolchain.toml;
                 rustOverlay = inputs.rust-overlay;
               };
-              # For the clippy checks.
+              # clippy needs crate2nix's buildRustCrate.
               buildRustCrateForPkgs = inputs.crate2nix.lib.buildRustCrateForPkgs;
+              localCrates.checks.clippy.enable = true;
             };
             packages.enable = true;
             checks.enable = true;
@@ -78,7 +80,6 @@ This setup is a good default for a project or workspace in a flake:
 {
   # crate2nix's defaults of 0.16, which also enable the tests.
   baseConfig = "0.16";
-  localCrates.checks.clippy.enable = true;
 }
 ```
 
@@ -90,15 +91,26 @@ channel = "stable"
 components = ["clippy", "rustfmt"]
 ```
 
-Generate `Cargo.nix` in the dev shell, again whenever `Cargo.lock` or a
-`Cargo.toml` changes, and check it in:
+`stable` is the latest stable version that the locked rust-overlay knows, so `nix flake
+update` can change it. Write a version, e.g. `"1.99.0"`, to choose it yourself.
+
+Add the files and your sources to git, since flakes only see those. Then generate
+`Cargo.nix` in the dev shell, which warns that it is missing, and check it in:
 
 ```bash
+git add flake.nix crate2nix-config.nix rust-toolchain.toml Cargo.toml Cargo.lock src
 nix develop -c crate2nix generate
-git add Cargo.nix crate2nix-config.nix flake.nix rust-toolchain.toml
+git add Cargo.nix flake.lock
 nix build          # the root crate or all members
 nix flake check    # tests and clippy
 ```
+
+crate2nix needs a `Cargo.lock`: if you have none, run `nix develop -c cargo
+generate-lockfile` first. Generate `Cargo.nix` again whenever `Cargo.lock` or a
+`Cargo.toml` changes.
+
+To run the doctests, too, add `localCrates.checks.doctests.enable = true;` below the
+line for clippy.
 
 ## Why this way
 
@@ -113,9 +125,10 @@ nix flake check    # tests and clippy
 * **`Cargo.nix` is checked in.** Nix then evaluates it without [import from
   derivation](/crate2nix/20_generating/20_auto_generating/), which is faster and
   works everywhere.
-* **Settings are in `crate2nix-config.nix`**, so that they also apply to
-  `nix build -f Cargo.nix` and to other flakes that import your `Cargo.nix`. Only what
-  needs flake inputs is in the flake.
+* **General settings are in `crate2nix-config.nix`**, so that they also apply to
+  `nix build -f Cargo.nix` and to others who import your `Cargo.nix`. What needs flake
+  inputs is in the flake: the toolchain, crate2nix's `buildRustCrate`, and clippy, which
+  needs it. Without the flake, the crates are built with nixpkgs' `rustc`.
 
 ## Without flake-parts
 
@@ -129,6 +142,7 @@ cargoNix = pkgs.callPackage ./Cargo.nix {
       rustOverlay = rust-overlay;
     };
     buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgs;
+    localCrates.checks.clippy.enable = true;
   };
 };
 ```

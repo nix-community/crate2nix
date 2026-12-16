@@ -3123,6 +3123,34 @@ in
         "JSON spliced defaultCrateOverrides: expected [ user user ], got ${toString actual}";
       pkgs.runCommand "json_default_crate_overrides_spliced" { } "touch $out";
 
+    # JSON mode builds with the `toolchain` of crate2nixConfig, native and
+    # cross: it runs on the build platform and compiles for the target.
+    json_toolchain =
+      let
+        toolchain = p: p.writeTextDir "toolchain"
+          "${p.stdenv.hostPlatform.config} ${p.stdenv.targetPlatform.config}";
+        fakeBuildRustCrate = lib.makeOverridable
+          ({ rustc, cargo }: _: { inherit rustc cargo; })
+          { rustc = "nixpkgs"; cargo = "nixpkgs"; };
+        buildWith = testPkgs: crate2nixConfig: (import ./lib/build-from-json.nix {
+          pkgs = testPkgs;
+          src = ./sample_projects/integration_test;
+          resolvedJson = ./sample_projects/integration_test/Cargo.json;
+          buildRustCrateForPkgs = _: fakeBuildRustCrate;
+          inherit crate2nixConfig;
+        }).rootCrate.build;
+        usesToolchain = testPkgs:
+          let
+            build = buildWith testPkgs { toolchain.package = toolchain; };
+            expected = toolchain testPkgs.pkgsBuildHost;
+          in
+          build.rustc == expected && build.cargo == expected;
+      in
+      assert usesToolchain buildTestPkgs;
+      assert usesToolchain buildTestPkgs.pkgsCross.aarch64-multiplatform;
+      assert (buildWith buildTestPkgs { }).rustc == "nixpkgs";
+      pkgs.runCommand "json_toolchain" { } "touch $out";
+
     # JSON mode applies the .cargo/config.toml in `src` with
     # `dotCargoConfig = true`.
     cargo_config_json = pkgs.runCommand "cargo_config_json" { } ''

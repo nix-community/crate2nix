@@ -665,6 +665,7 @@ e.g. `pkgs.callPackage ./Cargo.nix { crate2nixConfig.cargoProfile = "dev"; }`.
 
 * **An argument that is passed wins**, over every module and even over
   `lib.mkForce` (it is defined with priority 10, `lib.mkForce` with 50).
+  Only `toolchain` also applies to a passed `buildRustCrateForPkgs`.
 * **Modules beat the defaults** (which are defined with
   `lib.mkOptionDefault`), also with `lib.mkDefault`.
 * Several modules merge as usual: lists concatenate (`rootFeatures`),
@@ -737,8 +738,10 @@ crate2nixConfig.toolchain = {
   You don't need its overlay. If your `pkgs` has the overlay, `file` is enough, also in
   `crate2nix-config.nix`.
 * `fenix`: the flake of [fenix](https://github.com/nix-community/fenix), instead of
-  `rustOverlay`. It needs the hash of the toolchain for a `file`, in `sha256`, and, if
-  you cross-compile, the targets in the file.
+  `rustOverlay`. For a `file`, it needs the hash of the toolchain in `sha256`, and, if you
+  cross-compile, the targets in the file. Write a version there rather than `stable`,
+  whose hash changes with each release. fenix reads a `file` with [import from
+  derivation](/crate2nix/20_generating/20_auto_generating/); rust-overlay doesn't.
 * `package`: any other toolchain, as a function of a package set, e.g.
   `p: p.rust-bin.nightly.latest.default`. It wins over the others. crate2nix calls it with
   the right package set [for
@@ -746,7 +749,9 @@ crate2nixConfig.toolchain = {
 
 The toolchain is put into the `buildRustCrate` in use, nixpkgs' or
 [crate2nix's](/crate2nix/30_building/50_build_rust_crate/), as `rustc`, `cargo` and
-`clippy`. nixpkgs itself keeps its own `rustc`.
+`clippy`. This also replaces those of a `buildRustCrateForPkgs` that is passed as an
+argument. nixpkgs itself keeps its own `rustc`. For the clippy checks, the toolchain needs
+the `clippy` component.
 
 `generatedCargoNix` and `appliedCargoNix` run `cargo metadata` before this config is
 evaluated: pass them your `cargo` as an argument if nixpkgs' is too old.
@@ -834,6 +839,7 @@ Top level:
 | `crates`                                                                                                                                                                                                                                                                                                     | `crates.<name>` and `crates."<name>@<version>"`                       |
 | `warnings`                                                                                                                                                                                                                                                                                                   | extra warnings, printed when the config is used                       |
 | `baseConfig`                                                                                                                                                                                                                                                                                                 | pre-configured defaults, see [Base configs](#base-configs-baseconfig) |
+| `toolchain`                                                                                                                                                                                                                                                                                                  | the Rust toolchain, see [Rust toolchain](#rust-toolchain)             |
 | `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `skipNestedCrates`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](#settings-of-the-whole-build)       |
 
 For inspection, `Cargo.nix` (and JSON mode) also has
