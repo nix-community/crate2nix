@@ -1,0 +1,199 @@
+own-proc-macro
+
+The binaries and the integration tests of a proc-macro package couldn't use
+the macro of their own package: build_lib passes the library to them as
+`--extern <name>=target/lib/lib<name>-<metadata>.rlib`, but for a proc-macro,
+rustc only writes a dynamic library:
+
+    error: extern location for pm does not exist: target/lib/libpm-….rlib
+
+With `checkOnly` (patches/0008-check-only.patch), only the metadata of the
+library is written, which rustc can't run the macro from. The macro is compiled
+for the binaries and integration tests then, as `cargo check` does.
+
+Changes the derivations of all crates, since lib.sh is part of their build
+scripts. The part for lib.sh also applies to nixpkgs.
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -231,10 +231,41 @@
+     export -f build_bin_with_code
+     externLibMetadata() {
+       if [[ -n "$EXTRA_LIB" ]]; then
+-        EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-${metadata}.rmeta"
++        ${
++          if lib.elem "proc-macro" crateType then
++            "externProcMacro"
++          else
++            ''EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-${metadata}.rmeta"''
++        }
+       fi
+     }
+-
++    ${lib.optionalString (lib.elem "proc-macro" crateType) ''
++      # rustc runs a proc-macro to expand the code that uses it, so the
++      # metadata isn't enough: like `cargo check`, compile it for the binaries
++      # and the integration tests of its own package, if there are any. Not to
++      # target/lib, which is installed, and without reporting lints again.
++      externProcMacro() {
++        local lib="target/proc-macro/lib$CRATE_NAME-${metadata}$LIB_EXT" src=src/lib.rs i used=
++        for i in ${
++          lib.optionalString (buildsTestKind "bin" && hasBins == null) "src/main.rs src/bin/*.rs"
++        } ${lib.optionalString (buildsTestKind "bin" && hasBins == true) "."} ${
++          lib.optionalString (buildTests && buildsTestKind "test") "tests"
++        }; do
++          if [[ -e "$i" ]]; then used=1; fi
++        done
++        EXTRA_LIB=""
++        [[ -n "$used" ]] || return 0
++        if [[ -e "$LIB_PATH" ]]; then src="$LIB_PATH"; fi
++        if [[ ! -e "$lib" ]]; then
++          RUSTC_DRIVER=rustc CAP_LINTS=allow \
++            LIB_RUSTC_OPTS="''${LIB_RUSTC_OPTS/--emit=metadata/--emit=link}" \
++            build_lib "$src"
++          mkdir -p target/proc-macro
++          mv "target/lib/$(basename "$lib")" "$lib"
++        fi
++        EXTRA_LIB=" --extern $CRATE_NAME=$lib"
++      }
++    ''}
+   '';
+   checkOnlyExternLib = lib.optionalString checkOnly "\nexternLibMetadata";
+   # checkOnly: the metadata of the library's test executable must not
+diff -ruN a/lib.sh b/lib.sh
+--- a/lib.sh
++++ b/lib.sh
+@@ -30,6 +30,10 @@
+   if [ -e target/deps/lib$CRATE_NAME-$metadata$LIB_EXT ]; then
+      EXTRA_LIB="$EXTRA_LIB --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-$metadata$LIB_EXT"
+   fi
++  # rustc only writes a dynamic library for a proc-macro, no .rlib.
++  if [[ " $LIB_RUSTC_OPTS " == *" --crate-type proc-macro "* ]]; then
++     EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-$metadata$LIB_EXT"
++  fi
+ }
+ 
+ build_bin() {
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -1793,6 +1793,116 @@
+         checkOnlyTestKindsOutputs
+         ;
+ 
++      # The binaries and the integration tests of a proc-macro package can use
++      # its macro, which is only a dynamic library, also with `testKinds`, and
++      # with `checkOnly`, where the macro is compiled for them.
++      inherit
++        (
++          let
++            crateArgs = {
++              crateName = "own-proc-macro";
++              procMacro = true;
++              edition = "2021";
++              src = symlinkJoin {
++                name = "own-proc-macro-src";
++                paths = [
++                  (mkFile "src/lib.rs" ''
++                    use proc_macro::TokenStream;
++                    #[proc_macro]
++                    pub fn answer(_input: TokenStream) -> TokenStream {
++                      "42".parse().unwrap()
++                    }
++                    #[test]
++                    fn lib_test() {}
++                  '')
++                  (mkFile "src/main.rs" ''
++                    fn main() {
++                      println!("{}", own_proc_macro::answer!());
++                    }
++                    #[test]
++                    fn bin_test() {
++                      assert_eq!(own_proc_macro::answer!(), 42);
++                    }
++                  '')
++                  (mkFile "tests/integ.rs" ''
++                    #[test]
++                    fn integ_test() {
++                      assert_eq!(own_proc_macro::answer!(), 42);
++                    }
++                  '')
++                ];
++              };
++            };
++            testKinds = [
++              "lib"
++              "bin"
++              "test"
++            ];
++            checkOnlyTests = {
++              crateArgs = crateArgs // {
++                checkOnly = true;
++                buildTests = true;
++              };
++              expectedFiles = [
++                "./bin/libinteg.rmeta"
++                "./bin/libown_proc_macro.rmeta"
++                "./cargo-bin-exe/libown_proc_macro.rmeta"
++                "./lib/libown_proc_macro-test.rmeta"
++                "./lib/libown_proc_macro.rmeta"
++              ];
++            };
++          in
++          {
++            ownProcMacro =
++              let
++                run = args: mkHostCrate (crateArgs // args);
++                tests = run { buildTests = true; };
++                testsOfKinds = run {
++                  buildTests = true;
++                  inherit testKinds;
++                };
++              in
++              runCommand "run-ownProcMacro" { } ''
++                ${run { }}/bin/own-proc-macro | tee $out
++                grep -qx 42 $out
++                for tests in ${tests} ${testsOfKinds}; do
++                  $tests/tests/integ | tee -a $out
++                  $tests/tests/own-proc-macro | tee -a $out
++                done
++                [ "$(grep -c 'test integ_test ... ok' $out)" = 2 ]
++                [ "$(grep -c 'test bin_test ... ok' $out)" = 2 ]
++              '';
++            ownProcMacroCheckOnly = assertOutputs {
++              name = "ownProcMacroCheckOnly";
++              crateArgs = crateArgs // {
++                checkOnly = true;
++              };
++              expectedFiles = [
++                "./bin/libown_proc_macro.rmeta"
++                "./lib/libown_proc_macro.rmeta"
++              ];
++            };
++            ownProcMacroCheckOnlyTests = assertOutputs (
++              checkOnlyTests // { name = "ownProcMacroCheckOnlyTests"; }
++            );
++            ownProcMacroCheckOnlyClippy = assertOutputs {
++              name = "ownProcMacroCheckOnlyClippy";
++              crateArgs = checkOnlyTests.crateArgs // {
++                useClippy = true;
++                inherit testKinds;
++                # Reported only once, so not for the compiled macro.
++                lints.rust.warnings = "deny";
++              };
++              inherit (checkOnlyTests) expectedFiles;
++            };
++          }
++        )
++        ownProcMacro
++        ownProcMacroCheckOnly
++        ownProcMacroCheckOnlyTests
++        ownProcMacroCheckOnlyClippy
++        ;
++
+       # A denied clippy lint in a binary still fails a `checkOnly` build: the
+       # binaries are checked with clippy-driver, too.
+       checkOnlyUseClippyDenyFails =
