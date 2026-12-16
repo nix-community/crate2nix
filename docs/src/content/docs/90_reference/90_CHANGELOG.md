@@ -767,7 +767,7 @@ description: A list of all major changes per version.
   * `CARGO_CRATE_NAME` (partly addresses
     [#158](https://github.com/nix-community/crate2nix/issues/158)). It is the
     library's name for all targets of a package, see
-    [Known restrictions](/crate2nix/90_reference/20_known_restrictions/).
+    [buildRustCrate fork & nixpkgs](/crate2nix/30_building/50_build_rust_crate/#known-limitations).
   * `CARGO_PKG_DESCRIPTION`, with `--crate-metadata` (fixes
     [#356](https://github.com/nix-community/crate2nix/issues/356)), which now
     also forwards the `description` from `Cargo.toml`.

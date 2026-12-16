@@ -44,10 +44,21 @@ You need it for:
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` in build
   scripts](#build-scripts-target-atomics-and-features).
 
-Everything else works with both. A feature that needs crate2nix's
-`buildRustCrate` fails with an error that says so under nixpkgs'. The one
-exception is the crate attribute `targetCfgFromRustc`, which nixpkgs' silently
-ignores.
+Under nixpkgs' `buildRustCrate`, these fail with an error that says so. The
+exception is the crate attribute `targetCfgFromRustc`, which it silently ignores.
+
+You should also use it if
+
+* your settings build a crate twice in different ways, e.g. [`buildPlatform` or
+  `targetPlatform`](/crate2nix/30_building/36_crate2nix_config/#settings-for-the-crates-that-run-during-the-build)
+  settings or a profile's `build-override`: with nixpkgs', `rustc` can fail or pick
+  the wrong copy,
+* a proc-macro package has binaries or integration tests that use its macro,
+* you hit another of the [bugs fixed below](#bug-fixes).
+
+`runTests` with a [list of kinds](/crate2nix/30_building/40_tests/#choosing-which-tests-run)
+works with both, but only crate2nix's then builds just the selected tests.
+Everything else works with both.
 
 It needs **nixpkgs 26.11 or later** (older ones lack `rust.platform.env`), and is
 tested with the nixpkgs in crate2nix's
@@ -95,16 +106,21 @@ in
 cargoNix.rootCrate.build
 ```
 
-To use it for every import of a `Cargo.nix`, set the option
-`buildRustCrateForPkgs` in its
-[`crate2nix-config.nix`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build).
+With the [flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts):
+
+```nix
+perSystem.crate2nix.args.buildRustCrateForPkgs = inputs.crate2nix.lib.buildRustCrateForPkgs;
+```
+
+`buildRustCrateForPkgs` is also an option of
+[`crate2nix-config.nix`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build),
+which applies to every import of the `Cargo.nix`. That file doesn't get the inputs
+of your flake, so it has to fetch crate2nix itself.
 
 ### Overriding its arguments
 
 `buildRustCrateForPkgs pkgs` returns the `buildRustCrate` function for `pkgs`. It
-has the same `.override` as `pkgs.buildRustCrate`, e.g. for a [different
-toolchain](/crate2nix/35_toolchains/20_using_a_rust_overlay/) or crate
-overrides:
+has the same `.override` as `pkgs.buildRustCrate`, e.g. for crate overrides:
 
 ```nix
 cargoNix = import ./Cargo.nix {
@@ -120,7 +136,9 @@ cargoNix = import ./Cargo.nix {
 
 Unless you override them, it uses the `rustc`, `cargo`, `clippy` and
 `defaultCrateOverrides` of the `pkgs` it is called with, like
-`pkgs.buildRustCrate`.
+`pkgs.buildRustCrate`. For another
+[toolchain](/crate2nix/35_toolchains/20_using_a_rust_overlay/), override `rustc`,
+`cargo` and, for the clippy checks, `clippy` together.
 
 ### Not using it
 
@@ -135,8 +153,12 @@ cargoNix = import ./Cargo.nix {
 ```
 
 The patches can't be turned off one by one. To try a `buildRustCrate` of your own,
-e.g. from a nixpkgs checkout, pass a function that returns it in the same way. See
-[Hacking on `buildRustCrate`](/crate2nix/50_contributing/05_code/#hacking-on-buildrustcrate-in-nixpkgs).
+e.g. from a nixpkgs checkout, pass a function that returns it in the same way:
+
+```nix
+buildRustCrateForPkgs = pkgs:
+  pkgs.callPackage ../nixpkgs/pkgs/build-support/rust/build-rust-crate { };
+```
 
 ## What we changed
 
@@ -151,7 +173,7 @@ the patch yet. Help with that is welcome!
 | :-- | :-- | :-- |
 | `useClippy` also lints the binaries. Before, only the library was compiled with `clippy-driver`. | [#571](https://github.com/nix-community/crate2nix/pull/571) | – |
 | The metadata of a build script also reaches dependents as `DEP_<LINKS>_<KEY>`, named after the crate's `links` key as with cargo, not only after the crate's name. | [#573](https://github.com/nix-community/crate2nix/pull/573) | [#563186](https://github.com/NixOS/nixpkgs/pull/563186) (open, by others): uses *only* the `links` name |
-| The `-C metadata` hash covers everything that changes the compiled library, and doesn't depend on the order of dependencies and features. Before, two different builds of a crate in one closure could get the same library file name, and `rustc` failed (E0460, E0464) or picked the wrong one. | [#613](https://github.com/nix-community/crate2nix/pull/613) | – |
+| The `-C metadata` hash doesn't depend on the order of dependencies and features, and also covers the source, codegen flags, build inputs, hooks, patches, environment variables and other attributes of the crate (but not lint flags, nor what comes from the package set, e.g. stdenv; see [the patch](https://github.com/nix-community/crate2nix/blob/master/nix/build-rust-crate/patches/0009-metadata-hash.patch)). Before, two different builds of a crate in one closure could get the same library file name, and `rustc` failed (E0460, E0464) or picked the wrong one. | [#613](https://github.com/nix-community/crate2nix/pull/613) | – |
 | The binaries and integration tests of a proc-macro package can use its macro. Before: `extern location for … does not exist: ….rlib`. | [#651](https://github.com/nix-community/crate2nix/issues/651), [#652](https://github.com/nix-community/crate2nix/pull/652) | – |
 
 ### Performance
@@ -161,7 +183,7 @@ These don't change the interface.
 | Improvement | crate2nix | nixpkgs |
 | :-- | :-- | :-- |
 | Evaluation: the transitive dependencies are deduplicated in O(n log n) instead of quadratic time, which matters for large crate graphs. The derivations stay the same. | [#576](https://github.com/nix-community/crate2nix/pull/576) | [#602526](https://github.com/NixOS/nixpkgs/pull/602526) (open) |
-| Builds: integration tests compile in parallel, if `testKinds` is set (crate2nix does that for `runTests`). | [#609](https://github.com/nix-community/crate2nix/pull/609), [#611](https://github.com/nix-community/crate2nix/pull/611) | – |
+| Builds: integration tests compile in parallel, if `testKinds` is set. crate2nix does that for `runTests` with only some kinds of tests, e.g. `[ "tests" ]`, not for `runTests = true` or the checks. | [#609](https://github.com/nix-community/crate2nix/pull/609), [#611](https://github.com/nix-community/crate2nix/pull/611) | – |
 
 ### Extensions of the interface
 
@@ -170,7 +192,7 @@ New arguments, all off by default. crate2nix sets most of them for you.
 | Argument | Meaning | Used for | crate2nix | nixpkgs |
 | :-- | :-- | :-- | :-- | :-- |
 | `buildDoctests` | With `buildTests`, adds an output `doctest` with a `run-doctests` program. | `runTests = [ "doc" ]`, `checks.doctests` | [#569](https://github.com/nix-community/crate2nix/pull/569) | – |
-| `testKinds` | With `buildTests`, builds only the tests of these kinds (`"lib"`, `"bin"`, `"test"`) and what they need. | `runTests` with a [list of kinds](/crate2nix/30_building/40_tests/#choosing-which-tests-run) | [#608](https://github.com/nix-community/crate2nix/pull/608) | – |
+| `testKinds` | With `buildTests`, builds only the tests of these kinds (`"lib"`, `"bin"`, `"test"`) and what they need. | `runTests` with [some kinds of tests](/crate2nix/30_building/40_tests/#choosing-which-tests-run) | [#608](https://github.com/nix-community/crate2nix/pull/608) | related: [#221440](https://github.com/NixOS/nixpkgs/pull/221440) (open, by others), build kinds |
 | `checkOnly` | Only checks the crate's targets (`--emit=metadata`), like `cargo check`. The output can't be depended on or run. | `checks.clippy` | [#617](https://github.com/nix-community/crate2nix/pull/617) | – |
 | `targetCfgFromRustc`, and `defaultTargetCfgFromRustc` in `.override` | [Target atomics and features](#build-scripts-target-atomics-and-features) for build scripts. | you set it | [#572](https://github.com/nix-community/crate2nix/pull/572) | – |
 
@@ -185,15 +207,20 @@ differences that you can notice are consequences of the fixes above:
 
 * **All crates rebuild once** when you switch, since the metadata hash is part of
   every crate. Libraries get other file names, too.
-* **`useClippy`** can report lints in binaries that nixpkgs' never checked.
+* **`useClippy`** also checks the binaries and their tests, so a build that denies
+  warnings can fail that passed with nixpkgs'.
 * **`links`**: dependents see *additional* `DEP_<LINKS>_*` variables if the key
-  differs from the crate's name. A variable that is already set, e.g. by a crate
+  differs from the crate's name without a `-sys` suffix. Keys that don't give a
+  shell variable name, e.g. `glib-2.0`, are skipped. A variable that is already set, e.g. by a crate
   override, is kept. The variables named after the crate stay as they are.
-* **`.overrideAttrs`** on a built crate doesn't change the metadata hash, as with
-  nixpkgs'. Use crate attributes or crate overrides if two variants of a crate can
-  meet in one closure.
+* **`passthru`**: every derivation has a `crate2nix` attribute, the
+  [marker](#detecting-crate2nixs-buildrustcrate).
 * **The nixpkgs revision is pinned**: changes to `buildRustCrate` in your nixpkgs
   (also your own patches or overlays of `pkgs.buildRustCrate`) have no effect on it.
+
+As with nixpkgs', `.overrideAttrs` on a built crate doesn't change its metadata
+hash. Use crate attributes or crate overrides if two variants of a crate can meet
+in one closure.
 
 ## Build scripts: target atomics and features
 
