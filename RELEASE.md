@@ -8,10 +8,32 @@ Release checklist for crate2nix maintainers.
 - [ ] Verify that generated output looks nice
 - [ ] Verify that CHANGELOG is up-to-date
 - [ ] Verify that new features are documented
-- [ ] Bump version in `crate2nix/Cargo.toml`
+- [ ] In the CHANGELOG, rename "Unreleased" to the version and date
+- [ ] Bump version in `crate2nix/Cargo.toml` to the release, e.g. from
+      `0.16.0-alpha.1` to `0.16.0`
 - [ ] `./run_tests.sh` to regenerate sources after version bump
 - [ ] Tag version e.g. `0.14.2` (without leading `v`)
 - [ ] Push
 - [ ] `cargo publish`
-- [ ] In `flake.nix`: bump input `crate2nix_stable` to the new tag
 - [ ] Create release from tag
+
+Directly afterwards, before anything else is merged to master:
+
+- [ ] In `docs/releases.nix`: add the release, so that its docs stay published
+      (`nix flake prefetch github:nix-community/crate2nix/<tag>` prints the
+      hash). Remove the oldest one if there are more than a few
+- [ ] Bump version in `crate2nix/Cargo.toml` to the first alpha version of the
+      next minor version, e.g. `0.17.0-alpha.1`
+- [ ] In `flake.nix`: bump input `crate2nix_stable` to the new tag
+- [ ] Add an empty "Unreleased" section to the CHANGELOG
+- [ ] `./run_tests.sh` to regenerate sources after version bump. It fails if
+      `docs/releases.nix` and the version don't fit together (but it doesn't
+      notice a missing release after a bump to `X.0`)
+
+So master always has an alpha version, except for the release commit itself.
+The docs of master are published under its minor version, e.g. `/0.17/`, with a
+note that it is unreleased.
+
+For a patch release of an older minor version (e.g. `0.16.1` from a branch),
+master keeps its version: only change the `rev` and `hash` of that minor version
+in `docs/releases.nix`, and `crate2nix_stable` if it is the latest release.

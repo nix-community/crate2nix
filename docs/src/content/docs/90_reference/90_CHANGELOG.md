@@ -1080,7 +1080,7 @@ This fixes the following isues:
 
 Want to customize your test execution? Use the `testPreRun` and `testPostRun`
 crate attributes (next to `runTests`, see
-[README.md](./README.md#running-rust-tests)). `crate2nix` executes the
+[Rust tests](/crate2nix/30_building/40_tests/)). `crate2nix` executes the
 bash snippets in `testPreRun` and `testPostRun` directly before and after the
 actual test command, and in the same shell. Some example use-cases include:
 
@@ -1109,7 +1109,7 @@ is motivated to put in some time into reviewing PRs, updating docs, fixing bugs,
   on different versions of the same crate!
 * Some strides towards cross-compilation support. Docs missing and would be
   appreciated! Thanks, @Ericson2314, @lopsided98!
-* [Experimental out-of-tree support](./out-of-tree-sources.md) — with no time
+* [Experimental out-of-tree support](/crate2nix/40_external_sources/20_generating_for_fetched_sources/) — with no time
   to work further on it :(
 
 ### Under the hood
@@ -1337,7 +1337,8 @@ The enabled features for a crate now are resolved at build time! That means you 
 ### Internal: nix test runner
 
 For this release, I needed substantial amount of nix code so I created some nix unit tests. They are invoked by
-`cargo test` like all other tests and live in the [./templates/nix/crate2nix/tests](./templates/nix/crate2nix/tests)
+`cargo test` like all other tests and live in
+[./templates/nix/crate2nix/tests](https://github.com/nix-community/crate2nix/tree/master/crate2nix/templates/nix/crate2nix/tests)
 directory.
 
 ### Feedback: What is needed for a 1.0 release?
