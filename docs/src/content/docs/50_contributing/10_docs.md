@@ -11,7 +11,8 @@ bad way?
 
 🚀 Awesome. Contribute by improving the documentation! If you are not sure about
 something, make a rough draft or explain what you want to do, submit a PR and ask
-for feedback early.
+for feedback early. Our [contribution policy](/crate2nix/50_contributing/00_intro/)
+applies to documentation, too.
 
 ## ⚡ Editing directly in GitHub
 

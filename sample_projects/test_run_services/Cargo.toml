@@ -1,0 +1,5 @@
+# The documented examples of crate2nixConfig's `test.run` and of `runTests`
+# with a database, see tests.nix ("test_run_services").
+[workspace]
+members = ["crates/my_server"]
+resolver = "2"
