@@ -2518,6 +2518,38 @@ in
         touch $out
       '';
 
+    # `env` and `preRun` may use the names of the test runner's variables,
+    # e.g. `for f in fixtures/*`.
+    test_run_runner_variables =
+      let
+        generated = tools.generatedCargoNix {
+          name = "test_run_services";
+          src = ./sample_projects/test_run_services;
+        };
+        member = (pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfigFile = null;
+        }).workspaceMembers.my_server;
+        runTests = args: member.runTests ({
+          kinds = [ "integration" ];
+          targets = [ "fixture" ];
+        } // args);
+        variables = runTests {
+          env = { f = "from env"; file = "a file"; kind = "a kind"; name = "a name"; testRoot = "a root"; };
+          preRun = ''echo "f is <$f>" >> $out'';
+        };
+        loop = runTests { preRun = "for f in tests/fixtures/*; do [ -e \"$f\" ]; done"; };
+        # The log is complete, although the test sees another `out`.
+        log = runTests { env.out = "/nonexistent/log"; };
+      in
+      pkgs.runCommand "test_run_runner_variables" { } ''
+        for log in ${variables} ${loop} ${log}; do
+          grep 'test fixture ... ok' $log
+        done
+        grep -xF 'f is <from env>' ${variables}
+        touch $out
+      '';
+
     # crate2nixConfig's `clippy` check: the member checked once more with
     # clippy-driver, lints uncapped, against the dependencies of `build`, like
     # `cargo clippy` without code generation (`checkOnly`). A lint fails the
@@ -3706,6 +3738,28 @@ in
           cat ${failure}/testBuildFailure.log
           grep -F 'test src/lib.rs - fails_on_request (line 24) ... FAILED' ${failure}/testBuildFailure.log
           grep -F 'DOCTESTS_FAIL is set' ${failure}/testBuildFailure.log
+          touch $out
+        '';
+
+      # testPreRun can wrap the test executables by setting `f`.
+      doctests_pre_run_wrapper =
+        let
+          log = (build.override {
+            runTests = [ "doc" "lib" ];
+            testCrateFlags = skipFlags;
+            testPreRun = ''
+              original=$f
+              f=$(mktemp)
+              printf '#!%s\necho "wrapped"\nexec "%s" "$@"\n' ${pkgs.runtimeShell} "$(realpath "$original")" > "$f"
+              chmod +x "$f"
+            '';
+          }).test;
+        in
+        pkgs.runCommand "doctests_pre_run_wrapper" { } ''
+          cat ${log}
+          [ "$(grep -cxF 'wrapped' ${log})" = 2 ]
+          grep -F 'test tests::lib_unit_test ... ok' ${log}
+          grep -F 'test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out' ${log}
           touch $out
         '';
 
