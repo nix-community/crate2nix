@@ -16,9 +16,9 @@ or fails the build. crate2nix has four built-in checks:
 
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) module. No
-check is enabled by default, except that the [base
+check is enabled by default, but the [base
 configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
-`"0.16"` and `"0.16-workspace"` enable `tests` for all workspace members.
+enable `tests` for all workspace members.
 
 :::caution[Experimental]
 The names and the details of the options may still change. A rustfmt check and
@@ -77,16 +77,23 @@ in
 
 The enabled checks are available as
 
-* `workspaceMembers.<member>.checks.<check>` and `rootCrate.checks.<check>`,
+* `workspaceMembers.<member>.checks.<check>` and, if there is a `rootCrate`,
+  `rootCrate.checks.<check>`,
 * `cargoNix.checks."<member>-<check>"`: those of all members, e.g. for a flake's
   `checks`,
 * `cargoNix.allWorkspaceMembersChecks.checks."<member>-<check>"`: the same
   derivations, evaluated together, which is faster if you need all of them, see
   [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 
+In a flake with the `checks` above for each system:
+
 ```bash
-nix build -f Cargo.nix workspaceMembers.my_server.checks.clippy
+nix build .#checks.x86_64-linux.my_server-clippy
 ```
+
+`nix build -f Cargo.nix workspaceMembers.my_server.checks.clippy` works, too, if
+`crate2nix-config.nix` next to `Cargo.nix` enables the check and sets
+`buildRustCrateForPkgs`.
 
 The [flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts)
 adds them to the flake's `checks` with `crate2nix.checks.enable = true`.
@@ -97,9 +104,9 @@ adds them to the flake's `checks` with `crate2nix.checks.enable = true`.
 is the log. `doctests` does the same for the documentation tests; for a member
 without doctests, it succeeds. If both are enabled, they share one test build.
 
-They run in a writable copy of the crate's source, in the `checkPhase` with
-`runHook preCheck` and `runHook postCheck`, so that setup hooks such as
-`postgresqlTestHook` work. `test.run` of `crate2nixConfig` sets the environment
+The tests run in a writable copy of the crate's source, the doctests in a
+read-only one. Both run in the `checkPhase` with `runHook preCheck` and `runHook
+postCheck`, so that setup hooks such as `postgresqlTestHook` work. `test.run` of `crate2nixConfig` sets the environment
 variables, packages, flags and hooks, or disables single test targets:
 
 ```nix
@@ -122,7 +129,10 @@ for the test builds, `runTests` and fixtures.
 ## Clippy
 
 `clippy` compiles the member's library and binaries with `clippy-driver`, against
-the same dependencies as `build`. It only checks them, without generating code.
+the same dependencies and with the same profile as `build`. Unlike `cargo clippy`,
+which uses the `dev` profile, it thus doesn't see code under
+`#[cfg(debug_assertions)]` in a `release` build. It only checks the crate, without
+generating code.
 
 * **Arguments**: `checks.clippy.args` come after the crate's other flags, so they
   override them. With the default, `-Dwarnings`, every warning fails the check.
@@ -140,8 +150,11 @@ the same dependencies as `build`. It only checks them, without generating code.
 * **`capLints`** of the crate doesn't apply to the check: lints are never capped.
 * **`clippy.toml`** is found in the crate's own directory. A member's source
   doesn't include the files of the workspace root, so a `clippy.toml` there only
-  applies to a root crate.
-* **Build scripts** are compiled with `rustc` and not linted.
+  applies to a root crate. For the members, set the environment variable
+  `CLIPPY_CONF_DIR` to a directory with the file, e.g.
+  `localCrates.env.CLIPPY_CONF_DIR = ./clippy;`. `build` gets the variable, too.
+* **Build scripts** are compiled with `rustc` and not linted, unlike with
+  `cargo clippy`.
 * **Hooks**: `preConfigure`, `postConfigure` and `preBuild` of the crate run. The
   hooks after compilation (`postBuild`, `preInstall`, `postInstall`, `preFixup`,
   `postFixup`) don't, as there are no libraries or executables for them.
@@ -149,8 +162,8 @@ the same dependencies as `build`. It only checks them, without generating code.
 `clippyTests` does the same for the test targets, with the dev-dependencies and
 the settings of the test build (e.g. `test.build` and the test profile). Lints in
 code under `#[cfg(test)]` or in `tests/` only fail `clippyTests`, not `clippy`.
-Both together cover the targets of `cargo clippy --all-targets` except for
-examples and benchmarks, which crate2nix doesn't build.
+Both together cover the targets of `cargo clippy --all-targets` except for build
+scripts, and for examples and benchmarks, which crate2nix doesn't build.
 
 ## Semantics
 
@@ -161,10 +174,14 @@ examples and benchmarks, which crate2nix doesn't build.
 * clippy must come from the same toolchain as `rustc`. The default is
   `pkgs.clippy`; for a
   [custom toolchain](/crate2nix/35_toolchains/10_custom_toolchains/), override it
-  together with `rustc` and `cargo`:
+  together with `rustc` and `cargo`, e.g. with a [Rust
+  overlay](/crate2nix/35_toolchains/20_using_a_rust_overlay/):
 
   ```nix
   buildRustCrateForPkgs = pkgs:
+    let
+      toolchain = pkgs.rust-bin.stable.latest.default;
+    in
     (crate2nix.lib.buildRustCrateForPkgs pkgs).override {
       rustc = toolchain;
       cargo = toolchain;
@@ -175,8 +192,8 @@ examples and benchmarks, which crate2nix doesn't build.
 * Cross-compilation: `tests` and `doctests` don't exist if the build platform
   can't run executables of the host platform. The clippy checks always do.
 * [JSON mode](/crate2nix/30_building/36_crate2nix_config/#json-mode)
-  (`lib/build-from-json.nix`) has no checks. It accepts the options but ignores
-  them.
+  (`lib/build-from-json.nix`) has no checks. It accepts these options but
+  ignores them.
 
 ## Your own checks
 

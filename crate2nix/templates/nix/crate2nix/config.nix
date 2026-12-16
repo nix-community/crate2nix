@@ -526,7 +526,8 @@ let
         Like `clippy`, it only checks them, without code generation, if
         the `buildRustCrate` supports it (`checkOnly`).
         Together, `clippy` and `clippyTests` lint the targets of
-        `cargo clippy --all-targets` except for examples and benchmarks.
+        `cargo clippy --all-targets` except for build scripts, examples and
+        benchmarks.
       '';
     };
   };
