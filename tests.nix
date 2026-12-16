@@ -329,6 +329,19 @@ let
       pregeneratedBuild = "sample_projects/sub_dir_crates/Cargo.nix";
     }
 
+    # An out-of-tree source (crate2nix-generate.json) whose Cargo workspace is
+    # in a subdirectory of the source (#332), with workspace members and a path
+    # dependency outside the workspace directory: Cargo.nix takes them from
+    # the source, not from the crate2nix-sources directory, which isn't
+    # checked in (#316).
+    {
+      name = "out_of_tree_workspace";
+      src = ./sample_projects/out_of_tree_workspace;
+      pregeneratedBuild = "sample_projects/out_of_tree_workspace/Cargo.nix";
+      derivationAttrPath = [ "workspaceMembers" "upstream" ];
+      expectedOutput = "Hello from upstream with a and b (using common)!";
+    }
+
     # Git dependency whose crate uses workspace inheritance
     # (`edition.workspace = true`, `dep.workspace = true`), see #311.
     {
@@ -1243,6 +1256,13 @@ in
               "url": "https://github.com/kolloch/nix-base32.git",
               "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
               "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw"
+            },
+            "in-subdirectory": {
+              "type": "Git",
+              "url": "https://github.com/kolloch/nix-base32.git",
+              "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
+              "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw",
+              "subdirectory": "some/dir"
             }
           }
         '';
@@ -1255,6 +1275,13 @@ in
           --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
         crate2nix source add git --name other-name https://github.com/kolloch/nix-base32.git \
           --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2
+        crate2nix source add git --name in-subdirectory https://github.com/kolloch/nix-base32.git \
+          --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2 --subdirectory some/dir
+        if crate2nix source add git --name outside https://github.com/kolloch/nix-base32.git \
+          --rev 42f5544e51187f0c7535d453fcffb4b524c99eb2 --subdirectory ../dir 2>/dev/null; then
+          echo "--subdirectory ../dir should be refused" >&2
+          exit 1
+        fi
 
         jq .sources <crate2nix-generate.json >$out/sources.json
         diff -u $out/expected-sources.json $out/sources.json
@@ -1352,6 +1379,12 @@ in
               "type": "Nix",
               "package": "package2.nix",
               "attr": "attr.path"
+            },
+            "package-sources-subdirectory": {
+              "type": "Nix",
+              "package": "package2.nix",
+              "attr": "attr.path",
+              "subdirectory": "rust"
             }
           }
         '';
@@ -1366,6 +1399,8 @@ in
         crate2nix source add nix --import sources.nix attr.path.name-from-attr2
         crate2nix source add nix --name package-sources --package package.nix
         crate2nix source add nix --name package-sources-attr --package package2.nix attr.path
+        crate2nix source add nix --name package-sources-subdirectory --package package2.nix attr.path \
+          --subdirectory rust
 
         jq .sources <crate2nix-generate.json >$out/sources.json
         diff -u $out/expected-sources.json $out/sources.json

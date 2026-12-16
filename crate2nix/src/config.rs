@@ -1,14 +1,14 @@
 //! Managing `crate2nix-generate.json`, the settings of `crate2nix generate`
 //! (formerly `crate2nix.json`).
 
-use anyhow::{bail, Context, Error};
+use anyhow::{bail, format_err, Context, Error};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fmt::Display,
     fs::File,
     io::{BufReader, BufWriter},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -64,10 +64,18 @@ impl Config {
 
         let file = File::open(path).context(format!("while opening {}", path.to_string_lossy()))?;
         let reader = BufReader::new(file);
-        serde_json::from_reader(reader).context(format!(
+        let config: Config = serde_json::from_reader(reader).context(format!(
             "while deserializing config: {}",
             path.to_string_lossy()
-        ))
+        ))?;
+        for (name, source) in &config.sources {
+            source.check_subdirectory().context(format!(
+                "in source '{}' of {}",
+                name,
+                path.to_string_lossy()
+            ))?;
+        }
+        Ok(config)
     }
 
     /// Write config to path.
@@ -212,6 +220,11 @@ pub enum Source {
         rev: String,
         /// The sha256 of the fetched result.
         sha256: String,
+        /// The directory of the crate (or workspace) to build in the fetched
+        /// source, relative to its root, e.g. `rust/my-crate`: crate2nix reads
+        /// its `Cargo.toml` instead of the one at the root of the source.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subdirectory: Option<String>,
     },
     /// Get the source from a nix expression.
     Nix {
@@ -221,6 +234,11 @@ pub enum Source {
         /// A Nix attribute path which will be resolved against the file.
         #[serde(skip_serializing_if = "Option::is_none")]
         attr: Option<String>,
+        /// The directory of the crate (or workspace) to build in the fetched
+        /// source, relative to its root, e.g. `rust/my-crate`: crate2nix reads
+        /// its `Cargo.toml` instead of the one at the root of the source.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subdirectory: Option<String>,
     },
 }
 
@@ -294,12 +312,21 @@ impl Display for Source {
                 registry,
                 ..
             } => write!(f, "{} {} from {}: {}", name, version, registry, sha256),
-            Source::Git { url, rev, sha256 } => write!(f, "{}#{} via git: {}", url, rev, sha256),
-            Source::Nix { file, attr: None } => write!(f, "{}", file),
+            Source::Git {
+                url, rev, sha256, ..
+            } => write!(f, "{}#{} via git: {}", url, rev, sha256),
+            Source::Nix {
+                file, attr: None, ..
+            } => write!(f, "{}", file),
             Source::Nix {
                 file,
                 attr: Some(attr),
+                ..
             } => write!(f, "({}).{}", file, attr),
+        }?;
+        match self.subdirectory() {
+            Some(subdirectory) => write!(f, " in {}", subdirectory),
+            None => Ok(()),
         }
     }
 }
@@ -307,7 +334,7 @@ impl Display for Source {
 impl Source {
     /// Returns a CLI string to reproduce this source.
     pub fn as_command(&self, name: &str) -> String {
-        match self {
+        let command = match self {
             Source::CratesIo {
                 name: crate_name,
                 version,
@@ -325,14 +352,59 @@ impl Source {
             Source::Git { url, rev, .. } => {
                 format!("git --name '{}' '{}' --rev {}", name, url, rev)
             }
-            Source::Nix { file, attr: None } => {
+            Source::Nix {
+                file, attr: None, ..
+            } => {
                 format!("nix --name '{}' {}", name, file.as_command())
             }
             Source::Nix {
                 file,
                 attr: Some(attr),
+                ..
             } => format!("nix --name '{}' {} '{}'", name, file.as_command(), attr),
+        };
+        match self.subdirectory() {
+            Some(subdirectory) => format!("{} --subdirectory '{}'", command, subdirectory),
+            None => command,
         }
+    }
+
+    /// The `subdirectory` of a `Git` or `Nix` source, without a trailing
+    /// slash: `None` if it is not set or names the root of the source (`""`,
+    /// `"."`).
+    pub fn subdirectory(&self) -> Option<&str> {
+        match self {
+            Source::Git { subdirectory, .. } | Source::Nix { subdirectory, .. } => subdirectory
+                .as_deref()
+                .map(|dir| dir.trim_end_matches('/'))
+                .filter(|dir| !dir.is_empty() && *dir != "."),
+            _ => None,
+        }
+    }
+
+    /// Checks that the `subdirectory` is a relative path within the source.
+    pub fn check_subdirectory(&self) -> Result<(), Error> {
+        if let Some(subdirectory) = self.subdirectory() {
+            check_subdirectory(subdirectory)?;
+        }
+        Ok(())
+    }
+}
+
+/// Checks that `subdirectory` is a relative path within a source: no absolute
+/// path, no `..`.
+pub fn check_subdirectory(subdirectory: &str) -> Result<(), Error> {
+    let within = std::path::Path::new(subdirectory)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if within {
+        Ok(())
+    } else {
+        Err(format_err!(
+            "the subdirectory of a source must be a relative path within the source, \
+             without '..': {:?}",
+            subdirectory
+        ))
     }
 }
 
@@ -390,4 +462,69 @@ fn generate_json_in_prefers_new_name_and_falls_back() {
     // Only the new one.
     std::fs::remove_file(&old).unwrap();
     assert_eq!(generate_json_in(dir.path()).unwrap(), new);
+}
+
+#[test]
+fn source_subdirectory() {
+    let git = |subdirectory: Option<&str>| -> Source {
+        let mut json = serde_json::json!({
+            "type": "Git",
+            "url": "https://github.com/kolloch/crate2nix.git",
+            "rev": "abc",
+            "sha256": "123",
+        });
+        if let Some(subdirectory) = subdirectory {
+            json["subdirectory"] = subdirectory.into();
+        }
+        serde_json::from_value(json).unwrap()
+    };
+
+    // Without it, the source serializes as before.
+    let without = git(None);
+    assert_eq!(without.subdirectory(), None);
+    assert!(!serde_json::to_string(&without)
+        .unwrap()
+        .contains("subdirectory"));
+    assert_eq!(
+        without.as_command("n"),
+        "git --name 'n' 'https://github.com/kolloch/crate2nix.git' --rev abc"
+    );
+
+    assert_eq!(git(Some("rust/crate/")).subdirectory(), Some("rust/crate"));
+    assert_eq!(
+        git(Some("rust")).as_command("n"),
+        "git --name 'n' 'https://github.com/kolloch/crate2nix.git' --rev abc --subdirectory 'rust'"
+    );
+    assert_eq!(git(Some(".")).subdirectory(), None);
+    assert_eq!(git(Some("")).subdirectory(), None);
+
+    assert!(git(Some("rust")).check_subdirectory().is_ok());
+    assert!(git(Some("./rust")).check_subdirectory().is_ok());
+    assert!(git(Some("../rust")).check_subdirectory().is_err());
+    assert!(git(Some("rust/../..")).check_subdirectory().is_err());
+    assert!(git(Some("/rust")).check_subdirectory().is_err());
+
+    let nix: Source = serde_json::from_str(
+        r#"{ "type": "Nix", "import": "./sources.nix", "attr": "a", "subdirectory": "rust" }"#,
+    )
+    .unwrap();
+    assert_eq!(nix.subdirectory(), Some("rust"));
+    assert_eq!(nix.to_string(), "(import ./sources.nix).a in rust");
+}
+
+#[test]
+fn config_with_subdirectory_outside_of_the_source_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(GENERATE_JSON);
+    std::fs::write(
+        &path,
+        r#"{ "sources": { "s": { "type": "Nix", "import": "./s.nix", "subdirectory": "../x" } } }"#,
+    )
+    .unwrap();
+    let error = Config::read_from_or_default(&path).unwrap_err();
+    assert!(
+        format!("{:#}", error).contains("in source 's'"),
+        "{:#}",
+        error
+    );
 }

@@ -103,6 +103,38 @@ crate2nix source add git https://github.com/kolloch/crate2nix.git --rev 0832e5ac
 crate2nix source add nix --import ./nix/sources.nix my_crate
 ```
 
+A source can be a whole Cargo workspace: `crate2nix generate` builds all of
+its members, as `workspaceMembers.<name>` of `Cargo.nix`, from the fetched
+source, with their directory in it.
+
+If the `Cargo.toml` to build isn't at the root of the source, e.g. in a
+repository that has its Rust code in `rust/`, give its directory with
+`--subdirectory` (for `git` and `nix` sources):
+
+```console
+crate2nix source add git https://github.com/example/project.git --rev <rev> --subdirectory rust
+```
+
+This adds a `subdirectory` to the source in `crate2nix-generate.json`:
+
+```json
+{
+  "sources": {
+    "project": {
+      "type": "Git",
+      "url": "https://github.com/example/project.git",
+      "rev": "<rev>",
+      "sha256": "<sha256>",
+      "subdirectory": "rust"
+    }
+  }
+}
+```
+
+The whole source is still fetched, so that path dependencies outside of that
+directory work, and its `Cargo.lock` can be in that directory or above it in
+the source, at the root of the workspace.
+
 If `crate2nix-generate.json` does not exist yet, it will be created. A
 project that still has a `crate2nix.json`, the deprecated name of
 `crate2nix-generate.json`, gets its sources added there, with a warning to
@@ -120,8 +152,8 @@ As always, you can have a look at all available options and commands by using
 `crate2nix generate` will generally just do the right thing and pick up
 the crate2nix-generate.json file if necessary:
 
-* Build a `crate-sources` directory with all of your sources.
-  It uses a generated `crate-sources.nix` in your project directory.
+* Build a `crate2nix-sources` directory with all of your sources.
+  It uses a generated `crate2nix-sources.nix` in your project directory.
 * Call `cargo metadata` individually for all sources and concatenate the
   results.
 
@@ -133,12 +165,17 @@ it will appreciate if you also check in
 * `crate2nix-generate.json` (the settings of `crate2nix generate`, with the sources)
 * `crate-hashes.json` (the hashes for packages not in the lockfile)
 
-The generated `crate-sources*` files should go into `.gitignore` or similar:
+The generated `crate2nix-sources*` files should go into `.gitignore` or similar:
 
-```crate-sources*```
+```
+crate2nix-sources
+crate2nix-sources.nix
+```
 
-* `crate-sources.nix` is the temporary nix expression to download the sources.
-* `crate-sources` is the temporary result symlink to the downloaded sources.
+* `crate2nix-sources.nix` is the temporary nix expression to download the sources.
+* `crate2nix-sources` is the temporary result symlink to the downloaded sources.
+
+`Cargo.nix` doesn't refer to them: it fetches the sources itself.
 
 ## Feature resolution
 

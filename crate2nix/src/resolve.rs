@@ -126,7 +126,19 @@ impl CrateDerivation {
 
         // This depends on the non-cananocalized package_path (without symlinks
         // resolved).
-        let configured_source = if is_root_or_workspace_member {
+        //
+        // A local crate (no cargo source) in the `crate2nix-sources` directory of
+        // the out-of-tree sources: the root crate of a source, a member of a
+        // workspace that a source is, or a path dependency in a source.
+        let fetched = if package.source.is_none() {
+            fetched_source_location(config, package_path.as_std_path(), crate2nix_json)
+        } else {
+            None
+        };
+
+        let (configured_source, fetched_subdirectory) = if let Some(fetched) = fetched {
+            (Some(fetched.source), fetched.subdirectory)
+        } else if is_root_or_workspace_member {
             // In the resolved data, we don't have the link to the workspace member
             // name anymore. So we need to extract it from the path.
             let configured_source = package_path
@@ -140,13 +152,19 @@ impl CrateDerivation {
                 );
             }
 
-            configured_source
+            (configured_source, None)
         } else {
-            None
+            (None, None)
         };
 
         let source = if let Some(configured) = configured_source {
-            configured.into()
+            let mut source: ResolvedSource = configured.into();
+            // Only `Nix` sources record their subdirectory in the source:
+            // `Git` sources use `git_subdirectory`, below.
+            if let ResolvedSource::Nix(nix) = &mut source {
+                nix.subdirectory = fetched_subdirectory.clone();
+            }
+            source
         } else {
             ResolvedSource::new(config, package, package_path)?
         };
@@ -164,6 +182,7 @@ impl CrateDerivation {
                 git_checkout_subdirectory(package_path.as_std_path(), cargo_source)
                     .or_else(|| vendored_git_subdirectory(package_path.as_std_path()))
             }
+            (ResolvedSource::Git(_), None) => fetched_subdirectory,
             _ => None,
         };
 
@@ -287,6 +306,66 @@ impl CrateDerivation {
             is_root_or_workspace_member,
             lints,
         })
+    }
+}
+
+/// A crate in the `crate2nix-sources` directory, in which crate2nix links the
+/// out-of-tree sources of `crate2nix-generate.json` by their names.
+struct FetchedLocation {
+    /// The source that the crate is in.
+    source: crate::config::Source,
+    /// The directory of the crate relative to the root of the source; `None`
+    /// at the root.
+    subdirectory: Option<String>,
+}
+
+/// The source of `crate2nix-generate.json` that contains `package_path`, a
+/// path in the `crate2nix-sources` directory next to it (with the symlinks of
+/// the directory not resolved), e.g. `<dir>/crate2nix-sources/iroh/iroh-net`
+/// for the member `iroh-net` of the workspace of the source `iroh`.
+fn fetched_source_location(
+    config: &GenerateConfig,
+    package_path: &Path,
+    crate2nix_json: &crate::config::Config,
+) -> Option<FetchedLocation> {
+    if crate2nix_json.sources.is_empty() {
+        return None;
+    }
+    let project_dir = match &config.generate_json {
+        Some(generate_json) => generate_json.parent()?.to_path_buf(),
+        None => config.crate_hashes_json.parent()?.to_path_buf(),
+    };
+    let project_dir = if project_dir.as_os_str().is_empty() {
+        Path::new(".").canonicalize().ok()?
+    } else {
+        project_dir.canonicalize().ok()?
+    };
+    let sources_dir = package_path.ancestors().find(|dir| {
+        dir.file_name() == Some(std::ffi::OsStr::new(crate::sources::FETCHED_SOURCES))
+            && dir
+                .parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .is_some_and(|parent| parent == project_dir)
+    })?;
+    let mut components = package_path.strip_prefix(sources_dir).ok()?.components();
+    let name = components.next()?.as_os_str().to_str()?;
+    let source = crate2nix_json.sources.get(name)?.clone();
+    let subdirectory = components.as_path().to_str()?.to_string();
+    if subdirectory.is_empty() {
+        return Some(FetchedLocation {
+            source,
+            subdirectory: None,
+        });
+    }
+    match source {
+        crate::config::Source::Git { .. } | crate::config::Source::Nix { .. } => {
+            Some(FetchedLocation {
+                source,
+                subdirectory: Some(subdirectory),
+            })
+        }
+        // Their archive has a single crate at the root.
+        _ => None,
     }
 }
 
@@ -506,6 +585,103 @@ pub fn configured_source_is_used_instead_of_local_directory() {
             sha256: Some("123".to_string()),
         })
     );
+
+    env.close();
+}
+
+#[test]
+pub fn crates_in_fetched_sources_use_the_configured_source() {
+    use std::convert::TryInto;
+
+    let mut env = test::MetadataEnv::default();
+    let mut config = test::generate_config();
+
+    // crate2nix links each source of crate2nix-generate.json by its name in
+    // the crate2nix-sources directory next to it: the crates of a workspace
+    // in a source are in subdirectories of the link.
+    let project_dir = env.temp_dir();
+    config.generate_json = Some(project_dir.join("crate2nix-generate.json"));
+    let fetched_dir = project_dir.join(crate::sources::FETCHED_SOURCES);
+    std::fs::create_dir(&fetched_dir).unwrap();
+    let mut crate2nix_json = crate::config::Config::default();
+    for (name, subdirectory) in [("git", None), ("nix", Some("rust"))] {
+        let simulated_store_path = env.temp_dir();
+        for dir in ["rust", "rust/member", "common"] {
+            std::fs::create_dir_all(simulated_store_path.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(&simulated_store_path, fetched_dir.join(name)).unwrap();
+        let source = if name == "git" {
+            crate::config::Source::Git {
+                url: "https://example.com/git.git".parse().unwrap(),
+                rev: "abc".to_string(),
+                sha256: "123".to_string(),
+                subdirectory: subdirectory.map(String::from),
+            }
+        } else {
+            crate::config::Source::Nix {
+                file: crate::config::NixFile::Import("./nix.nix".to_string()),
+                attr: None,
+                subdirectory: subdirectory.map(String::from),
+            }
+        };
+        crate2nix_json.upsert_source(Some(name.to_string()), source);
+    }
+    let own_dir = env.temp_dir();
+
+    let mut add = |name: &str, dir: PathBuf, root: bool| {
+        let manifest_path = dir.join("Cargo.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::File::create(&manifest_path).unwrap();
+        let mut package = env.add_package_and_node(name);
+        package.update_package(|p| p.manifest_path = manifest_path.try_into().unwrap());
+        if root {
+            package.make_root();
+        }
+    };
+    add("git_root", fetched_dir.join("git"), true);
+    add("git_member", fetched_dir.join("git/rust/member"), false);
+    add("nix_root", fetched_dir.join("nix/rust"), false);
+    add("nix_member", fetched_dir.join("nix/rust/member"), false);
+    add("nix_path_dep", fetched_dir.join("nix/common"), false);
+    add("own", own_dir.clone(), false);
+
+    let indexed = env.indexed_metadata();
+    let resolve = |name: &str| {
+        let package = indexed
+            .pkgs_by_id
+            .values()
+            .find(|p| p.name.as_str() == name)
+            .unwrap();
+        CrateDerivation::resolve(&config, &crate2nix_json, &indexed, package).unwrap()
+    };
+
+    let git_root = resolve("git_root");
+    assert!(matches!(git_root.source, ResolvedSource::Git(_)));
+    // As before: buildRustCrate searches the repository for the crate.
+    assert_eq!(git_root.git_subdirectory, None);
+
+    let git_member = resolve("git_member");
+    assert!(matches!(git_member.source, ResolvedSource::Git(_)));
+    assert_eq!(git_member.git_subdirectory.as_deref(), Some("rust/member"));
+
+    for (name, subdirectory) in [
+        ("nix_root", "rust"),
+        ("nix_member", "rust/member"),
+        ("nix_path_dep", "common"),
+    ] {
+        match resolve(name).source {
+            ResolvedSource::Nix(nix) => {
+                assert_eq!(nix.subdirectory.as_deref(), Some(subdirectory), "{}", name)
+            }
+            other => panic!("{}: unexpected source {:?}", name, other),
+        }
+    }
+
+    // Crates outside crate2nix-sources stay local.
+    assert!(matches!(
+        resolve("own").source,
+        ResolvedSource::LocalDirectory(_)
+    ));
 
     env.close();
 }
@@ -743,7 +919,9 @@ pub enum ResolvedSource {
 impl From<crate::config::Source> for ResolvedSource {
     fn from(source: crate::config::Source) -> Self {
         match source {
-            crate::config::Source::Git { url, rev, sha256 } => ResolvedSource::Git(GitSource {
+            crate::config::Source::Git {
+                url, rev, sha256, ..
+            } => ResolvedSource::Git(GitSource {
                 url,
                 rev,
                 r#ref: None,
@@ -769,9 +947,11 @@ impl From<crate::config::Source> for ResolvedSource {
                 sha256: Some(sha256),
                 registry: registry.parse().unwrap(),
             }),
-            crate::config::Source::Nix { file, attr } => {
-                ResolvedSource::Nix(NixSource { file, attr })
-            }
+            crate::config::Source::Nix { file, attr, .. } => ResolvedSource::Nix(NixSource {
+                file,
+                attr,
+                subdirectory: None,
+            }),
         }
     }
 }
@@ -936,6 +1116,10 @@ fn fill_nested_crates(sources: &mut [&mut LocalDirectorySource], output_dir: &Pa
 pub struct NixSource {
     file: crate::config::NixFile,
     attr: Option<String>,
+    /// The directory of the crate in the source, relative to its root, if it
+    /// is not at the root: `workspace_member` in `Cargo.nix`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subdirectory: Option<String>,
 }
 
 const GIT_SOURCE_PREFIX: &str = "git+";

@@ -146,6 +146,13 @@ description: A list of all major changes per version.
 
 ### New features
 
+* [#332](https://github.com/nix-community/crate2nix/issues/332): Out-of-tree
+  `Git` and `Nix` sources take a `subdirectory` in `crate2nix-generate.json`
+  (`crate2nix source add git|nix --subdirectory <dir>`), for a repository
+  whose `Cargo.toml` isn't at its root: `crate2nix generate` reads the
+  `Cargo.toml` in that directory of the source. Sources without it are
+  unchanged.
+
 * [#645](https://github.com/nix-community/crate2nix/pull/645):
   `targetPlatform` in every layer of `crate2nixConfig`
   (e.g. `allCrates.targetPlatform.extraRustcOpts`), the counterpart of
@@ -601,6 +608,19 @@ description: A list of all major changes per version.
   are next to the test executables only with `"tests"`.
 
 ### Fixes
+
+* [#316](https://github.com/nix-community/crate2nix/issues/316): The members
+  of a workspace in an out-of-tree source, and its path dependencies, are
+  built from the source in `Cargo.nix` (with `workspace_member` set to their
+  directory in it), like its root crate, instead of from
+  `./crate2nix-sources/<source>/<member>`, which only exists where
+  `crate2nix generate` ran: the `crate2nix-sources` directory need not be
+  checked in. Regenerate `Cargo.nix` to get this. `crate2nix generate` no
+  longer warns that it could not find a configured source for these crates.
+  The `Cargo.nix` of sources with a single crate doesn't change.
+* `crate2nix generate -c <dir>/crate2nix-generate.json` with sources works
+  from another directory: it built `crate2nix-sources.nix` with a path
+  relative to `<dir>` twice.
 
 * [#411](https://github.com/nix-community/crate2nix/issues/411): The
   `flake-binary` template no longer replaces `rustc` and `cargo` of nixpkgs in

@@ -330,6 +330,11 @@ let
         src = builtins.throw ''ERROR: Could not resolve source: {{crate.source | json_encode() | safe}}'';
         {%- endif -%}
 
+        {%- if crate.source.Nix?.subdirectory is string %}
+        {#- The directory of the crate in a `Nix` source of crate2nix-generate.json. #}
+        workspace_member = {{crate.source.Nix.subdirectory}};
+        {%- endif -%}
+
         {%- if crate.proc_macro %}
         procMacro = true;
         {%- endif -%}

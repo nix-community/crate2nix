@@ -1,0 +1,11 @@
+[package]
+name = "upstream"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+a = { path = "a" }
+b = { path = "b" }
+
+[workspace]
+members = ["a", "b"]

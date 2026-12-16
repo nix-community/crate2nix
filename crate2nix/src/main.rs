@@ -327,6 +327,12 @@ pub enum SourceAddingCommands {
 
         #[arg(long = "rev", help = "The git revision hash.")]
         rev: String,
+        #[arg(
+            long = "subdirectory",
+            help = "The directory of the crate (or workspace) to build in the source,\n\
+                    relative to its root, if its Cargo.toml is not at the root."
+        )]
+        subdirectory: Option<String>,
     },
 
     #[command(
@@ -365,6 +371,12 @@ pub enum SourceAddingCommands {
             group = "some_name"
         )]
         attr: Option<String>,
+        #[arg(
+            long = "subdirectory",
+            help = "The directory of the crate (or workspace) to build in the source,\n\
+                    relative to its root, if its Cargo.toml is not at the root."
+        )]
+        subdirectory: Option<String>,
     },
 }
 
@@ -379,8 +391,13 @@ impl SourceAddingCommands {
                 let source = crate2nix::sources::crates_io_source(crate_name, crate_version)?;
                 (name, source)
             }
-            SourceAddingCommands::Git { name, url, rev } => {
-                let source = crate2nix::sources::git_io_source(url, rev)?;
+            SourceAddingCommands::Git {
+                name,
+                url,
+                rev,
+                subdirectory,
+            } => {
+                let source = crate2nix::sources::git_io_source(url, rev, subdirectory)?;
                 (name, source)
             }
             SourceAddingCommands::Nix {
@@ -388,14 +405,25 @@ impl SourceAddingCommands {
                 import,
                 package,
                 attr,
+                subdirectory,
             } => {
+                if let Some(subdirectory) = &subdirectory {
+                    crate2nix::config::check_subdirectory(subdirectory)?;
+                }
                 let file = match (import, package) {
                     (Some(import), _) => NixFile::Import(import),
                     (_, Some(package)) => NixFile::Package(package),
                     _ => unreachable!("no file argument given"),
                 };
 
-                (name, crate2nix::config::Source::Nix { file, attr })
+                (
+                    name,
+                    crate2nix::config::Source::Nix {
+                        file,
+                        attr,
+                        subdirectory,
+                    },
+                )
             }
         };
         let mut config = Config::read_from_or_default(crate2nix_json)?;

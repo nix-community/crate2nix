@@ -1,0 +1,9 @@
+{
+  "sources": {
+    "upstream": {
+      "type": "Nix",
+      "import": "./upstream.nix",
+      "subdirectory": "rust"
+    }
+  }
+}
