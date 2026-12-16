@@ -7,11 +7,14 @@ sidebar:
 
 * *️⃣ Uses [nix flakes](https://zero-to-nix.com/concepts/flakes).
 * ✅ No need to install `crate2nix`.
-* ✅ Auto-generates nix from your `Cargo.lock` file.
-* ⚠️ Uses the [import from derivation](https://nixos.org/manual/nix/stable/language/import-from-derivation)
-  feature from Nix which may lead to disabling build parallelism.
 * ✅ Builds your crates with the rust version specified in `rust-toolchain.toml`,
   without replacing the `rustc` of nixpkgs.
+* ✅ Runs your tests and clippy as flake checks.
+* ✅ Doesn't need [import from derivation](https://nixos.org/manual/nix/stable/language/import-from-derivation):
+  you check in the generated `Cargo.nix`, and a flake check fails if it is out of date.
+
+The template is the [recommended setup](/crate2nix/10_getting_started/40_recommended_setup/)
+with rust-overlay. That page explains it, and shows the `flake.nix` for fenix.
 
 Call this in your project directory:
 
@@ -19,22 +22,45 @@ Call this in your project directory:
 nix flake init --template github:nix-community/crate2nix
 ```
 
-If the directory is empty, it will also create a hello world stub.
+If the directory is empty, it will also create a hello world stub. It works for a
+single package and for a workspace, with a top-level `Cargo.toml` and `Cargo.lock`.
 
-If you call this from an existing project, make sure to delete any superfluous
-files. The template expects top-level `Cargo.toml`/`Cargo.lock` files,
-and a single result binary, otherwise you need to adjust `flake.nix` manually.
+In an existing project:
+
+* `nix flake init` keeps your files. It reports them as conflicts and ends with an error,
+  which is fine.
+* Delete the stub `src/main.rs` if you had none.
+* If you had no `Cargo.lock`, run `nix develop -c cargo generate-lockfile` after the
+  `git add .` below, since the one from the template is for the stub.
+* Add `/result*` to your `.gitignore`, the links that `nix build` creates.
+
+Then generate `Cargo.nix`. Flakes only see files that git knows:
+
+```bash title="Generating Cargo.nix"
+git init           # if it is no git repository yet
+git add .
+nix develop -c crate2nix generate
+git add Cargo.nix
+```
+
+Generate it again whenever `Cargo.lock` or a `Cargo.toml` changes.
 
 Continue to use `cargo`/`rust-analyzer` for a fast developer loop and use
 nix to verify your program hermetically with nix locally and in CI:
 
-```bash title="Building project and running tests"
+```bash title="Building project"
 nix build
+```
+
+```bash title="Running tests and clippy, and checking Cargo.nix"
+nix flake check
 ```
 
 ```bash title="Building & running project"
 nix run
 ```
+
+In a workspace with several members, run one with `nix run .#<member>`.
 
 ```bash title="Building & running project with arguments"
 nix run -- --arg1 x

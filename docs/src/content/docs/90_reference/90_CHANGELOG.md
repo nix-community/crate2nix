@@ -400,6 +400,9 @@ description: A list of all major changes per version.
   the same derivation. The `test` derivation of a build with `runTests` exposes
   the same test executables as `test.testCrate`. Thank you, @emanueljg! See
   [Building the test binaries without running them](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them).
+* The flake template is now the [recommended
+  setup](/crate2nix/10_getting_started/40_recommended_setup/): with a checked-in
+  `Cargo.nix` instead of import from derivation, and with tests and clippy as checks.
 * `tools.cargoNixUpToDate { src = ./.; }` is a check that a checked-in `Cargo.nix` is up to
   date. In crate2nix's flake-parts module, enable it with `upToDateCheck.enable = true;`.
 * The `toolchain` options of
@@ -604,10 +607,11 @@ description: A list of all major changes per version.
   an overlay, which was an infinite recursion on Linux with newer versions of
   `rust-overlay`. It now passes the toolchain of `rust-toolchain.toml` to
   crate2nix; before, the crates were built with the `rustc` of crate2nix's
-  nixpkgs instead. To fix an existing project, run `nix flake update` and copy
-  the changes of `flake.nix` and `nix/rust-overlay/flake-module.nix`. The
-  template's `flake.lock` is updated, and `x86_64-darwin` is gone from its
-  `systems`, as in crate2nix.
+  nixpkgs instead. To fix an existing project, use the `flake.nix` of the
+  [recommended setup](/crate2nix/10_getting_started/40_recommended_setup/), which
+  the template now has, and delete `nix/rust-overlay`. The template's
+  `flake.lock` is updated, and `x86_64-darwin` is gone from its `systems`, as in
+  crate2nix.
 * [#595](https://github.com/nix-community/crate2nix/issues/595): Doctests
   (`"doc"` in `runTests`, the `doctests` check) of crates that link a native
   library, with `cargo:rustc-link-lib` or `cargo:rustc-flags=-l …` in their
