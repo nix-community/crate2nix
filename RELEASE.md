@@ -3,6 +3,8 @@
 Release checklist for crate2nix maintainers.
 
 - [ ] Update flake dependencies: `nix flake update`
+- [ ] Also in the template: `nix flake update --flake ./templates/flake-binary`, then
+      `nix flake check` in a copy of it
 - [ ] `./run_tests.sh`
 - [ ] Verify build on Mac OS X
 - [ ] Verify that generated output looks nice
@@ -37,3 +39,5 @@ note that it is unreleased.
 For a patch release of an older minor version (e.g. `0.16.1` from a branch),
 master keeps its version: only change the `rev` and `hash` of that minor version
 in `docs/releases.nix`, and `crate2nix_stable` if it is the latest release.
+If there is a docs branch for it, e.g. `docs/0.16`, merge the new tag into that and
+use its head as `rev`.

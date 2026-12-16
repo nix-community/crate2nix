@@ -15,6 +15,8 @@
   # Seperate arguements that are NOT filled by callPackage.
 , cargoNixPath ? ./Cargo.nix
 , release ? true
+  # See mk-crate2nix.nix.
+, sourceInfo ? null
 }:
 let
   cargoNix = callPackage cargoNixPath { inherit release; };
@@ -47,5 +49,5 @@ let
 in
 import ./mk-crate2nix.nix {
   inherit pkgs stdenv lib symlinkJoin makeWrapper nix cargo libsecret
-    nix-prefetch-git release rootCrate;
+    nix-prefetch-git release rootCrate sourceInfo;
 }
