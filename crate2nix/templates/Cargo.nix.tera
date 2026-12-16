@@ -65,7 +65,9 @@
 {%- if info.crate2nix_source %}, or fetched from its
   # repository{% endif %}.
   crate2nixLib ?
-    if builtins.pathExists "{{ info.crate2nix_lib | safe }}/lib.nix" then
+    if
+      builtins.pathExists "{{ info.crate2nix_lib | safe }}/lib.nix"
+    then
       {
         cargoNixLib = import "{{ info.crate2nix_lib | safe }}/lib.nix";
       }

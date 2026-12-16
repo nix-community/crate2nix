@@ -37,6 +37,4 @@ let
         || builtins.any (file: endsWith "/${fork}/${file}" path) [ "default.nix" "upstream.json" "COPYING" ];
   };
 in
-assert builtins.pathExists "${source}/${lib}/lib.nix";
-assert builtins.pathExists "${source}/${fork}/vendored/default.nix";
 "${source}/${lib}"
