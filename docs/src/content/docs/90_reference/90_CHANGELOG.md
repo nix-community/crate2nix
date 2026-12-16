@@ -146,7 +146,7 @@ description: A list of all major changes per version.
 
 ### New features
 
-* [#642](https://github.com/nix-community/crate2nix/pull/642):
+* [#645](https://github.com/nix-community/crate2nix/pull/645):
   `targetPlatform` in every layer of `crate2nixConfig`
   (e.g. `allCrates.targetPlatform.extraRustcOpts`), the counterpart of
   `buildPlatform`: settings for all crates except those that run during the
