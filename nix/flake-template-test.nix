@@ -1,63 +1,134 @@
-# Builds and tests the `flake-binary` template with this crate2nix.
+# Builds and tests the `flake-binary` template, and the two setups of the
+# "Recommended setup" page of the docs, with rust-overlay and with fenix,
+# with this crate2nix. Returns an attribute set of checks.
 #
-# Calls the template's flake.nix with the inputs of crate2nix's flake, except
-# for rust-overlay, which comes from the template's flake.lock, so that it is
-# no input of crate2nix's flake.
+# Calls each flake.nix with the inputs of crate2nix's flake, except for
+# rust-overlay, which comes from the template's flake.lock, and fenix, which is
+# locked below, so that they are no inputs of crate2nix's flake.
 # (The other checks avoid `fetchTree`, see crate2nix/flake-module.nix.)
 #
 # So it doesn't test the other inputs in the template's flake.lock: after
-# updating that file, run `nix flake check` in a copy of the template.
+# updating that file, run `nix flake check` in a copy of the template. It also
+# doesn't test the nixpkgs version of the flakes, the shell commands of the
+# page and its section "Without flake-parts".
 { lib, system, crate2nix, nixpkgs, flake-parts }:
 let
   template = ../templates/flake-binary;
+  page = ../docs/src/content/docs/10_getting_started/40_recommended_setup.mdx;
   pkgs = nixpkgs.legacyPackages.${system};
+
   lock = builtins.fromJSON (builtins.readFile (template + "/flake.lock"));
   rustOverlaySource = builtins.fetchTree lock.nodes.${lock.nodes.${lock.root}.inputs.rust-overlay}.locked;
   rust-overlay = rustOverlaySource // (import "${rustOverlaySource}/flake.nix").outputs {
     self = rust-overlay;
     inherit nixpkgs;
   };
-  flakeOf = outPath:
+  # `nix flake update` doesn't update this. For a newer `channel` in
+  # rust-toolchain.toml, it may need to be newer, too.
+  fenixSource = builtins.fetchTree {
+    type = "github";
+    owner = "nix-community";
+    repo = "fenix";
+    rev = "2c8aa5a4973099bf80e8664a6203ac5f35341036";
+    narHash = "sha256-2mOv+iADHthGudua47k93zLVeMyb23pFHTNLpfVqjp8=";
+  };
+  fenix = fenixSource // (import "${fenixSource}/flake.nix").outputs {
+    self = fenix;
+    inherit nixpkgs;
+    rust-analyzer-src = throw "The setups don't use fenix's rust-analyzer.";
+  };
+
+  # The inputs that the flakes may declare.
+  urls = {
+    crate2nix = "github:nix-community/crate2nix";
+    fenix = "github:nix-community/fenix";
+    flake-parts = "github:hercules-ci/flake-parts";
+    rust-overlay = "github:oxalica/rust-overlay";
+  };
+
+  # The first code block after `marker` in the page.
+  codeAfter = marker:
     let
-      inputs = { inherit self crate2nix nixpkgs flake-parts rust-overlay; };
-      outputs = (import (outPath + "/flake.nix")).outputs inputs;
-      self = outputs // { inherit inputs outputs outPath; sourceInfo = { inherit outPath; }; };
+      afterMarker = lib.splitString marker (builtins.readFile page);
+      blocks = lib.splitString "\n```" (lib.concatStringsSep marker (lib.tail afterMarker));
+      # Without the language in the first line.
+      lines = lib.splitString "\n" (lib.elemAt blocks 1);
     in
-    outputs;
+    assert lib.assertMsg (lib.length afterMarker > 1) "${toString page} has no ${marker}";
+    pkgs.writeText "code" (lib.concatStringsSep "\n" (lib.tail lines) + "\n");
 
-  # As after `nix flake init`: the dev shell has what generates `Cargo.nix`.
-  initial = flakeOf template;
-  devShell = initial.devShells.${system}.default;
+  # The project of the template with the files of the page.
+  setupFromPage = tab: builtins.path {
+    name = "setup-${tab}";
+    path = "${pkgs.runCommand "setup-${tab}" { } ''
+      mkdir $out
+      cp -r ${template}/{Cargo.toml,Cargo.lock,src} $out/
+      cp ${codeAfter "<TabItem label=\"${tab}\">"} $out/flake.nix
+      cp ${codeAfter "`crate2nix-config.nix`, next to `Cargo.nix`:"} $out/crate2nix-config.nix
+      cp ${codeAfter "`rust-toolchain.toml`:"} $out/rust-toolchain.toml
+    ''}";
+  };
 
-  # With the `Cargo.nix` that the commands of the template's welcome text
-  # generate. (Without network, with the vendored crates of
-  # `generatedCargoNix`.)
-  generated = crate2nix.tools.${system}.generatedCargoNix { name = "template"; src = template; };
-  project = pkgs.runCommand "template-with-cargo-nix" { } ''
-    cp -r ${template} $out
-    chmod u+w $out
-    cp -r $out project
-    cd project
-    export CARGO_HOME=$TMPDIR/cargo-home HOME=$TMPDIR
-    mkdir $CARGO_HOME
-    cp ${generated}/cargo/config $CARGO_HOME/config.toml
-    export PATH=${lib.makeBinPath devShell.nativeBuildInputs}:$PATH
-    crate2nix generate
-    cp Cargo.nix $out/
-  '';
-  inherit (flakeOf project) checks packages;
+  testSetup = name: source: inputNames:
+    let
+      flakeOf = outPath:
+        let
+          # Without the inputs that the flake.nix must not need.
+          inputs = { inherit self crate2nix nixpkgs flake-parts; }
+            // lib.getAttrs inputNames { inherit rust-overlay fenix; };
+          outputs = (import (outPath + "/flake.nix")).outputs inputs;
+          self = outputs // { inherit inputs outputs outPath; sourceInfo = { inherit outPath; }; };
+        in
+        outputs;
+
+      declared = lib.mapAttrs (_: input: input.url) (import (source + "/flake.nix")).inputs;
+      expected = lib.getAttrs ([ "crate2nix" "flake-parts" ] ++ inputNames) urls;
+
+      # Before `Cargo.nix` exists, the dev shell has what generates it.
+      initial = flakeOf source;
+      tools = initial.devShells.${system}.default.nativeBuildInputs;
+      toolchains = lib.filter (tool: tool != crate2nix.packages.${system}.default) tools;
+
+      # With the `Cargo.nix` that the documented command generates. (Without
+      # network, with the vendored crates of `generatedCargoNix`.)
+      generated = crate2nix.tools.${system}.generatedCargoNix { inherit name; src = template; };
+      project = pkgs.runCommand "${name}-with-cargo-nix" { } ''
+        cp -r ${source} $out
+        chmod -R u+w $out
+        cp -r $out project
+        cd project
+        export CARGO_HOME=$TMPDIR/cargo-home HOME=$TMPDIR
+        mkdir $CARGO_HOME
+        cp ${generated}/cargo/config $CARGO_HOME/config.toml
+        export PATH=${lib.makeBinPath tools}:$PATH
+        crate2nix generate
+        cp Cargo.nix $out/
+      '';
+      outputs = flakeOf project;
+      checks = outputs.checks.${system};
+      package = outputs.packages.${system}.default;
+      channel = (lib.importTOML (source + "/rust-toolchain.toml")).toolchain.channel;
+    in
+    assert lib.assertMsg
+      (removeAttrs declared [ "nixpkgs" ] == expected && lib.hasPrefix "github:NixOS/nixpkgs/" declared.nixpkgs)
+      "${name} declares other inputs than expected: ${builtins.toJSON declared}";
+    assert initial.checks.${system} == { };
+    assert lib.assertMsg
+      (builtins.attrNames checks == [ "cargo-nix-up-to-date" "rustnix-clippy" "rustnix-tests" ])
+      "${name} has other checks: ${toString (builtins.attrNames checks)}";
+    assert lib.assertMsg
+      (lib.length toolchains == 1 && lib.elem (lib.head toolchains) package.nativeBuildInputs)
+      "${name} does not build the crates with the toolchain of its dev shell.";
+    pkgs.runCommand name { checks = builtins.attrValues checks; } ''
+      ${package}/bin/rustnix | grep 'Hello Nix flake!'
+      ${lib.head toolchains}/bin/rustc --version | grep -F 'rustc ${channel} '
+      touch $out
+    '';
 in
-assert initial.checks.${system} == { };
-assert lib.assertMsg
-  (builtins.attrNames checks.${system} == [ "cargo-nix-up-to-date" "rustnix-clippy" "rustnix-tests" ])
-  "The flake-binary template has other checks: ${toString (builtins.attrNames checks.${system})}";
-# The crates are built with the toolchain of rust-toolchain.toml.
-assert lib.assertMsg
-  (lib.elem
-    ((rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile (template + "/rust-toolchain.toml"))
-    packages.${system}.default.nativeBuildInputs)
-  "The flake-binary template does not build crates with the toolchain of its rust-toolchain.toml.";
-pkgs.runCommand "flake-template" { checks = builtins.attrValues checks.${system}; } ''
-  ${packages.${system}.default}/bin/rustnix | grep 'Hello Nix flake!'
-  touch $out
-''
+{
+  flake-template = testSetup "flake-template" template [ "rust-overlay" ];
+  recommended-setup-rust-overlay =
+    testSetup "recommended-setup-rust-overlay" (setupFromPage "rust-overlay") [ "rust-overlay" ];
+  recommended-setup-fenix =
+    testSetup "recommended-setup-fenix" (setupFromPage "fenix") [ "fenix" ];
+}
