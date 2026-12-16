@@ -3,10 +3,9 @@
 version = 4
 
 [[package]]
-name = "app"
+name = "custom"
 version = "0.1.0"
 dependencies = [
- "helper",
  "macros",
 ]
 
@@ -15,13 +14,29 @@ name = "helper"
 version = "0.1.0"
 
 [[package]]
+name = "literal"
+version = "0.1.0"
+
+[[package]]
 name = "macros"
 version = "0.1.0"
 dependencies = [
  "helper",
+ "literal",
  "testing",
+]
+
+[[package]]
+name = "program"
+version = "0.1.0"
+dependencies = [
+ "helper",
+ "macros",
 ]
 
 [[package]]
 name = "testing"
 version = "0.1.0"
+dependencies = [
+ "macros",
+]

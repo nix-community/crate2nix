@@ -1560,9 +1560,11 @@ rec {
       testManifestDirInStoreFor =
         packageId:
         let
+          # As in `testRunFor`.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
           entry =
-            tables.target.crates.${packageId}
-              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+            table.crates.${packageId}
+              or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
         in
         builtins.seq checked (entry.testRun.manifestDirInStore or true);
 
@@ -1706,12 +1708,19 @@ rec {
 
       # The crates that can be built to run during the build: proc-macros,
       # build dependencies and everything they depend on (whatever the
-      # features and targets).
+      # features and targets), and for the tests of local proc-macros, their
+      # dev-dependencies.
       buildPlatformCandidates = map (c: c.key) (
         builtins.genericClosure {
           startSet = map (key: { inherit key; }) (
             builtins.filter (id: crates.${id}.procMacro or false) (builtins.attrNames crates)
-            ++ lib.concatMap (c: map (d: d.packageId) (c.buildDependencies or [ ])) (builtins.attrValues crates)
+            ++ lib.concatMap (
+              c:
+              map (d: d.packageId) (
+                c.buildDependencies or [ ]
+                ++ lib.optionals (c ? localCrate && c.procMacro or false) (c.devDependencies or [ ])
+              )
+            ) (builtins.attrValues crates)
           );
           operator = { key }: map (d: { key = d.packageId; }) (crates.${key}.dependencies or [ ]);
         }

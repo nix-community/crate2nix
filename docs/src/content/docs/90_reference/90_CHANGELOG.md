@@ -136,9 +136,12 @@ description: A list of all major changes per version.
   for the build platform, and the macro's tests run there. crate2nix warns
   if the package also has binaries: they are built for the build platform,
   too. Without cross-compiling, the derivations change only if
-  `crate2nixConfig`'s `buildPlatform` settings, the profile's
-  `build-override`, `panic = "abort"` or the features of the macro's
-  dependencies for the build platform make a difference. See
+  `crate2nixConfig`'s `buildPlatform` or `targetPlatform` settings, the
+  profile's `build-override`, `panic = "abort"` or the features of the
+  macro's dependencies for the build platform make a difference. With
+  `featureUnification = "workspace"` and resolver "2" or "3", the features
+  of the macro's direct build (by default its default features) now also
+  count where other members use it, so their builds can change. See
   [proc-macro workspace members](/crate2nix/30_building/36_crate2nix_config/#proc-macro-workspace-members).
 
 ### New features

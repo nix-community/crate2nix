@@ -2503,22 +2503,29 @@ rec {
   */
   rootGraphOf =
     crateConfigs: packageId: graph:
+    if crateConfigs.${packageId}.procMacro or false then
+      builtins.seq (procMacroBinsChecked.${packageId} or true) graph.build
+    else
+      graph;
+
+  # `true` for each crate, with a warning when it is first used (once for all
+  # graphs) if it is a proc-macro with binaries and cross-compiled.
+  procMacroBinsChecked = lib.mapAttrs (
+    _: crateConfig:
     let
-      crateConfig = crateConfigs.${packageId};
       bins = map (bin: bin.name or crateConfig.crateName) (
         builtins.filter (bin: (bin.name or "") != ",") (crateConfig.crateBin or [ ])
       );
     in
-    if !(crateConfig.procMacro or false) then
-      graph
-    else if isCrossCompiling && bins != [ ] then
+    if isCrossCompiling && crateConfig.procMacro or false && bins != [ ] then
       lib.warn (
         "crate2nix: the binaries of the proc-macro package `${crateConfig.crateName}` "
         + "(${lib.concatMapStringsSep ", " (bin: "`${bin}`") bins}) are built for the build platform, "
         + "not for ${stdenv.hostPlatform.config}. Move them to a package of their own."
-      ) graph.build
+      ) true
     else
-      graph.build;
+      true
+  ) crates;
 
   /*
     The crate derivations of the workspace members built with
@@ -3877,6 +3884,11 @@ rec {
         // {
           inherit featuresByPackageId;
           forHost = true;
+          # With the features that the crates resolved so far enable: those of
+          # its dependencies can depend on both (`dep?/feature`).
+          features = builtins.attrNames (
+            (featuresByPackageId.host.${packageId} or { }) // listToSet (args.features or rootFeatures)
+          );
         }
       )
     else

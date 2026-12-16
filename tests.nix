@@ -2573,30 +2573,30 @@ in
         isFor = role: drv: lib.hasInfix "--cfg role_${role}" drv.buildPhase
           && !lib.hasInfix "--cfg role_${if role == "build" then "target" else "build"}" drv.buildPhase;
         system = drv: drv.stdenv.hostPlatform.config;
-        # The direct build of the proc-macro is that which `app` uses.
+        # The direct build of the proc-macro is that which `program` uses.
         sameBuild = testPkgs: cargoNix:
           let
-            inherit (cargoNix.workspaceMembers) app macros helper;
+            inherit (cargoNix.workspaceMembers) program macros helper;
             all = cargoNix.allWorkspaceMembers.members;
           in
-          macros.build.drvPath == (dependency "macros" app.build).drvPath
+          macros.build.drvPath == (dependency "macros" program.build).drvPath
             && all.macros.drvPath == macros.build.drvPath
-            && all.app.drvPath == app.build.drvPath
+            && all.program.drvPath == program.build.drvPath
             && system macros.build == testPkgs.stdenv.buildPlatform.config
             && system macros.testBuildOnly == testPkgs.stdenv.buildPlatform.config
             && system (dependency "testing" macros.testBuildOnly) == testPkgs.stdenv.buildPlatform.config
-            && system app.build == testPkgs.stdenv.hostPlatform.config
+            && system program.build == testPkgs.stdenv.hostPlatform.config
             && system helper.build == testPkgs.stdenv.hostPlatform.config;
         rightRoles = cargoNix:
           let
-            inherit (cargoNix.workspaceMembers) app macros helper;
+            inherit (cargoNix.workspaceMembers) program macros helper;
           in
           lib.all (isFor "build") [
             macros.build
             macros.testBuildOnly
             (dependency "helper" macros.build)
             (dependency "testing" macros.testBuildOnly)
-          ] && lib.all (isFor "target") [ app.build helper.build (dependency "helper" app.build) ];
+          ] && lib.all (isFor "target") [ program.build helper.build (dependency "helper" program.build) ];
         unifications = [ "package" "workspace" "metadata" ];
         combinations = lib.cartesianProduct {
           testPkgs = [ pkgs cross ];
@@ -2630,12 +2630,18 @@ in
       assert lib.all (testPkgs: sameBuild testPkgs (jsonWith testPkgs { })) [ pkgs cross ];
       assert lib.all (testPkgs: rightRoles (jsonWith testPkgs (removeAttrs roles [ "localCrates" "crates" ]))) [ pkgs cross ];
       assert unified.helper.build.crateFeatures == [ "macro-support" ] && separate.helper.build.crateFeatures == [ ];
-      assert hasAbort aborting.app.build && !hasAbort aborting.macros.build;
+      assert hasAbort aborting.program.build && !hasAbort aborting.macros.build;
       pkgs.runCommand "proc_macro_member" { } ''
-        ${native.workspaceMembers.app.build}/bin/app | tee $out
+        ${native.workspaceMembers.program.build}/bin/program | tee $out
         grep 'Hello, proc-macro member!' $out
         grep 'helper for the target: macro support false' $out
-        ${unified.app.build}/bin/app | grep 'helper for the target: macro support true'
+        ${unified.program.build}/bin/program | grep 'helper for the target: macro support true'
+        # Here, `custom` gets the macro with the features that both it and the
+        # direct build enable, which together enable one of a dependency.
+        # `custom` is before `macros` in the order of the members, the users of
+        # its default features after it: it must resolve both together itself.
+        ${unified.custom.build}/bin/custom | grep 'Hello from custom, proc-macro member!'
+        ${separate.custom.build}/bin/custom | grep 'Hello from custom, proc-macro member!'
 
         # The tests run, also with the package set for another platform.
         for log in ${native.checks.macros-tests} ${crossed.checks.macros-tests} \

@@ -385,12 +385,15 @@ also builds a proc-macro library for the host, even with
 * When cross-compiling, proc-macro members are built for the build platform, and
   their tests run there. The `pkgs` of their `test.run.inputs` is the build
   platform's, too.
+* With `featureUnification = "workspace"` and resolver "2" or "3", the features
+  of the direct build (`rootFeatures`, by default the macro's default features)
+  also count where other members use the macro, as with cargo.
 * In its test build, the dev-dependencies have the `buildPlatform` role as well.
   If the roles differ, they are compiled once more for these tests. With
   `featureUnification = "workspace"`, the features that they enable also count for
   the build platform's crates in the test builds of other members, as with cargo.
 
-Three differences to cargo remain, the first two because crate2nix builds a whole
+Some differences to cargo remain, the first two because crate2nix builds a whole
 package in one derivation, with one set of dependencies:
 
 * **Integration tests**: cargo compiles the unit tests and documentation tests of
@@ -404,6 +407,10 @@ package in one derivation, with one set of dependencies:
 * **Profiles**: cargo leaves out the profile's `build-override` section for a
   proc-macro that is built directly, but not for its dependencies. crate2nix
   applies it to both, so that the macro isn't compiled twice.
+* **Resolver "1"** when cross-compiling: dependencies that a macro only has on the
+  build platform (`[target.'cfg(…)'.dependencies]`) are built without features,
+  unless another crate enables them, as crate2nix only resolves the features for
+  the target. This isn't limited to macros that you build directly.
 
 ### Workspace-hack crates
 
