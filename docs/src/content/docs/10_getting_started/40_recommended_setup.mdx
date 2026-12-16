@@ -5,6 +5,8 @@ sidebar:
   badge: { text: 'Proposal', variant: 'caution' }
 ---
 
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
 This setup is a good default for a project or workspace in a flake:
 
 * your own Rust toolchain, from `rust-toolchain.toml`, for the crates, the checks
@@ -18,7 +20,19 @@ This setup is a good default for a project or workspace in a flake:
 
 ## Files
 
+The toolchain comes from [rust-overlay](https://github.com/oxalica/rust-overlay) or
+[fenix](https://github.com/nix-community/fenix), whichever you prefer:
+
+* **rust-overlay** needs no hash, and adds the standard library of the target when you
+  cross-compile.
+* **fenix** needs the hash of the toolchain, and the targets in `rust-toolchain.toml` when
+  you cross-compile. It reads that file with [import from
+  derivation](/crate2nix/20_generating/20_auto_generating/).
+
 `flake.nix`:
+
+<Tabs syncKey="rust-toolchain">
+<TabItem label="rust-overlay">
 
 ```nix
 {
@@ -74,6 +88,74 @@ This setup is a good default for a project or workspace in a flake:
 }
 ```
 
+</TabItem>
+<TabItem label="fenix">
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    flake-parts = {
+      url = "github:hercules-ci/flake-parts";
+      inputs.nixpkgs-lib.follows = "nixpkgs";
+    };
+    fenix = {
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    crate2nix.url = "github:nix-community/crate2nix";
+  };
+
+  outputs =
+    inputs@{ flake-parts, ... }:
+    flake-parts.lib.mkFlake { inherit inputs; } {
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
+      imports = [ inputs.crate2nix.flakeModules.default ];
+
+      perSystem =
+        { system, pkgs, ... }:
+        let
+          toolchain = {
+            file = ./rust-toolchain.toml;
+            sha256 = "sha256-W3A3rtdDaQW5yOvFr5JVTfngRUCKKUqPCPIW/3aH0nM=";
+          };
+        in
+        {
+          crate2nix = {
+            cargoNix = ./Cargo.nix;
+            config = {
+              toolchain = toolchain // {
+                fenix = inputs.fenix;
+              };
+              # clippy needs crate2nix's buildRustCrate.
+              buildRustCrateForPkgs = inputs.crate2nix.lib.buildRustCrateForPkgs;
+              localCrates.checks.clippy.enable = true;
+            };
+            packages.enable = true;
+            checks.enable = true;
+          };
+
+          devShells.default = pkgs.mkShell {
+            packages = [
+              (inputs.fenix.packages.${system}.fromToolchainFile toolchain)
+              inputs.crate2nix.packages.${system}.default
+            ];
+          };
+        };
+    };
+}
+```
+
+When you change `rust-toolchain.toml`, set `sha256 = pkgs.lib.fakeHash;`. The error then
+shows the new hash.
+
+</TabItem>
+</Tabs>
+
 `crate2nix-config.nix`, next to `Cargo.nix`:
 
 ```nix
@@ -87,12 +169,9 @@ This setup is a good default for a project or workspace in a flake:
 
 ```toml
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["clippy", "rustfmt"]
 ```
-
-`stable` is the latest stable version that the locked rust-overlay knows, so `nix flake
-update` can change it. Write a version, e.g. `"1.99.0"`, to choose it yourself.
 
 Add the files and your sources to git, since flakes only see those. Then generate
 `Cargo.nix` in the dev shell, which warns that it is missing, and check it in:
@@ -124,7 +203,7 @@ line for clippy.
   doctests. The crates are rebuilt for your toolchain anyway.
 * **`Cargo.nix` is checked in.** Nix then evaluates it without [import from
   derivation](/crate2nix/20_generating/20_auto_generating/), which is faster and
-  works everywhere.
+  works everywhere. (fenix uses it for the toolchain.)
 * **General settings are in `crate2nix-config.nix`**, so that they also apply to
   `nix build -f Cargo.nix` and to others who import your `Cargo.nix`. What needs flake
   inputs is in the flake: the toolchain, crate2nix's `buildRustCrate`, and clippy, which
@@ -139,7 +218,7 @@ cargoNix = pkgs.callPackage ./Cargo.nix {
   crate2nixConfig = {
     toolchain = {
       file = ./rust-toolchain.toml;
-      rustOverlay = rust-overlay;
+      rustOverlay = rust-overlay; # or: fenix = fenix; sha256 = "...";
     };
     buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgs;
     localCrates.checks.clippy.enable = true;
