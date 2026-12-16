@@ -80,7 +80,7 @@
 
             inherit (pkgs) rust-toolchain;
 
-            rust-toolchain-versions = pkgs.writeScriptBin "rust-toolchain-versions" ''
+            rust-toolchain-versions = pkgs.writeShellScriptBin "rust-toolchain-versions" ''
               ${pkgs.rust-toolchain}/bin/cargo --version
               ${pkgs.rust-toolchain}/bin/rustc --version
             '';
