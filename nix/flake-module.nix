@@ -97,10 +97,12 @@
             type = types.package;
             default =
               let
+                # A `Cargo.nix` of an older crate2nix has no config.
+                hasConfig = lib.functionArgs (import cfg.cargoNix) ? crate2nixConfig;
                 toolchain = (import ../crate2nix/templates/nix/crate2nix/config.nix { inherit lib; }).toolchainFunction
                   cfg.cargoNixResult.crate2nixConfig.toolchain;
               in
-              if toolchain == null then pkgs.cargo else toolchain pkgs.pkgsBuildHost;
+              if !hasConfig || toolchain == null then pkgs.cargo else toolchain pkgs.pkgsBuildHost;
             defaultText = lib.literalMD "that of `config.toolchain`, else `pkgs.cargo`";
             description = "The cargo to generate with: use the one of your dev shell.";
           };
@@ -146,9 +148,12 @@
           cargo-nix-up-to-date = (import ../tools.nix { inherit pkgs; }).cargoNixUpToDate {
             inherit (cfg.upToDateCheck) src cargo crate2nix;
             cargoNix =
-              let root = "${toString cfg.upToDateCheck.src}/"; in
-              if builtins.isPath cfg.cargoNix && lib.hasPrefix root (toString cfg.cargoNix)
-              then lib.removePrefix root (toString cfg.cargoNix)
+              let
+                root = "${toString cfg.upToDateCheck.src}/";
+                file = builtins.unsafeDiscardStringContext (toString cfg.cargoNix);
+              in
+              if lib.hasPrefix root file
+              then lib.removePrefix root file
               else throw "crate2nix: upToDateCheck needs a `cargoNix` that is a file in `upToDateCheck.src`.";
           };
         })

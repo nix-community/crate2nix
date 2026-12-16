@@ -36,7 +36,9 @@
                 src: the root of the repository
                 cargoNix: the path of `Cargo.nix` relative to src, "Cargo.nix"
                 by default
-                cargo, crate2nix: those that you generate `Cargo.nix` with
+                cargo: the one that you generate `Cargo.nix` with, by default
+                that of nixpkgs
+                crate2nix: the same, by default this flake's package
               '';
               type = lib.types.functionTo lib.types.package;
             };
@@ -79,8 +81,10 @@
     config.tools =
       let tools = pkgs.callPackage ../../tools.nix { };
       in {
-        inherit (tools) generatedCargoNix cargoNixUpToDate appliedCargoNix defaultLocalCratesFileset
+        inherit (tools) generatedCargoNix appliedCargoNix defaultLocalCratesFileset
           buildRustCrateForPkgs;
+        # With the crate2nix that users of the flake run.
+        cargoNixUpToDate = args: tools.cargoNixUpToDate ({ crate2nix = config.packages.default; } // args);
       };
 
     config.checks = {

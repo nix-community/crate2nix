@@ -96,66 +96,71 @@
         key = "crate2nix.flakeModules.default";
         imports = [ ./nix/flake-module.nix ];
         # The same as in a dev shell with `crate2nix.packages`.
-        perSystem = { system, lib, ... }: {
-          crate2nix.upToDateCheck.crate2nix = lib.mkDefault self.packages.${system}.default;
-        };
-      };
-
-      options.lib = lib.mkOption {
-        description = ''
-          nix libraries exported by crate2nix.
-        '';
-
-        type = lib.types.submoduleWith {
-          modules = [
-            {
-              options.tools = lib.mkOption {
-                description = ''
-                  Prefer the perSystem "tools" option which has the libary
-                  already applied for the correct system.
-
-                  Export the crate2nix/tools.nix function as property.
-
-                  To use it, call it with pkgs.callPackage.
-                '';
-
-                type = lib.types.functionTo lib.types.attrs;
-              };
-              options.cargoNixLib = lib.mkOption {
-                description = ''
-                  crate2nix's Nix library, which `Cargo.nix` embeds by
-                  default. A `Cargo.nix` generated with `crate2nix generate
-                  --no-embed-lib` takes it as `crate2nixLib.cargoNixLib`:
-                  pass `crate2nixLib = crate2nix.lib;`.
-                '';
-                type = lib.types.raw;
-              };
-              options.crate2nixConfigLib = lib.mkOption {
-                description = ''
-                  The `crate2nixConfig` library (`{ lib }: { ... }`), also
-                  part of `cargoNixLib`.
-                '';
-                type = lib.types.raw;
-              };
-              options.buildRustCrateForPkgs = lib.mkOption {
-                description = ''
-                  crate2nix's variant of nixpkgs' `buildRustCrate`:
-                  `buildRustCrateForPkgs pkgs` is a drop-in replacement for
-                  `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs`
-                  to a `Cargo.nix`. Same as the perSystem
-                  `tools.buildRustCrateForPkgs`.
-                '';
-                type = lib.types.functionTo lib.types.raw;
-              };
-            }
-          ];
+        # (A value that depends on `system`, not a definition that does, with
+        # which flake-parts can't tell whether there is a formatter.)
+        perSystem = { system, pkgs, lib, ... }: {
+          crate2nix.upToDateCheck.crate2nix = lib.mkDefault (
+            self.packages.${system}.default or (import ./tools.nix { inherit pkgs; }).internal.crate2nix
+          );
         };
       };
     };
 
-    perSystem = { config, pkgs, ... }: {
-      formatter = pkgs.nixpkgs-fmt;
-      checks = config.packages;
+    options.lib = lib.mkOption {
+      description = ''
+        nix libraries exported by crate2nix.
+      '';
+
+      type = lib.types.submoduleWith {
+        modules = [
+          {
+            options.tools = lib.mkOption {
+              description = ''
+                Prefer the perSystem "tools" option which has the libary
+                already applied for the correct system.
+
+                Export the crate2nix/tools.nix function as property.
+
+                To use it, call it with pkgs.callPackage.
+              '';
+
+              type = lib.types.functionTo lib.types.attrs;
+            };
+            options.cargoNixLib = lib.mkOption {
+              description = ''
+                crate2nix's Nix library, which `Cargo.nix` embeds by
+                default. A `Cargo.nix` generated with `crate2nix generate
+                --no-embed-lib` takes it as `crate2nixLib.cargoNixLib`:
+                pass `crate2nixLib = crate2nix.lib;`.
+              '';
+              type = lib.types.raw;
+            };
+            options.crate2nixConfigLib = lib.mkOption {
+              description = ''
+                The `crate2nixConfig` library (`{ lib }: { ... }`), also
+                part of `cargoNixLib`.
+              '';
+              type = lib.types.raw;
+            };
+            options.buildRustCrateForPkgs = lib.mkOption {
+              description = ''
+                crate2nix's variant of nixpkgs' `buildRustCrate`:
+                `buildRustCrateForPkgs pkgs` is a drop-in replacement for
+                `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs`
+                to a `Cargo.nix`. Same as the perSystem
+                `tools.buildRustCrateForPkgs`.
+              '';
+              type = lib.types.functionTo lib.types.raw;
+            };
+          }
+        ];
+      };
     };
   };
+
+  perSystem = { config, pkgs, ... }: {
+    formatter = pkgs.nixpkgs-fmt;
+    checks = config.packages;
+  };
+};
 }

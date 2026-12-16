@@ -207,7 +207,8 @@ line for clippy.
   doctests. The crates are rebuilt for your toolchain anyway.
 * **`Cargo.nix` is checked in.** Nix then evaluates it without [import from
   derivation](/crate2nix/20_generating/20_auto_generating/), which is faster and
-  works everywhere. (fenix uses it for the toolchain.)
+  works everywhere. (fenix uses it for the toolchain, and the check that `Cargo.nix` is
+  up to date for git dependencies.)
 * **General settings are in `crate2nix-config.nix`**, so that they also apply to
   `nix build -f Cargo.nix` and to others who import your `Cargo.nix`. What needs flake
   inputs is in the flake: the toolchain, crate2nix's `buildRustCrate`, and clippy, which
