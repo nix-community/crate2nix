@@ -26,6 +26,38 @@ macro_rules! template {
     };
 }
 
+/// Checks that `path` can be written into a Nix file as a path literal, and
+/// returns it without trailing slashes.
+pub fn check_nix_path(path: &str) -> Result<String, Error> {
+    let trimmed = path.trim_end_matches('/');
+    let valid = ["./", "../", "/"].iter().any(|p| path.starts_with(p))
+        && trimmed.contains('/')
+        && !trimmed.contains("//")
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c));
+    if !valid {
+        bail!(
+            "'{}' is not a path that can be written into a Nix file: it must start with \
+             './', '../' or '/' and contain only letters, digits and '/._-+'.",
+            path
+        );
+    }
+    Ok(trimmed.to_string())
+}
+
+#[test]
+fn check_nix_path_accepts_only_path_literals() {
+    assert_eq!(check_nix_path("./lib/").unwrap(), "./lib");
+    assert_eq!(check_nix_path("../../a-b/c.d").unwrap(), "../../a-b/c.d");
+    assert_eq!(check_nix_path("/abs/lib").unwrap(), "/abs/lib");
+    for path in [
+        "", "lib", "lib/nix", "./", "../", "/", "./a b", "./${x}", "./a//b", "./a;b",
+    ] {
+        assert!(check_nix_path(path).is_err(), "{}", path);
+    }
+}
+
 /// The template for generating Cargo.nix.
 pub const CARGO_NIX: Template<BuildInfo> = template!("Cargo.nix.tera");
 
@@ -360,6 +392,7 @@ mod tests {
             generate_json: None,
             embed_lib: false,
             crate2nix_lib_default: false,
+            crate2nix_lib_path: None,
         };
         let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
 

@@ -219,6 +219,9 @@ description: A list of all major changes per version.
   repository. The base config is chosen in a `crate2nixConfig` module
   only: `"baseConfig"` in `crate2nix-generate.json` (of earlier
   development versions) is an error that explains the migration.
+* `crate2nix generate --no-embed-lib --crate2nix-lib-path <dir>` makes the
+  library in `<dir>`, a Nix path relative to `Cargo.nix`, the default of
+  `crate2nixLib`, for repositories that contain crate2nix.
 * [#593](https://github.com/nix-community/crate2nix/pull/593):
   a flake-parts module, `crate2nix.flakeModules.default`:
   `perSystem.crate2nix.cargoNix` and `perSystem.crate2nix.config` call a
@@ -895,6 +898,9 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* The `Cargo.nix` files checked into crate2nix's repository (its own and
+  those of the sample projects) import crate2nix's Nix library from the
+  checkout instead of embedding it.
 * The generated `Cargo.nix` is smaller (by 32,000 lines, 13%, for a
   workspace of 2175 crates and 599 members) and builds the same
   derivations:

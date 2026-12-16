@@ -903,6 +903,7 @@ mod tests {
             generate_json: None,
             embed_lib: true,
             crate2nix_lib_default: true,
+            crate2nix_lib_path: None,
         };
         let crates = [
             git_derivation(branch_id, "mypkg", "1.0.0", NEW_COMMIT),
