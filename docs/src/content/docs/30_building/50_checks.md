@@ -250,4 +250,4 @@ These parts of the design don't exist yet. Setting their options is an error.
   cargo-nextest
   ([#462](https://github.com/nix-community/crate2nix/pull/462)).
 * **One derivation per test target** (`checks.testTargets`), see
-  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake).
+  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#not-implemented-yet).
