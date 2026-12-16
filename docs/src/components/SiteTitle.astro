@@ -1,0 +1,64 @@
+---
+import Default from '@astrojs/starlight/components/SiteTitle.astro';
+import { base, current, root, versions } from '../versions';
+
+const label = ({ version, unreleased, latest }: (typeof versions)[number]) =>
+	version + (unreleased ? ' (unreleased)' : latest ? ' (latest)' : '');
+---
+
+<Default><slot /></Default>
+{
+	current && (
+		<version-select data-base={base} data-root={root}>
+			<select aria-label="Version of the docs" autocomplete="off">
+				{versions.map((v) => (
+					<option value={v.version} selected={v.version === current?.version}>
+						{label(v)}
+					</option>
+				))}
+			</select>
+		</version-select>
+	)
+}
+
+<script>
+	class VersionSelect extends HTMLElement {
+		connectedCallback() {
+			const select = this.querySelector('select')!;
+			const initial = select.value;
+			// The browser restores the page with the other version selected
+			// when the reader goes back to it.
+			window.addEventListener('pageshow', () => {
+				select.value = initial;
+			});
+			select.addEventListener('change', async () => {
+				const home = `${this.dataset.root}/${select.value}/`;
+				const page = home + location.pathname.slice(this.dataset.base!.length + 1);
+				// Not every version has every page.
+				const exists = await fetch(page, { method: 'HEAD' }).then(
+					(response) => response.ok,
+					() => false
+				);
+				location.href = exists ? page + location.hash : home;
+			});
+		}
+	}
+	customElements.define('version-select', VersionSelect);
+</script>
+
+<style>
+	version-select {
+		flex-shrink: 0;
+		align-self: center;
+		margin-inline-start: 0.5rem;
+	}
+	select {
+		padding: 0.25rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 0.5rem;
+		background-color: var(--sl-color-bg);
+		color: var(--sl-color-gray-1);
+		font-size: var(--sl-text-xs);
+		cursor: pointer;
+	}
+</style>

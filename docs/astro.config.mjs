@@ -1,19 +1,33 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { existsSync } from 'node:fs';
+import { base, isCurrentBranch } from './src/versions.ts';
+
+// Older versions don't have all of the directories.
+const hasDirectory = ({ items }) =>
+	!items ||
+	items.every(({ autogenerate: { directory } }) =>
+		existsSync(new URL(`./src/content/docs/${directory}`, import.meta.url))
+	);
 
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://nix-community.github.io',
-	base: '/crate2nix',
+	base,
 	integrations: [
 		starlight({
 			title: 'crate2nix',
 			social: [
 				{ icon: 'github', label: 'GitHub', href: 'https://github.com/nix-community/crate2nix' },
 			],
-			editLink: {
-				baseUrl: 'https://github.com/nix-community/crate2nix/edit/master/docs/',
+			components: {
+				SiteTitle: './src/components/SiteTitle.astro',
 			},
+			routeMiddleware: './src/routeData.ts',
+			// The docs of releases are not edited on master.
+			editLink: isCurrentBranch
+				? { baseUrl: 'https://github.com/nix-community/crate2nix/edit/master/docs/' }
+				: {},
 			sidebar: [
 				{
 					label: 'Home',
@@ -51,7 +65,7 @@ export default defineConfig({
 					label: 'Reference',
 					items: [{ autogenerate: { directory: '90_reference' } }],
 				},
-			],
+			].filter(hasDirectory),
 		}),
 	],
 });
