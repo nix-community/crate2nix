@@ -402,7 +402,8 @@ let
       description = ''
         Packages for running the tests, e.g. `[ pkgs.postgresql
         pkgs.postgresqlTestHook ]`: inputs of the derivation that runs
-        them, so setup hooks apply to all its tests. Appended.
+        them, so setup hooks apply to all its tests. Those that run in
+        `preCheck` and `postCheck` see the `env` of the tests. Appended.
       '';
     };
     env = mkOption {
@@ -419,7 +420,11 @@ let
       description = ''
         Environment variables for running the tests. Merged by name; the
         more specific setting wins, different values in the layers that
-        apply to a crate are a conflict unless a priority decides.
+        apply to a crate are a conflict unless a priority decides. The
+        `preCheck` and `postCheck` hooks of `inputs`, which run once for
+        all tests, see the variables (except `PATH`) of all targets that
+        run; where these have different values, that of `test.run."*"`, if
+        any.
       '';
     };
     flags = mkOption {
@@ -433,7 +438,10 @@ let
     preRun = mkOption {
       type = types.lines;
       default = "";
-      description = "Shell commands before each test executable runs. Concatenated.";
+      description = ''
+        Shell commands before each test executable runs, after the
+        `preCheck` hooks of `inputs`. Concatenated.
+      '';
     };
     postRun = mkOption {
       type = types.lines;
@@ -869,9 +877,9 @@ rec {
     let
       base = lib.mkOverride 1200;
       # Settings that only the generated Cargo.nix can apply: JSON mode has
-      # no profiles, and cargo resolved its features for the whole workspace
-      # already. Wrapped in `mkIf` rather than left out, so that the names of
-      # the settings don't depend on the config.
+      # no profiles and no checks, and cargo resolved its features for the
+      # whole workspace already. Wrapped in `mkIf` rather than left out, so
+      # that the names of the settings don't depend on the config.
       forCargoNix = lib.mkIf (format == "nix");
     in
     {
@@ -891,7 +899,7 @@ rec {
         # at "warn" above: lints don't fail the build).
         localCrates.lints = base "cargo";
         # The tests of the workspace members, as a check of their own.
-        localCrates.checks.tests.enable = base true;
+        localCrates.checks.tests.enable = forCargoNix (base true);
       };
     };
 

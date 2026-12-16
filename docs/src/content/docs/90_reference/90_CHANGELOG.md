@@ -196,6 +196,10 @@ description: A list of all major changes per version.
   JSON mode (`lib/build-from-json.nix`) takes `crate2nixConfig` and
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
+* JSON mode warns about the `checks` and `test.run` settings of a
+  `crate2nixConfig`, which it ignores, as about the other options that don't
+  apply there. Before, it ignored them silently. A `baseConfig` causes no
+  warning: in JSON mode, it no longer enables the `tests` check.
 * [#591](https://github.com/nix-community/crate2nix/pull/591):
   `crate2nixConfig.baseConfig = "0.16"` opts into new defaults: build like
   cargo (cargo profiles with cargo's defaults, `.cargo/config.toml`), resolve
@@ -269,6 +273,12 @@ description: A list of all major changes per version.
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
   `doc`) or a target (`test.run.<kind>.<target>`), in the `tests` and `doc`
   checks; the more specific setting wins.
+* Setup hooks in the `inputs` of `test.run` and
+  `workspaceMembers.<m>.runTests` that run in `preCheck` and `postCheck` see
+  the variables of `env`, so e.g. `env.PGDATABASE = "api_test"` makes nixpkgs'
+  `postgresqlTestHook` create that database. Each test only gets the `env` of
+  its target. `preRun` runs after these hooks, e.g. to load a schema. See
+  [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database).
 * [#603](https://github.com/nix-community/crate2nix/pull/603): crate2nixConfig's
   `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
@@ -560,6 +570,13 @@ description: A list of all major changes per version.
   features of dev-dependencies (`testing/x`) in test builds. It depended on
   the order of the members. Only workspaces with such features get other
   derivations.
+* [#595](https://github.com/nix-community/crate2nix/issues/595): Doctests
+  (`"doc"` in `runTests`, the `doctests` check) of crates that link a native
+  library, with `cargo:rustc-link-lib` or `cargo:rustc-flags=-l …` in their
+  build script or `extraLinkFlags`, no longer fail with
+  `Unrecognized option: 'l'`. Like cargo, the `-l` flags are not passed to
+  rustdoc, which doesn't have them: the doctests link with the native
+  libraries via the crate's library.
 * The integration tests and binaries of a proc-macro package can use the macro
   of their own package. Before, they failed with
   `extern location for … does not exist: ….rlib`, and the `clippy` and
@@ -775,7 +792,7 @@ description: A list of all major changes per version.
   * `CARGO_CRATE_NAME` (partly addresses
     [#158](https://github.com/nix-community/crate2nix/issues/158)). It is the
     library's name for all targets of a package, see
-    [Known restrictions](/crate2nix/90_reference/20_known_restrictions/).
+    [buildRustCrate fork & nixpkgs](/crate2nix/30_building/50_build_rust_crate/#known-limitations).
   * `CARGO_PKG_DESCRIPTION`, with `--crate-metadata` (fixes
     [#356](https://github.com/nix-community/crate2nix/issues/356)), which now
     also forwards the `description` from `Cargo.toml`.

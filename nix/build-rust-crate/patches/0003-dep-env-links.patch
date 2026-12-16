@@ -34,7 +34,10 @@ dependents or crate overrides may rely on them. Crates without `links`, or
 whose `links` gives the same name or no shell variable name, build exactly
 as before.
 
-Upstream status: not proposed yet
+Upstream status: not proposed yet. https://github.com/NixOS/nixpkgs/pull/563186
+(open, by others) fixes the same problem differently: it names the variables
+only after `links`. If it is merged, drop this patch, and check that nothing
+relies on the variables named after the crate.
 
 diff -ruN a/configure-crate.nix b/configure-crate.nix
 --- a/configure-crate.nix
