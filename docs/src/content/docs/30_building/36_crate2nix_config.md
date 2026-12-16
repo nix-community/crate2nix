@@ -377,37 +377,53 @@ platforms are the same, but each crate still gets only the settings of its role.
 #### Proc-macro workspace members
 
 This is part of the proposal and changes `buildPlatform`, too. A proc-macro
-always runs during the build, so it always gets the `buildPlatform` role, with
-everything it depends on, also if you build it directly: in
-`workspaceMembers.<macro>.build`, `rootCrate.build`, `allWorkspaceMembers`, the
-test builds and the checks. Cargo does the same: it builds a proc-macro for the
-host, also with `cargo build -p <macro> --target …`.
+always runs during the build, so a crate with a proc-macro library always gets
+the `buildPlatform` role, with everything it depends on, also if you build it
+directly: in `workspaceMembers.<macro>.build`, `rootCrate.build`,
+`allWorkspaceMembers`, the test builds and the checks. Cargo also builds a
+proc-macro library for the host, even with `cargo build -p <macro> --target …`.
 
 Today, a proc-macro only has this role where another crate uses it. If you build
-it directly, it counts as a crate of the target, so `buildPlatform` settings
-don't apply to it. When cross-compiling, it is even built for the target, where
-no compiler can load it on the build machine.
+it directly, it counts as a crate of the target:
+
+* `buildPlatform` settings don't apply to it.
+* It is compiled with `-C panic=abort` if the profile sets that, which cargo
+  never does for proc-macros.
+* When cross-compiling, it is built for the target, where no compiler can load it
+  on the build machine.
 
 What changes compared to today:
 
 * The direct build is the same derivation that the crates which use the macro
-  get, if both have the same features.
-* When cross-compiling, proc-macro members are built for the build platform, and
-  their tests can run there.
-* When not cross-compiling, derivations change only where the roles differ: with
-  `buildPlatform` settings, `build-override` in a
-  [profile](/crate2nix/30_building/60_profiles/), or other features for the build
-  platform (resolver "2" and "3").
+  get, if the macro and its dependencies have the same features.
+* When cross-compiling, proc-macro members are built for the build platform, so
+  that their tests can run there.
+* When not cross-compiling, the direct build changes only where the roles differ:
+  with `buildPlatform` settings, with `build-override` or `panic = "abort"` in the
+  [profile](/crate2nix/30_building/60_profiles/), or if its dependencies have
+  other features for the build platform (resolver "2" and "3"). The `build` of
+  other crates stays the same.
+* In its test build, the dev-dependencies get the `buildPlatform` role as well. If
+  the roles differ, they are compiled once more for these tests. With
+  `featureUnification = "workspace"`, the features that they enable also count for
+  the build platform's crates in the test builds of other members, as with cargo.
 
-Two differences to cargo remain:
+Three differences to cargo remain, the first two because crate2nix builds a whole
+package in one derivation, with one set of dependencies:
 
-* Cargo compiles the integration tests of a proc-macro (`tests/`) for the target,
-  and only its unit tests for the host. crate2nix compiles all tests of a crate
-  in one derivation, with one set of dependencies, so all of them get the
-  `buildPlatform` role.
-* Cargo leaves out the profile's `build-override` section for a proc-macro that
-  is built directly, but not for its dependencies. crate2nix applies it to both,
-  so that the macro isn't compiled twice.
+* **Integration tests**: cargo compiles the unit tests and documentation tests of
+  a proc-macro for the host, but the files in `tests/` for the target. Here, all of
+  them get the `buildPlatform` role, so `targetPlatform` can't set options for
+  them. Settings in `test.build` apply in both roles. (Today, integration tests
+  and binaries that use the macro of their own package don't compile with
+  crate2nix at all.)
+* **Binaries** in the same package as a proc-macro: cargo builds them for the
+  target. Here, they get the `buildPlatform` role, too. When cross-compiling,
+  crate2nix warns that they are built for the build platform; move them to a
+  package of their own.
+* **Profiles**: cargo leaves out the profile's `build-override` section for a
+  proc-macro that is built directly, but not for its dependencies. crate2nix
+  applies it to both, so that the macro isn't compiled twice.
 
 #### Without `targetPlatform`
 
@@ -1474,11 +1490,22 @@ its block in the merging and the validation, and splitting the roles when it is
 set. With `Cargo.nix`, it gives the same derivations as the `lib.mkForce`
 workaround. The prototype doesn't change the cross-compilation warning yet.
 
-Planned together with it: the `buildPlatform` role for [proc-macro workspace
-members](#proc-macro-workspace-members). In a prototype, this took small changes in
-`default.nix` and `cargo-nix.nix`: take such a root crate from the graph for the
-build platform, and start resolving its features there. Still missing there: JSON
-mode, and running the tests when cross-compiling.
+Planned as a change of its own, as it affects existing builds: the
+`buildPlatform` role for [proc-macro workspace
+members](#proc-macro-workspace-members). It takes:
+
+* Building such a root crate in the graph for the build platform, in `default.nix`,
+  `cargo-nix.nix` and JSON mode. Its features are resolved for both platforms:
+  with `featureUnification = "workspace"`, they also count for the crates of the
+  target, as with cargo.
+* Running its tests when cross-compiling: with the build platform's package set,
+  also for the runner and the `inputs` of `test.run`.
+* The warning about binaries when cross-compiling.
+* A fix in `buildRustCrate`, so that integration tests and binaries find the
+  proc-macro of their own package: it looks for an `.rlib`.
+
+If `targetPlatform` comes first, it also applies to proc-macro members that are
+built directly, until this change.
 
 Next: the open questions (a kind level in `checks`, `rustcWrapper`,
 nextest), then 0.16.
