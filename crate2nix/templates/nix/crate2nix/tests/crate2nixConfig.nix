@@ -815,11 +815,10 @@ in
       map select [
         (configWith { modules = [ ]; })
         (configWith { modules = [{ baseConfig = "0.16"; }]; })
-        (configWith { modules = [{ baseConfig = "0.16-workspace"; }]; })
         (configWith {
           modules = [
             ({ lib, ... }: {
-              baseConfig = "0.16-workspace";
+              baseConfig = "0.16";
               featureUnification = lib.mkDefault "package";
               localCrates.capLints = "deny";
             })
@@ -839,13 +838,6 @@ in
         capLints = null;
       }
       {
-        featureUnification = "package";
-        applyCargoProfiles = true;
-        cargoProfileDefaults = true;
-        dotCargoConfig = true;
-        capLints = "warn";
-      }
-      {
         featureUnification = "workspace";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
@@ -862,7 +854,7 @@ in
       # An explicitly passed argument (here `dotCargoConfig = null`) beats
       # the base config.
       {
-        featureUnification = "package";
+        featureUnification = "workspace";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
         dotCargoConfig = null;
@@ -875,6 +867,22 @@ in
   testBaseConfigAppliesToCrates = {
     expr = attrOf "capLints" (withModules [{ baseConfig = "0.16"; }]);
     expected = { root = "warn"; pm = "warn"; dep = null; dep2 = null; build_dep = null; };
+  };
+
+  # The undocumented alias of "0.16", also together with "0.16" itself.
+  testBaseConfigAlias = {
+    expr =
+      let
+        evaluated = configLib.evaluate {
+          inherit pkgs;
+          modules = [{ baseConfig = "0.16-workspace"; } { baseConfig = "0.16"; }];
+        };
+      in
+      {
+        inherit (evaluated.config) baseConfig featureUnification;
+        inDescription = lib.hasInfix "0.16-workspace" evaluated.options.baseConfig.type.description;
+      };
+    expected = { baseConfig = "0.16"; featureUnification = "workspace"; inDescription = false; };
   };
 
   testUnknownBaseConfig = {
@@ -899,8 +907,8 @@ in
         };
       in
       map (args: summary (evaluated args.baseConfig args.format)) [
-        { baseConfig = "0.16-workspace"; format = "nix"; }
-        { baseConfig = "0.16-workspace"; format = "json"; }
+        { baseConfig = "0.16"; format = "nix"; }
+        { baseConfig = "0.16"; format = "json"; }
       ];
     expected = [
       { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; }
