@@ -79,8 +79,8 @@ rec {
     `rustc` and `cargo`, and clippy for the clippy checks.
 
     The toolchain is taken from `pkgs.pkgsBuildHost`, so that it runs on the
-    build platform, also when cross-compiling. Build scripts and proc-macros
-    then use the toolchain of a native build.
+    build platform, also when cross-compiling. Proc-macros and build
+    dependencies then use the toolchain of a native build.
 
     It also sets `defaultTargetCfgFromRustc`, as cargo does. That changes the
     derivations of all crates, but so does the toolchain. Undo it with
