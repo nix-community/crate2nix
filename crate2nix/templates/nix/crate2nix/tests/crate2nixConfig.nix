@@ -801,7 +801,7 @@ in
   # warn when cross-compiling, those in `targetPlatform` don't reach them.
   testCrossTargetSpecificFlagsWarning =
     let
-      warns = module:
+      warnsWith = crates: module:
         let
           evaluated = configLib.evaluate { modules = [ module ]; inherit pkgs; };
         in
@@ -811,14 +811,27 @@ in
           isCross = true;
         }).warnings != [ ];
       flags = [ "-C" "target-cpu=native" ];
+      # The dev-dependencies of a local crate run during the build only if it
+      # is a proc-macro.
+      withDevDependency = procMacro: {
+        local = {
+          crateName = "local";
+          version = "0.1.0";
+          localCrate = { };
+          inherit procMacro;
+          devDependencies = [{ name = "testing"; packageId = "testing"; }];
+        };
+        testing = { crateName = "testing"; version = "0.1.0"; };
+      };
+      testingFlags = { crates.testing.extraRustcOpts = flags; };
     in
     {
-      expr = map warns [
+      expr = map (warnsWith crates) [
         { allCrates.extraRustcOpts = flags; }
         { allCrates.buildPlatform.extraRustcOpts = flags; }
         { allCrates.targetPlatform.extraRustcOpts = flags; }
-      ];
-      expected = [ true true false ];
+      ] ++ map (procMacro: warnsWith (withDevDependency procMacro) testingFlags) [ true false ];
+      expected = [ true true false true false ];
     };
 
   # Error messages: all problems of a layer, the `@` hint only for

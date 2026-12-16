@@ -288,7 +288,7 @@ For optimization levels, use cargo's `build-override` in
 `targetPlatform` is the counterpart of `buildPlatform`: its settings apply to
 all crates except those that run during the build. Every crate is compiled for
 exactly one of the two roles at a time, also when you don't cross-compile.
-The one exception is a [proc-macro workspace
+A proc-macro never counts as a crate of the target, also not [as a workspace
 member](#proc-macro-workspace-members) that you build directly.
 
 Use it for flags or a toolchain that build scripts and proc-macros can't be
@@ -379,59 +379,44 @@ platforms are the same, but each crate still gets only the settings of its role.
 
 #### Proc-macro workspace members
 
-:::caution[Proposal]
-Not implemented yet. For now, a proc-macro workspace member that you build
-directly gets the `targetPlatform` settings, not those of `buildPlatform`. This
-section describes the planned behavior.
-:::
-
-A proc-macro always runs during the build, so a crate with a proc-macro library always gets
-the `buildPlatform` role, with everything it depends on, also if you build it
-directly: in `workspaceMembers.<macro>.build`, `rootCrate.build`,
-`allWorkspaceMembers`, the test builds and the checks. Cargo also builds a
-proc-macro library for the host, even with `cargo build -p <macro> --target …`.
-
-Today, a proc-macro only has this role where another crate uses it. If you build
-it directly, it counts as a crate of the target:
-
-* `buildPlatform` settings don't apply to it.
-* It is compiled with `-C panic=abort` if the profile sets that, which cargo
-  never does for proc-macros.
-* When cross-compiling, it is built for the target, where no compiler can load it
-  on the build machine.
-
-What changes compared to today:
+A proc-macro always runs during the build, so a crate with a proc-macro library
+always has the `buildPlatform` role, with everything it depends on. That also
+applies if you build it directly: in `workspaceMembers.<macro>.build`,
+`rootCrate.build`, `allWorkspaceMembers`, the test builds and the checks. Cargo
+also builds a proc-macro library for the host, even with
+`cargo build -p <macro> --target …`.
 
 * The direct build is the same derivation that the crates which use the macro
   get, if the macro and its dependencies have the same features.
-* When cross-compiling, proc-macro members are built for the build platform, so
-  that their tests can run there.
-* When not cross-compiling, the direct build changes only where the roles differ:
-  with `buildPlatform` settings, with `build-override` or `panic = "abort"` in the
-  [profile](/crate2nix/30_building/60_profiles/), or if its dependencies have
-  other features for the build platform (resolver "2" and "3"). The `build` of
-  other crates stays the same.
-* In its test build, the dev-dependencies get the `buildPlatform` role as well. If
-  the roles differ, they are compiled once more for these tests. With
+* When cross-compiling, proc-macro members are built for the build platform, and
+  their tests run there. The `pkgs` of their `test.run.inputs` is the build
+  platform's, too.
+* With `featureUnification = "workspace"` and resolver "2" or "3", the features
+  of the direct build (`rootFeatures`, by default the macro's default features)
+  also count where other members use the macro, as with cargo.
+* In its test build, the dev-dependencies have the `buildPlatform` role as well.
+  If the roles differ, they are compiled once more for these tests. With
   `featureUnification = "workspace"`, the features that they enable also count for
   the build platform's crates in the test builds of other members, as with cargo.
 
-Three differences to cargo remain, the first two because crate2nix builds a whole
+Some differences to cargo remain, the first two because crate2nix builds a whole
 package in one derivation, with one set of dependencies:
 
 * **Integration tests**: cargo compiles the unit tests and documentation tests of
   a proc-macro for the host, but the files in `tests/` for the target. Here, all of
-  them get the `buildPlatform` role, so `targetPlatform` can't set options for
-  them. Settings in `test.build` apply in both roles. (Today, integration tests
-  and binaries that use the macro of their own package don't compile with
-  crate2nix at all.)
+  them have the `buildPlatform` role, so `targetPlatform` can't set options for
+  them. Settings in `test.build` apply in both roles.
 * **Binaries** in the same package as a proc-macro: cargo builds them for the
-  target. Here, they get the `buildPlatform` role, too. When cross-compiling,
+  target. Here, they have the `buildPlatform` role, too. When cross-compiling,
   crate2nix warns that they are built for the build platform; move them to a
   package of their own.
 * **Profiles**: cargo leaves out the profile's `build-override` section for a
   proc-macro that is built directly, but not for its dependencies. crate2nix
   applies it to both, so that the macro isn't compiled twice.
+* **Resolver "1"** when cross-compiling: dependencies that a macro only has on the
+  build platform (`[target.'cfg(…)'.dependencies]`) are built without features,
+  unless another crate enables them, as crate2nix only resolves the features for
+  the target. This isn't limited to macros that you build directly.
 
 ### Workspace-hack crates
 
@@ -1448,19 +1433,6 @@ Implemented (the checks and `test.run` are experimental):
   `doctest` output when the `doctests` check is enabled). See [Running
   selected tests](/crate2nix/30_building/40_tests/#running-selected-tests-runtests).
 
-Planned: the `buildPlatform` role for [proc-macro workspace
-members](#proc-macro-workspace-members). It takes:
-
-* Building such a root crate in the graph for the build platform, in `default.nix`,
-  `cargo-nix.nix` and JSON mode. Its features are resolved for both platforms:
-  with `featureUnification = "workspace"`, they also count for the crates of the
-  target, as with cargo.
-* Running its tests when cross-compiling: with the build platform's package set,
-  also for the runner and the `inputs` of `test.run`.
-* The warning about binaries when cross-compiling.
-* A fix in `buildRustCrate`, so that integration tests and binaries find the
-  proc-macro of their own package: it looks for an `.rlib`.
-
 Next: the open questions (a kind level in `checks`, `rustcWrapper`,
 nextest), then 0.16.
 
@@ -1498,7 +1470,7 @@ nextest), then 0.16.
   `Cargo.nix`; off by default, on for local crates in `"0.16"`.
 * The `tests`, `doctests` and `clippy` checks are part of 0.16; `fmt` follows.
 * Proc-macros always have the `buildPlatform` role, as with cargo, also if they
-  are built directly ([planned](#proc-macro-workspace-members)).
+  are built directly ([details](#proc-macro-workspace-members)).
 * The counterpart of `buildPlatform` is named `targetPlatform`, see
   [the reasons](#settings-for-the-crates-of-the-target).
 
