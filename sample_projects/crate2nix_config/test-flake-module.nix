@@ -51,17 +51,17 @@ let
     crate2nix.packages.enable = true;
     packages.default = pkgs.hello;
   };
-  # Builds with the toolchain from the build platform's package set.
-  toolchainFor = p: p.symlinkJoin {
+  # `toolchain` of the config builds the crates, here with nixpkgs' rustc in
+  # another derivation.
+  toolchain = p: p.symlinkJoin {
     name = "test-toolchain";
     paths = [ p.rustc p.cargo ];
   };
   withToolchain = (evaluateWith {
-    crate2nix.toolchain = toolchainFor;
+    crate2nix.config.toolchain.package = toolchain;
   }).config.crate2nix.cargoNixResult.rootCrate.build;
 in
-assert withToolchain.crate2nix.builder == "crate2nix";
-assert lib.elem (toolchainFor pkgs.pkgsBuildHost) withToolchain.nativeBuildInputs;
+assert builtins.elem (toolchain pkgs.pkgsBuildHost) withToolchain.nativeBuildInputs;
 assert withoutConfig.crate2nixConfig.baseConfig == null;
 assert withoutConfig.crate2nixConfig.rootFeatures == [ "default" ];
 assert overridden.config.packages.default == pkgs.hello;

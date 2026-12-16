@@ -46,26 +46,24 @@ This setup is a good default for a project or workspace in a flake:
 
       perSystem =
         { system, pkgs, ... }:
-        let
-          toolchainFor = p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-        in
         {
-          # rust-overlay adds `rust-bin` and leaves nixpkgs' own rustc alone.
-          _module.args.pkgs = import inputs.nixpkgs {
-            inherit system;
-            overlays = [ inputs.rust-overlay.overlays.default ];
-          };
-
           crate2nix = {
             cargoNix = ./Cargo.nix;
-            toolchain = toolchainFor;
+            config = {
+              toolchain = {
+                file = ./rust-toolchain.toml;
+                rustOverlay = inputs.rust-overlay;
+              };
+              # For the clippy checks.
+              buildRustCrateForPkgs = inputs.crate2nix.lib.buildRustCrateForPkgs;
+            };
             packages.enable = true;
             checks.enable = true;
           };
 
           devShells.default = pkgs.mkShell {
             packages = [
-              (toolchainFor pkgs)
+              ((inputs.rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml)
               inputs.crate2nix.packages.${system}.default
             ];
           };
@@ -107,40 +105,36 @@ nix flake check    # tests and clippy
 * **nixpkgs' `rustc` stays as it is.** Replacing it in an overlay [rebuilds or
   breaks](/crate2nix/35_toolchains/10_custom_toolchains/#dont-replace-rustc-in-an-overlay)
   other packages. Only the crates use your toolchain.
-* **`toolchain` is a function of a package set**, so that crate2nix can ask for the
-  [right one when cross-compiling](/crate2nix/35_toolchains/20_using_a_rust_overlay/#cross-compilation).
-* **crate2nix's `buildRustCrate`.** With `toolchain`, the crates are built with
-  [crate2nix's variant](/crate2nix/30_building/50_build_rust_crate/), which clippy and
-  doctests need. All crates are rebuilt for your toolchain anyway.
+* **[`toolchain`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain)** gives
+  crate2nix the right compiler for cross-compilation, too.
+* **crate2nix's `buildRustCrate`**, [its variant of
+  nixpkgs'](/crate2nix/30_building/50_build_rust_crate/), is needed for clippy and
+  doctests. The crates are rebuilt for your toolchain anyway.
 * **`Cargo.nix` is checked in.** Nix then evaluates it without [import from
   derivation](/crate2nix/20_generating/20_auto_generating/), which is faster and
   works everywhere.
 * **Settings are in `crate2nix-config.nix`**, so that they also apply to
-  `nix build -f Cargo.nix` and to other flakes that import your `Cargo.nix`. (Only the
-  toolchain is in the flake, because it comes from a flake input.)
+  `nix build -f Cargo.nix` and to other flakes that import your `Cargo.nix`. Only what
+  needs flake inputs is in the flake.
 
 ## Without flake-parts
 
-`crate2nix.lib.buildRustCrateForPkgsWithToolchain` does what `toolchain` does:
+Pass the same config to `Cargo.nix`:
 
 ```nix
 cargoNix = pkgs.callPackage ./Cargo.nix {
-  buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgsWithToolchain (
-    p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
-  );
+  crate2nixConfig = {
+    toolchain = {
+      file = ./rust-toolchain.toml;
+      rustOverlay = rust-overlay;
+    };
+    buildRustCrateForPkgs = crate2nix.lib.buildRustCrateForPkgs;
+  };
 };
 ```
 
-`tools.nix` has it, too. With [fenix](/crate2nix/35_toolchains/10_custom_toolchains/):
-
-```nix
-crate2nix.lib.buildRustCrateForPkgsWithToolchain (
-  p: fenix.packages.${p.stdenv.hostPlatform.system}.stable.defaultToolchain
-)
-```
-
-For cross-compilation, fenix needs the standard library of the target, too:
-`combine` the toolchain with `targets.<target>.stable.rust-std`.
+Then use `cargoNix.workspaceMembers.<name>.build` (or `cargoNix.rootCrate.build`) as
+packages and `cargoNix.checks` as checks.
 
 ## Several projects
 

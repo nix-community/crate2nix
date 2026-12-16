@@ -2,6 +2,12 @@
 title: Using a Rust overlay
 ---
 
+:::tip
+The [`toolchain` options of
+`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain) do this
+for you. This page shows how to do it yourself.
+:::
+
 It's possible to use a Rust overlay such as `rust-overlay` with `crate2nix`.
 This can be used for pinning the Rust toolchain version, or to use a newer toolchain version than is available in Nixpkgs.
 

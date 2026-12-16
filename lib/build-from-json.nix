@@ -107,7 +107,8 @@ let
   crate2nixConfigTargetEvaluation = crate2nixConfigEvaluate pkgs;
   crate2nixConfigArgumentValues =
     if crate2nixConfigUsed then
-      builtins.intersectAttrs crate2nixConfigArguments crate2nixConfigTargetEvaluation.config
+      builtins.intersectAttrs crate2nixConfigArguments
+        (crate2nixConfigLib.argumentValues crate2nixConfigTargetEvaluation.config)
     else
       crate2nixConfigArguments;
 in

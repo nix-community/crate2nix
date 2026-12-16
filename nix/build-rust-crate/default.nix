@@ -69,42 +69,6 @@ rec {
   */
   buildRustCrateForPkgs = buildRustCrateForPkgsFrom ./vendored;
 
-  /* Returns a `buildRustCrateForPkgs` function that builds with your Rust
-    toolchain: crate2nix's `buildRustCrate` with the toolchain as `rustc`,
-    `cargo` and `clippy`.
-
-    toolchain: a function from a package set to the toolchain that runs on its
-    host platform and compiles for its target platform, e.g.
-    `p: p.rust-bin.stable.latest.default` with rust-overlay. It must contain
-    `rustc` and `cargo`, and clippy for the clippy checks.
-
-    The toolchain is taken from `pkgs.pkgsBuildHost`, so that it runs on the
-    build platform, also when cross-compiling. Proc-macros and build
-    dependencies then use the toolchain of a native build.
-
-    It also sets `defaultTargetCfgFromRustc`, as cargo does. That changes the
-    derivations of all crates, but so does the toolchain. Undo it with
-    `.override { defaultTargetCfgFromRustc = false; }` on the result for a
-    package set, which takes the arguments of `pkgs.buildRustCrate.override`.
-  */
-  buildRustCrateForPkgsWithToolchain = toolchain:
-    if !(builtins.isFunction toolchain || toolchain ? __functor) then
-      throw ''
-        crate2nix: buildRustCrateForPkgsWithToolchain needs a function from a package set to a toolchain, e.g.
-          buildRustCrateForPkgsWithToolchain (p: p.rust-bin.stable.latest.default)
-      ''
-    else
-      pkgs:
-      let
-        rust = toolchain pkgs.pkgsBuildHost;
-      in
-      (buildRustCrateForPkgs pkgs).override {
-        rustc = rust;
-        cargo = rust;
-        clippy = rust;
-        defaultTargetCfgFromRustc = true;
-      };
-
   /* Like `buildRustCrateForPkgs`, but with the builder in the directory
     `vendored` instead of ./vendored. For ./tests.nix.
   */

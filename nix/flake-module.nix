@@ -44,20 +44,6 @@
             `crate2nix-config.nix`. Several definitions merge as modules.
           '';
         };
-        toolchain = mkOption {
-          type = types.nullOr (types.functionTo types.raw);
-          default = null;
-          example = lib.literalExpression "p: p.rust-bin.stable.latest.default";
-          description = ''
-            The Rust toolchain to build the crates with: a function from a
-            package set to the toolchain that runs on its host platform. It
-            gets the right package set for cross-compilation, too. The crates
-            are then built with crate2nix's `buildRustCrate`
-            (`crate2nix.lib.buildRustCrateForPkgsWithToolchain`), unless
-            `args.buildRustCrateForPkgs` is set. `null` leaves the builder to
-            `config` and `args`: by default `pkgs.buildRustCrate`.
-          '';
-        };
         args = mkOption {
           type = types.attrsOf types.raw;
           default = { };
@@ -134,9 +120,6 @@
           pkgs.callPackage cfg.cargoNix (
             lib.optionalAttrs (takes ? crate2nixLib && cfg.crate2nixLib != null) { inherit (cfg) crate2nixLib; }
             // lib.optionalAttrs configIsSet { crate2nixConfig = cfg.config; }
-            // lib.optionalAttrs (cfg.toolchain != null) {
-              buildRustCrateForPkgs = (import ./build-rust-crate { }).buildRustCrateForPkgsWithToolchain cfg.toolchain;
-            }
             // cfg.args
           );
     };

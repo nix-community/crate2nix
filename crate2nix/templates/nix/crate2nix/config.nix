@@ -640,9 +640,150 @@ rec {
         default = [ ];
         description = "Warnings to print when the config is used.";
       };
+      toolchain = toolchainOptions;
     }
     // argumentOptions;
   };
+
+  # The options of `toolchain`.
+  toolchainOptions = {
+    package = mkOption {
+      type = types.nullOr (types.functionTo types.package);
+      default = null;
+      example = lib.literalExpression "p: p.rust-bin.nightly.latest.default";
+      description = ''
+        The Rust toolchain to build the crates with: a function from a
+        package set to a package with `rustc` and `cargo` (and
+        `clippy-driver` for the clippy checks) that runs on the host
+        platform of the package set and compiles for its target platform.
+        crate2nix calls it with the right package set when
+        cross-compiling. By default, what the other options of `toolchain`
+        choose, or else the toolchain of `buildRustCrateForPkgs`.
+      '';
+    };
+    file = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = lib.literalExpression "./rust-toolchain.toml";
+      description = ''
+        The `rust-toolchain.toml` of the toolchain. It comes from
+        `rustOverlay` or `fenix`, or else from `pkgs.rust-bin`, the overlay
+        of rust-overlay. To cross-compile with fenix, list the targets in
+        the file.
+      '';
+    };
+    rustOverlay = mkOption {
+      type = types.nullOr types.raw;
+      default = null;
+      example = lib.literalExpression "inputs.rust-overlay";
+      description = ''
+        rust-overlay's flake, to get the toolchain from it: that of `file`,
+        or else the latest stable one. The overlay doesn't have to be in
+        `pkgs`.
+      '';
+    };
+    fenix = mkOption {
+      type = types.nullOr types.raw;
+      default = null;
+      example = lib.literalExpression "inputs.fenix";
+      description = ''
+        fenix's flake, to get the toolchain from it: that of `file`, or
+        else the latest stable one.
+      '';
+    };
+    sha256 = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "The hash that fenix needs for `file` (`fromToolchainFile`).";
+    };
+  };
+
+  /*
+    The function from a package set to the toolchain that the options of
+    `toolchain` choose, or null.
+  */
+  toolchainFunction =
+    toolchain:
+    let
+      inherit (toolchain)
+        package
+        file
+        rustOverlay
+        fenix
+        sha256
+        ;
+      fromRustBin =
+        rustBin:
+        if file != null then rustBin.fromRustupToolchainFile file else rustBin.stable.latest.default;
+      fromFenix =
+        p:
+        let
+          packages = fenix.packages.${p.stdenv.hostPlatform.system};
+          target = p.stdenv.targetPlatform.rust.rustcTarget;
+        in
+        if file != null then
+          packages.fromToolchainFile (
+            { inherit file; } // lib.optionalAttrs (sha256 != null) { inherit sha256; }
+          )
+        else if target == p.stdenv.hostPlatform.rust.rustcTarget then
+          packages.stable.defaultToolchain
+        else
+          packages.combine [
+            packages.stable.defaultToolchain
+            packages.targets.${target}.stable.rust-std
+          ];
+    in
+    if package != null then
+      package
+    else if rustOverlay != null && fenix != null then
+      throw "crate2nix: crate2nixConfig sets both toolchain.rustOverlay and toolchain.fenix; set one of them."
+    else if rustOverlay != null then
+      p: fromRustBin (rustOverlay.lib.mkRustBin { } p)
+    else if fenix != null then
+      fromFenix
+    else if file != null then
+      p:
+      fromRustBin (
+        p.rust-bin or (throw ''
+          crate2nix: toolchain.file in crate2nixConfig needs a source for the toolchain. Set
+            toolchain.rustOverlay = inputs.rust-overlay;
+          or toolchain.fenix = inputs.fenix; or use a nixpkgs with the overlay of rust-overlay.'')
+      )
+    else
+      null;
+
+  /*
+    `config.buildRustCrateForPkgs`, with the toolchain of
+    `config.toolchain`, if any.
+
+    The toolchain is that of `pkgs.pkgsBuildHost`: it runs on the build
+    platform, also when cross-compiling, and proc-macros and build
+    dependencies use that of a native build.
+  */
+  buildRustCrateForPkgsWithToolchain =
+    config:
+    let
+      toolchain = toolchainFunction config.toolchain;
+    in
+    if toolchain == null then
+      config.buildRustCrateForPkgs
+    else
+      pkgs:
+      let
+        buildRustCrate = config.buildRustCrateForPkgs pkgs;
+        rust = toolchain pkgs.pkgsBuildHost;
+      in
+      if !(builtins.isAttrs buildRustCrate && buildRustCrate ? override) then
+        throw "crate2nix: `toolchain` in crate2nixConfig needs a `buildRustCrate` with `.override`, like `pkgs.buildRustCrate`. Set the toolchain in your `buildRustCrateForPkgs` instead."
+      else
+        buildRustCrate.override (
+          {
+            rustc = rust;
+            cargo = rust;
+          }
+          # Not in older nixpkgs.
+          // lib.optionalAttrs (lib.functionArgs buildRustCrate.override ? clippy) { clippy = rust; }
+        );
 
   /*
     The settings of the whole build. Some are also arguments of Cargo.nix
@@ -859,9 +1000,15 @@ rec {
 
   /*
     The arguments of Cargo.nix with the values of the evaluated config
-    `config`, for those that are options.
+    `config`, for those that are options. `buildRustCrateForPkgs` builds
+    with the `toolchain` of the config.
   */
-  argumentValues = config: builtins.intersectAttrs argumentOptions config;
+  argumentValues =
+    config:
+    builtins.intersectAttrs argumentOptions config
+    // {
+      buildRustCrateForPkgs = buildRustCrateForPkgsWithToolchain config;
+    };
 
   /*
     The settings of the base configs that `baseConfig` chooses, by name.

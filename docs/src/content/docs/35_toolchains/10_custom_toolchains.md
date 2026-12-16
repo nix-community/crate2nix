@@ -3,6 +3,12 @@ title: Custom Toolchains
 description: How to build the crates with another Rust toolchain than nixpkgs', e.g. from fenix.
 ---
 
+:::tip
+The [`toolchain` options of
+`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain) do this
+for you. This page shows how to do it yourself.
+:::
+
 By default, crates are built with the `rustc` and `cargo` of your nixpkgs. To use
 another toolchain, override them in the `buildRustCrate` function that builds the
 crates, and leave the rest of nixpkgs alone.
