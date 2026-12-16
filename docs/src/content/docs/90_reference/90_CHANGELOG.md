@@ -125,6 +125,15 @@ description: A list of all major changes per version.
 
 ### New features
 
+* [#642](https://github.com/nix-community/crate2nix/pull/642):
+  `targetPlatform` in every layer of `crate2nixConfig`
+  (e.g. `allCrates.targetPlatform.extraRustcOpts`), the counterpart of
+  `buildPlatform`: settings for all crates except those that run during the
+  build (proc-macros, build dependencies and what they depend on), e.g. the
+  compiler and the flags of Kani or Miri, or `-C target-cpu`. Also in JSON mode.
+  See [settings for the crates of the
+  target](/crate2nix/30_building/36_crate2nix_config/#settings-for-the-crates-of-the-target).
+  Thank you, @lovesegfault, for the use case in [#481](https://github.com/nix-community/crate2nix/pull/481).
 * `featureUnification = "metadata"`: every crate gets the features that
   `cargo metadata` resolved when `Cargo.nix` was generated, as in JSON mode,
   instead of resolving features at evaluation time. All builds, test builds

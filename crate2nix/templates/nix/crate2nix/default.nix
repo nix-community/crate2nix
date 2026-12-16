@@ -3036,11 +3036,11 @@ rec {
       isCross = isCrossCompiling;
     };
 
-  # Whether the crates built for the build platform get settings of their
-  # own (`buildPlatform`), so that they need derivations of their own, also
+  # Whether crate2nixConfig has settings only for the crates built for the
+  # build platform (`buildPlatform`) or only for the others
+  # (`targetPlatform`), so that the two need derivations of their own, also
   # when compiling natively.
-  crate2nixConfigSplitsRoles =
-    usesCrate2nixConfig && crate2nixConfigResolved.hasBuildPlatformSettings;
+  crate2nixConfigSplitsRoles = usesCrate2nixConfig && crate2nixConfigResolved.hasRoleSettings;
 
   /*
     Applies `crate2nixConfig` to the `buildRustCrate` arguments `attrs` of

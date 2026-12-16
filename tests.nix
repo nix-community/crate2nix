@@ -2475,6 +2475,63 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `targetPlatform`: another compiler and flags for the
+    # crates of the target (like Kani or Miri), but not for proc-macros, build
+    # dependencies and what they depend on.
+    crate2nix_config_target_platform =
+      let
+        generated = tools.generatedCargoNix {
+          name = "split_host_features";
+          src = ./sample_projects/split_host_features;
+        };
+        # rustc, but fails for proc-macros and counts as a package of its own.
+        driver = pkgs.writeShellScriptBin "rustc" ''
+          case " $* " in
+            *" proc-macro "*) echo "the target's compiler got a proc-macro" >&2; exit 1 ;;
+          esac
+          exec ${pkgs.rustc}/bin/rustc "$@"
+        '';
+        rootWith = testPkgs: crate2nixConfig: (testPkgs.callPackage generated { inherit crate2nixConfig; }).rootCrate.build;
+        targetOnly = driver: {
+          allCrates.targetPlatform = {
+            extraRustcOpts = [ "--cfg" "target_only" ];
+            overrideBuildRustCrateArgs = _: { rust = driver; };
+          };
+        };
+        # The same with `buildPlatform` only.
+        workaround = { lib, ... }: {
+          allCrates = {
+            extraRustcOpts = [ "--cfg" "target_only" ];
+            overrideBuildRustCrateArgs = _: { rust = driver; };
+            buildPlatform = {
+              extraRustcOpts = lib.mkForce [ ];
+              overrideBuildRustCrateArgs = lib.mkForce [ ];
+            };
+          };
+        };
+        hasFlag = drv: lib.hasInfix "--cfg target_only" drv.buildPhase;
+        dependency = name: drv: lib.findFirst (d: d.crateName == name) (throw "no ${name}") drv.dependencies;
+        # `shared` is a dependency of the root crate and of the proc-macro.
+        separates = testPkgs: resolverVersion:
+          let
+            root = rootWith testPkgs [ (targetOnly driver) { inherit resolverVersion; } ];
+            plain = rootWith testPkgs { inherit resolverVersion; };
+          in
+          hasFlag root
+            && hasFlag (dependency "shared" root)
+            && !hasFlag (dependency "macros" root)
+            && !hasFlag (dependency "shared" (dependency "macros" root))
+            && (dependency "macros" root).drvPath == (dependency "macros" plain).drvPath;
+      in
+      assert lib.all (separates pkgs) [ "1" "2" ];
+      assert separates pkgs.pkgsCross.aarch64-multiplatform "2";
+      assert (rootWith pkgs (targetOnly driver)).drvPath == (rootWith pkgs workaround).drvPath;
+      pkgs.runCommand "crate2nix_config_target_platform" { } ''
+        ${rootWith pkgs (targetOnly driver)}/bin/split_host_features \
+          | grep 'target build without host-only'
+        touch $out
+      '';
+
     json_cargo_lints =
       let
         src = ./sample_projects/cargo_lints;
@@ -3377,16 +3434,18 @@ in
         withLayers = argsOf ({ lib, ... }: {
           allCrates.extraRustcOpts = [ "--cfg" "all" ];
           allCrates.buildPlatform.extraRustcOpts = [ "--cfg" "build_platform" ];
+          allCrates.targetPlatform.extraRustcOpts = [ "--cfg" "target_platform" ];
           localCrates.test.build.extraRustcOpts = [ "--cfg" "test" ];
           allCrates.capLints = lib.mkDefault "allow";
           crates.lib1.capLints = "warn";
         });
         checks = {
-          layers = withLayers.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "all" ];
+          layers = withLayers.builtCrates.crates.lib1.extraRustcOpts
+            == [ "--cfg" "all" "--cfg" "target_platform" ];
           build_platform_graph = withLayers.builtCrates.build.crates.lib1.extraRustcOpts
             == [ "--cfg" "all" "--cfg" "build_platform" ];
           test_root = withLayers.workspaceMembers.app.testBuildOnly.extraRustcOpts
-            == [ "--cfg" "all" "--cfg" "test" ];
+            == [ "--cfg" "all" "--cfg" "target_platform" "--cfg" "test" ];
           priorities = withLayers.builtCrates.crates.lib1.capLints == "warn"
             && withLayers.builtCrates.crates.app.capLints == "allow";
           inspection = withLayers.crate2nixConfigCrates."lib1@0.1.0".normal.capLints == "warn";
