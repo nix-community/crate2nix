@@ -145,17 +145,23 @@ keeps the defaults of 0.15 and offers newer ones as named, versioned
 ```nix
 # crate2nix-config.nix
 {
-  baseConfig = "0.16-workspace";
+  baseConfig = "0.16";
   # Any setting of the base config can still be changed:
   crates.my_bindings.capLints = "allow";
 }
 ```
 
-| `baseConfig`       | Settings                                                                                                                                                                                                            |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `null` (default)   | the defaults of crate2nix 0.15                                                                                                                                                                                      |
-| `"0.16"`           | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true` |
-| `"0.16-workspace"` | `"0.16"` plus `featureUnification = "workspace"`: one feature resolution for all workspace members, which also lets them share one evaluation of their dependencies                                                 |
+| `baseConfig`     | Settings                                                                                                                                                                                                                                                |
+| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `null` (default) | the defaults of crate2nix 0.15                                                                                                                                                                                                                          |
+| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true` |
+
+`featureUnification = "workspace"` resolves the features of all workspace
+members together, like `cargo build --workspace`, which also lets them share
+one evaluation of their dependencies. For a single package, it is the same as
+`"package"`. If members must be built with only the features they need
+themselves, set `featureUnification = "package"`, see
+[Feature unification](/crate2nix/30_building/25_feature_unification/).
 
 In [JSON mode](#json-mode), base configs leave out what JSON mode can't
 apply.
@@ -931,9 +937,9 @@ with the same library, as similarly as feasible:
   JSON and JSON mode has no profiles: setting them warns.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
   out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`,
-  `localCrates.capLints` and the tests check, but not the profile settings;
-  `"0.16-workspace"` is the same as `"0.16"`, since cargo resolves the
-  features of the JSON for the whole workspace anyway. (An internal option,
+  `localCrates.capLints`, `localCrates.lints` and the tests check, but
+  neither the profile settings nor `featureUnification`, since cargo
+  resolves the features of the JSON for the whole workspace anyway. (An internal option,
   `format = "json"`, tells the base configs where they are used; the
   settings are wrapped in `lib.mkIf`, so that the names don't depend on the
   config.)
@@ -1182,8 +1188,7 @@ Implemented (the checks and `test.run` are experimental):
   merging, validation and inspection; `buildRustCrateForPkgs`,
   `defaultCrateOverrides` and `dotCargoConfig` are options there, the other
   argument options warn.
-* The `baseConfig` option with `"0.16"` and `"0.16-workspace"`, also in
-  JSON mode (its JSON variants).
+* The `baseConfig` option with `"0.16"`, also in JSON mode (its JSON variants).
 * The library is `crate2nix/templates/nix/crate2nix/config.nix`, embedded
   into `Cargo.nix` as `internal.crate2nixConfigLib`, and imported by
   `lib/build-from-json.nix`.

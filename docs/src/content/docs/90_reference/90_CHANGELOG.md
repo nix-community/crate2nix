@@ -167,9 +167,10 @@ description: A list of all major changes per version.
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
 * [#591](https://github.com/nix-community/crate2nix/pull/591):
-  `crate2nixConfig.baseConfig = "0.16"` (or `"0.16-workspace"`) opts into
-  new defaults: build like cargo (cargo profiles with cargo's defaults,
-  `.cargo/config.toml`) and show the warnings of the workspace's own crates.
+  `crate2nixConfig.baseConfig = "0.16"` opts into new defaults: build like
+  cargo (cargo profiles with cargo's defaults, `.cargo/config.toml`), resolve
+  the features of all workspace members together (`featureUnification =
+  "workspace"`) and show the warnings of the workspace's own crates.
   Every setting can still be changed; without a base config, nothing
   changes.
 * [#592](https://github.com/nix-community/crate2nix/pull/592),
@@ -195,8 +196,8 @@ description: A list of all major changes per version.
   local crates (with `lints.workspace = true` resolved) into `Cargo.nix` and
   the JSON output, and the new `crate2nixConfig` option `lints = "cargo"`
   passes their `rust` and `clippy` lints to `buildRustCrate`, as cargo
-  does; `lints` also takes a table of its own. The base configs `"0.16"`
-  and `"0.16-workspace"` set `localCrates.lints = "cargo"`. Without it,
+  does; `lints` also takes a table of its own. The base config `"0.16"`
+  sets `localCrates.lints = "cargo"`. Without it,
   `[lints]` are ignored as before.
 * [#599](https://github.com/nix-community/crate2nix/pull/599): Experimental:
   checks. `crate2nixConfig` decides which checks a workspace member has
@@ -206,7 +207,7 @@ description: A list of all major changes per version.
   own, never part of `build`. The first check is `tests`: all test
   executables of the member, run in the `checkPhase` with `runHook
   preCheck`/`postCheck`, so that setup hooks such as `postgresqlTestHook`
-  work. The base configs `"0.16"` and `"0.16-workspace"` enable it for the
+  work. The base config `"0.16"` enables it for the
   local crates; the flake-parts module adds the checks with
   `crate2nix.checks.enable = true`. Without a config, there are no checks.
 * [#600](https://github.com/nix-community/crate2nix/pull/600): Experimental:
