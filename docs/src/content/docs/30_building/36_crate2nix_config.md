@@ -1010,14 +1010,17 @@ with the same library, as similarly as feasible:
   mode has no profiles: setting them warns (except `featureUnification =
   "metadata"`, which is what JSON mode does).
 * There are no [checks](#checks-in-a-flake) and no `runTests`, only
-  `testBuildOnly`: the `checks` and `test.run` settings are ignored, without a
-  warning.
+  `testBuildOnly`: the `checks` and `test.run` settings are ignored. Setting
+  them in any layer warns, also in a module shared with `Cargo.nix`, e.g.
+  `JSON mode ignores these crate2nixConfig options: localCrates.checks.clippy`.
+  A block with `enable = false` doesn't warn, as JSON mode runs no checks and
+  no tests anyway.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
   out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`,
   `localCrates.capLints` and `localCrates.lints`, but neither the profile
   settings nor `featureUnification`, since cargo resolves the features of the
-  JSON for the whole workspace anyway. It also enables `checks.tests`, which has
-  no effect without checks. (An internal option,
+  JSON for the whole workspace anyway, nor `checks.tests`, so it doesn't cause
+  a warning. (An internal option,
   `format = "json"`, tells the base configs where they are used; the
   settings are wrapped in `lib.mkIf`, so that the names don't depend on the
   config.)

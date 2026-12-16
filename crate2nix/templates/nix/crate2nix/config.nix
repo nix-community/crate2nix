@@ -869,9 +869,9 @@ rec {
     let
       base = lib.mkOverride 1200;
       # Settings that only the generated Cargo.nix can apply: JSON mode has
-      # no profiles, and cargo resolved its features for the whole workspace
-      # already. Wrapped in `mkIf` rather than left out, so that the names of
-      # the settings don't depend on the config.
+      # no profiles and no checks, and cargo resolved its features for the
+      # whole workspace already. Wrapped in `mkIf` rather than left out, so
+      # that the names of the settings don't depend on the config.
       forCargoNix = lib.mkIf (format == "nix");
     in
     {
@@ -891,7 +891,7 @@ rec {
         # at "warn" above: lints don't fail the build).
         localCrates.lints = base "cargo";
         # The tests of the workspace members, as a check of their own.
-        localCrates.checks.tests.enable = base true;
+        localCrates.checks.tests.enable = forCargoNix (base true);
       };
     };
 
