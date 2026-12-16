@@ -424,6 +424,47 @@ in
     };
   };
 
+  # `targetPlatform` applies to all other crates, after the settings for both
+  # roles, and never to those that run during the build.
+  testTargetPlatform = {
+    expr = attrOf "extraRustcOpts" (withModules [{
+      allCrates.extraRustcOpts = [ "all" ];
+      allCrates.targetPlatform.extraRustcOpts = [ "all.target" ];
+      crates.dep.targetPlatform.extraRustcOpts = [ "dep.target" ];
+      crates.pm.targetPlatform.extraRustcOpts = [ "pm.target" ];
+    }]);
+    expected = {
+      root = [ "all" "all.target" ];
+      dep = [ "all" "all.target" "dep.target" ];
+      dep2 = [ "all" "all.target" "dep.target" ];
+      pm = [ "all" ];
+      build_dep = [ "all" ];
+    };
+  };
+
+  # A crate gets one of the two blocks, so they don't conflict with each
+  # other, only with the settings for both roles.
+  testTargetPlatformConflicts = {
+    expr = map (module: fails (withModules [ module ])) [
+      { allCrates.buildPlatform.capLints = "allow"; allCrates.targetPlatform.capLints = "warn"; }
+      { allCrates.capLints = "allow"; allCrates.targetPlatform.capLints = "warn"; }
+      { allCrates.capLints = lib.mkDefault "allow"; allCrates.targetPlatform.capLints = "warn"; }
+    ];
+    expected = [ false true false ];
+  };
+
+  # `test.build` comes after `targetPlatform` in the test graph.
+  testTargetPlatformTestBuild = {
+    expr = (builtWith {
+      crate2nixConfigModules = [{
+        localCrates.test.build.extraRustcOpts = [ "test" ];
+        localCrates.targetPlatform.extraRustcOpts = [ "target" ];
+      }];
+      runTests = true;
+    }).root.extraRustcOpts;
+    expected = [ "target" "test" ];
+  };
+
   # `test.build` applies in the test graph only.
   testTestBuild = {
     expr =
@@ -536,6 +577,9 @@ in
       { crates.dep.features = [ "x" ]; }
       { allCrates.useClippy = true; }
       { crates.root.buildPlatform.release = false; }
+      { crates.root.targetPlatform.release = false; }
+      { allCrates.targetPlatform.noSuchOption = true; }
+      { allCrates.targetPlatform.extraRustcOpts = [ "-C" "opt-level=3" ]; }
       { localCrates.test.build.codegenUnits = 1; }
       { allCrates.extraRustcOpts = [ "-C" "opt-level=3" ]; }
       { crates.dep.extraRustcOpts = [ "-Ccodegen-units=1" ]; }
@@ -543,7 +587,7 @@ in
       { crates.dep.noSuchOption = true; }
       { allCrates.extraRustcOpts = [ "-C" "debuginfo=1" ]; }
     ];
-    expected = [ true true true true true true true true false ];
+    expected = [ true true true true true true true true true true true false ];
   };
 
   # Partial versions match like in `cargo pkgid`.
@@ -629,6 +673,26 @@ in
       dep2 = [ "all" "dependency" "dep" ];
       build_dep = [ "all" "dependency" "dependency.build" ];
     };
+  };
+
+  # The same with `targetPlatform`: the proc-macro doesn't get its settings.
+  testBuiltRustCratesForRootsTargetPlatform = {
+    expr =
+      let
+        root = ((crate2nixWith {
+          crate2nixConfigModules = [{ allCrates.targetPlatform.extraRustcOpts = [ "target" ]; }];
+        }).builtRustCratesForRoots {
+          packageIds = [ "pkg_root" ];
+          features = [ "default" ];
+          inherit buildRustCrateForPkgsFunc;
+          runTests = false;
+        }).pkg_root;
+      in
+      {
+        root = root.extraRustcOpts;
+        pm = (builtins.elemAt root.dependencies 1).extraRustcOpts;
+      };
+    expected = { root = [ "target" ]; pm = [ ]; };
   };
 
   # A typical use: no lints for dependencies, warnings for local crates,
@@ -731,6 +795,30 @@ in
     {
       expr = [ (apply "pkg_dep" false) (apply "pkg_dep" true) (apply "pkg_build_dep" true) (apply "pkg_build_dep" false) ];
       expected = [ "deny" null "warn" null ];
+    };
+
+  # CPU-specific flags that reach the crates built for the build platform
+  # warn when cross-compiling, those in `targetPlatform` don't reach them.
+  testCrossTargetSpecificFlagsWarning =
+    let
+      warns = module:
+        let
+          evaluated = configLib.evaluate { modules = [ module ]; inherit pkgs; };
+        in
+        (configLib.resolve {
+          evaluations = { target = evaluated; build = evaluated; };
+          inherit crates;
+          isCross = true;
+        }).warnings != [ ];
+      flags = [ "-C" "target-cpu=native" ];
+    in
+    {
+      expr = map warns [
+        { allCrates.extraRustcOpts = flags; }
+        { allCrates.buildPlatform.extraRustcOpts = flags; }
+        { allCrates.targetPlatform.extraRustcOpts = flags; }
+      ];
+      expected = [ true true false ];
     };
 
   # Error messages: all problems of a layer, the `@` hint only for

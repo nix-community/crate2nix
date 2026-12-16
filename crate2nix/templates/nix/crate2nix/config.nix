@@ -347,10 +347,14 @@ let
       # rather than a submodule, so that the definitions of each option stay
       # reachable for merging them per crate.
       buildPlatform = buildOptions;
+      # Settings for the crate where it is built for the target, i.e. isn't
+      # built to run during the build: the counterpart of `buildPlatform`.
+      targetPlatform = buildOptions;
       test = {
         # Settings for compiling the crate in the test graph only (the test
         # builds of `runTests` and `testBuildOnly`), never for `build`. Merged
-        # with the other settings; no `buildPlatform` of its own.
+        # with the other settings; no `buildPlatform` or `targetPlatform` of
+        # its own.
         build = buildOptions;
         # How the compiled tests run, which never recompiles them.
         run = testRunOption;
@@ -1107,8 +1111,8 @@ rec {
   /*
     The blocks of an evaluated layer that apply in a variant, as
     `{ name; block; options; }`: the layer's settings, its `buildPlatform` block
-    for crates built to run during the build, its `test.build` block in the
-    test graph.
+    for crates built to run during the build or its `targetPlatform` block for
+    all others, its `test.build` block in the test graph.
   */
   blocksOf =
     variant:
@@ -1122,11 +1126,22 @@ rec {
         block = "";
       }
     ]
-    ++ lib.optional variant.forBuildPlatform {
-      inherit name;
-      block = ".buildPlatform";
-      options = options.buildPlatform;
-    }
+    ++ [
+      (
+        if variant.forBuildPlatform then
+          {
+            inherit name;
+            block = ".buildPlatform";
+            options = options.buildPlatform;
+          }
+        else
+          {
+            inherit name;
+            block = ".targetPlatform";
+            options = options.targetPlatform;
+          }
+      )
+    ]
     ++ lib.optional variant.forTests {
       inherit name;
       block = ".test.build";
@@ -1325,7 +1340,7 @@ rec {
     merges of their own.
 
     Returns `{ config; errors; apply; settingsFor; byCrate; layers; touches;
-    hasBuildPlatformSettings; warnings; }`, where `apply { packageId,
+    hasRoleSettings; warnings; }`, where `apply { packageId,
     forBuildPlatform, forTests, usesBuildPackages } attrs` applies the config
     to the `buildRustCrate` arguments `attrs` of a crate: `forBuildPlatform`
     for a crate that runs during the build, `forTests` in the test graph,
@@ -1620,6 +1635,10 @@ rec {
               settings = evaluation.config.buildPlatform;
             }
             {
+              label = "${name}.targetPlatform";
+              settings = evaluation.config.targetPlatform;
+            }
+            {
               label = "${name}.test.build";
               settings = evaluation.config.test.build;
             }
@@ -1628,6 +1647,7 @@ rec {
             [
               [ ]
               [ "buildPlatform" ]
+              [ "targetPlatform" ]
               [ "test" ]
               [
                 "test"
@@ -1723,9 +1743,8 @@ rec {
           (`-C target-cpu` or `-C target-feature`) from crate2nixConfig when cross-compiling:
           ${lib.concatMapStringsSep ", " (id: "`${labels.${id}}`") (lib.take 5 withTargetSpecificFlags)}${
             lib.optionalString (lib.length withTargetSpecificFlags > 5) ", …"
-          }. Set them for the target only, e.g. in `crates.<name>` of crates that aren't
-          built for the build platform or with the `targetFeatures` argument, or undo them
-          in `buildPlatform` blocks.'';
+          }. Set them for the target only, in `targetPlatform` blocks (e.g.
+          `allCrates.targetPlatform.extraRustcOpts`) or with the `targetFeatures` argument.'';
       checked =
         if errors != [ ] then
           throw ("crate2nix: invalid crate2nixConfig:\n" + lib.concatMapStrings (e: "  * ${e}\n") errors)
@@ -1742,11 +1761,22 @@ rec {
         ]
       ) crates;
 
-      hasBuildPlatformSettings = lib.any (
+      # Whether any layer has settings for only one of the two roles
+      # (`buildPlatform` or `targetPlatform`): a crate that is built in both
+      # needs two derivations then.
+      hasRoleSettings = lib.any (
         { evaluation, ... }:
-        lib.any (name: isSet evaluation.options.buildPlatform.${name}) (
-          builtins.filter (name: evaluation.options.buildPlatform ? ${name}) settingNames
-        )
+        lib.any
+          (
+            role:
+            lib.any (name: isSet evaluation.options.${role}.${name}) (
+              builtins.filter (name: evaluation.options.${role} ? ${name}) settingNames
+            )
+          )
+          [
+            "buildPlatform"
+            "targetPlatform"
+          ]
       ) allLayers;
 
       # Whether any layer has `test.build` settings, for the target or (when
@@ -1854,7 +1884,7 @@ rec {
         testManifestDirInStoreFor
         byCrate
         touches
-        hasBuildPlatformSettings
+        hasRoleSettings
         hasTestBuildSettings
         warnings
         ;
