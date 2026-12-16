@@ -1681,18 +1681,58 @@ in
         };
       }) [ "crate2nix" "sample_projects/codegen" "sample_projects/bin_with_git_submodule_dep" ]);
 
-    # An outdated file fails and says how to generate it.
-    cargoNixUpToDateFails =
+    # `cargoNixUpToDate` of projects that are generated in different ways, and
+    # changed afterwards.
+    cargoNixUpToDateCases =
       let
-        project = "sample_projects/codegen";
-        outdated = (tools.cargoNixUpToDate { src = ./.; cargoNix = "${project}/Cargo.nix"; }).overrideAttrs {
-          checkedIn = pkgs.writeText "Cargo.nix"
-            (builtins.readFile ./sample_projects/codegen/Cargo.nix + "# outdated\n");
+        check = { name, directory ? ".", arguments ? "", cargoNix ? "Cargo.nix", change ? "" }:
+          let
+            project = pkgs.runCommand "up-to-date-${name}" { nativeBuildInputs = [ tools.internal.crate2nix pkgs.cargo ]; } ''
+              export CARGO_HOME=$TMPDIR/cargo-home HOME=$TMPDIR
+              mkdir project project/.git project/nix
+              cp -r ${./sample_projects/lib_and_bin} project/app
+              chmod -R u+w project
+              cd project
+              echo '{ "embedLib": false }' > app/other.json
+              ( cd ${directory}; crate2nix generate ${arguments} )
+              ${change}
+              rmdir .git
+              cp -r . $out
+            '';
+          in
+          tools.cargoNixUpToDate {
+            src = builtins.path { path = "${project}"; name = "source"; };
+            inherit cargoNix;
+          };
+        passes = map check [
+          { name = "subdirectory"; directory = "app"; cargoNix = "app/Cargo.nix"; }
+          { name = "output-directory"; arguments = "-f app/Cargo.toml -o nix/Cargo.nix"; cargoNix = "nix/Cargo.nix"; }
+          { name = "parent"; directory = "nix"; arguments = "--cargo-toml=../app/Cargo.toml"; cargoNix = "nix/Cargo.nix"; }
+          { name = "short-options"; arguments = "-fapp/Cargo.toml -o=app/Cargo.nix"; cargoNix = "app/Cargo.nix"; }
+          { name = "special-characters"; directory = "app"; arguments = "-h 'a $b \"c\" \\$d.json'"; cargoNix = "app/Cargo.nix"; }
+          { name = "other-config"; directory = "app"; arguments = "-c other.json"; cargoNix = "app/Cargo.nix"; }
+        ];
+        fails = message: args: {
+          inherit message;
+          failed = pkgs.testers.testBuildFailure (check ({ directory = "app"; cargoNix = "app/Cargo.nix"; } // args));
         };
+        failures = [
+          # crate2nix up to 0.15 starts the file with an empty line.
+          (fails "app/Cargo.nix is out of date" { name = "old-header"; change = "sed -i '1i\\\\' app/Cargo.nix"; })
+          (fails "app/Cargo.nix is out of date" {
+            name = "changed-lock";
+            change = "sed -i 's/^version = \"0.1.0\"/version = \"0.1.1\"/' app/Cargo.toml app/Cargo.lock";
+          })
+          (fails "can't generate app/Cargo.nix. Is Cargo.lock up to date" {
+            name = "old-lock";
+            change = "sed -i 's/^version = \"0.1.0\"/version = \"0.1.1\"/' app/Cargo.toml";
+          })
+        ];
       in
-      pkgs.runCommand "cargo-nix-up-to-date-fails" { failed = pkgs.testers.testBuildFailure outdated; } ''
-        grep 'error: ${project}/Cargo.nix is out of date' $failed/testBuildFailure.log
-        grep 'crate2nix generate -f ${project}/Cargo.toml' $failed/testBuildFailure.log
+      pkgs.runCommand "cargo-nix-up-to-date-cases" { inherit passes; } ''
+        ${lib.concatMapStrings ({ message, failed }: ''
+          grep -F ${lib.escapeShellArg message} ${failed}/testBuildFailure.log
+        '') failures}
         touch $out
       '';
 

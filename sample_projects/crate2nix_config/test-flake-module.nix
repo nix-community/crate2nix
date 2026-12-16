@@ -77,7 +77,24 @@ let
       }
     ];
   }).config;
+  # The check generates with the cargo of `toolchain`, also for a `Cargo.nix`
+  # of an older crate2nix without `crate2nixConfig`.
+  upToDateCheck = module: (lib.evalModules {
+    modules = [
+      perSystem
+      { _module.args.pkgs = pkgs; }
+      { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      { crate2nix.upToDateCheck = { enable = true; src = ../..; }; }
+      { crate2nix.config.toolchain.package = toolchain; }
+      module
+    ];
+  }).config.checks.cargo-nix-up-to-date.nativeBuildInputs;
 in
+assert builtins.elem (toolchain pkgs.pkgsBuildHost)
+  (upToDateCheck { crate2nix.cargoNix = ../codegen/Cargo.nix; });
+assert builtins.elem pkgs.cargo
+  (upToDateCheck { crate2nix.cargoNix = ./old-Cargo.nix; });
 assert withoutFile.packages == { } && withoutFile.checks == { };
 assert builtins.elem (toolchain pkgs.pkgsBuildHost) withToolchain.nativeBuildInputs;
 assert withoutConfig.crate2nixConfig.baseConfig == null;
