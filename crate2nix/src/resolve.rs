@@ -665,6 +665,7 @@ pub fn crate_metadata_is_only_forwarded_when_requested() {
             generate_json: None,
             embed_lib: true,
             crate2nix_lib_default: true,
+            crate2nix_lib_path: None,
             ..test::generate_config()
         };
         CrateDerivation::resolve(

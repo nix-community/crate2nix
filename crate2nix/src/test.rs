@@ -21,6 +21,7 @@ pub fn generate_config() -> crate::GenerateConfig {
         generate_json: None,
         embed_lib: true,
         crate2nix_lib_default: true,
+        crate2nix_lib_path: None,
     }
 }
 

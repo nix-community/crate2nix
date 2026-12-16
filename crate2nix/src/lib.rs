@@ -476,6 +476,12 @@ pub struct GenerateConfig {
     /// that they don't depend on the crate2nix build.
     #[serde(default = "default_true")]
     pub crate2nix_lib_default: bool,
+    /// The directory of crate2nix's Nix library (with `lib.nix`) as a Nix
+    /// path relative to `output` (see [`render::check_nix_path`]). If set, a
+    /// `Cargo.nix` that doesn't embed the library uses it as the default of
+    /// `crate2nixLib`, instead of the store path.
+    #[serde(default)]
+    pub crate2nix_lib_path: Option<String>,
 }
 
 fn default_true() -> bool {

@@ -76,7 +76,8 @@ jobs:
             set -euo pipefail
             crate2nix="$(nix-build --extra-experimental-features flakes --arg release false --no-out-link)/bin/crate2nix"
             "$crate2nix" generate -n ../nix/nixpkgs.nix \
-              -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.nix
+              -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.nix \
+              --no-embed-lib --crate2nix-lib-path ./templates/nix/crate2nix
             "$crate2nix" generate --format json \
               -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.json
           '
