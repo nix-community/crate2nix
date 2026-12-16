@@ -21,6 +21,8 @@ let
       };
     };
   };
+  # For functions with an argument `crate2nix`.
+  defaultCrate2nix = crate2nix;
 in
 rec {
 
@@ -212,6 +214,148 @@ rec {
 
     };
 
+  /* A check that a checked-in `Cargo.nix` is up to date: a derivation that
+    runs the `crate2nix generate` command in its header again and fails if the
+    result differs. Only the manifests, lock files and crate2nix's files are
+    inputs, so that editing a source file doesn't run it again.
+
+    src: the root of the git repository (or of the project).
+    cargoNix: the path of the `Cargo.nix` relative to src.
+    cargo: for `cargo metadata`; use the one that you generate with.
+    crate2nix: the crate2nix to generate with; use the one that you generate
+    with. By default, that of this tools.nix.
+  */
+  cargoNixUpToDate =
+    { src
+    , cargoNix ? "Cargo.nix"
+    , cargo ? pkgs.cargo
+    , crate2nix ? defaultCrate2nix
+    }:
+    let
+      fail = message: throw "crate2nix: cargoNixUpToDate: ${cargoNix} ${message}";
+      segments = internal.pathSegments;
+      # Also takes a flake or a string.
+      root =
+        if builtins.isPath src then src
+        else if internal.isPathSource src then src.origSrc
+        else /. + builtins.unsafeDiscardStringContext (toString src);
+      checkedIn = root + "/${cargoNix}";
+
+      # `#   "generate" "-f" "./Cargo.toml"`, in the second line, or in the
+      # third line of files of older versions.
+      commandLine =
+        lib.findFirst (lib.hasPrefix "#   \"generate\"")
+          (fail "has no `crate2nix generate` command in its header.")
+          (lib.take 5 (lib.splitString "\n" (builtins.readFile checkedIn)));
+      # The arguments are Nix strings: JSON except for `\$`.
+      unescape = match: builtins.fromJSON
+        (builtins.replaceStrings [ "\\\\" "\\$" ] [ "\\\\" "$" ] (builtins.head match));
+      arguments = map unescape
+        (lib.filter builtins.isList (builtins.split ''("([^"\\]|\\.)*")'' commandLine));
+      # The values of an option: `-f x y`, `-fx`, `-f=x`, `--cargo-toml=x`.
+      valuesOf = short: long:
+        let
+          values = (lib.foldl'
+            (state: argument:
+              if argument == short || argument == long then state // { active = true; }
+              else if lib.hasPrefix "${long}=" argument then {
+                active = false;
+                values = state.values ++ [ (lib.removePrefix "${long}=" argument) ];
+              }
+              else if lib.hasPrefix short argument then {
+                active = false;
+                values = state.values ++ [ (lib.removePrefix "=" (lib.removePrefix short argument)) ];
+              }
+              else if lib.hasPrefix "-" argument then state // { active = false; }
+              else if state.active then state // { values = state.values ++ [ argument ]; }
+              else state)
+            { active = false; values = [ ]; }
+            arguments).values;
+        in
+        map
+          (value:
+            if lib.hasPrefix "/" value
+            then fail "was generated with the absolute path ${value}. Generate it with a path relative to the current directory."
+            else value)
+          values;
+      orDefault = default: values: if values == [ ] then [ default ] else values;
+
+      # The command ran where its output is `cargoNix`.
+      output = segments (lib.head (orDefault "Cargo.nix" (valuesOf "-o" "--output")));
+      path = segments cargoNix;
+      depth = lib.length path - lib.length output;
+      directory =
+        if depth >= 0 && lib.drop depth path == output
+        then lib.concatStringsSep "/" (lib.take depth path)
+        else fail "was generated with the output path ${lib.concatStringsSep "/" output}, from which the directory of the command can't be told. Generate it with a path below the current directory.";
+      inDirectory = file:
+        let path = internal.normalizeRelativePath "${directory}/${file}"; in
+        if path == null then fail "was generated with ${file}, which is outside of `src`." else path;
+
+      cargoTomls = map inDirectory (orDefault "Cargo.toml" (valuesOf "-f" "--cargo-toml"));
+      crateHashes = inDirectory (lib.head (orDefault
+        (lib.concatStringsSep "/" (lib.init output ++ [ "crate-hashes.json" ]))
+        (valuesOf "-h" "--crate-hashes")));
+      crateDirs = map (cargoToml: dirOf (root + "/${cargoToml}")) cargoTomls;
+      vendor = internal.vendorSupport rec {
+        crateDir = lib.head crateDirs;
+        lockFiles = lib.unique (lib.concatMap internal.gatherLockFiles crateDirs);
+        hashes = internal.gatherHashes lockFiles // internal.parseOptHashesFile (root + "/${crateHashes}");
+      };
+      manifests = internal.manifestsOnlySrc {
+        src = internal.cleanGenerationSrc (if internal.isPathSource src then src else root);
+        cargoToml = lib.head cargoTomls;
+        extraFiles = map inDirectory
+          (valuesOf "-c" "--config" ++ valuesOf "-r" "--registry-hashes");
+      };
+      command = "crate2nix ${lib.escapeShellArgs arguments}";
+      location = if directory == "" then "in the root of the repository" else "in ${directory}";
+    in
+    stdenv.mkDerivation {
+      name = "cargo-nix-up-to-date";
+      nativeBuildInputs = [ cargo crate2nix ];
+      preferLocalBuild = true;
+      inherit (manifests) src;
+      phases = [ "unpackPhase" "buildPhase" ];
+      placeholders = lib.concatMapStrings (path: path + "\n") manifests.placeholders;
+      crateHashes = builtins.toJSON vendor.extendedHashes;
+      passAsFile = [ "placeholders" "crateHashes" ];
+      checkedIn = builtins.path { path = checkedIn; name = "Cargo.nix"; };
+      buildPhase = ''
+        while IFS= read -r placeholder; do
+          mkdir -p "$(dirname "$placeholder")"
+          [ -e "$placeholder" ] || touch "$placeholder"
+        done < "$placeholdersPath"
+
+        export CARGO_HOME="$TMPDIR/cargo-home" HOME="$TMPDIR/home"
+        mkdir -p "$CARGO_HOME" "$HOME"
+        cp ${vendor.cargoConfig} "$CARGO_HOME/config.toml"
+        # crate2nix looks for .cargo/config.toml up to the root of the repository.
+        mkdir .git
+        # Directories without manifests aren't in the source.
+        mkdir -p ${lib.escapeShellArgs (map (file: "./${dirOf file}") [ cargoNix crateHashes ])} ./${lib.escapeShellArg directory}
+        # With the hashes of all git dependencies in Cargo.lock: crate2nix would
+        # fetch those without.
+        cp --remove-destination "$crateHashesPath" ${lib.escapeShellArg crateHashes}
+
+        cd ./${lib.escapeShellArg directory}
+        ${command} || {
+          echo
+          echo ${lib.escapeShellArg "error: can't generate ${cargoNix}. Is Cargo.lock up to date and checked in? This ran ${location}:"}
+          echo ${lib.escapeShellArg "  ${command}"}
+          exit 1
+        }
+        if ! diff -u "$checkedIn" ${lib.escapeShellArg (lib.concatStringsSep "/" output)} > "$TMPDIR/diff"; then
+          head -n 60 "$TMPDIR/diff"
+          echo
+          echo ${lib.escapeShellArg "error: ${cargoNix} is out of date. Run this ${location} and commit the result:"}
+          echo ${lib.escapeShellArg "  ${command}"}
+          exit 1
+        fi
+        touch $out
+      '';
+    };
+
   /* Generates `Cargo.nix` with `generatedCargoNix` and calls it with
     `pkgs.callPackage`.
 
@@ -311,6 +455,9 @@ rec {
       appliedCargoNix;
 
   internal = rec {
+    # The crate2nix that generates.
+    crate2nix = defaultCrate2nix;
+
     # The arguments of `generatedCargoNix`, which `appliedCargoNix` doesn't
     # pass on to `Cargo.nix`. They must not be arguments of `Cargo.nix`,
     # which the `appliedCargoNixArgs` test checks.
@@ -420,7 +567,8 @@ rec {
       Only file names and manifests are read, so the result doesn't depend
       on the contents of other files.
     */
-    manifestsOnlySrc = { src, cargoToml ? "Cargo.toml" }:
+    # `extraFiles`: more files, relative to `src`.
+    manifestsOnlySrc = { src, cargoToml ? "Cargo.toml", extraFiles ? [ ] }:
       let
         root = if builtins.isPath src then src else src.origSrc;
         all = lib.fileset.fromSource src;
@@ -451,7 +599,7 @@ rec {
         );
         generatedFileInputs =
           map (path: root + "/${path}")
-            ([ "crate2nix-config.nix" ] ++ lib.filter builtins.isString nixSourceFiles);
+            ([ "crate2nix-config.nix" ] ++ extraFiles ++ lib.filter builtins.isString nixSourceFiles);
         fileset = lib.fileset.unions (
           [ (filesNamed generationInputNames) ]
           ++ cargoConfigs

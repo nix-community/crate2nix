@@ -646,6 +646,8 @@ workspace with several members).
 `crate2nix.checks.enable = true` fills the flake's `checks` with
 `cargoNix.checks`, the [checks](#checks-in-a-flake) that `config` enables
 (e.g. the tests with `baseConfig = "0.16"`), also off by default.
+`crate2nix.upToDateCheck.enable = true` adds the check that [`Cargo.nix` is up to
+date](/crate2nix/20_generating/10_generating/#checking-that-cargonix-is-up-to-date).
 
 ### Settings of the whole build
 

@@ -15,6 +15,7 @@ This setup is a good default for a project or workspace in a flake:
   and features unified in the workspace,
 * a package for each workspace member, and its tests and clippy as separate
   flake checks,
+* a flake check that `Cargo.nix` is up to date,
 * a toolchain that also works [for
   cross-compilation](/crate2nix/35_toolchains/20_using_a_rust_overlay/#cross-compilation).
 
@@ -75,6 +76,7 @@ The toolchain comes from [rust-overlay](https://github.com/oxalica/rust-overlay)
             };
             packages.enable = true;
             checks.enable = true;
+            upToDateCheck.enable = true;
           };
 
           devShells.default = pkgs.mkShell {
@@ -137,6 +139,7 @@ The toolchain comes from [rust-overlay](https://github.com/oxalica/rust-overlay)
             };
             packages.enable = true;
             checks.enable = true;
+            upToDateCheck.enable = true;
           };
 
           devShells.default = pkgs.mkShell {
@@ -181,12 +184,13 @@ git add flake.nix crate2nix-config.nix rust-toolchain.toml Cargo.toml Cargo.lock
 nix develop -c crate2nix generate
 git add Cargo.nix flake.lock
 nix build          # the root crate or all members
-nix flake check    # tests and clippy
+nix flake check    # tests, clippy, and whether Cargo.nix is up to date
 ```
 
 crate2nix needs a `Cargo.lock`: if you have none, run `nix develop -c cargo
-generate-lockfile` first. Generate `Cargo.nix` again whenever `Cargo.lock` or a
-`Cargo.toml` changes.
+generate-lockfile` first. Generate `Cargo.nix` again whenever `Cargo.lock`, a
+`Cargo.toml` or the version of crate2nix changes. The check `cargo-nix-up-to-date` fails
+if you forget it.
 
 To run the doctests, too, add `localCrates.checks.doctests.enable = true;` below the
 line for clippy.
@@ -203,7 +207,8 @@ line for clippy.
   doctests. The crates are rebuilt for your toolchain anyway.
 * **`Cargo.nix` is checked in.** Nix then evaluates it without [import from
   derivation](/crate2nix/20_generating/20_auto_generating/), which is faster and
-  works everywhere. (fenix uses it for the toolchain.)
+  works everywhere. (fenix uses it for the toolchain, and the check that `Cargo.nix` is
+  up to date for git dependencies.)
 * **General settings are in `crate2nix-config.nix`**, so that they also apply to
   `nix build -f Cargo.nix` and to others who import your `Cargo.nix`. What needs flake
   inputs is in the flake: the toolchain, crate2nix's `buildRustCrate`, and clippy, which

@@ -80,3 +80,38 @@ Look at the
 [./crate2nix/Cargo.nix](https://github.com/nix-community/crate2nix/blob/master/crate2nix/Cargo.nix)
 file of this project for a non-trivial example. (How meta!) It is generated
 with `--no-embed-lib`, so it doesn't contain crate2nix's Nix library.
+
+## Checking that Cargo.nix is up to date
+
+If you check in `Cargo.nix`, a check in your flake can fail when somebody forgets to
+generate it again:
+
+```nix
+checks.cargo-nix-up-to-date = crate2nix.tools.${system}.cargoNixUpToDate {
+  src = ./.; # the root of the repository
+  # cargoNix = "path/to/Cargo.nix";
+  # The cargo that you generate with, by default that of nixpkgs:
+  # cargo = rustToolchain;
+};
+```
+
+With [crate2nix's flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts),
+`crate2nix.upToDateCheck.enable = true;` is enough.
+
+The check runs the `crate2nix generate` command in the header of `Cargo.nix` again, in the
+Nix sandbox, and compares the results. It only depends on the manifests, lock files and
+files of crate2nix, so editing a source file doesn't run it again. Some things to know:
+
+* Another version of crate2nix can generate another `Cargo.nix`, so the check can also fail
+  after you update crate2nix.
+* `Cargo.lock` must be checked in.
+* With git dependencies, evaluating the check uses [import from
+  derivation](https://nixos.org/manual/nix/stable/language/import-from-derivation). Building
+  your crates with the checked-in `Cargo.nix` still doesn't.
+* Run `crate2nix generate` with relative paths below the current directory, e.g. in the root
+  of the repository.
+* It doesn't work with alternative registries, vendored dependencies (`cargo vendor`),
+  `sources` in `crate2nix-generate.json` whose `crate2nix-sources` isn't checked in, or if a
+  formatter changes `Cargo.nix`.
+* It reads every `Cargo.toml` in `src`, also those that cargo wouldn't read, e.g. test
+  fixtures. Exclude invalid ones with `lib.fileset.toSource`.
