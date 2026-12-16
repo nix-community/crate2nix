@@ -141,7 +141,7 @@ a project opts into:
 
 | `baseConfig`     | Settings                                                                                                                                                                                                                                                |
 | :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `null` (default) | the defaults of crate2nix 0.15                                                                                                                                                                                                                          |
+| `null` (default) | none of the settings below                                                                                                                                                                                                                              |
 | `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true` |
 
 `featureUnification = "workspace"` resolves the features of all workspace
@@ -175,7 +175,7 @@ crates) is embedded in every generated `Cargo.nix` by default, so that a
 
 A project can generate a `Cargo.nix` without it, which then contains only
 its crates and settings (the `crate2nix_config` sample: about 220 lines
-instead of 7,230):
+instead of about 7,400):
 
 ```bash
 crate2nix generate --no-embed-lib
@@ -325,11 +325,9 @@ What to know:
   `Cargo.nix` a second time with this config, so that the normal builds and
   checks stay as they are. The `clippy` check compiles the member itself with
   `clippy-driver`, which must match the version of `rustc` as well.
-* **Crates in both roles** are compiled twice, as with `buildPlatform`; see
-  [the caveat below](#build-platform-crates). That needs [crate2nix's
-  `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/): nixpkgs'
-  can give both copies the same hash and file name, and `rustc` then fails with
-  error E0463 ("can't find crate") or picks the wrong one.
+* **Crates in both roles** are compiled twice, as with `buildPlatform`, which
+  needs crate2nix's `buildRustCrate`; see [the caveat
+  below](#build-platform-crates).
 
 <!-- markdownlint-disable MD033 -->
 <details>
@@ -351,13 +349,8 @@ misleading in Nix code, where the host is the platform that the result runs on.
 The drawback: in nixpkgs, `targetPlatform` is the platform that a *compiler*
 generates code for, which has no meaning for an ordinary crate.
 
-The other candidates:
-
-* `hostPlatform` is correct in nixpkgs' terms, but cargo calls the build machine
-  the host, so cargo users would read it as the opposite role.
-* `target` can be mistaken for a cargo target (library, binary, test).
-* `runtimePlatform` clashes with neither, but no other tool uses it, and
-  proc-macros and build scripts run, too.
+nixpkgs' `hostPlatform` would be misleading, too: cargo calls the build machine
+the host, so cargo users would read it as the opposite role.
 
 Both names stand for a role rather than a machine: without cross-compiling, the
 platforms are the same, but each crate still gets only the settings of its role.
@@ -541,7 +534,8 @@ Checks are separate attributes, never part of the release build:
 * `cargoNix.allWorkspaceMembersChecks.checks` are the same derivations as
   `cargoNix.checks`, evaluated together, which is much faster for a
   workspace with many members if all checks are evaluated anyway, e.g. by
-  `nix flake check`; see
+  `nix flake check`. With `featureUnification = "workspace"` (as in
+  `baseConfig = "0.16"`), `cargoNix.checks` is as fast; see
   [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 * The config decides which checks exist. Without any `checks` setting and
   without a base config, there are none, as in crate2nix 0.15;
@@ -717,7 +711,8 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging). The options that
-only `crates.<key>` has can't be set in `buildPlatform` and `test.build`.
+only `crates.<key>` has can't be set in `buildPlatform`, `targetPlatform` and
+`test.build`.
 
 `lints`: `"cargo"` takes the `[lints]` of the crate's `Cargo.toml` (with
 `lints.workspace = true` resolved from the workspace), which `crate2nix
@@ -903,6 +898,15 @@ crates that use these during their build (as build dependencies or proc-macros),
 and the crates that depend on those, get new derivations; all others stay the
 same (same store paths).
 
+A `targetPlatform` setting makes a second derivation in the same way. There, the
+one that runs during the build stays the same, and the crate for the target and
+the crates for the target that depend on it get new derivations.
+
+If settings make two derivations of a crate, use [crate2nix's
+`buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/): nixpkgs' can give
+both copies the same hash and file name, and `rustc` can then fail (e.g. with
+error E0460, "found possibly newer version of crate") or pick the wrong one.
+
 Cargo's profiles decide between a package setting and `build-override`
 by a fixed order (`[profile.*.package.<name>]` wins). Here, a setting for
 the crate and one for the role that disagree are a conflict that the user
@@ -969,6 +973,8 @@ settings at once; conflicts and errors of the module system come separately:
 
 * `-C target-cpu` or `-C target-feature` in `extraRustcOpts` that apply to
   crates built for the build platform, when cross-compiling.
+  [`targetPlatform`](#settings-for-the-crates-of-the-target) leaves these crates
+  out.
 * Planned: `test.run` settings for a target that `tests.json` doesn't list
   (only known after the test build, so a warning in the test log), `checks`
   on a crate that isn't a workspace member.
@@ -1003,9 +1009,10 @@ with the same library, as similarly as feasible:
   warning.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
   out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`,
-  `localCrates.capLints`, `localCrates.lints` and the tests check, but
-  neither the profile settings nor `featureUnification`, since cargo
-  resolves the features of the JSON for the whole workspace anyway. (An internal option,
+  `localCrates.capLints` and `localCrates.lints`, but neither the profile
+  settings nor `featureUnification`, since cargo resolves the features of the
+  JSON for the whole workspace anyway. It also enables `checks.tests`, which has
+  no effect without checks. (An internal option,
   `format = "json"`, tells the base configs where they are used; the
   settings are wrapped in `lib.mkIf`, so that the names don't depend on the
   config.)
