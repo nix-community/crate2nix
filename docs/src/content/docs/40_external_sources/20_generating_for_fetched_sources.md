@@ -170,7 +170,7 @@ it will appreciate if you also check in
 
 The generated `crate2nix-sources*` files should go into `.gitignore` or similar:
 
-```
+```text
 crate2nix-sources
 crate2nix-sources.nix
 ```
