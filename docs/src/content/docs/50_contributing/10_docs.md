@@ -81,8 +81,8 @@ The docs are published per minor version, e.g. at `/crate2nix/0.15/`:
   the release, the layout from master.
 
 Write links to other pages without a version, e.g. `/crate2nix/50_contributing/05_code/`.
-`nix build .#docs` adds it, and fails for links to pages that don't exist. URLs without
-a version redirect to the latest release, or to the newest version that has the page.
+`nix build .#docs` adds it, and fails for links to pages or anchors that don't exist. URLs
+without a version redirect to the latest release, or to the newest version that has the page.
 
 ## 🚀 Docs Project Structure
 

@@ -19,14 +19,15 @@ Release checklist for crate2nix maintainers.
 
 Directly afterwards, before anything else is merged to master:
 
-- [ ] Bump version in `crate2nix/Cargo.toml` to the first alpha version of the
-      next minor version, e.g. `0.17.0-alpha.1`
-- [ ] `./run_tests.sh` to regenerate sources after version bump
-- [ ] Add an empty "Unreleased" section to the CHANGELOG
-- [ ] In `flake.nix`: bump input `crate2nix_stable` to the new tag
 - [ ] In `docs/releases.nix`: add the release, so that its docs stay published
       (`nix flake prefetch github:nix-community/crate2nix/<tag>` prints the
       hash). Remove the oldest one if there are more than a few
+- [ ] Bump version in `crate2nix/Cargo.toml` to the first alpha version of the
+      next minor version, e.g. `0.17.0-alpha.1`
+- [ ] In `flake.nix`: bump input `crate2nix_stable` to the new tag
+- [ ] Add an empty "Unreleased" section to the CHANGELOG
+- [ ] `./run_tests.sh` to regenerate sources after version bump. It fails if
+      `docs/releases.nix` and the version don't fit together
 
 So master always has an alpha version, except for the release commit itself.
 The docs of master are published under its minor version, e.g. `/0.17/`, with a
@@ -34,4 +35,4 @@ note that it is unreleased.
 
 For a patch release of an older minor version (e.g. `0.16.1` from a branch),
 master keeps its version: only change the `rev` and `hash` of that minor version
-in `docs/releases.nix` (and `crate2nix_stable`).
+in `docs/releases.nix`, and `crate2nix_stable` if it is the latest release.

@@ -1,14 +1,31 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { base, isCurrentBranch } from './src/versions.ts';
 
-// Older versions don't have all of the directories.
-const hasDirectory = ({ items }) =>
-	!items ||
-	items.every(({ autogenerate: { directory } }) =>
-		existsSync(new URL(`./src/content/docs/${directory}`, import.meta.url))
-	);
+// The sidebar must match the directories of the docs. Releases can have
+// others than the current branch: leave out or add those.
+const withDirectories = (sidebar) => {
+	const existing = readdirSync(new URL('./src/content/docs', import.meta.url), { withFileTypes: true })
+		.filter((entry) => entry.isDirectory())
+		.map(({ name }) => name)
+		.sort();
+	const listed = sidebar.flatMap(({ items = [] }) => items.map((item) => item.autogenerate.directory));
+	const missing = listed.filter((directory) => !existing.includes(directory));
+	const unlisted = existing.filter((directory) => !listed.includes(directory));
+	if (isCurrentBranch && missing.length + unlisted.length > 0) {
+		throw new Error(
+			`The sidebar in astro.config.mjs doesn't match src/content/docs: no directory ${missing}; not in the sidebar: ${unlisted}`
+		);
+	}
+	return [
+		...sidebar.filter(({ items = [] }) => !items.some((item) => missing.includes(item.autogenerate.directory))),
+		...unlisted.map((directory) => ({
+			label: directory.replace(/^\d+_/, '').replaceAll('_', ' '),
+			items: [{ autogenerate: { directory } }],
+		})),
+	];
+};
 
 // https://astro.build/config
 export default defineConfig({
@@ -28,7 +45,7 @@ export default defineConfig({
 			editLink: isCurrentBranch
 				? { baseUrl: 'https://github.com/nix-community/crate2nix/edit/master/docs/' }
 				: {},
-			sidebar: [
+			sidebar: withDirectories([
 				{
 					label: 'Home',
 					link: '/',
@@ -65,7 +82,7 @@ export default defineConfig({
 					label: 'Reference',
 					items: [{ autogenerate: { directory: '90_reference' } }],
 				},
-			].filter(hasDirectory),
+			]),
 		}),
 	],
 });
