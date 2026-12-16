@@ -1014,7 +1014,8 @@ Errors stop the evaluation with all problems at once:
   ```text
   error: crate2nix: invalid crate2nixConfig:
     * `allCrates.buildPlatform.useClippy` (in `/…/crate2nix-config.nix`) is not an option:
-      clippy isn't a setting of the build. crate2nix plans to run it as a check, see …
+      clippy isn't a setting of the build. It runs as a check of its own: set
+      `checks.clippy.enable = true`, see …
     * `dependencyCrates.noSuchThing` (in `/…/crate2nix-config.nix`) is not an option.
     * `crates."my_macros".extraRustcOpt` (in `/…/crate2nix-config.nix`) is not an option.
       Did you mean `crates."my_macros".extraRustcOpts`?
