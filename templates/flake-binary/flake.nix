@@ -34,7 +34,6 @@
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
 
@@ -45,11 +44,27 @@
 
       perSystem = { system, pkgs, lib, inputs', ... }:
         let
-          # If you dislike IFD, you can also generate it with `crate2nix generate` 
-          # on each dependency change and import it here with `import ./Cargo.nix`.
-          cargoNix = inputs.crate2nix.tools.${system}.appliedCargoNix {
+          # If you dislike IFD, you can also generate it with `crate2nix generate`
+          # on each dependency change and use `./Cargo.nix` instead of
+          # `generatedCargoNix` below.
+          generatedCargoNix = inputs.crate2nix.tools.${system}.generatedCargoNix {
             name = "rustnix";
             src = ./.;
+            # For `cargo metadata`.
+            cargo = pkgs.pkgsBuildHost.rust-toolchain;
+          };
+
+          # Not `appliedCargoNix`: it uses the nixpkgs of crate2nix, without
+          # our rust-toolchain.
+          cargoNix = pkgs.callPackage generatedCargoNix {
+            # Build all crates with our rust-toolchain. crate2nix calls this
+            # with different package sets, so always use the `pkgs` argument.
+            # `pkgsBuildHost` has the toolchain that runs on the build machine,
+            # also if you cross-compile.
+            buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
+              rustc = pkgs.pkgsBuildHost.rust-toolchain;
+              cargo = pkgs.pkgsBuildHost.rust-toolchain;
+            };
           };
         in
         rec {
@@ -65,7 +80,7 @@
 
             inherit (pkgs) rust-toolchain;
 
-            rust-toolchain-versions = pkgs.writeScriptBin "rust-toolchain-versions" ''
+            rust-toolchain-versions = pkgs.writeShellScriptBin "rust-toolchain-versions" ''
               ${pkgs.rust-toolchain}/bin/cargo --version
               ${pkgs.rust-toolchain}/bin/rustc --version
             '';

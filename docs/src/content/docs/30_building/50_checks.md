@@ -184,7 +184,7 @@ scripts, and for examples and benchmarks, which crate2nix doesn't build.
   ```nix
   buildRustCrateForPkgs = pkgs:
     let
-      toolchain = pkgs.rust-bin.stable.latest.default;
+      toolchain = pkgs.pkgsBuildHost.rust-bin.stable.latest.default;
     in
     (crate2nix.lib.buildRustCrateForPkgs pkgs).override {
       rustc = toolchain;

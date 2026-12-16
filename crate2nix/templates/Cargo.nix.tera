@@ -54,16 +54,47 @@
   # This file was generated without embedding it (`"embedLib": false` in
   # crate2nix-generate.json or `--no-embed-lib`). `appliedCargoNix` of
   # tools.nix and crate2nix's flake-parts module pass it.
-{%- if info.crate2nix_lib and config.crate2nix_lib_default %}
+{%- if config.crate2nix_lib_path %}
+  # By default, the library in the directory given with `--crate2nix-lib-path`.
+  crate2nixLib ? {
+    cargoNixLib = import {{ config.crate2nix_lib_path | safe }}/lib.nix;
+  },
+{%- elif info.crate2nix_lib and config.crate2nix_lib_default %}
   # By default, the library of the crate2nix that generated this file, if
-  # it is in the store (and the evaluation may read it).
+  # it is in the store (and the evaluation may read it)
+{%- if info.crate2nix_source %}, or fetched from its
+  # repository{% endif %}.
   crate2nixLib ?
     if builtins.pathExists "{{ info.crate2nix_lib | safe }}/lib.nix" then
       {
         cargoNixLib = import "{{ info.crate2nix_lib | safe }}/lib.nix";
       }
     else
+{%- if info.crate2nix_source %}
+      {
+        cargoNixLib = import (
+          fetchTarball {
+            url = "https://github.com/nix-community/crate2nix/archive/{{ info.crate2nix_source.rev | safe }}.tar.gz";
+            sha256 = "{{ info.crate2nix_source.nar_hash | safe }}";
+          }
+          + "/crate2nix/templates/nix/crate2nix/lib.nix"
+        );
+      },
+{%- else %}
       throw "crate2nix: this Cargo.nix was generated without embedding crate2nix's library, and the one of the crate2nix that generated it isn't available (not in the store, or the evaluation may not read it): pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
+{%- endif %}
+{%- elif info.crate2nix_source and config.crate2nix_lib_default %}
+  # By default, the library of the crate2nix that generated this file,
+  # fetched from its repository.
+  crate2nixLib ? {
+    cargoNixLib = import (
+      fetchTarball {
+        url = "https://github.com/nix-community/crate2nix/archive/{{ info.crate2nix_source.rev | safe }}.tar.gz";
+        sha256 = "{{ info.crate2nix_source.nar_hash | safe }}";
+      }
+      + "/crate2nix/templates/nix/crate2nix/lib.nix"
+    );
+  },
 {%- else %}
   crate2nixLib ? throw "crate2nix: this Cargo.nix was generated without embedding crate2nix's library: pass `crate2nixLib = crate2nix.lib;` (crate2nix's flake) or `crate2nixLib = import <crate2nix>/tools.nix { inherit pkgs; };`.",
 {%- endif %}

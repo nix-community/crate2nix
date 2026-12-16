@@ -162,7 +162,12 @@ apply.
 * **Frozen once released**: `"0.16"` means the same in crate2nix 0.17 and
   later. New defaults get a new name (`"0.17"`), so upgrading crate2nix
   doesn't change a build until its `baseConfig` changes. A setting that
-  isn't ready when 0.16 is released goes into a later base config.
+  isn't ready when 0.16 is released goes into a later base config. This is about the
+  choice of crate2nix's `buildRustCrate`, not its content: it comes with the crate2nix
+  version you use, so fixes to it can change derivations.
+* **crate2nix's `buildRustCrate`** needs nixpkgs 26.11, and ignores overlays that
+  change `pkgs.buildRustCrate`. If you have one, or an older nixpkgs, set
+  `buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;`.
 * Unknown names are an error that lists the known ones.
 
 ### Shipped with crate2nix, or embedded
@@ -214,15 +219,27 @@ pkgs.callPackage ./Cargo.nix {
   path is in the store, e.g. on the machine that generated it, after
   substituting crate2nix, or for a `Cargo.nix` generated during the build
   (`generatedCargoNix`). When the path is missing (or the evaluation may
-  not read it), evaluation stops with an error that says what to pass. A
-  crate2nix built with cargo writes no default.
-* **For files kept in a repository**, leave the default out with
-  `crate2nix generate --no-crate2nix-lib-default` or
+  not read it, as in a flake), the `Cargo.nix` fetches the library from the
+  commit of the crate2nix that generated it, with `fetchTarball` from
+  GitHub, pinned by its hash, so also in pure evaluation. For that,
+  crate2nix must come from its flake (`nix run github:nix-community/crate2nix`,
+  or the flake as an input) at a commit that is published in
+  `nix-community/crate2nix`. One built in another way, e.g. from a checkout
+  with uncommitted changes or with `default.nix` (without its `sourceInfo`
+  argument), doesn't know its commit: evaluation then stops with an error
+  that says what to pass. A crate2nix built with cargo writes no default.
+* **For files kept in a repository** whose callers pass the library, leave
+  the default out with `crate2nix generate --no-crate2nix-lib-default` or
   `"crate2nixLibDefault": false` in `crate2nix-generate.json`: the file
   then doesn't depend on which crate2nix build generated it (its
-  regeneration check stays stable) and refers to no store path that may be
-  garbage-collected. Such a
-  `Cargo.nix` always needs `crate2nixLib` passed.
+  regeneration check stays stable across commits of crate2nix) and refers
+  to no store path that may be garbage-collected. Such a `Cargo.nix` always
+  needs `crate2nixLib` passed.
+* **For a repository that contains crate2nix**, e.g. vendored:
+  `crate2nix generate --no-embed-lib --crate2nix-lib-path <dir>` makes the
+  library in `<dir>` (with `lib.nix`) the default, a Nix path relative to
+  the `Cargo.nix`, e.g. `../crate2nix/crate2nix/templates/nix/crate2nix`.
+  crate2nix's own `Cargo.nix` and those of its sample projects use this.
 
 ### Native dependencies
 

@@ -38,7 +38,9 @@ let
 in
 assert usesCrate2nixs cargoNix;
 assert !(usesCrate2nixs withoutLib);
-assert usesCrate2nixs (pkgs.callPackage generatedCargoNix { crate2nixConfig.baseConfig = "0.16"; });
+# The library in the store has all of crate2nix's buildRustCrate.
+assert (pkgs.callPackage generatedCargoNix { crate2nixConfig.baseConfig = "0.16"; }).rootCrate.build.drvPath
+  == cargoNix.rootCrate.build.drvPath;
 assert !(usesCrate2nixs (cargoNix.override { buildRustCrateForPkgs = nixpkgsBuilder; }));
 assert !(usesCrate2nixs (cargoNix.override {
   crate2nixConfig = { baseConfig = "0.16"; buildRustCrateForPkgs = nixpkgsBuilder; };

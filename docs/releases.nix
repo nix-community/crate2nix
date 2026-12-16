@@ -8,7 +8,7 @@
 [
   {
     version = "0.15";
-    rev = "7c33e664668faecf7655fa53861d7a80c9e464a2"; # 0.15.0
-    hash = "sha256-SUuruvw1/moNzCZosHaa60QMTL+L9huWdsCBN6XZIic=";
+    rev = "0c068a18b73dea54b47457c71a133f958e0cdb64"; # branch docs/0.15
+    hash = "sha256-ysEhTnAPXlL/YItUaHrV7+76XnL9ZCn9dMOByB4Zygg=";
   }
 ]

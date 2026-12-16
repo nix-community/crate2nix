@@ -11,6 +11,8 @@
 , libsecret ? pkgs.libsecret
 , nix-prefetch-git ? pkgs.nix-prefetch-git
 , release ? true
+  # See mk-crate2nix.nix.
+, sourceInfo ? null
 }:
 let
   cargoNix = import ../lib/build-from-json.nix {
@@ -28,6 +30,6 @@ let
 in
 import ./mk-crate2nix.nix {
   inherit pkgs stdenv lib symlinkJoin makeWrapper nix cargo libsecret
-    nix-prefetch-git release;
+    nix-prefetch-git release sourceInfo;
   rootCrate = cargoNix.rootCrate.build;
 }

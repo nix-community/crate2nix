@@ -16,6 +16,6 @@ assert !(builtins.tryEval (pkgs.callPackage generatedCargoNix {
 }).rootCrate.build.drvPath).success;
 # (`builtins.split` rather than `lib.hasInfix`, which overflows the stack on
 # a file this size.)
-assert builtins.length (builtins.split "-crate2nix-lib/lib[.]nix" (builtins.readFile "${generatedCargoNix}/crate/Cargo-generated.nix")) == 1;
+assert builtins.length (builtins.split "-crate2nix-lib/" (builtins.readFile "${generatedCargoNix}/crate/Cargo-generated.nix")) == 1;
 assert cargoNix.crate2nixConfig.baseConfig == null;
 cargoNix.rootCrate.build

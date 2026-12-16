@@ -34,6 +34,14 @@ while true; do
     shift
 done
 
+# The checked-in Cargo.nix files don't embed crate2nix's Nix library, they
+# import it from this checkout by default. Keep in sync with
+# .github/workflows/dependabot-regenerate-cargo-nix.yml and
+# crate2nix/tests/self_build_up_to_date.rs.
+SELF_LIB_ARGS=(--no-embed-lib --crate2nix-lib-path ./templates/nix/crate2nix)
+# For sample_projects/*/Cargo.nix.
+SAMPLE_LIB_ARGS=(--no-embed-lib --crate2nix-lib-path ../../crate2nix/templates/nix/crate2nix)
+
 echo "================ Regenerating ./Cargo.nix =================="
 
 cd "${top}"
@@ -47,7 +55,7 @@ function noisily {
 
 if [ -z "${NO_CARGO_BUILD}" ]; then
   (cd crate2nix; noisily ../cargo.sh run -- generate -n ../nix/nixpkgs.nix \
-    -f ./Cargo.toml -o ./Cargo.nix)  ||\
+    -f ./Cargo.toml -o ./Cargo.nix "${SELF_LIB_ARGS[@]}")  ||\
       { echo "Bootstrap regeneration of ./Cargo.nix failed." >&2 ; exit 1; }
 else
   echo "Skipping because of --no-cargo-build"
@@ -56,7 +64,7 @@ fi
 noisily nix-build --extra-experimental-features flakes --arg release false $NIX_OPTIONS
 crate2nix=$(nix-build --extra-experimental-features flakes --arg release false $NIX_OPTIONS)/bin/crate2nix
 noisily "$crate2nix" generate -n ../nix/nixpkgs.nix \
-  -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.nix || \
+  -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.nix "${SELF_LIB_ARGS[@]}" || \
      { echo "Regeneration of ./Cargo.nix failed." >&2 ; exit 1; }
 noisily "$crate2nix" generate --format json \
   -f ./crate2nix/Cargo.toml -o ./crate2nix/Cargo.json || \
@@ -81,7 +89,7 @@ nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict -
      config_args=(-c "$dir/crate2nix.json")
    fi
 
-   noisily "$crate2nix" generate -f "$dir/Cargo.toml" -o "$cargo_nix" "${config_args[@]}" ||\
+   noisily "$crate2nix" generate -f "$dir/Cargo.toml" -o "$cargo_nix" "${config_args[@]}" "${SAMPLE_LIB_ARGS[@]}" ||\
      { echo "Regeneration of ${cargo_nix} failed." >&2 ; exit 1; }
  done
 

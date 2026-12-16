@@ -7,25 +7,36 @@
 # With crate2nix's `buildRustCrate`, which lib.nix imports, at the same
 # relative path as in the repository.
 let
-  root = ../.;
   lib = "crate2nix/templates/nix/crate2nix";
   fork = "nix/build-rust-crate";
-  isIn = dir: path: path == dir || builtins.substring 0 (builtins.stringLength dir + 1) path == "${dir}/";
+  directories = [
+    "crate2nix"
+    "crate2nix/templates"
+    "crate2nix/templates/nix"
+    lib
+    "nix"
+    fork
+    "${fork}/vendored"
+  ];
+  # Compares the ends of the paths: the filter gets paths with symlinks
+  # resolved, so they don't always start with `toString ../.`.
+  endsWith = suffix: path:
+    let
+      start = builtins.stringLength path - builtins.stringLength suffix;
+    in
+    start >= 0 && builtins.substring start (-1) path == suffix;
   source = builtins.path {
-    path = root;
+    path = ../.;
     name = "crate2nix-lib";
-    filter = path: _type:
-      let
-        relative = builtins.substring (builtins.stringLength (toString root) + 1) (-1) path;
-      in
-      # The parent directories.
-      isIn relative lib
-      || isIn relative fork
-      || (isIn lib relative && !(isIn "${lib}/tests" relative))
-      || relative == "${fork}/default.nix"
-      || relative == "${fork}/upstream.json"
-      || relative == "${fork}/COPYING"
-      || (isIn "${fork}/vendored" relative && !(isIn "${fork}/vendored/test" relative));
+    filter = path: type:
+      if type == "directory"
+      then builtins.any (directory: endsWith "/${directory}" path) directories
+      else
+        endsWith "/${lib}" (dirOf path)
+        || endsWith "/${fork}/vendored" (dirOf path)
+        || builtins.any (file: endsWith "/${fork}/${file}" path) [ "default.nix" "upstream.json" "COPYING" ];
   };
 in
+assert builtins.pathExists "${source}/${lib}/lib.nix";
+assert builtins.pathExists "${source}/${fork}/vendored/default.nix";
 "${source}/${lib}"
