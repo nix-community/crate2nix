@@ -17,8 +17,8 @@ or fails the build. crate2nix has four built-in checks:
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) module. No
 check is enabled by default, but the [base
-configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
-enable `tests` for all workspace members.
+config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+`"0.16"` enables `tests` for all workspace members.
 
 :::caution[Experimental]
 The names and the details of the options may still change. A rustfmt check and
@@ -82,7 +82,9 @@ The enabled checks are available as
 * `cargoNix.checks."<member>-<check>"`: those of all members, e.g. for a flake's
   `checks`,
 * `cargoNix.allWorkspaceMembersChecks.checks."<member>-<check>"`: the same
-  derivations, evaluated together, which is faster if you need all of them, see
+  derivations, evaluated together. That is faster if you need all of them, except
+  with `featureUnification = "workspace"` (as in the base config `"0.16"`), where
+  `cargoNix.checks` is as fast, see
   [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 
 In a flake with the `checks` above for each system:
@@ -106,8 +108,9 @@ without doctests, it succeeds. If both are enabled, they share one test build.
 
 The tests run in a writable copy of the crate's source, the doctests in a
 read-only one. Both run in the `checkPhase` with `runHook preCheck` and `runHook
-postCheck`, so that setup hooks such as `postgresqlTestHook` work. `test.run` of `crate2nixConfig` sets the environment
-variables, packages, flags and hooks, or disables single test targets:
+postCheck`, so that setup hooks such as `postgresqlTestHook` work. `test.run` of
+`crate2nixConfig` sets the environment variables, packages, flags and hooks, or
+disables single test targets:
 
 ```nix
 { pkgs, ... }:
@@ -190,7 +193,10 @@ scripts, and for examples and benchmarks, which crate2nix doesn't build.
   ```
 
 * Cross-compilation: `tests` and `doctests` don't exist if the build platform
-  can't run executables of the host platform. The clippy checks always do.
+  can't run executables of the host platform, except those of proc-macros, which
+  are [built for the build
+  platform](/crate2nix/30_building/36_crate2nix_config/#proc-macro-workspace-members).
+  The clippy checks always exist.
 * [JSON mode](/crate2nix/30_building/36_crate2nix_config/#json-mode)
   (`lib/build-from-json.nix`) has no checks. It accepts these options but
   ignores them.
