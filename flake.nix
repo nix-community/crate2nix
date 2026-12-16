@@ -92,7 +92,14 @@
       };
 
       # A flake-parts module for projects: `perSystem.crate2nix`.
-      config.flakeModules.default = ./nix/flake-module.nix;
+      config.flakeModules.default = {
+        key = "crate2nix.flakeModules.default";
+        imports = [ ./nix/flake-module.nix ];
+        # The same as in a dev shell with `crate2nix.packages`.
+        perSystem = { system, lib, ... }: {
+          crate2nix.upToDateCheck.crate2nix = lib.mkDefault self.packages.${system}.default;
+        };
+      };
 
       options.lib = lib.mkOption {
         description = ''

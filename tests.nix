@@ -1670,6 +1670,32 @@ in
       assert (lib.functionArgs (import generated)) ? crate2nixLib;
       generated;
 
+    # The checked-in files of this repository, generated in its root, are up to
+    # date, with path, git and crates.io dependencies.
+    cargoNixUpToDate = pkgs.linkFarm "cargo-nix-up-to-date" (map
+      (project: {
+        name = project;
+        path = tools.cargoNixUpToDate {
+          src = ./.;
+          cargoNix = "${project}/Cargo.nix";
+        };
+      }) [ "crate2nix" "sample_projects/codegen" "sample_projects/bin_with_git_submodule_dep" ]);
+
+    # An outdated file fails and says how to generate it.
+    cargoNixUpToDateFails =
+      let
+        project = "sample_projects/codegen";
+        outdated = (tools.cargoNixUpToDate { src = ./.; cargoNix = "${project}/Cargo.nix"; }).overrideAttrs {
+          checkedIn = pkgs.writeText "Cargo.nix"
+            (builtins.readFile ./sample_projects/codegen/Cargo.nix + "# outdated\n");
+        };
+      in
+      pkgs.runCommand "cargo-nix-up-to-date-fails" { failed = pkgs.testers.testBuildFailure outdated; } ''
+        grep 'error: ${project}/Cargo.nix is out of date' $failed/testBuildFailure.log
+        grep 'crate2nix generate -f ${project}/Cargo.toml' $failed/testBuildFailure.log
+        touch $out
+      '';
+
     # The crate2nix of the flake knows its commit: a Cargo.nix that doesn't
     # embed the library fetches it from there if it isn't in the store (here
     # it is; checks can't fetch), unless the default is left out.

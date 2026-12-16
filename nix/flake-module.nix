@@ -19,7 +19,7 @@
 #
 # Experimental, see
 # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
-{ ... }:
+{ self ? null, ... }:
 {
   perSystem = { config, options, pkgs, lib, ... }:
     let
@@ -82,6 +82,35 @@
           as the flake's `checks`. Which checks exist is decided by
           `config` (`checks.<name>.enable`, e.g. by the base config "0.16")
         '';
+        upToDateCheck = {
+          enable = lib.mkEnableOption ''
+            the check `cargo-nix-up-to-date`, which fails if the checked-in
+            `cargoNix` isn't what `crate2nix generate` generates now
+          '';
+          src = mkOption {
+            type = types.path;
+            default = /. + builtins.unsafeDiscardStringContext (toString self.sourceInfo);
+            defaultText = lib.literalMD "the root of the flake's repository";
+            description = "The root of the repository with `cargoNix`.";
+          };
+          cargo = mkOption {
+            type = types.package;
+            default =
+              let
+                toolchain = (import ../crate2nix/templates/nix/crate2nix/config.nix { inherit lib; }).toolchainFunction
+                  cfg.cargoNixResult.crate2nixConfig.toolchain;
+              in
+              if toolchain == null then pkgs.cargo else toolchain pkgs.pkgsBuildHost;
+            defaultText = lib.literalMD "that of `config.toolchain`, else `pkgs.cargo`";
+            description = "The cargo to generate with: use the one of your dev shell.";
+          };
+          crate2nix = mkOption {
+            type = types.package;
+            default = (import ../tools.nix { inherit pkgs; }).internal.crate2nix;
+            defaultText = lib.literalMD "that of this flake input";
+            description = "The crate2nix to generate with: use the one of your dev shell.";
+          };
+        };
         cargoNixResult = mkOption {
           type = types.raw;
           readOnly = true;
@@ -109,9 +138,21 @@
           )
         );
 
-      config.checks = lib.mkIf (cfg.checks.enable && cargoNixExists) (
-        lib.mapAttrs (_: lib.mkDefault) (cfg.cargoNixResult.checks or { })
-      );
+      config.checks = lib.mkMerge [
+        (lib.mkIf (cfg.checks.enable && cargoNixExists) (
+          lib.mapAttrs (_: lib.mkDefault) (cfg.cargoNixResult.checks or { })
+        ))
+        (lib.mkIf (cfg.upToDateCheck.enable && cargoNixExists) {
+          cargo-nix-up-to-date = (import ../tools.nix { inherit pkgs; }).cargoNixUpToDate {
+            inherit (cfg.upToDateCheck) src cargo crate2nix;
+            cargoNix =
+              let root = "${toString cfg.upToDateCheck.src}/"; in
+              if builtins.isPath cfg.cargoNix && lib.hasPrefix root (toString cfg.cargoNix)
+              then lib.removePrefix root (toString cfg.cargoNix)
+              else throw "crate2nix: upToDateCheck needs a `cargoNix` that is a file in `upToDateCheck.src`.";
+          };
+        })
+      ];
 
       config.crate2nix.cargoNixResult =
         let

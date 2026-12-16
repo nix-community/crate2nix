@@ -29,6 +29,17 @@
               '';
               type = lib.types.functionTo lib.types.package;
             };
+            options.cargoNixUpToDate = lib.mkOption {
+              description = ''
+                Returns a check that a checked-in `Cargo.nix` is up to date.
+
+                src: the root of the repository
+                cargoNix: the path of `Cargo.nix` relative to src, "Cargo.nix"
+                by default
+                cargo, crate2nix: those that you generate `Cargo.nix` with
+              '';
+              type = lib.types.functionTo lib.types.package;
+            };
             options.appliedCargoNix = lib.mkOption {
               description = ''
                 Applies the default arguments from pkgs to the generated `Cargo.nix` file.
@@ -68,7 +79,7 @@
     config.tools =
       let tools = pkgs.callPackage ../../tools.nix { };
       in {
-        inherit (tools) generatedCargoNix appliedCargoNix defaultLocalCratesFileset
+        inherit (tools) generatedCargoNix cargoNixUpToDate appliedCargoNix defaultLocalCratesFileset
           buildRustCrateForPkgs;
       };
 

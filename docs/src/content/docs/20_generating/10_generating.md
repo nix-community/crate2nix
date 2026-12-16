@@ -80,3 +80,33 @@ Look at the
 [./crate2nix/Cargo.nix](https://github.com/nix-community/crate2nix/blob/master/crate2nix/Cargo.nix)
 file of this project for a non-trivial example. (How meta!) It is generated
 with `--no-embed-lib`, so it doesn't contain crate2nix's Nix library.
+
+## Checking that Cargo.nix is up to date
+
+If you check in `Cargo.nix`, a check in your flake can fail when somebody forgets to
+generate it again:
+
+```nix
+checks.cargo-nix-up-to-date = crate2nix.tools.${system}.cargoNixUpToDate {
+  src = ./.; # the root of the repository
+  # cargoNix = "path/to/Cargo.nix";
+  # The ones that you generate with, e.g. in your dev shell:
+  # cargo = rustToolchain;
+  # crate2nix = crate2nix.packages.${system}.default;
+};
+```
+
+With [crate2nix's flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts),
+`crate2nix.upToDateCheck.enable = true;` is enough.
+
+The check runs the `crate2nix generate` command in the header of `Cargo.nix` again, in the
+Nix sandbox, and compares the results. It only depends on the manifests, lock files and
+files of crate2nix, so editing a source file doesn't run it again. Some things to know:
+
+* Another version of crate2nix can generate another `Cargo.nix`, so the check can also fail
+  after you update crate2nix.
+* `Cargo.lock` must be checked in, and `crate-hashes.json`, if crate2nix wrote one.
+* Run `crate2nix generate` with paths below the current directory, e.g. in the root of the
+  repository.
+* The [limitations of `manifestsOnly`](/crate2nix/20_generating/20_auto_generating/#limitations)
+  apply.
