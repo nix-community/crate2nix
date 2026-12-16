@@ -552,6 +552,13 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#595](https://github.com/nix-community/crate2nix/issues/595): Doctests
+  (`"doc"` in `runTests`, the `doctests` check) of crates that link a native
+  library, with `cargo:rustc-link-lib` or `cargo:rustc-flags=-l …` in their
+  build script or `extraLinkFlags`, no longer fail with
+  `Unrecognized option: 'l'`. Like cargo, the `-l` flags are not passed to
+  rustdoc, which doesn't have them: the doctests link with the native
+  libraries via the crate's library.
 * The integration tests and binaries of a proc-macro package can use the macro
   of their own package. Before, they failed with
   `extern location for … does not exist: ….rlib`, and the `clippy` and

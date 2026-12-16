@@ -2050,6 +2050,98 @@ rec {
             ''
         );
 
+      # Documentation tests of a library whose build script links native
+      # libraries (https://github.com/nix-community/crate2nix/issues/595):
+      # rustdoc has no `-l`, the tests link with them via the library, which
+      # records them. The other link flags are passed on.
+      rustLibDoctestsNativeLibs =
+        let
+          crate = mkHostCrate {
+            crateName = "doctests-native-libs";
+            edition = "2021";
+            buildInputs = [ zlib ];
+            # Also in one word.
+            extraLinkFlags = [ "-lz" ];
+            buildTests = true;
+            buildDoctests = true;
+            src = symlinkJoin {
+              name = "doctests-native-libs-src";
+              paths = [
+                (mkFile "build.rs" ''
+                  use std::{env, fs, process::Command};
+
+                  fn main() {
+                      let out_dir = env::var("OUT_DIR").unwrap();
+                      let run = |tool: &str, args: &[&str]| {
+                          let mut command = Command::new(env::var(tool).unwrap());
+                          assert!(command.args(args).current_dir(&out_dir).status().unwrap().success());
+                      };
+                      for (name, value) in [("bundled", 1), ("separate", 2), ("from_flags", 3), ("arg", 4)] {
+                          let source = format!("int doctests_{name}(void) {{ return {value}; }}");
+                          fs::write(format!("{out_dir}/{name}.c"), source).unwrap();
+                          run("CC", &["-c", &format!("{name}.c"), "-o", &format!("{name}.o")]);
+                          run("AR", &["rcs", &format!("lib{name}.a"), &format!("{name}.o")]);
+                      }
+                      println!("cargo:rustc-link-search=native={out_dir}");
+                      // Part of the library's rlib.
+                      println!("cargo:rustc-link-lib=static=bundled");
+                      // Only found with the `-L` above when linking the tests.
+                      println!("cargo:rustc-link-lib=static:-bundle=separate");
+                      println!("cargo:rustc-flags=-l static=from_flags");
+                      // Shared, from `buildInputs`.
+                      println!("cargo:rustc-link-lib=dylib=z");
+                      // Not recorded in the library, only passed to the linker.
+                      println!("cargo:rustc-link-arg=-L{out_dir}");
+                      println!("cargo:rustc-link-arg=-larg");
+                  }
+                '')
+                (mkFile "src/lib.rs" ''
+                  use std::os::raw::{c_char, c_int};
+
+                  extern "C" {
+                      fn doctests_bundled() -> c_int;
+                      fn doctests_separate() -> c_int;
+                      fn doctests_from_flags() -> c_int;
+                      fn zlibVersion() -> *const c_char;
+                  }
+
+                  /// ```
+                  /// assert_eq!(doctests_native_libs::native(), [1, 2, 3]);
+                  /// assert!(doctests_native_libs::has_zlib());
+                  /// ```
+                  pub fn native() -> [i32; 3] {
+                      unsafe { [doctests_bundled(), doctests_separate(), doctests_from_flags()] }
+                  }
+
+                  pub fn has_zlib() -> bool {
+                      unsafe { !zlibVersion().is_null() }
+                  }
+
+                  /// ```
+                  /// extern "C" {
+                  ///     fn doctests_arg() -> std::os::raw::c_int;
+                  /// }
+                  /// assert_eq!(unsafe { doctests_arg() }, 4);
+                  /// ```
+                  pub fn link_arg() {}
+                '')
+              ];
+            };
+          };
+        in
+        runCommand "run-buildRustCrate-doctests-native-libs" { } (
+          if stdenv.hostPlatform == stdenv.buildPlatform then
+            ''
+              ${crate.doctest}/bin/run-doctests 2>&1 | tee $out
+              grep 'test result: ok. 2 passed; 0 failed' $out
+            ''
+          else
+            ''
+              test -x ${crate.doctest}/bin/run-doctests
+              touch $out
+            ''
+        );
+
       rcgenTest =
         let
           pkg = rcgenCrates.rootCrate.build;

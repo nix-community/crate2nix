@@ -215,7 +215,7 @@ diff -ruN a/default.nix b/default.nix
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -2021,6 +2021,346 @@
+@@ -2113,6 +2113,346 @@
  
              touch $out
            '';
