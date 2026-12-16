@@ -455,7 +455,8 @@ tests of a kind (`lib`, `bins`, `integration`, `doc`) and
 
   # Fixtures in the test source only: the tests are compiled from it and run
   # in a writable copy of it, and changing a fixture doesn't rebuild `build`.
-  # `mkDefault`, as `test.build.src` would conflict with it otherwise.
+  # `mkDefault`, as `test.build.src` would conflict with it otherwise. (`src`
+  # replaces the crate's default source, without crate2nix's source filter.)
   crates.my_server.src = lib.mkDefault (lib.fileset.toSource {
     root = ./crates/my_server;
     fileset = lib.fileset.difference ./crates/my_server ./crates/my_server/tests/fixtures;
@@ -736,22 +737,22 @@ store, which still exists when they run (`env!("CARGO_MANIFEST_DIR")`), see
 With `false`, it is the build directory, as in crate2nix 0.15. It changes only
 the test build of the crate, and doesn't apply in JSON mode.
 
-Run options: `enable` (`null` or bool), `inputs` (appended), `env` (merged
-by name), `flags` (appended), `preRun`/`postRun` (concatenated). Across the
+Run options: `enable` (`null` or bool), `inputs` (appended), `env` (merged by
+name), `flags` (appended), `preRun`/`postRun` (concatenated). Across the
 layers that apply to a crate, they merge like the settings. For a target,
-`test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>` combine from the general to the specific:
-the most specific `enable` that isn't `null` and the most specific value
-of each variable of `env` win, lists and lines come in that order. With
-no `enable`, a check runs all tests of its kinds (`tests`: `lib`, `bins`
-and `integration`; `doctests`: `doc`); a check never runs other kinds. `flags`
-go to the test executables, for `doc` as `rustdoc --test-args`; `preRun`
-and `postRun` run around each test executable, in a subshell with `env`. A
-failing one stops the check, without its `postRun`. The targets are named as in
-`tests.json`, the library with `_` for `-`; `doc` has one, the library.
-Priorities belong on single options (`test.run."*".flags = lib.mkDefault
-[ … ]`): as for submodules in NixOS, a priority on a block
-(`test.run = lib.mkDefault { … }`, or on a target) applies to the whole
-block, which a definition with a higher priority replaces.
+`test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>` combine
+from the general to the specific: the most specific `enable` that isn't `null`
+and the most specific value of each variable of `env` win, lists and lines
+come in that order. With no `enable`, a check runs all tests of its kinds
+(`tests`: `lib`, `bins` and `integration`; `doctests`: `doc`); a check never
+runs other kinds. `flags` go to the test executables, for `doc` as `rustdoc
+--test-args`; `preRun` and `postRun` run around each test executable, in a
+subshell with `env`. A failing one stops the check, without its `postRun`. The
+targets are named as in `tests.json`, the library with `_` for `-`; `doc` has
+one, the library. Priorities belong on single options (`test.run."*".flags =
+lib.mkDefault [ … ]`): as for submodules in NixOS, a priority on a block
+(`test.run = lib.mkDefault { … }`, or on a target) applies to the whole block,
+which a definition with a higher priority replaces.
 
 Top level:
 
@@ -840,7 +841,8 @@ They merge like the definitions of a NixOS option, there is no implicit
   ```
 
   Without `lib.mkDefault`, evaluation stops with the module system's error,
-  which names the crate, the role and where both values come from:
+  which names the crate (with e.g. `.buildPlatform` for that role) and where both
+  values come from:
 
   ```text
   error: The option `crates."my_macros@0.1.0".capLints' has conflicting definition values:
@@ -889,18 +891,17 @@ Keys of `crates` follow cargo's package-id syntax, which crate2nix's
   without pre-release also matches pre-releases (`1.2.0` matches
   `1.2.0-alpha`), unlike with `cargo pkgid`.
 
-Cargo's legacy `name:version` form is
-rejected with a hint to use `@`.
+Cargo's legacy `name:version` form is rejected with a hint to use `@`.
 
 ### Build-platform crates
 
 crate2nix builds a crate that is both a normal dependency and a build-time
 dependency once, if both uses get the same features and flags. A
 `buildPlatform` setting for such a crate makes a second derivation of it, and of
-every crate used in both roles that depends on it. The derivations of other
-crates for the target stay the same (same store paths). With cargo's
-resolver "1", their evaluation is repeated, too; with "2" and "3" (edition 2021
-and later), crate2nix evaluates the build-time crates separately anyway.
+every crate used in both roles that depends on it. For the target, only the
+crates that use these during their build (as build dependencies or proc-macros),
+and the crates that depend on those, get new derivations; all others stay the
+same (same store paths).
 
 Cargo's profiles decide between a package setting and `build-override`
 by a fixed order (`[profile.*.package.<name>]` wins). Here, a setting for
@@ -966,10 +967,8 @@ settings at once; conflicts and errors of the module system come separately:
 
 **Warnings** point at settings that work but probably aren't meant:
 
-* `-C target-cpu` or `-C target-feature` in `extraRustcOpts` of a layer when
-  cross-compiling: they reach the crates built for the build platform, too.
-  [`targetPlatform`](#settings-for-the-crates-of-the-target) is the place for
-  them.
+* `-C target-cpu` or `-C target-feature` in `extraRustcOpts` that apply to
+  crates built for the build platform, when cross-compiling.
 * Planned: `test.run` settings for a target that `tests.json` doesn't list
   (only known after the test build, so a warning in the test log), `checks`
   on a crate that isn't a workspace member.
