@@ -153,15 +153,18 @@ cargoNix.workspaceMembers.my_server.runTests {
   # Only these targets (default: all of the kinds), also ones that the
   # config's `test.run` disables.
   targets = [ "api" ];
-  # The hook starts a database and sets PGHOST, PGUSER and PGDATABASE.
+  # The hook starts a server with the database PGDATABASE, and sets PGHOST and
+  # PGUSER (only on Linux).
   inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
-  env.RUST_LOG = "debug";
+  env.PGDATABASE = "api_test";
   flags = [ "--test-threads=1" ];
   # Also: preRun, postRun, name.
 }
 ```
 
-The settings of crate2nixConfig's `test.run` apply first, then these. Unknown
+The settings of crate2nixConfig's `test.run` apply first, then these. Setup
+hooks in `inputs` see `env`, and `preRun` runs after them, see
+[A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database). Unknown
 kinds and targets, and `targets = [ ]`, are errors, and so is a selected target
 that isn't among the test executables when the tests run (buildRustCrate names
 integration tests after their file, e.g. `tests/api_test.rs` for a `[[test]]`

@@ -119,6 +119,7 @@ disables single test targets:
     "*".env.RUST_LOG = "debug";
     lib."*".flags = [ "--skip" "slow" ];
     integration.api.inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+    integration.api.env.PGDATABASE = "api_test";
     integration.needs_network.enable = false;
   };
 }
@@ -199,7 +200,7 @@ scripts, and for examples and benchmarks, which crate2nix doesn't build.
   The clippy checks always exist.
 * [JSON mode](/crate2nix/30_building/36_crate2nix_config/#json-mode)
   (`lib/build-from-json.nix`) has no checks. It accepts these options but
-  ignores them.
+  ignores them, with a warning.
 
 ## Your own checks
 

@@ -3,6 +3,10 @@
 # Calls the template's flake.nix with the inputs of crate2nix's flake, except
 # for rust-overlay, which comes from the template's flake.lock, so that it is
 # no input of crate2nix's flake.
+# (The other checks avoid `fetchTree`, see crate2nix/flake-module.nix.)
+#
+# So it doesn't test the other inputs in the template's flake.lock: after
+# updating that file, run `nix flake check` in a copy of the template.
 { lib, system, crate2nix, nixpkgs, flake-parts, devshell }:
 let
   template = ../templates/flake-binary;

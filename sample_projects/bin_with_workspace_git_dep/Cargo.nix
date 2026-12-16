@@ -875,7 +875,8 @@ let
                   description = ''
                     Packages for running the tests, e.g. `[ pkgs.postgresql
                     pkgs.postgresqlTestHook ]`: inputs of the derivation that runs
-                    them, so setup hooks apply to all its tests. Appended.
+                    them, so setup hooks apply to all its tests. Those that run in
+                    `preCheck` and `postCheck` see the `env` of the tests. Appended.
                   '';
                 };
                 env = mkOption {
@@ -892,7 +893,11 @@ let
                   description = ''
                     Environment variables for running the tests. Merged by name; the
                     more specific setting wins, different values in the layers that
-                    apply to a crate are a conflict unless a priority decides.
+                    apply to a crate are a conflict unless a priority decides. The
+                    `preCheck` and `postCheck` hooks of `inputs`, which run once for
+                    all tests, see the variables (except `PATH`) of all targets that
+                    run; where these have different values, that of `test.run."*"`, if
+                    any.
                   '';
                 };
                 flags = mkOption {
@@ -906,7 +911,10 @@ let
                 preRun = mkOption {
                   type = types.lines;
                   default = "";
-                  description = "Shell commands before each test executable runs. Concatenated.";
+                  description = ''
+                    Shell commands before each test executable runs, after the
+                    `preCheck` hooks of `inputs`. Concatenated.
+                  '';
                 };
                 postRun = mkOption {
                   type = types.lines;
@@ -1342,9 +1350,9 @@ let
                 let
                   base = lib.mkOverride 1200;
                   # Settings that only the generated Cargo.nix can apply: JSON mode has
-                  # no profiles, and cargo resolved its features for the whole workspace
-                  # already. Wrapped in `mkIf` rather than left out, so that the names of
-                  # the settings don't depend on the config.
+                  # no profiles and no checks, and cargo resolved its features for the
+                  # whole workspace already. Wrapped in `mkIf` rather than left out, so
+                  # that the names of the settings don't depend on the config.
                   forCargoNix = lib.mkIf (format == "nix");
                 in
                 {
@@ -1364,7 +1372,7 @@ let
                     # at "warn" above: lints don't fail the build).
                     localCrates.lints = base "cargo";
                     # The tests of the workspace members, as a check of their own.
-                    localCrates.checks.tests.enable = base true;
+                    localCrates.checks.tests.enable = forCargoNix (base true);
                   };
                 };
 
@@ -3715,6 +3723,12 @@ let
                 testPkgs: the package set that the crate is built for, see `rootPkgsOf`.
                   With that of another platform, nixpkgs would skip the `checkPhase`.
 
+                With `run`, the setup hooks that `runHook preCheck` and `runHook
+                postCheck` run see the variables of `env`, too (see `envForHooks`); each
+                test executable only those of its target. `preRun` and `postRun` run around
+                each test executable, so after the `preCheck` hooks, e.g. with the
+                database that one started.
+
                 Like `cargo test`, the tests run with `CARGO_MANIFEST_DIR` set to the
                 directory they run in, the writable copy of the source. For insta,
                 `INSTA_WORKSPACE_ROOT` is that directory, too, and `INSTA_UPDATE` is
@@ -3847,31 +3861,141 @@ let
                           ${command s.flags} 2>&1 | tee -a $out
                           ${s.postRun}
                         )${lib.optionalString (only != null) "\ncrate2nixRan=\"$crate2nixRan $name\""}'';
-                  # The shell `case` that runs the test executable `$f` of the kind
-                  # `$kind` and the name `$name` with its settings.
-                  runTargetCase =
-                    command:
+                  # The shell `case` for the target `word`, "<kind>/<name>" as in
+                  # tests.json, with `body jsonKind name` for each target with settings of
+                  # its own, and with the name `"*"` for the other ones of a kind.
+                  targetCase =
+                    word: body:
                     let
                       branch = pattern: body: "  ${pattern})\n${body}\n  ;;\n";
                       jsonKinds = builtins.filter (k: lib.elem k testKinds) (builtins.attrValues testRunKinds);
                       named = lib.concatMap (
                         jsonKind:
-                        map (name: branch (lib.escapeShellArg "${jsonKind}/${name}") (runTargetWith command jsonKind name))
-                          (
-                            lib.unique (
-                              builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { }))
-                              ++ (if only == null then [ ] else only)
-                            )
+                        map (name: branch (lib.escapeShellArg "${jsonKind}/${name}") (body jsonKind name)) (
+                          lib.unique (
+                            builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { }))
+                            ++ (if only == null then [ ] else only)
                           )
+                        )
                       ) jsonKinds;
-                      general = map (
-                        jsonKind: branch "${lib.escapeShellArg jsonKind}/*" (runTargetWith command jsonKind "*")
-                      ) jsonKinds;
+                      general = map (jsonKind: branch "${lib.escapeShellArg jsonKind}/*" (body jsonKind "*")) jsonKinds;
                     in
                     ''
-                      case "$kind/$name" in
+                      case "${word}" in
                       ${lib.concatStrings (named ++ general)}esac
                     '';
+                  # Runs the test executable `$f` of the kind `$kind` and the name `$name`
+                  # with its settings.
+                  runTargetCase = command: targetCase "$kind/$name" (runTargetWith command);
+                  # Prints "<file> <kind> <name>" of the test executables of `testKinds`.
+                  selectTests = ''
+                    jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
+                      'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | "\(.key) \(.value.kind) \(.value.name)"' \
+                      ${drv}/tests.json'';
+                  # The name of the target of the documentation tests.
+                  docName = lib.replaceStrings [ "-" ] [ "_" ] (testCrate.libName or testCrate.crateName);
+                  # The `env` of the tests for the setup hooks, which run once for all
+                  # targets, around `script`. Not `PATH`: the hooks need that of the
+                  # `inputs`. Which targets there are is only known from tests.json.
+                  envForHooks = env: lib.mapAttrs (_: testRunEnvValue) (removeAttrs env [ "PATH" ]);
+                  hooksNeedEnv =
+                    run != null
+                    && lib.any (s: envForHooks s.env != { }) (
+                      [ run."*" ]
+                      ++ lib.optional (extraRun != null) extraRun
+                      ++ lib.concatMap (jsonKind: builtins.attrValues (run.${configKinds.${jsonKind}} or { })) testKinds
+                    );
+                  checkPhaseWithHooks =
+                    if !hooksNeedEnv then
+                      "runHook preCheck\n" + script + "\nrunHook postCheck\n"
+                    else
+                      ''
+                        # The `env` for the setup hooks: that of the targets that run. If
+                        # they have different values for a variable, that of
+                        # `test.run."*"`, or none without one.
+                        # (-g: also there for failure hooks.)
+                        declare -gA crate2nixHookEnv=() crate2nixConflicts=() crate2nixOldEnv=() crate2nixChangedEnv=()
+                        crate2nixAddHookEnv() {
+                          if [ -z "''${crate2nixHookEnv[$1]+set}" ]; then
+                            crate2nixHookEnv[$1]=$2
+                          elif [ "''${crate2nixHookEnv[$1]}" != "$2" ]; then
+                            crate2nixConflicts[$1]=1
+                          fi
+                        }
+                        crate2nixAddTargetEnv() {
+                          ${targetCase "$1" (
+                            jsonKind: name:
+                            let
+                              s = targetSettings jsonKind name;
+                            in
+                            if !s.enable then
+                              ":"
+                            else
+                              lib.concatStringsSep "\n" (
+                                [ ":" ]
+                                ++ lib.mapAttrsToList (n: v: "crate2nixAddHookEnv ${n} ${lib.escapeShellArg v}") (envForHooks s.env)
+                              )
+                          )}
+                        }
+                        crate2nixSelected=$(${selectTests})
+                        while read -r crate2nixFile crate2nixKind crate2nixName <&3; do
+                          [ -n "$crate2nixFile" ] || continue
+                          crate2nixAddTargetEnv "$crate2nixKind/$crate2nixName"
+                        done 3<<<"$crate2nixSelected"
+                        ${lib.optionalString runDoctests ''
+                          if [ -x ${drv.doctest}/bin/run-doctests ]; then
+                            crate2nixAddTargetEnv ${lib.escapeShellArg "doc/${docName}"}
+                          fi
+                        ''}
+                        for crate2nixVar in "''${!crate2nixConflicts[@]}"; do
+                          unset "crate2nixHookEnv[$crate2nixVar]"
+                        done
+                        ${lib.concatStrings (
+                          lib.mapAttrsToList (n: v: ''
+                            if [ -n "''${crate2nixConflicts[${n}]+set}" ]; then crate2nixHookEnv[${n}]=${lib.escapeShellArg v}; fi
+                          '') (envForHooks run."*".env)
+                        )}
+                        for crate2nixVar in "''${!crate2nixHookEnv[@]}"; do
+                          if [ -n "''${!crate2nixVar+set}" ]; then
+                            crate2nixOldEnv[$crate2nixVar]=''${!crate2nixVar}
+                          fi
+                        done
+                        # Both leave the variables alone that a hook changed.
+                        crate2nixSetHookEnv() {
+                          for crate2nixVar in "''${!crate2nixHookEnv[@]}"; do
+                            if [ -z "''${crate2nixChangedEnv[$crate2nixVar]+set}" ]; then
+                              export "$crate2nixVar=''${crate2nixHookEnv[$crate2nixVar]}"
+                            fi
+                          done
+                        }
+                        crate2nixResetHookEnv() {
+                          for crate2nixVar in "''${!crate2nixHookEnv[@]}"; do
+                            if [ "''${!crate2nixVar-}" != "''${crate2nixHookEnv[$crate2nixVar]}" ]; then
+                              crate2nixChangedEnv[$crate2nixVar]=1
+                            elif [ -n "''${crate2nixOldEnv[$crate2nixVar]+set}" ]; then
+                              export "$crate2nixVar=''${crate2nixOldEnv[$crate2nixVar]}"
+                            else
+                              unset -v "$crate2nixVar"
+                            fi
+                          done
+                        }
+
+                        crate2nixSetHookEnv
+                        runHook preCheck
+                        # Each test only gets the `env` of its target. The
+                        # `failureHooks` get the same as the others.
+                        crate2nixResetHookEnv
+                        failureHooks=(crate2nixSetHookEnv "''${failureHooks[@]}")
+
+                      ''
+                      + script
+                      + ''
+
+                        failureHooks=("''${failureHooks[@]:1}")
+                        crate2nixSetHookEnv
+                        runHook postCheck
+                        crate2nixResetHookEnv
+                      '';
                   # The `inputs` of the settings of the selected kinds.
                   runInputs = lib.optionals (run != null) (
                     run."*".inputs
@@ -3938,9 +4062,7 @@ let
                       ''
                         # The test executables of the selected kinds, see tests.json,
                         # each with the settings of its target.
-                        selected=$(jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
-                          'to_entries[] | select(.value.kind as $k | $kinds | index($k)) | "\(.key) \(.value.kind) \(.value.name)"' \
-                          ${drv}/tests.json)
+                        selected=$(${selectTests})
 
                         crate2nixRan=""
                         # On file descriptor 3, so that the tests don't read it.
@@ -3970,9 +4092,7 @@ let
                         # library, there is no runner.
                         f=${drv.doctest}/bin/run-doctests
                         kind=doc
-                        name=${
-                          lib.escapeShellArg (lib.replaceStrings [ "-" ] [ "_" ] (testCrate.libName or testCrate.crateName))
-                        }
+                        name=${lib.escapeShellArg docName}
                         if [ -x "$f" ]; then
                           ${runTargetCase (
                             flags:
@@ -4025,7 +4145,7 @@ let
                         dontConfigure = true;
                         dontBuild = true;
                         doCheck = true;
-                        checkPhase = "runHook preCheck\n" + script + "\nrunHook postCheck\n";
+                        checkPhase = checkPhaseWithHooks;
                       }
                     else
                       { buildPhase = script; }

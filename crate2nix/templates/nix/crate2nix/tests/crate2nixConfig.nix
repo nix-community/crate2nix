@@ -991,8 +991,8 @@ in
     expected = true;
   };
 
-  # In JSON mode, base configs leave out what it can't apply: profiles and
-  # feature unification.
+  # In JSON mode, base configs leave out what it can't apply: profiles,
+  # feature unification and checks.
   testBaseConfigsInJsonMode = {
     expr =
       let
@@ -1000,20 +1000,22 @@ in
           inherit pkgs;
           modules = [{ inherit baseConfig format; }];
         };
-        summary = e: {
-          profiles = e.options.applyCargoProfiles.isDefined;
-          featureUnification = e.options.featureUnification.isDefined;
-          dotCargoConfig = e.config.dotCargoConfig;
-          capLints = (configLib.evaluateLayer pkgs e.config.localCrates).config.capLints;
-        };
+        summary = e:
+          let localCrates = (configLib.evaluateLayer pkgs e.config.localCrates).config; in {
+            profiles = e.options.applyCargoProfiles.isDefined;
+            featureUnification = e.options.featureUnification.isDefined;
+            dotCargoConfig = e.config.dotCargoConfig;
+            inherit (localCrates) capLints;
+            testsCheck = localCrates.checks.tests.enable;
+          };
       in
       map (args: summary (evaluated args.baseConfig args.format)) [
         { baseConfig = "0.16"; format = "nix"; }
         { baseConfig = "0.16"; format = "json"; }
       ];
     expected = [
-      { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; }
-      { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; }
+      { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; testsCheck = true; }
+      { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; testsCheck = null; }
     ];
   };
 
