@@ -244,7 +244,9 @@ Give the crate a source that contains both directories, and point
 ```
 
 `src` replaces crate2nix's source, also its default filter: all files in
-`my-grpc-service` are part of it. In a module that you pass as the `crate2nixConfig`
+`my-grpc-service` are part of it. With
+[`manifestsOnly`](/crate2nix/20_generating/20_auto_generating/#faster-ifd-manifestsonly),
+pass these settings as the `crate2nixConfig` argument instead. In a module that you pass as the `crate2nixConfig`
 argument, you can use the filter with
 `(cargoNix.defaultLocalCratesFileset { src = ./my-grpc-service; })` instead of
 `./my-grpc-service`, where `cargoNix` is the result of that call.

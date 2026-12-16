@@ -61,6 +61,10 @@ package, use the `package` section of the profile, in `Cargo.toml` or in
 }
 ```
 
+Setting `cargoProfiles` turns profiles on for the whole build, so the `[profile.*]`
+sections of `Cargo.toml` then apply to all crates, see
+[`applyCargoProfiles`](#applycargoprofiles).
+
 To build one crate with a second profile, next to the normal build, override
 the build:
 

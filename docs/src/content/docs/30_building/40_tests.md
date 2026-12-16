@@ -375,7 +375,7 @@ selection flags:
 | `"doc"`   | `--doc`      | the doctests of the library, see [Doctests](#doctests) |
 
 ```nix
-# As before: unit and integration tests, i.e. [ "lib" "bins" "tests" ].
+# Unit and integration tests, i.e. [ "lib" "bins" "tests" ].
 cargoNix.rootCrate.build.override { runTests = true; }
 
 # Only the unit tests, e.g. when the integration tests need a database and
@@ -468,7 +468,7 @@ the integration test to fix that.
 
 ## Doctests
 
-With `"doc"` in `runTests`, crate2nix runs the code examples in the
+With the `doctests` check, or `"doc"` in `runTests`, crate2nix runs the code examples in the
 documentation comments of the library, like `cargo test --doc`. Failing
 doctests fail the build, and the output of `rustdoc --test` is appended to the
 log in the `test` derivation. Doctests are compiled by `rustdoc` when they run,

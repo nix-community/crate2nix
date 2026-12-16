@@ -14,6 +14,8 @@ without generating `Cargo.nix` again:
       }
       ```
 
+      In a workspace, this applies to all members.
+
 2. For one import or one build, with the `rootFeatures` argument. It replaces
    those of `crate2nix-config.nix`:
 
@@ -27,8 +29,8 @@ without generating `Cargo.nix` again:
       nix build -f Cargo.nix --arg rootFeatures '["default" "other"]' rootCrate.build
       ```
 
-3. For a second build of one crate, next to the normal one, by overriding the
-   `build` of `rootCrate` or of a workspace member:
+3. For one workspace member only, or for a second build of a crate next to the
+   normal one, by overriding the `build` of `rootCrate` or of the member:
 
       ```nix
       cargo_nix.rootCrate.build.override { features = ["default" "other"]; }
