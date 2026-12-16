@@ -4,6 +4,7 @@
 { lib
 , buildNpmPackage
 , fetchFromGitHub
+, fetchNpmDeps
 , nix-gitignore
 , nodejs
 , python3
@@ -58,6 +59,16 @@ let
     })
     sources;
 
+  # Shared by all versions.
+  npmDeps = fetchNpmDeps {
+    name = "docs-npm-deps";
+    src = lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.unions [ ./package.json ./package-lock.json ];
+    };
+    hash = "sha256-S3iUQUOmX0Od5Ii5PH2ooz5wwBID8x1R7xYFO16Q0h4=";
+  };
+
   site = { version, docs, ... }: buildNpmPackage {
     pname = "docs";
     inherit version;
@@ -102,7 +113,7 @@ let
       runHook postInstall
     '';
 
-    npmDepsHash = "sha256-S3iUQUOmX0Od5Ii5PH2ooz5wwBID8x1R7xYFO16Q0h4=";
+    inherit npmDeps;
   };
 
   # Newest first, but the latest release before all others.
@@ -140,5 +151,5 @@ runCommand "crate2nix-docs"
 
   python3 ${./check_site.py} $out ${lib.escapeShellArg (builtins.toJSON versions)} ${minor} \
     ${../README.md} ${../CHANGELOG.md} ${../CONTRIBUTING.md} ${../out-of-tree-sources.md} \
-    ${./README.md} ${../tools.nix} ${../nix} ${../crate2nix/Cargo.toml} ${../crate2nix/src} ${../crate2nix/templates}
+    ${./README.md} ${../tools.nix} ${../lib} ${../nix} ${../crate2nix/Cargo.toml} ${../crate2nix/src} ${../crate2nix/templates}
 ''

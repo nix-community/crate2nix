@@ -71,23 +71,33 @@ def main():
         index = f"{path.rstrip('/')}/index.html".lstrip("/")
         return index if index in files else None
 
+    def check_url(path, fragment):
+        target = resolve(path)
+        if target is None:
+            return "doesn't exist"
+        if path.split("/", 1)[0] not in names:
+            # A redirect. The docs of the current version must have the page,
+            # with the anchor.
+            target = resolve(f"{current}/{path}")
+            if target is None:
+                return f"doesn't exist in {current}"
+        if fragment and target in pages and fragment not in pages[target].ids | {"_top"}:
+            return "has no such anchor"
+        return None
+
     def check_link(file, link, version):
         url = urlsplit(urljoin(f"https://{HOST}{BASE}{file.removesuffix('index.html')}", link))
         if url.scheme not in ("http", "https") or url.netloc != HOST:
             return None
-        if not url.path.startswith(BASE):
-            return "leaves the docs"
-        path = url.path.removeprefix(BASE)
+        full = re.match("https?://", link)
+        if not f"{url.path}/".startswith(BASE):
+            # Other projects have their docs on the same host.
+            return None if full else "leaves the docs"
+        path = url.path.removeprefix(BASE.rstrip("/")).removeprefix("/")
         # Full URLs may be without a version on purpose.
-        if not link.startswith("https://") and not path.startswith(f"{version}/"):
+        if not full and not path.startswith(f"{version}/"):
             return "leaves the version"
-        target = resolve(path)
-        if target is None:
-            return "doesn't exist"
-        fragment = unquote(url.fragment)
-        if fragment and target in pages and fragment not in pages[target].ids | {"_top"}:
-            return "has no such anchor"
-        return None
+        return check_url(path, unquote(url.fragment))
 
     for version in names:
         # Only the 404.html at the root is used.
@@ -108,10 +118,13 @@ def main():
                     print(f"warning: {message}")
             if page.options != names or page.selected != [version]:
                 errors.append(f"{file}: wrong version select: {page.options}, selected {page.selected}")
-            if page.banner != (version != latest):
-                errors.append(f"{file}: {'unexpected' if page.banner else 'missing'} banner")
-            if page.banner and page.banner_links != [f"{BASE}{latest}/"]:
-                errors.append(f"{file}: wrong links in the banner: {page.banner_links}")
+            # Pages can have their own banner instead, but not the home page.
+            if version != latest and not page.banner:
+                errors.append(f"{file}: no banner")
+            if file == f"{version}/index.html":
+                expected = [] if version == latest else [f"{BASE}{latest}/"]
+                if page.banner_links != expected:
+                    errors.append(f"{file}: wrong links in the banner: {page.banner_links}")
             if version != current and any("/edit/master/" in link for link in page.links):
                 errors.append(f"{file}: edit link in the docs of a release")
         if version == current and not any(
@@ -143,12 +156,9 @@ def main():
             for path in re.findall(rf"https://{re.escape(HOST)}{BASE}([\w./#%-]*)", text):
                 count += 1
                 path, _, fragment = path.rstrip(".").partition("#")
-                target = resolve(path)
-                documented = resolve(f"{current}/{path}")
-                if target is None or documented is None:
-                    errors.append(f"{file}: {path} doesn't exist")
-                elif fragment and fragment not in pages[documented].ids:
-                    errors.append(f"{file}: {path} has no anchor {fragment}")
+                problem = check_url(path, fragment)
+                if problem:
+                    errors.append(f"{file}: {path}#{fragment} {problem}")
     if count == 0:
         errors.append("found no URLs of the docs in the repository")
 

@@ -27,7 +27,8 @@ Directly afterwards, before anything else is merged to master:
 - [ ] In `flake.nix`: bump input `crate2nix_stable` to the new tag
 - [ ] Add an empty "Unreleased" section to the CHANGELOG
 - [ ] `./run_tests.sh` to regenerate sources after version bump. It fails if
-      `docs/releases.nix` and the version don't fit together
+      `docs/releases.nix` and the version don't fit together (but it doesn't
+      notice a missing release after a bump to `X.0`)
 
 So master always has an alpha version, except for the release commit itself.
 The docs of master are published under its minor version, e.g. `/0.17/`, with a
