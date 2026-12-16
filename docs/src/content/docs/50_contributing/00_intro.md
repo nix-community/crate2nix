@@ -1,7 +1,18 @@
 ---
 title: Intro
-description: About contributing to crate2nix.
+description: About contributing to crate2nix, and our contribution policy.
 ---
+
+This page is our contribution policy. In short:
+
+* [Talk to us first](#-what-we-are-looking-for) before working on larger
+  features.
+* Using AI tools is fine, if you [disclose it, own the change and verify
+  it](#-aillm-assisted-contributions).
+* Add [tests](/crate2nix/50_contributing/05_code/#running-tests) and a
+  [CHANGELOG entry](#-changelog).
+
+## 🧭 What we are looking for
 
 Contributions in the form of documentation and bug fixes are highly welcome.
 Please start a discussion with us maintainers before working on larger features.
