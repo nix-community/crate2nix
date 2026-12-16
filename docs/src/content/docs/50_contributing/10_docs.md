@@ -80,6 +80,10 @@ The docs are published per minor version, e.g. at `/crate2nix/0.15/`:
   `crate2nix/Cargo.toml`.
 * `docs/releases.nix` lists the published releases. Their content comes from
   the release, the layout from master.
+* To fix the docs of a release, commit the fix to its docs branch, e.g.
+  `docs/0.15`, which starts at the release's tag and only changes docs. Then
+  change `rev` and `hash` in `docs/releases.nix` on master. Fix the docs on master,
+  too, if they have the same problem.
 
 Write links to other pages without a version, e.g. `/crate2nix/50_contributing/05_code/`.
 `nix build .#docs` adds it, and fails for links to pages or anchors that don't exist. URLs
