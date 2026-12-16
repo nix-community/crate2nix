@@ -66,7 +66,7 @@ In a flake with flake-parts:
             name = "rustnix";
             src = ./.;
             # Runs `cargo metadata` to generate Cargo.nix.
-            cargo = toolchainFor pkgs;
+            cargo = toolchainFor pkgs.pkgsBuildHost;
           };
 
           cargoNix = import generatedCargoNix {
@@ -97,8 +97,9 @@ recursion that overriding `rustc`/`cargo` in a global overlay can cause with
 ## Cross-compilation
 
 crate2nix calls `buildRustCrateForPkgs` with different package sets: that of the
-target for the crates of your program, and its `buildPackages` for build scripts
-and proc-macros. Two things matter:
+target for the crates of your program (including their `build.rs`), and its
+`buildPackages` for proc-macros, build dependencies and everything they depend on.
+Two things matter:
 
 * Use the `pkgs` argument that the function receives, not the outer `pkgs`.
 * Take the toolchain from its `pkgsBuildHost`. A compiler has to *run* on the
@@ -106,7 +107,16 @@ and proc-macros. Two things matter:
   `pkgs.pkgsBuildHost.rust-bin` gives you, with the target's standard library.
   `pkgs.rust-bin` without `pkgsBuildHost` is a compiler that runs on the target.
 
-In a native build, all of these are the same.
+In a native build, all of these are the same. `pkgsBuildHost` also gives proc-macros
+and build dependencies the toolchain of a native build, so that their derivations can
+be shared with it.
 
-`pkgsBuildHost` also gives build scripts and proc-macros the toolchain of a native
-build, so that their derivations can be shared with it.
+To cross-compile, call `Cargo.nix` with the package set of the target. `pkgsStatic`
+counts as one, too:
+
+```nix
+cargoNixAarch64 = import generatedCargoNix {
+  pkgs = pkgs.pkgsCross.aarch64-multiplatform-musl;
+  inherit buildRustCrateForPkgs;
+};
+```

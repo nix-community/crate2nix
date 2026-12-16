@@ -69,8 +69,8 @@ Notes:
   links with its own `lld` there, which fenix has only wrapped for Nix since
   [November 2026](https://github.com/nix-community/fenix/pull/258).
 * **Your `pkgs` count.** `crate2nix.tools.${system}.appliedCargoNix` builds with the
-  nixpkgs that crate2nix pins, and doesn't see your overlays. `tools.nix` called
-  with your `pkgs`, as above, uses yours.
+  nixpkgs that crate2nix pins (unless you make it follow yours), and never sees your
+  overlays. `tools.nix` called with your `pkgs`, as above, uses yours.
 * **To use [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/)**
   with the toolchain, replace `pkgs.buildRustCrate` with
   `(crate2nix.lib.buildRustCrateForPkgs pkgs)`. For the [clippy
