@@ -23,9 +23,21 @@ rec {
   # ...) and settings.
   cargoNixInternal = import ./default.nix;
 
+  # crate2nix's variant of nixpkgs' `buildRustCrate`, which base configs use.
+  # An embedded library doesn't have it.
+  buildRustCrateForPkgs =
+    if builtins.pathExists ../../../../nix/build-rust-crate then
+      (import ../../../../nix/build-rust-crate { }).buildRustCrateForPkgs
+    else
+      throw ''
+        crate2nix: this copy of crate2nix's Nix library lacks crate2nix's buildRustCrate, which the base config uses. Use the library in a copy of the whole repository, or set
+          buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;
+        in crate2nix-config.nix.'';
+
   # The attributes of a Cargo.nix, from its arguments and data: what a
   # generated Cargo.nix evaluates to.
   cargoNix = import ./cargo-nix.nix {
     inherit crate2nixConfigLib dotCargoConfigLib cargoNixInternal;
+    crate2nixBuildRustCrateForPkgs = buildRustCrateForPkgs;
   };
 }

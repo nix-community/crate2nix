@@ -91,23 +91,32 @@ rec {
         )
       );
     in
-    withMarker (pkgs.callPackage vendored (
-      lib.optionalAttrs (stdenv.hostPlatform.libc == null)
-        {
-          stdenv = pkgs.stdenvNoCC; # Some build targets without libc will fail to evaluate with a normal stdenv.
-        }
-      // (
-        if targetAlreadyIncluded then
-        # Optimization
+    if !(stdenv.hostPlatform.rust.platform ? env) then
+      throw ''
+        crate2nix: crate2nix's buildRustCrate needs nixpkgs 26.11 or later, this is ${lib.version}.
+        Update nixpkgs, or use its own: set
+          buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;
+        in crate2nix-config.nix, or pass it to your Cargo.nix. See
+        https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/
+      ''
+    else
+      withMarker (pkgs.callPackage vendored (
+        lib.optionalAttrs (stdenv.hostPlatform.libc == null)
           {
-            inherit (pkgsBuildBuild) rustc cargo;
+            stdenv = pkgs.stdenvNoCC; # Some build targets without libc will fail to evaluate with a normal stdenv.
           }
-        else
-          {
-            inherit (pkgsBuildHost) rustc cargo;
-          }
-      )
-    ));
+        // (
+          if targetAlreadyIncluded then
+          # Optimization
+            {
+              inherit (pkgsBuildBuild) rustc cargo;
+            }
+          else
+            {
+              inherit (pkgsBuildHost) rustc cargo;
+            }
+        )
+      ));
 
   /* Whether `buildRustCrate` (a function like `pkgs.buildRustCrate`, e.g. the
     result of `buildRustCrateForPkgs pkgs`) is crate2nix's `buildRustCrate`.

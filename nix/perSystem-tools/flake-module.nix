@@ -55,7 +55,8 @@
                 crate2nix's variant of nixpkgs' `buildRustCrate`:
                 `buildRustCrateForPkgs pkgs` is a drop-in replacement for
                 `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs` to a
-                `Cargo.nix` or to `appliedCargoNix` to opt in.
+                `Cargo.nix` or to `appliedCargoNix` to opt in. The base
+                config "0.16" uses it for a `Cargo.nix` without embedded library.
               '';
               type = lib.types.functionTo lib.types.raw;
             };
