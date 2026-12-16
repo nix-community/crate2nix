@@ -84,18 +84,19 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
   the crates the members have in common, too, and only instantiates the
   crates of the members you evaluate. `allWorkspaceMembers` then uses the same shared crates.
 * `allWorkspaceMembers.members` always uses the `rootFeatures`,
-  `defaultCrateOverrides` and other arguments of the `Cargo.nix` call. There is
-  no `.override`; to build one member with other features, or its tests, use
-  `workspaceMembers.<name>.build.override { ... }`.
+  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) and other arguments of
+  the `Cargo.nix` call. There is no `.override`; to build one member with other
+  features, use `workspaceMembers.<name>.build.override { ... }`.
 
-| You want to                                           | Use                                              |
-| :---------------------------------------------------- | :----------------------------------------------- |
-| build one or a few members                            | `workspaceMembers.<name>.build`                  |
-| build or check all (or most) members                  | `allWorkspaceMembers.members.<name>`             |
-| get all members' outputs in one directory             | `allWorkspaceMembers`                            |
-| change features, overrides or run tests of one member | `workspaceMembers.<name>.build.override { ... }` |
-| run one check of one member                           | `workspaceMembers.<name>.checks.<check>`         |
-| run the checks of all (or most) members               | `allWorkspaceMembersChecks.checks`               |
+| You want to                                         | Use                                                                   |
+| :-------------------------------------------------- | :-------------------------------------------------------------------- |
+| build one or a few members                          | `workspaceMembers.<name>.build`                                       |
+| build or check all (or most) members                | `allWorkspaceMembers.members.<name>`                                  |
+| get all members' outputs in one directory           | `allWorkspaceMembers`                                                 |
+| set inputs, flags, features or checks               | [`crate2nix-config.nix`](/crate2nix/30_building/36_crate2nix_config/) |
+| build one member a second time, with other features | `workspaceMembers.<name>.build.override { ... }`                      |
+| run one check of one member                         | `workspaceMembers.<name>.checks.<check>`                              |
+| run the checks of all (or most) members             | `allWorkspaceMembersChecks.checks`                                    |
 
 ### Checking all workspace members
 

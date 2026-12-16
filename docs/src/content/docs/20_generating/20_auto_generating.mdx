@@ -60,14 +60,12 @@ In a flake with flake-parts:
     inputs @ { self
     , nixpkgs
     , flake-parts
-    , rust-overlay
     , crate2nix
     , ...
     }: flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-linux"
         "aarch64-darwin"
       ];
 
@@ -76,14 +74,13 @@ In a flake with flake-parts:
           cargoNix = inputs.crate2nix.tools.${system}.appliedCargoNix {
             name = "rustnix";
             src = ./.;
+            # Or in crate2nix-config.nix, next to Cargo.toml.
+            crate2nixConfig.localCrates.checks.tests.enable = true;
           };
         in
         rec {
-          checks = {
-            rustnix = cargoNix.rootCrate.build.override {
-              runTests = true;
-            };
-          };
+          # The tests of all workspace members.
+          checks = cargoNix.checks;
 
           packages = {
             rustnix = cargoNix.rootCrate.build;
@@ -93,6 +90,9 @@ In a flake with flake-parts:
     };
 }
 ```
+
+This builds with the nixpkgs that crate2nix pins. To use your own `pkgs` or
+toolchain, see [Custom Toolchains](/crate2nix/35_toolchains/10_custom_toolchains/).
 
 Without flakes, `crate2nix` needs to point to the root of the `crate2nix` sources:
 

@@ -222,27 +222,29 @@ Build scripts often read files from a sibling directory, e.g.
 ([#346](https://github.com/nix-community/crate2nix/issues/346)). Since only the
 crate's own directory ends up in its source, the build fails.
 
-Use a crate override to give the crate a source that contains both
-directories, and point `buildRustCrate` at the crate inside it with
-`workspace_member`:
+Give the crate a source that contains both directories, and point
+`buildRustCrate` at the crate inside it with `workspace_member`:
 
 ```nix
-let
-  cargoNix = pkgs.callPackage ./Cargo.nix {
-    defaultCrateOverrides = pkgs.defaultCrateOverrides // {
-      my-grpc-service = attrs: {
-        src = pkgs.lib.fileset.toSource {
-          root = ./.;
-          fileset = pkgs.lib.fileset.unions [
-            (cargoNix.defaultLocalCratesFileset { src = ./my-grpc-service; })
-            ./proto
-          ];
-        };
-        workspace_member = "my-grpc-service";
-        nativeBuildInputs = (attrs.nativeBuildInputs or [ ]) ++ [ pkgs.protobuf ];
-      };
+# crate2nix-config.nix
+{ pkgs, lib, ... }:
+{
+  crates.my-grpc-service = {
+    src = lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.unions [
+        ./my-grpc-service
+        ./proto
+      ];
     };
+    overrideBuildRustCrateArgs = _: { workspace_member = "my-grpc-service"; };
+    nativeBuildInputs = [ pkgs.protobuf ];
   };
-in
-cargoNix.workspaceMembers.my-grpc-service.build
+}
 ```
+
+`src` replaces crate2nix's source, also its default filter: all files in
+`my-grpc-service` are part of it. In a module that you pass as the `crate2nixConfig`
+argument, you can use the filter with
+`(cargoNix.defaultLocalCratesFileset { src = ./my-grpc-service; })` instead of
+`./my-grpc-service`, where `cargoNix` is the result of that call.

@@ -1016,8 +1016,12 @@ These ways to configure builds in 0.15 keep working unchanged:
   testCrateFlags; testInputs; testPreRun; testPostRun; }`;
 * the `defaultCrateOverrides` argument of `Cargo.nix`.
 
-They are not deprecated. `runTests = true` with `testInputs` etc. stays the way
-to get "build and test in one derivation".
+They are not deprecated, but prefer `crate2nixConfig` for the settings of a project.
+`build.override` stays the way to
+
+* build one member a second time, with other features or another profile,
+* get "build and test in one derivation", with `runTests = true` and `testInputs`
+  etc.
 
 ### JSON mode
 

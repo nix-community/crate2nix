@@ -2,16 +2,20 @@
 title: Choosing enabled features
 ---
 
-The enabled features for a crate now are resolved at build time! That means you can easily override them:
+The features are resolved when Nix evaluates the build, so you can change them
+without generating `Cargo.nix` again:
 
-1. There is a "rootFeatures" argument to the generated build file which you can override when calling
-   it from the command line:
+1. For the project, with `rootFeatures` in `crate2nix-config.nix` next to
+   `Cargo.nix` (see [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build)):
 
-      ```bash
-      nix build -f ....nix --arg rootFeatures '["default" "other"]' rootCrate.build
+      ```nix
+      {
+        rootFeatures = [ "default" "other" ];
+      }
       ```
 
-2. Or when importing the build file with "callPackage":
+2. For one import or one build, with the `rootFeatures` argument. It replaces
+   those of `crate2nix-config.nix`:
 
       ```nix
       let cargo_nix = callPackage ./Cargo.nix { rootFeatures = ["default" "other"]; };
@@ -19,12 +23,15 @@ The enabled features for a crate now are resolved at build time! That means you 
       in ...
       ```
 
-3. Or by overriding them on the rootCrate or workspaceMembers:
+      ```bash
+      nix build -f Cargo.nix --arg rootFeatures '["default" "other"]' rootCrate.build
+      ```
+
+3. For a second build of one crate, next to the normal one, by overriding the
+   `build` of `rootCrate` or of a workspace member:
 
       ```nix
-      let cargo_nix = callPackage ./Cargo.nix {};
-          crate2nix = cargo_nix.rootCrate.build.override { features = ["default" "other"]; };
-      in ...
+      cargo_nix.rootCrate.build.override { features = ["default" "other"]; }
       ```
 
 Note that only dependencies for the default features are included in the build.
