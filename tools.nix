@@ -290,6 +290,11 @@ rec {
   #     }
   inherit (buildRustCrateLib) buildRustCrateForPkgs;
 
+  # A `buildRustCrateForPkgs` that builds with your Rust toolchain, e.g.
+  # `buildRustCrateForPkgsWithToolchain (p: p.rust-bin.stable.latest.default)`,
+  # see ./nix/build-rust-crate/default.nix.
+  inherit (buildRustCrateLib) buildRustCrateForPkgsWithToolchain;
+
   # The helpers for crate2nix's buildRustCrate: `buildRustCrateForPkgs`,
   # `isCrate2nixBuildRustCrate`, `supportsFeature` and `requireFeature`.
   buildRustCrateLib = import ./nix/build-rust-crate { };

@@ -626,6 +626,48 @@ in
       expected = { changed = true; usesRustc = true; };
     };
 
+  # The toolchain comes from the package set of the build platform: it runs
+  # there and compiles for the target.
+  testBuildRustCrate_withToolchain =
+    let
+      pkgsCross = pkgs.pkgsCross.${if pkgs.stdenv.hostPlatform.isAarch64 then "gnu64" else "aarch64-multiplatform"};
+      toolchain = p: p.symlinkJoin {
+        name = "toolchain-${p.stdenv.hostPlatform.system}-for-${p.stdenv.targetPlatform.system}";
+        paths = [ ];
+      };
+      toolchainsFor = p:
+        lib.unique (map (i: i.name) (lib.filter (i: lib.hasPrefix "toolchain-" (i.name or ""))
+          (tools.buildRustCrateForPkgsWithToolchain toolchain p {
+            crateName = "foo";
+            version = "0.1.0";
+            src = ./fixtures/no_workspace;
+          }).nativeBuildInputs));
+      build = pkgs.stdenv.hostPlatform.system;
+    in
+    {
+      expr = lib.mapAttrs (_: toolchainsFor) {
+        native = pkgs;
+        cross = pkgsCross;
+        crossBuildPackages = pkgsCross.buildPackages;
+      };
+      expected = {
+        native = [ "toolchain-${build}-for-${build}" ];
+        cross = [ "toolchain-${build}-for-${pkgsCross.stdenv.hostPlatform.system}" ];
+        crossBuildPackages = [ "toolchain-${build}-for-${build}" ];
+      };
+    };
+
+  testBuildRustCrate_withToolchain_isCrate2nix = {
+    expr = buildRustCrateLib.isCrate2nixBuildRustCrate
+      (tools.buildRustCrateForPkgsWithToolchain (p: p.rustc) pkgs);
+    expected = true;
+  };
+
+  testBuildRustCrate_withToolchain_needsFunction = {
+    expr = builtins.tryEval (tools.buildRustCrateForPkgsWithToolchain pkgs.rustc);
+    expected = { success = false; value = false; };
+  };
+
   testBuildRustCrate_supportsFeature_unknown = {
     expr = buildRustCrateLib.supportsFeature "doesNotExist" crate2nixBuildRustCrate;
     expected = false;

@@ -86,7 +86,7 @@
 
       config.lib = {
         tools = import ./tools.nix;
-        inherit (import ./nix/build-rust-crate { }) buildRustCrateForPkgs;
+        inherit (import ./nix/build-rust-crate { }) buildRustCrateForPkgs buildRustCrateForPkgsWithToolchain;
         cargoNixLib = import ./crate2nix/templates/nix/crate2nix/lib.nix;
         crate2nixConfigLib = import ./crate2nix/templates/nix/crate2nix/config.nix;
       };
@@ -137,6 +137,15 @@
                   `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs`
                   to a `Cargo.nix`. Same as the perSystem
                   `tools.buildRustCrateForPkgs`.
+                '';
+                type = lib.types.functionTo lib.types.raw;
+              };
+              options.buildRustCrateForPkgsWithToolchain = lib.mkOption {
+                description = ''
+                  `buildRustCrateForPkgsWithToolchain (p: toolchain)` is a
+                  `buildRustCrateForPkgs` that builds with crate2nix's
+                  `buildRustCrate` and your Rust toolchain, e.g.
+                  `p: p.rust-bin.stable.latest.default`.
                 '';
                 type = lib.types.functionTo lib.types.raw;
               };
