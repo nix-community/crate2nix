@@ -1,6 +1,12 @@
-{ self, inputs, lib, ... }: {
+{ self, inputs, lib, ... }:
+let
+  # Without uncommitted changes: the commit, from which a Cargo.nix that doesn't
+  # embed crate2nix's library can fetch it (if it is published).
+  sourceInfo = if self ? rev then { inherit (self) rev narHash; } else null;
+in
+{
   flake.overlays.default = final: prev: {
-    crate2nix = prev.callPackage ./default.nix { };
+    crate2nix = prev.callPackage ./default.nix { inherit sourceInfo; };
   };
 
   perSystem =
@@ -43,8 +49,8 @@
         };
       };
 
-      config.packages.default = pkgs.callPackage ./default.nix { };
-      config.packages.crate2nix-from-json = pkgs.callPackage ./default-json.nix { };
+      config.packages.default = pkgs.callPackage ./default.nix { inherit sourceInfo; };
+      config.packages.crate2nix-from-json = pkgs.callPackage ./default-json.nix { inherit sourceInfo; };
       config.checks =
         # The checks get their sources from the flake's inputs rather than from
         # `builtins.fetchTree` of flake.lock (the defaults of tests.nix and

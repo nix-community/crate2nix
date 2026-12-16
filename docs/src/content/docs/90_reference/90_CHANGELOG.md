@@ -222,6 +222,11 @@ description: A list of all major changes per version.
 * `crate2nix generate --no-embed-lib --crate2nix-lib-path <dir>` makes the
   library in `<dir>`, a Nix path relative to `Cargo.nix`, the default of
   `crate2nixLib`, for repositories that contain crate2nix.
+* A `Cargo.nix` generated with `--no-embed-lib` by the crate2nix of its
+  flake fetches crate2nix's library from GitHub by default, from the commit
+  that generated it and pinned by its hash, if the library isn't in the
+  store. So it works without passing `crate2nixLib`, also in pure
+  evaluation. `--no-crate2nix-lib-default` leaves this out, too.
 * [#593](https://github.com/nix-community/crate2nix/pull/593):
   a flake-parts module, `crate2nix.flakeModules.default`:
   `perSystem.crate2nix.cargoNix` and `perSystem.crate2nix.config` call a
