@@ -301,6 +301,9 @@ description: A list of all major changes per version.
   the shell variables `f` and `out`, e.g. with `for f in fixtures/*`. Before,
   crate2nix executed the value of `f` instead of the test. `testPreRun` still
   can wrap the test by setting `f`.
+* crate2nixConfig: layers can use the module argument `pkgs` themselves, e.g.
+  `localCrates = { pkgs, ... }: { buildInputs = [ pkgs.openssl ]; }`. This
+  failed with `attribute '_module' missing`.
 * [#603](https://github.com/nix-community/crate2nix/pull/603): crate2nixConfig's
   `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
