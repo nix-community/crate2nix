@@ -406,7 +406,11 @@ let
                   let
                     builtByPackageId =
                       if featureUnification != "package" then
-                        internal.workspaceBuiltRustCrates.build.crates
+                        builtins.mapAttrs (
+                          packageId: _:
+                          (internal.rootGraphOf internal.crates packageId internal.workspaceBuiltRustCrates.build)
+                          .crates.${packageId}
+                        ) internal.crates
                       else
                         internal.builtRustCratesForRoots {
                           packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
@@ -2005,9 +2009,11 @@ let
                   testRunFor =
                     packageId:
                     let
+                      # A proc-macro is built for the build platform, and so are its tests.
+                      table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
                       entry =
-                        tables.target.crates.${packageId}
-                          or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+                        table.crates.${packageId}
+                          or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
                     in
                     builtins.seq checked (
                       entry.testRun.run
@@ -3493,7 +3499,7 @@ let
                     let
                       libCrateName = lib.replaceStrings [ "-" ] [ "_" ] (old.libName or old.crateName);
                       libTest = "${libCrateName}-${old.metadata}";
-                      exe = stdenv.hostPlatform.extensions.executable or "";
+                      exe = testCrate.stdenv.hostPlatform.extensions.executable or "";
                       crateFeatures = old.crateFeatures or [ ];
                       # As in buildRustCrate: binaries whose required features are not
                       # enabled are not built.
@@ -3687,6 +3693,8 @@ let
                   enables, or `null`.
                 extraRun: with `run`, settings (as `run."*"`) after all of `run`'s.
                 manifestDirInStore: without `testBuild`, that of `crateTestBuild`.
+                testPkgs: the package set that the crate is built for, see `rootPkgsOf`.
+                  With that of another platform, nixpkgs would skip the `checkPhase`.
 
                 Like `cargo test`, the tests run with `CARGO_MANIFEST_DIR` set to the
                 directory they run in, the writable copy of the source. For insta,
@@ -3710,6 +3718,7 @@ let
                   only ? null,
                   extraRun ? null,
                   manifestDirInStore ? false,
+                  testPkgs ? pkgs,
                 }:
                 let
                   # The documentation tests of the library, unless it has
@@ -3765,7 +3774,7 @@ let
                     if dotCargoConfigEnv == { } then
                       "$f $doctestFlags${args}"
                     else
-                      "(source ${pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags${args})";
+                      "(source ${testPkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags${args})";
                   doctestCommand = doctestCommandWith "";
                   # With `run` (crate2nixConfig's `test.run`, see `testRunFor`): the
                   # settings of each test target, from the most general to the most
@@ -3967,7 +3976,7 @@ let
                     done
                   '';
                 in
-                pkgs.stdenvNoCC.mkDerivation (
+                testPkgs.stdenvNoCC.mkDerivation (
                   {
                     inherit name;
 
@@ -3980,7 +3989,7 @@ let
 
                     dontInstall = true;
 
-                    nativeBuildInputs = [ pkgs.buildPackages.jq ] ++ runInputs;
+                    nativeBuildInputs = [ testPkgs.buildPackages.jq ] ++ runInputs;
 
                     buildInputs = testInputs;
 
@@ -4022,6 +4031,7 @@ let
                 testCrateFlags: list of flags to pass to the test exectuable
                 testInputs: list of packages that should be available during test execution
                 manifestDirInStore: see `crateTestBuild`
+                testPkgs: see `testRun`
               */
               crateWithTest =
                 {
@@ -4034,6 +4044,8 @@ let
                   testPreRun,
                   testPostRun,
                   manifestDirInStore ? false,
+                  testPkgs ? pkgs,
+                  canRun ? stdenv.buildPlatform.canExecute stdenv.hostPlatform,
                 }:
                 assert builtins.typeOf testKinds == "list";
                 assert builtins.typeOf testCrateFlags == "list";
@@ -4052,10 +4064,11 @@ let
                       testPreRun
                       testPostRun
                       manifestDirInStore
+                      testPkgs
                       ;
                   };
                 in
-                pkgs.runCommand "${crate.name}-linked"
+                testPkgs.runCommand "${crate.name}-linked"
                   {
                     inherit (crate) outputs crateName meta;
                     passthru = (crate.passthru or { }) // {
@@ -4063,7 +4076,7 @@ let
                     };
                   }
                   (
-                    lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
+                    lib.optionalString canRun ''
                       echo tested by ${test}
                     ''
                     + ''
@@ -4681,6 +4694,8 @@ let
                               testPostRun
                               manifestDirInStore
                               ;
+                            testPkgs = rootPkgsOf packageId;
+                            canRun = canRunTestsOf packageId;
                           }
                         else if buildTests then
                           crateTestBuild {
@@ -4744,6 +4759,28 @@ let
                   !usesCrate2nixConfig || (crate2nixConfigResolved.testManifestDirInStoreFor or (_: true)) packageId
                 );
 
+              /*
+                The package set that the root crate `packageId` (a workspace member that
+                is built directly) is built for: `pkgs`, but `pkgs.buildPackages` for a
+                proc-macro when cross-compiling, see `rootGraphOf`. Its tests run with
+                this package set, too.
+              */
+              rootPkgsOf =
+                packageId:
+                if isCrossCompiling && (crates.${packageId} or { }).procMacro or false then
+                  pkgs.buildPackages
+                else
+                  pkgs;
+
+              # Whether the tests of the root crate `packageId` can run on the build
+              # platform.
+              canRunTestsOf =
+                packageId:
+                let
+                  rootStdenv = if isCrossCompiling then (rootPkgsOf packageId).stdenv else stdenv;
+                in
+                rootStdenv.buildPlatform.canExecute rootStdenv.hostPlatform;
+
               # `memberTesting packageId`'s `runTests`.
               memberRunTests = packageId: (memberTesting packageId).runTests;
 
@@ -4799,7 +4836,8 @@ let
                 { packageId, graphWith }:
                 let
                   enabled = if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
-                  canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
+                  canRun = canRunTestsOf packageId;
+                  testPkgs = rootPkgsOf packageId;
                   builtWith = runTests: (graphWith runTests).crates.${packageId};
                   crate = builtWith false;
                   crateConfig = crates.${packageId} or { };
@@ -4832,6 +4870,7 @@ let
                         testCrate
                         crateConfig
                         testKinds
+                        testPkgs
                         ;
                       testBuild = testBuilds.${name};
                       name = "${crate.name}-${name}";
@@ -4889,6 +4928,7 @@ let
                           crateConfig
                           testKinds
                           name
+                          testPkgs
                           ;
                         testBuild = if lib.elem "doc" testKinds then testBuilds.doctests else testBuilds.tests;
                         inCheckPhase = true;
@@ -5043,17 +5083,17 @@ let
                     in
                     if problem != null then
                       # On the build platform, also when cross-compiling.
-                      pkgs.buildPackages.writeShellScriptBin name ''
+                      testPkgs.buildPackages.writeShellScriptBin name ''
                         echo ${lib.escapeShellArg "${name}: ${problem}"} >&2
                         exit 1
                       ''
                     else
-                      pkgs.writeShellApplication {
+                      testPkgs.writeShellApplication {
                         inherit name;
                         runtimeInputs = [
-                          pkgs.jq
-                          pkgs.coreutils
-                          pkgs.gawk
+                          testPkgs.jq
+                          testPkgs.coreutils
+                          testPkgs.gawk
                         ]
                         ++ inputs;
                         text = ''
@@ -5211,7 +5251,6 @@ let
                 members:
                 let
                   packageIds = builtins.attrValues members;
-                  canRun = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
                   enabledOf =
                     packageId: if usesCrate2nixConfig then crate2nixConfigResolved.checksFor packageId else { };
                   # Whether `packageId` has any checks, which use its graphs (as
@@ -5226,7 +5265,7 @@ let
                     let
                       enabled = enabledOf packageId;
                     in
-                    (canRun && (enabled.tests.enable or false || enabled.doctests.enable or false))
+                    (canRunTestsOf packageId && (enabled.tests.enable or false || enabled.doctests.enable or false))
                     || (enabled.clippy.enable or false && enabled.clippy.tests or false);
                   shared = sharedRootGraphs {
                     roots = {
@@ -5367,7 +5406,7 @@ let
                   # No crate of the graph has its dev-dependencies: a crate that depends
                   # back on the tested member, such as a dev-dependency, gets the member
                   # without them, as with cargo.
-                  graph =
+                  graph = rootGraphOf crateConfigs packageId (
                     if usesWorkspaceBuiltRustCrates then
                       shared
                     else
@@ -5380,7 +5419,8 @@ let
                           inherit runTests;
                           apply = applyProfile;
                         };
-                      };
+                      }
+                  );
                 in
                 if !runTests then
                   graph
@@ -5395,6 +5435,35 @@ let
                       };
                     };
                   };
+
+              /*
+                The graph that the root crate `packageId` is built in: `graph`, the graph
+                for the target, or for a proc-macro `graph.build`, that of the crates that
+                run during the build. Like cargo, which builds the library of a proc-macro
+                for the host also if it is built directly: its build is the one that the
+                crates that depend on it use.
+
+                Unlike cargo, the other targets of the package are built for the build
+                platform, too: there is one derivation for the whole package.
+              */
+              rootGraphOf =
+                crateConfigs: packageId: graph:
+                let
+                  crateConfig = crateConfigs.${packageId};
+                  bins = map (bin: bin.name or crateConfig.crateName) (
+                    builtins.filter (bin: (bin.name or "") != ",") (crateConfig.crateBin or [ ])
+                  );
+                in
+                if !(crateConfig.procMacro or false) then
+                  graph
+                else if isCrossCompiling && bins != [ ] then
+                  lib.warn (
+                    "crate2nix: the binaries of the proc-macro package `${crateConfig.crateName}` "
+                    + "(${lib.concatMapStringsSep ", " (bin: "`${bin}`") bins}) are built for the build platform, "
+                    + "not for ${stdenv.hostPlatform.config}. Move them to a package of their own."
+                  ) graph.build
+                else
+                  graph.build;
 
               /*
                 The crate derivations of the workspace members built with
@@ -5827,7 +5896,7 @@ let
                         in
                         self;
                     in
-                    mkKeyedGraph 0 contexts false;
+                    rootGraphOf crateConfigs rootPackageId (mkKeyedGraph 0 contexts false);
 
                   graphs = {
                     build = lib.genAttrs roots.build (keyedGraphForRoot false);
@@ -6561,7 +6630,7 @@ let
                   splitHost ? splitHostFeatures,
                   ...
                 }@args:
-                featuresByKind splitHost (mergePackageFeaturesImpl (args // { inherit splitHost; }));
+                featuresByKind splitHost (mergeRootFeatures (args // { inherit splitHost; }));
 
               # The `{ target; host; }` feature lists of the feature sets that
               # `mergePackageFeaturesImpl` resolved.
@@ -6607,7 +6676,7 @@ let
                   rootPackageIds = lib.unique (memberIds ++ lib.optional (packageId != null) packageId);
                   mergeRoot =
                     featuresByPackageId: rootPackageId:
-                    mergePackageFeaturesImpl {
+                    mergeRootFeatures {
                       inherit
                         crateConfigs
                         featuresByPackageId
@@ -6731,6 +6800,34 @@ let
                   builtins.filter (feature: feature != "default") features;
 
               /*
+                `mergePackageFeaturesImpl` for a root crate. With `splitHost`, a root crate
+                that is a proc-macro is resolved into both `target` and `host`: it is built
+                for the build platform (see `rootGraphOf`), but like with cargo, the
+                features that it enables also count for the crates of the target, e.g. with
+                featureUnification = "workspace".
+              */
+              mergeRootFeatures =
+                {
+                  crateConfigs ? crates,
+                  packageId,
+                  splitHost ? false,
+                  ...
+                }@args:
+                let
+                  featuresByPackageId = mergePackageFeaturesImpl args;
+                in
+                if splitHost && crateConfigs.${packageId}.procMacro or false then
+                  mergePackageFeaturesImpl (
+                    args
+                    // {
+                      inherit featuresByPackageId;
+                      forHost = true;
+                    }
+                  )
+                else
+                  featuresByPackageId;
+
+              /*
                 Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)
                 maps each kind (`target`, `host`) and packageId to a feature *set* (an
                 attrset `feature -> 1`) rather than a sorted list, so the fold merges with
@@ -6848,9 +6945,13 @@ let
                     resolveDependencies cacheWithSelf (if forHost then hostTarget else target) isHostDependency
                       (
                         crateConfig.dependencies or [ ]
-                        ++ lib.optionals (runTests && !forHost && packageId == rootPackageId) (
-                          crateConfig.devDependencies or [ ]
-                        )
+                        ++ lib.optionals (
+                          runTests
+                          && packageId == rootPackageId
+                          # A proc-macro is also tested as a crate for the build platform,
+                          # see `mergeRootFeatures`.
+                          && (!forHost || crateConfig.procMacro or false)
+                        ) (crateConfig.devDependencies or [ ])
                       );
                   cacheWithAll = resolveDependencies cacheWithDependencies (
                     if forHost then hostTarget else buildDependencyTarget

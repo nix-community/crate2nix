@@ -1,0 +1,3 @@
+[workspace]
+members = ["app", "macros", "helper", "testing"]
+resolver = "2"

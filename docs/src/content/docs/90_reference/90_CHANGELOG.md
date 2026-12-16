@@ -123,6 +123,24 @@ description: A list of all major changes per version.
     };
     ```
 
+* Proc-macros are always built for the build platform, like cargo builds
+  them for the host, also if you build them directly: in
+  `workspaceMembers.<macro>.build`, `rootCrate.build`,
+  `allWorkspaceMembers`, the test builds and the checks, in the generated
+  `Cargo.nix` and in `build-from-json.nix`. The direct build is then the
+  same derivation that the crates which use the macro get (with the same
+  features). Before, it counted as a crate of the target.
+
+  When cross-compiling, these attributes were a library for the target
+  platform, which no compiler on the build machine can load. Now they are
+  for the build platform, and the macro's tests run there. crate2nix warns
+  if the package also has binaries: they are built for the build platform,
+  too. Without cross-compiling, the derivations change only if
+  `crate2nixConfig`'s `buildPlatform` settings, the profile's
+  `build-override`, `panic = "abort"` or the features of the macro's
+  dependencies for the build platform make a difference. See
+  [proc-macro workspace members](/crate2nix/30_building/36_crate2nix_config/#proc-macro-workspace-members).
+
 ### New features
 
 * [#642](https://github.com/nix-community/crate2nix/pull/642):

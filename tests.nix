@@ -2532,6 +2532,122 @@ in
         touch $out
       '';
 
+    # A proc-macro that is a workspace member is built for the build platform,
+    # like cargo builds it for the host, also if it is built directly.
+    proc_macro_member =
+      let
+        src = ./sample_projects/proc_macro_member;
+        generated = tools.generatedCargoNix {
+          name = "proc_macro_member";
+          inherit src;
+        };
+        generatedJson = tools.generatedCargoNix {
+          name = "proc_macro_member_json";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        cargoNixWith = testPkgs: crate2nixConfig: testPkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          inherit crate2nixConfig;
+        };
+        jsonWith = testPkgs: crate2nixConfig: import ./lib/build-from-json.nix {
+          pkgs = testPkgs;
+          inherit src crate2nixConfig;
+          inherit (tools) buildRustCrateForPkgs;
+          resolvedJson = "${generatedJson}/crate/Cargo-generated.nix";
+        };
+        cross = pkgs.pkgsCross.aarch64-multiplatform;
+        roles = {
+          allCrates.buildPlatform.extraRustcOpts = [ "--cfg" "role_build" ];
+          allCrates.targetPlatform.extraRustcOpts = [ "--cfg" "role_target" ];
+          localCrates.checks = {
+            tests.enable = true;
+            doctests.enable = true;
+            clippy = { enable = true; tests = true; };
+          };
+          # Run by the tests, so for the build platform.
+          crates.macros.test.run."*".preRun = "hello | tee -a $out";
+        };
+        withInputs = { pkgs, ... }: { crates.macros.test.run."*".inputs = [ pkgs.hello ]; };
+        dependency = name: drv: lib.findFirst (d: d.crateName == name) (throw "no ${name}") drv.dependencies;
+        isFor = role: drv: lib.hasInfix "--cfg role_${role}" drv.buildPhase
+          && !lib.hasInfix "--cfg role_${if role == "build" then "target" else "build"}" drv.buildPhase;
+        system = drv: drv.stdenv.hostPlatform.config;
+        # The direct build of the proc-macro is that which `app` uses.
+        sameBuild = testPkgs: cargoNix:
+          let
+            inherit (cargoNix.workspaceMembers) app macros helper;
+            all = cargoNix.allWorkspaceMembers.members;
+          in
+          macros.build.drvPath == (dependency "macros" app.build).drvPath
+            && all.macros.drvPath == macros.build.drvPath
+            && all.app.drvPath == app.build.drvPath
+            && system macros.build == testPkgs.stdenv.buildPlatform.config
+            && system macros.testBuildOnly == testPkgs.stdenv.buildPlatform.config
+            && system (dependency "testing" macros.testBuildOnly) == testPkgs.stdenv.buildPlatform.config
+            && system app.build == testPkgs.stdenv.hostPlatform.config
+            && system helper.build == testPkgs.stdenv.hostPlatform.config;
+        rightRoles = cargoNix:
+          let
+            inherit (cargoNix.workspaceMembers) app macros helper;
+          in
+          lib.all (isFor "build") [
+            macros.build
+            macros.testBuildOnly
+            (dependency "helper" macros.build)
+            (dependency "testing" macros.testBuildOnly)
+          ] && lib.all (isFor "target") [ app.build helper.build (dependency "helper" app.build) ];
+        unifications = [ "package" "workspace" "metadata" ];
+        combinations = lib.cartesianProduct {
+          testPkgs = [ pkgs cross ];
+          featureUnification = unifications;
+          resolverVersion = [ "1" "2" ];
+        };
+        native = cargoNixWith pkgs [ roles withInputs ];
+        crossed = cargoNixWith cross [ roles withInputs ];
+        # With featureUnification = "workspace", the features that the
+        # proc-macro enables also count for the target, as with cargo.
+        unified = (cargoNixWith pkgs { featureUnification = "workspace"; }).workspaceMembers;
+        separate = (cargoNixWith pkgs { }).workspaceMembers;
+        # `panic = "abort"` is for the target only.
+        aborting = (cargoNixWith pkgs {
+          applyCargoProfiles = true;
+          cargoProfiles.release.panic = "abort";
+        }).workspaceMembers;
+        hasAbort = drv: lib.hasInfix "-C panic=abort" drv.buildPhase;
+      in
+      assert lib.all
+        ({ testPkgs, featureUnification, resolverVersion }:
+          let
+            cargoNix = cargoNixWith testPkgs [ roles withInputs { inherit featureUnification resolverVersion; } ];
+          in
+          sameBuild testPkgs cargoNix
+            && rightRoles cargoNix
+            # The checks with and without shared crate table.
+            && lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.checks)
+            == lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.allWorkspaceMembersChecks.checks))
+        combinations;
+      assert lib.all (testPkgs: sameBuild testPkgs (jsonWith testPkgs { })) [ pkgs cross ];
+      assert lib.all (testPkgs: rightRoles (jsonWith testPkgs (removeAttrs roles [ "localCrates" "crates" ]))) [ pkgs cross ];
+      assert unified.helper.build.crateFeatures == [ "macro-support" ] && separate.helper.build.crateFeatures == [ ];
+      assert hasAbort aborting.app.build && !hasAbort aborting.macros.build;
+      pkgs.runCommand "proc_macro_member" { } ''
+        ${native.workspaceMembers.app.build}/bin/app | tee $out
+        grep 'Hello, proc-macro member!' $out
+        grep 'helper for the target: macro support false' $out
+        ${unified.app.build}/bin/app | grep 'helper for the target: macro support true'
+
+        # The tests run, also with the package set for another platform.
+        for log in ${native.checks.macros-tests} ${crossed.checks.macros-tests} \
+          ${crossed.workspaceMembers.macros.runTests { }}; do
+          grep 'test tests::expands_to_a_literal ... ok' $log
+          grep 'Hello, world!' $log
+        done
+        grep 'test tests::expands_to_a_literal ... ok' \
+          ${(crossed.workspaceMembers.macros.build.override { runTests = true; testInputs = [ ]; }).test}
+        ls ${crossed.checks.macros-doctests} ${crossed.checks.macros-clippy} ${crossed.checks.macros-clippyTests}
+      '';
+
     json_cargo_lints =
       let
         src = ./sample_projects/cargo_lints;

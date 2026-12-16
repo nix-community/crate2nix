@@ -1536,9 +1536,11 @@ rec {
       testRunFor =
         packageId:
         let
+          # A proc-macro is built for the build platform, and so are its tests.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
           entry =
-            tables.target.crates.${packageId}
-              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+            table.crates.${packageId}
+              or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
         in
         builtins.seq checked (
           entry.testRun.run
