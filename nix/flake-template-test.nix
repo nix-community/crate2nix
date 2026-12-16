@@ -8,7 +8,9 @@
 # (The other checks avoid `fetchTree`, see crate2nix/flake-module.nix.)
 #
 # So it doesn't test the other inputs in the template's flake.lock: after
-# updating that file, run `nix flake check` in a copy of the template.
+# updating that file, run `nix flake check` in a copy of the template. It also
+# doesn't test the nixpkgs version of the flakes, the shell commands of the
+# page and its section "Without flake-parts".
 { lib, system, crate2nix, nixpkgs, flake-parts }:
 let
   template = ../templates/flake-binary;
@@ -21,6 +23,8 @@ let
     self = rust-overlay;
     inherit nixpkgs;
   };
+  # `nix flake update` doesn't update this. For a newer `channel` in
+  # rust-toolchain.toml, it may need to be newer, too.
   fenixSource = builtins.fetchTree {
     type = "github";
     owner = "nix-community";
@@ -32,6 +36,14 @@ let
     self = fenix;
     inherit nixpkgs;
     rust-analyzer-src = throw "The setups don't use fenix's rust-analyzer.";
+  };
+
+  # The inputs that the flakes may declare.
+  urls = {
+    crate2nix = "github:nix-community/crate2nix";
+    fenix = "github:nix-community/fenix";
+    flake-parts = "github:hercules-ci/flake-parts";
+    rust-overlay = "github:oxalica/rust-overlay";
   };
 
   # The first code block after `marker` in the page.
@@ -61,13 +73,16 @@ let
     let
       flakeOf = outPath:
         let
-          # Only the inputs of the flake.nix.
+          # Without the inputs that the flake.nix must not need.
           inputs = { inherit self crate2nix nixpkgs flake-parts; }
             // lib.getAttrs inputNames { inherit rust-overlay fenix; };
           outputs = (import (outPath + "/flake.nix")).outputs inputs;
           self = outputs // { inherit inputs outputs outPath; sourceInfo = { inherit outPath; }; };
         in
         outputs;
+
+      declared = lib.mapAttrs (_: input: input.url) (import (source + "/flake.nix")).inputs;
+      expected = lib.getAttrs ([ "crate2nix" "flake-parts" ] ++ inputNames) urls;
 
       # Before `Cargo.nix` exists, the dev shell has what generates it.
       initial = flakeOf source;
@@ -94,6 +109,9 @@ let
       package = outputs.packages.${system}.default;
       channel = (lib.importTOML (source + "/rust-toolchain.toml")).toolchain.channel;
     in
+    assert lib.assertMsg
+      (removeAttrs declared [ "nixpkgs" ] == expected && lib.hasPrefix "github:NixOS/nixpkgs/" declared.nixpkgs)
+      "${name} declares other inputs than expected: ${builtins.toJSON declared}";
     assert initial.checks.${system} == { };
     assert lib.assertMsg
       (builtins.attrNames checks == [ "cargo-nix-up-to-date" "rustnix-clippy" "rustnix-tests" ])
