@@ -145,7 +145,7 @@ let
     # The directories whose `.cargo/config.toml` is read with
     # `dotCargoConfig = true`, innermost first: the workspace root and its
     # parents, as far as they are in the same source.
-    dotCargoConfigDirs = [ ../../../../../nix/store/5xfgf98260n0wi57vfaynyz92wwq7cpx-upstream/rust ];
+    dotCargoConfigDirs = [ ];
 
     # Build and dependency information for crates (`internal.crates`).
     # Many of the fields are passed one-to-one to buildRustCrate.

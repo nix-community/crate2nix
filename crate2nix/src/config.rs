@@ -64,18 +64,10 @@ impl Config {
 
         let file = File::open(path).context(format!("while opening {}", path.to_string_lossy()))?;
         let reader = BufReader::new(file);
-        let config: Config = serde_json::from_reader(reader).context(format!(
+        serde_json::from_reader(reader).context(format!(
             "while deserializing config: {}",
             path.to_string_lossy()
-        ))?;
-        for (name, source) in &config.sources {
-            source.check_subdirectory().context(format!(
-                "in source '{}' of {}",
-                name,
-                path.to_string_lossy()
-            ))?;
-        }
-        Ok(config)
+        ))
     }
 
     /// Write config to path.
@@ -510,21 +502,4 @@ fn source_subdirectory() {
     .unwrap();
     assert_eq!(nix.subdirectory(), Some("rust"));
     assert_eq!(nix.to_string(), "(import ./sources.nix).a in rust");
-}
-
-#[test]
-fn config_with_subdirectory_outside_of_the_source_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(GENERATE_JSON);
-    std::fs::write(
-        &path,
-        r#"{ "sources": { "s": { "type": "Nix", "import": "./s.nix", "subdirectory": "../x" } } }"#,
-    )
-    .unwrap();
-    let error = Config::read_from_or_default(&path).unwrap_err();
-    assert!(
-        format!("{:#}", error).contains("in source 's'"),
-        "{:#}",
-        error
-    );
 }

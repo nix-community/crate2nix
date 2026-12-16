@@ -135,6 +135,9 @@ The whole source is still fetched, so that path dependencies outside of that
 directory work, and its `Cargo.lock` can be in that directory or above it in
 the source, at the root of the workspace.
 
+`subdirectory` is new in crate2nix 0.16: older versions ignore it, and their
+`crate2nix source add` and `remove` drop it from `crate2nix-generate.json`.
+
 If `crate2nix-generate.json` does not exist yet, it will be created. A
 project that still has a `crate2nix.json`, the deprecated name of
 `crate2nix-generate.json`, gets its sources added there, with a warning to

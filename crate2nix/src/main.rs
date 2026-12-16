@@ -397,7 +397,8 @@ impl SourceAddingCommands {
                 rev,
                 subdirectory,
             } => {
-                let source = crate2nix::sources::git_io_source(url, rev, subdirectory)?;
+                let source =
+                    crate2nix::sources::git_io_source_in_subdirectory(url, rev, subdirectory)?;
                 (name, source)
             }
             SourceAddingCommands::Nix {

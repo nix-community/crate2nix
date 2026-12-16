@@ -152,6 +152,11 @@ description: A list of all major changes per version.
   whose `Cargo.toml` isn't at its root: `crate2nix generate` reads the
   `Cargo.toml` in that directory of the source. Sources without it are
   unchanged.
+  An older crate2nix ignores `subdirectory`, and its `crate2nix source add`
+  or `remove` drops it from the file, so everyone who generates `Cargo.nix`
+  for the project needs this version or later once a source has one. For
+  the Rust library: `config::Source::Git` and `Source::Nix` have the new
+  field, and `sources::git_io_source_in_subdirectory` takes it.
 
 * [#645](https://github.com/nix-community/crate2nix/pull/645):
   `targetPlatform` in every layer of `crate2nixConfig`
@@ -617,7 +622,16 @@ description: A list of all major changes per version.
   `crate2nix generate` ran: the `crate2nix-sources` directory need not be
   checked in. Regenerate `Cargo.nix` to get this. `crate2nix generate` no
   longer warns that it could not find a configured source for these crates.
-  The `Cargo.nix` of sources with a single crate doesn't change.
+  The `Cargo.nix` of sources with a single crate doesn't change, except
+  that `dotCargoConfigDirs` no longer lists the directory of a source in
+  the Nix store as a path relative to `Cargo.nix`, which depended on where
+  `Cargo.nix` was generated: `dotCargoConfig = true` doesn't read the
+  `.cargo/config.toml` of out-of-tree sources. In the JSON output
+  (`--format json`), the members of a workspace in a `Git` source get its
+  `Git` source with their `path` in it; those of a `Nix` source get no
+  source, like the root crate of a `Nix` source. `crate2nix generate`
+  only warns about a workspace member without a configured source if it is
+  in `crate2nix-sources`, not about those of `-f ./Cargo.toml`.
 * `crate2nix generate -c <dir>/crate2nix-generate.json` with sources works
   from another directory: it built `crate2nix-sources.nix` with a path
   relative to `<dir>` twice.

@@ -922,7 +922,10 @@ rec {
               toLockFile = subdir:
                 let
                   sourceDir = crateDir + "/crate2nix-sources/${subdir}";
-                  subdirectory = lib.removeSuffix "/" (sources.${subdir}.subdirectory or "");
+                  subdirectory = lib.removeSuffix "/" (
+                    let value = sources.${subdir}.subdirectory or null; in
+                    if value == null then "" else value
+                  );
                   segments = lib.filter (s: s != "" && s != ".") (lib.splitString "/" subdirectory);
                   candidates = builtins.genList
                     (n: lib.concatMapStrings (s: "/${s}") (lib.take (builtins.length segments - n) segments))

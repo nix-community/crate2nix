@@ -59,10 +59,13 @@ pub fn registry_source(
 }
 
 /// Returns the completed Source::Git definition by prefetching the hash.
-///
-/// `subdirectory` is the directory of the crate (or workspace) to build in
-/// the repository, if it is not at its root.
-pub fn git_io_source(
+pub fn git_io_source(url: Url, rev: String) -> Result<config::Source, Error> {
+    git_io_source_in_subdirectory(url, rev, None)
+}
+
+/// Like `git_io_source`, with the directory of the crate (or workspace) to
+/// build in the repository, if it is not at its root.
+pub fn git_io_source_in_subdirectory(
     url: Url,
     rev: String,
     subdirectory: Option<String>,
@@ -171,6 +174,13 @@ impl<'a> FetchedSources<'a> {
         };
 
         let config = crate::config::Config::read_from_or_default(&self.crate2nix_json_path)?;
+        for (name, source) in &config.sources {
+            source.check_subdirectory().context(format!(
+                "in source '{}' of {}",
+                name,
+                self.crate2nix_json_path.to_string_lossy()
+            ))?;
+        }
         let has_nix_sources = config
             .sources
             .values()
@@ -288,4 +298,25 @@ fn download_and_link_out_of_tree_sources(
     )?;
 
     Ok(())
+}
+
+#[test]
+fn subdirectory_outside_of_the_source_is_refused_when_generating() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(config::GENERATE_JSON);
+    std::fs::write(
+        &path,
+        r#"{ "sources": { "s": { "type": "Nix", "import": "./s.nix", "subdirectory": "../x" } } }"#,
+    )
+    .unwrap();
+    // `crate2nix source list` and `remove` still read it.
+    assert!(config::Config::read_from_or_default(&path).is_ok());
+    let error = FetchedSources::new(path.as_path())
+        .get_cargo_tomls()
+        .unwrap_err();
+    assert!(
+        format!("{:#}", error).contains("in source 's'"),
+        "{:#}",
+        error
+    );
 }

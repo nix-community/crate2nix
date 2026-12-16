@@ -145,7 +145,12 @@ impl CrateDerivation {
                 .file_name()
                 .and_then(|file_name| crate2nix_json.sources.get(file_name).cloned());
 
-            if !crate2nix_json.sources.is_empty() && configured_source.is_none() {
+            // Crates outside of crate2nix-sources (e.g. of `-f ./Cargo.toml`)
+            // are local, as expected.
+            if configured_source.is_none()
+                && !crate2nix_json.sources.is_empty()
+                && fetched_sources_dir(config, package_path.as_std_path()).is_some()
+            {
                 eprintln!(
                     "warning: Could not find configured source for workspace member {:?}",
                     package_path
@@ -309,6 +314,27 @@ impl CrateDerivation {
     }
 }
 
+/// The `crate2nix-sources` directory next to `crate2nix-generate.json` if
+/// `path` is in it (with the symlinks of the directory not resolved).
+pub(crate) fn fetched_sources_dir<'a>(config: &GenerateConfig, path: &'a Path) -> Option<&'a Path> {
+    let project_dir = match &config.generate_json {
+        Some(generate_json) => generate_json.parent()?.to_path_buf(),
+        None => config.crate_hashes_json.parent()?.to_path_buf(),
+    };
+    let project_dir = if project_dir.as_os_str().is_empty() {
+        Path::new(".").canonicalize().ok()?
+    } else {
+        project_dir.canonicalize().ok()?
+    };
+    path.ancestors().find(|dir| {
+        dir.file_name() == Some(std::ffi::OsStr::new(crate::sources::FETCHED_SOURCES))
+            && dir
+                .parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .is_some_and(|parent| parent == project_dir)
+    })
+}
+
 /// A crate in the `crate2nix-sources` directory, in which crate2nix links the
 /// out-of-tree sources of `crate2nix-generate.json` by their names.
 struct FetchedLocation {
@@ -331,22 +357,7 @@ fn fetched_source_location(
     if crate2nix_json.sources.is_empty() {
         return None;
     }
-    let project_dir = match &config.generate_json {
-        Some(generate_json) => generate_json.parent()?.to_path_buf(),
-        None => config.crate_hashes_json.parent()?.to_path_buf(),
-    };
-    let project_dir = if project_dir.as_os_str().is_empty() {
-        Path::new(".").canonicalize().ok()?
-    } else {
-        project_dir.canonicalize().ok()?
-    };
-    let sources_dir = package_path.ancestors().find(|dir| {
-        dir.file_name() == Some(std::ffi::OsStr::new(crate::sources::FETCHED_SOURCES))
-            && dir
-                .parent()
-                .and_then(|parent| parent.canonicalize().ok())
-                .is_some_and(|parent| parent == project_dir)
-    })?;
+    let sources_dir = fetched_sources_dir(config, package_path)?;
     let mut components = package_path.strip_prefix(sources_dir).ok()?.components();
     let name = components.next()?.as_os_str().to_str()?;
     let source = crate2nix_json.sources.get(name)?.clone();
