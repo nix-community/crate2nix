@@ -8,7 +8,7 @@ let
   tools = pkgs.callPackage ../../tools.nix { };
   cargoNix = pkgs.callPackage generatedCargoNix {
     crate2nixLib = tools;
-    crate2nixConfig.baseConfig = "0.16-workspace";
+    crate2nixConfig.baseConfig = "0.16";
   };
   # Without it, the library of the (Nix-built) crate2nix that generated the
   # file, from the store: here the file was generated during the build, so
@@ -24,16 +24,16 @@ let
       src = ./.;
     })
     {
-      crate2nixConfig.baseConfig = "0.16-workspace";
+      crate2nixConfig.baseConfig = "0.16";
     };
   generated = builtins.readFile "${generatedCargoNix}/crate/Cargo-generated.nix";
 in
-assert cargoNix.crate2nixConfig.baseConfig == "0.16-workspace";
+assert cargoNix.crate2nixConfig.baseConfig == "0.16";
 assert cargoNix.crate2nixConfig.featureUnification == "workspace";
 assert withoutLibBuild.success && withoutLibBuild.value == (pkgs.callPackage generatedCargoNix { crate2nixLib = tools; }).rootCrate.build.drvPath;
 # Both with the same sources: the generated files may be in different places.
 let
-  sameSources = { baseConfig = "0.16-workspace"; localCratesSrc = path: ./. + path; };
+  sameSources = { baseConfig = "0.16"; localCratesSrc = path: ./. + path; };
 in
 assert (cargoNix.override { crate2nixConfig = sameSources; }).rootCrate.build.drvPath
   == (embedded.override { crate2nixConfig = sameSources; }).rootCrate.build.drvPath;

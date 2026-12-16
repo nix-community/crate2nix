@@ -71,6 +71,19 @@ All commands are run from the docs folder of the project, from a terminal:
 | `nix flake check`         | Running build AND lints                                                |
 | `pre-commit`              | Running pre-commit lints without committing.                           |
 
+## 🏷️ Versions
+
+The docs are published per minor version, e.g. at `/crate2nix/0.15/`:
+
+* The docs on master belong to the next release, the version in
+  `crate2nix/Cargo.toml`.
+* `docs/releases.nix` lists the published releases. Their content comes from
+  the release, the layout from master.
+
+Write links to other pages without a version, e.g. `/crate2nix/50_contributing/05_code/`.
+`nix build .#docs` adds it, and fails for links to pages or anchors that don't exist. URLs
+without a version redirect to the latest release, or to the newest version that has the page.
+
 ## 🚀 Docs Project Structure
 
 Inside of your Astro + Starlight project, you'll see the following folders and files:

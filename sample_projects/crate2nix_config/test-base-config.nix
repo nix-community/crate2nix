@@ -6,7 +6,7 @@
 let
   cargoNix = pkgs.callPackage generatedCargoNix {
     crate2nixConfig = {
-      baseConfig = "0.16-workspace";
+      baseConfig = "0.16";
       cargoProfileDefaults = false;
     };
   };

@@ -197,9 +197,10 @@ description: A list of all major changes per version.
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
 * [#591](https://github.com/nix-community/crate2nix/pull/591):
-  `crate2nixConfig.baseConfig = "0.16"` (or `"0.16-workspace"`) opts into
-  new defaults: build like cargo (cargo profiles with cargo's defaults,
-  `.cargo/config.toml`) and show the warnings of the workspace's own crates.
+  `crate2nixConfig.baseConfig = "0.16"` opts into new defaults: build like
+  cargo (cargo profiles with cargo's defaults, `.cargo/config.toml`), resolve
+  the features of all workspace members together (`featureUnification =
+  "workspace"`) and show the warnings of the workspace's own crates.
   Every setting can still be changed; without a base config, nothing
   changes.
 * [#592](https://github.com/nix-community/crate2nix/pull/592),
@@ -225,8 +226,8 @@ description: A list of all major changes per version.
   local crates (with `lints.workspace = true` resolved) into `Cargo.nix` and
   the JSON output, and the new `crate2nixConfig` option `lints = "cargo"`
   passes their `rust` and `clippy` lints to `buildRustCrate`, as cargo
-  does; `lints` also takes a table of its own. The base configs `"0.16"`
-  and `"0.16-workspace"` set `localCrates.lints = "cargo"`. Without it,
+  does; `lints` also takes a table of its own. The base config `"0.16"`
+  sets `localCrates.lints = "cargo"`. Without it,
   `[lints]` are ignored as before.
 * [#599](https://github.com/nix-community/crate2nix/pull/599): Experimental:
   checks. `crate2nixConfig` decides which checks a workspace member has
@@ -236,7 +237,7 @@ description: A list of all major changes per version.
   own, never part of `build`. The first check is `tests`: all test
   executables of the member, run in the `checkPhase` with `runHook
   preCheck`/`postCheck`, so that setup hooks such as `postgresqlTestHook`
-  work. The base configs `"0.16"` and `"0.16-workspace"` enable it for the
+  work. The base config `"0.16"` enables it for the
   local crates; the flake-parts module adds the checks with
   `crate2nix.checks.enable = true`. Without a config, there are no checks.
 * [#600](https://github.com/nix-community/crate2nix/pull/600): Experimental:
@@ -1117,7 +1118,7 @@ This fixes the following isues:
 
 Want to customize your test execution? Use the `testPreRun` and `testPostRun`
 crate attributes (next to `runTests`, see
-[README.md](./README.md#running-rust-tests)). `crate2nix` executes the
+[Rust tests](/crate2nix/30_building/40_tests/)). `crate2nix` executes the
 bash snippets in `testPreRun` and `testPostRun` directly before and after the
 actual test command, and in the same shell. Some example use-cases include:
 
@@ -1146,7 +1147,7 @@ is motivated to put in some time into reviewing PRs, updating docs, fixing bugs,
   on different versions of the same crate!
 * Some strides towards cross-compilation support. Docs missing and would be
   appreciated! Thanks, @Ericson2314, @lopsided98!
-* [Experimental out-of-tree support](./out-of-tree-sources.md) — with no time
+* [Experimental out-of-tree support](/crate2nix/40_external_sources/20_generating_for_fetched_sources/) — with no time
   to work further on it :(
 
 ### Under the hood
@@ -1374,7 +1375,8 @@ The enabled features for a crate now are resolved at build time! That means you 
 ### Internal: nix test runner
 
 For this release, I needed substantial amount of nix code so I created some nix unit tests. They are invoked by
-`cargo test` like all other tests and live in the [./templates/nix/crate2nix/tests](./templates/nix/crate2nix/tests)
+`cargo test` like all other tests and live in
+[./templates/nix/crate2nix/tests](https://github.com/nix-community/crate2nix/tree/master/crate2nix/templates/nix/crate2nix/tests)
 directory.
 
 ### Feedback: What is needed for a 1.0 release?

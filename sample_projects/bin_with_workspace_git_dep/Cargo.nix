@@ -1345,12 +1345,18 @@ let
                   # already. Wrapped in `mkIf` rather than left out, so that the names of
                   # the settings don't depend on the config.
                   forCargoNix = lib.mkIf (format == "nix");
-                  v0_16 = {
+                in
+                {
+                  "0.16" = {
                     # Build with the cargo profile and cargo's defaults for it, and
                     # with the settings of .cargo/config.toml, like cargo.
                     applyCargoProfiles = forCargoNix (base true);
                     cargoProfileDefaults = forCargoNix (base true);
                     dotCargoConfig = base true;
+                    # One feature resolution for all workspace members, which also lets
+                    # them share one evaluation of their dependencies. The same as
+                    # "package" for a single package.
+                    featureUnification = forCargoNix (base "workspace");
                     # Warnings of the workspace's own crates show in the build log.
                     localCrates.capLints = base "warn";
                     # With the lints of their Cargo.toml, as cargo builds them (capped
@@ -1358,15 +1364,6 @@ let
                     localCrates.lints = base "cargo";
                     # The tests of the workspace members, as a check of their own.
                     localCrates.checks.tests.enable = base true;
-                  };
-                in
-                {
-                  "0.16" = v0_16;
-                  # Plus one feature resolution for all workspace members, which also
-                  # lets them share one evaluation of their dependencies. In JSON mode,
-                  # the same as "0.16".
-                  "0.16-workspace" = v0_16 // {
-                    featureUnification = forCargoNix (base "workspace");
                   };
                 };
 
@@ -1381,14 +1378,26 @@ let
                 {
                   _file = "crate2nix's base configs";
                   options.baseConfig = mkOption {
-                    type = types.nullOr (types.enum baseConfigNames);
+                    # "0.16-workspace" is an undocumented alias of "0.16", for configs
+                    # written for development versions before 0.16. The description, which
+                    # errors show, leaves it out.
+                    type =
+                      let
+                        names = types.enum baseConfigNames;
+                      in
+                      types.nullOr (
+                        types.coercedTo (types.enum [ "0.16-workspace" ]) (_: "0.16") names
+                        // {
+                          inherit (names) description;
+                        }
+                      );
                     default = null;
                     description = ''
                       Pre-configured defaults, by the crate2nix release that introduced
-                      them, e.g. "0.16" or "0.16-workspace". `null` keeps the defaults
-                      of crate2nix 0.15. Every setting can still be changed by a module,
-                      and arguments passed to Cargo.nix win. In JSON mode, a base
-                      config leaves out the settings that JSON mode can't apply.
+                      them, e.g. "0.16". `null` keeps the defaults of crate2nix 0.15.
+                      Every setting can still be changed by a module, and arguments
+                      passed to Cargo.nix win. In JSON mode, a base config leaves out
+                      the settings that JSON mode can't apply.
                     '';
                   };
                   options.format = mkOption {
