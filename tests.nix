@@ -2254,6 +2254,270 @@ in
         touch $out
       '';
 
+    # The `env` of `test.run` (and `runTests`) is visible to the setup hooks
+    # of the `inputs`, each test only sees the `env` of its target, and
+    # `preRun` runs after the `preCheck` hooks.
+    test_run_setup_hooks =
+      let
+        generated = tools.generatedCargoNix {
+          name = "test_run";
+          src = ./sample_projects/test_run;
+        };
+        withConfig = config: (pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        }).rootCrate;
+        variables = [ "GREETING" "LEVEL" "ONLY_API" "SPECIAL" "EMPTY" "FROM_HOOK" "CHANGED" "PRESET" "INSTA_UPDATE" ];
+        # Logs the variables, also as a child process sees them.
+        show = who: lib.concatMapStrings
+          (v: ''
+            echo "${who} ${v}=<$(${pkgs.runtimeShell} -c 'echo "''${${v}-unset}"')>" >> $out
+          '')
+          variables;
+        # Like postgresqlTestHook: starts something (here, writes a file)
+        # with the name in a variable that has a default.
+        hook = pkgs.makeSetupHook { name = "test-run-test-hook"; } (pkgs.writeText "test-run-test-hook.sh" ''
+          preCheckHooks+=(testHookStart)
+          postCheckHooks+=(testHookStop)
+          preFixupHooks+=(testHookFixup)
+          testHookStart() {
+            ${show "preCheck"}
+            export FROM_HOOK="''${FROM_HOOK:-default}"
+            export CHANGED="''${CHANGED:-}+hook"
+            echo "$FROM_HOOK" > "$NIX_BUILD_TOP/started"
+            failureHooks+=(testHookStop)
+          }
+          testHookStop() {
+            ${show "postCheck"}
+            echo "postCheck CARGO_MANIFEST_DIR is ''${CARGO_MANIFEST_DIR:+set}" >> $out
+            echo "stopped $(cat "$NIX_BUILD_TOP/started")" >> $out
+          }
+          testHookFixup() {
+            ${show "preFixup"}
+          }
+        '');
+        special = "a 'b' \"c\" $HOME \${HOME} `x` \\ *\nline 2 ";
+        run = {
+          "*".env = { GREETING = "hello"; LEVEL = "all"; };
+          "*".preRun = "echo \"preRun $name sees $(cat $NIX_BUILD_TOP/started)\" >> $out\n" + show "preRun-$name";
+          lib."*".flags = [ "--skip" "slow" ];
+          bins."*".env.LEVEL = "bins";
+          integration."*".env.LEVEL = "integration";
+          integration.specific = {
+            inputs = [ hook pkgs.hello ];
+            env = {
+              LEVEL = "specific";
+              ONLY_API = "api";
+              SPECIAL = special;
+              EMPTY = false;
+              FROM_HOOK = "api_db";
+              CHANGED = "config";
+              PRESET = "from-config";
+              INSTA_UPDATE = "always";
+            };
+          };
+          # Only for the test: the hooks and the rest of the build need more.
+          integration.general.env.PATH = lib.makeBinPath [ pkgs.coreutils ];
+          # Don't run, so their `env` doesn't count.
+          integration.disabled = { enable = false; env.ONLY_API = "disabled"; env.FROM_HOOK = "disabled"; };
+          integration.missing.env = { ONLY_API = "missing"; FROM_HOOK = "missing"; };
+        };
+        member = withConfig {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.run = run;
+        };
+        # A variable of the derivation: back for the tests that don't set it.
+        withPreset = drv: drv.overrideAttrs { PRESET = "from-drv"; };
+        check = withPreset member.checks.tests;
+        # The `env` of `runTests` wins. Only the selected targets count, so
+        # LEVEL is that of `specific`.
+        runTests = member.runTests {
+          kinds = [ "lib" "integration" ];
+          targets = [ "specific" ];
+          env.FROM_HOOK = "run_tests_db";
+        };
+        # Without a value that the targets agree on, or one for all of them,
+        # the hooks don't see a variable.
+        conflict = (withConfig { }).runTests {
+          kinds = [ "bins" "integration" ];
+          targets = [ "test_run" ];
+          env = { GREETING = "hello"; LEVEL = "bins"; };
+          inputs = [ hook ];
+        };
+        conflicting = (withConfig {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.run = lib.recursiveUpdate run {
+            "*".env = lib.mkForce { GREETING = "hello"; };
+            lib."*".env.LEVEL = "all";
+          };
+        }).checks.tests;
+        # postCheck hooks don't run after a failure, but failure hooks do,
+        # with the same variables.
+        failing = pkgs.testers.testBuildFailure ((withConfig {
+          localCrates.test.run = run;
+        }).runTests {
+          kinds = [ "integration" ];
+          targets = [ "specific" ];
+          env.LEVEL = "wrong";
+        });
+        # Without `env`, nothing changes; the test build never does.
+        plain = withConfig { localCrates.checks.tests.enable = true; };
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+      in
+      assert drvPath member.checks.tests.testCrate == drvPath plain.checks.tests.testCrate;
+      assert drvPath runTests.testCrate == drvPath plain.checks.tests.testCrate;
+      assert lib.hasPrefix "runHook preCheck\n" plain.checks.tests.checkPhase;
+      pkgs.runCommand "test_run_setup_hooks"
+        {
+          inherit special;
+          passthru = { inherit check; };
+        } ''
+        has() {
+          grep -qxF -- "$2" "$1" || { cat "$1"; echo "missing in $1: $2" >&2; exit 1; }
+        }
+        # `has`, with a value of several lines.
+        hasText() {
+          [[ "$(<"$1")" == *"$2"* ]] || { cat "$1"; echo "missing in $1: $2" >&2; exit 1; }
+        }
+
+        log=${check}
+        echo "== the hooks see the env of all targets that run"
+        for who in preCheck postCheck; do
+          has $log "$who GREETING=<hello>"
+          has $log "$who ONLY_API=<api>"
+          has $log "$who PRESET=<from-config>"
+          has $log "$who INSTA_UPDATE=<always>"
+          has $log "$who FROM_HOOK=<api_db>"
+          has $log "$who EMPTY=<>"
+          hasText $log "$who SPECIAL=<$special>"
+          # Different values: that of `"*"`.
+          has $log "$who LEVEL=<all>"
+        done
+        has $log "preCheck CHANGED=<config>"
+        has $log "postCheck CHANGED=<config+hook>"
+        has $log "stopped api_db"
+        has $log "postCheck CARGO_MANIFEST_DIR is set"
+        # Only during the checkPhase.
+        has $log "preFixup ONLY_API=<unset>"
+        has $log "preFixup PRESET=<from-drv>"
+
+        echo "== preRun runs after the hooks, and for each target only with its env"
+        has $log "preRun specific sees api_db"
+        has $log "preRun-specific LEVEL=<specific>"
+        has $log "preRun-specific ONLY_API=<api>"
+        has $log "preRun-specific PRESET=<from-config>"
+        has $log "preRun-specific INSTA_UPDATE=<always>"
+        hasText $log "preRun-specific SPECIAL=<$special>"
+        has $log "preRun general sees api_db"
+        has $log "preRun-general LEVEL=<integration>"
+        has $log "preRun-general GREETING=<hello>"
+        has $log "preRun-general ONLY_API=<unset>"
+        has $log "preRun-general EMPTY=<unset>"
+        has $log "preRun-general SPECIAL=<unset>"
+        has $log "preRun-general PRESET=<from-drv>"
+        has $log "preRun-general INSTA_UPDATE=<no>"
+        # What a hook changes stays, as for other variables that it exports.
+        has $log "preRun-general CHANGED=<config+hook>"
+
+        echo "== runTests"
+        log=${runTests}
+        has $log "preCheck LEVEL=<specific>"
+        has $log "preCheck FROM_HOOK=<run_tests_db>"
+        has $log "preRun specific sees run_tests_db"
+        has $log "stopped run_tests_db"
+        has ${conflict} "preCheck LEVEL=<bins>"
+        has ${conflict} "stopped default"
+
+        echo "== different values without one for all targets"
+        has ${conflicting} "preCheck LEVEL=<unset>"
+        has ${conflicting} "preCheck GREETING=<hello>"
+        has ${conflicting} "preRun-specific LEVEL=<specific>"
+
+        echo "== after a failure"
+        has ${failing}/result "postCheck ONLY_API=<api>"
+        has ${failing}/result "stopped api_db"
+        touch $out
+      '';
+
+    # The example "A test that needs a database" of crate2nixConfig's docs
+    # (`crate2nix-config.nix` of the sample project) and those of `runTests`
+    # (40_tests.md) and of `test.run` (50_checks.md), with the PostgreSQL
+    # server of nixpkgs' postgresqlTestHook.
+    #
+    # The server only on Linux: nixpkgs marks the hook as broken on macOS,
+    # where builds that fail leak shared memory until PostgreSQL can't start
+    # any more (https://github.com/NixOS/nix/issues/12548). There, the same
+    # example runs without the test `api`; `test_run_setup_hooks` covers the
+    # setup hooks.
+    test_run_services =
+      let
+        generated = tools.generatedCargoNix {
+          name = "test_run_services";
+          src = ./sample_projects/test_run_services;
+        };
+        withPostgres = pkgs.stdenv.hostPlatform.isLinux;
+        withArgs = args: config: (pkgs.callPackage generated (args // {
+          crate2nixConfig = { lib, ... }: {
+            imports = [
+              config
+              # Not in the documented examples: a test that they don't run.
+              { crates.my_server.test.run.integration.needs_network.enable = false; }
+              (lib.optionalAttrs (!withPostgres) {
+                crates.my_server.test.run.integration.api = {
+                  inputs = lib.mkForce [ ];
+                  enable = lib.mkForce false;
+                };
+              })
+            ];
+          };
+        })).workspaceMembers.my_server;
+        # Without the sample project's crate2nix-config.nix.
+        withConfig = withArgs { crate2nixConfigFile = null; };
+        # 36_crate2nix_config.md: crate2nix-config.nix, which Cargo.nix reads.
+        documented = withArgs { } { };
+        # 50_checks.md
+        checksExample = withConfig ({ pkgs, ... }: {
+          localCrates.checks.tests.enable = true;
+          crates.my_server.test.run = {
+            "*".env.RUST_LOG = "debug";
+            lib."*".flags = [ "--skip" "slow" ];
+            integration.api = {
+              inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+              env.PGDATABASE = "api_test";
+              # Not in the docs: the schema that the test queries.
+              preRun = "psql -v ON_ERROR_STOP=1 -f tests/fixtures/schema.sql";
+            };
+            integration.needs_network.enable = false;
+          };
+        });
+        # 40_tests.md
+        runTests = (withConfig { }).runTests {
+          kinds = [ "integration" ];
+          targets = [ "api" ];
+          inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+          env = { PGDATABASE = "api_test"; RUST_LOG = "debug"; };
+          preRun = "psql -v ON_ERROR_STOP=1 -f tests/fixtures/schema.sql";
+          flags = [ "--test-threads=1" ];
+        };
+      in
+      pkgs.runCommand "test_run_services" { } ''
+        log=${documented.checks.tests}
+        grep 'test tests::env_of_all_tests ... ok' $log
+        if grep 'tests::slow' $log; then exit 1; fi
+        grep 'test fixture ... ok' $log
+        # The fixtures are only in the source of the tests.
+        [ -e ${documented.testBuildOnly.src}/tests/fixtures/schema.sql ]
+        [ ! -e ${documented.build.src}/tests/fixtures ]
+        ${lib.optionalString withPostgres ''
+          for log in ${documented.checks.tests} ${checksExample.checks.tests} ${runTests}; do
+            grep 'test database ... ok' $log
+            grep 'test schema_of_pre_run ... ok' $log
+          done
+        ''}
+        grep 'Skipping the test test needs_network' ${checksExample.checks.tests}
+        touch $out
+      '';
+
     # crate2nixConfig's `clippy` check: the member checked once more with
     # clippy-driver, lints uncapped, against the dependencies of `build`, like
     # `cargo clippy` without code generation (`checkOnly`). A lint fails the

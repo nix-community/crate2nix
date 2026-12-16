@@ -273,6 +273,12 @@ description: A list of all major changes per version.
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
   `doc`) or a target (`test.run.<kind>.<target>`), in the `tests` and `doc`
   checks; the more specific setting wins.
+* Setup hooks in the `inputs` of `test.run` and
+  `workspaceMembers.<m>.runTests` that run in `preCheck` and `postCheck` see
+  the variables of `env`, so e.g. `env.PGDATABASE = "api_test"` makes nixpkgs'
+  `postgresqlTestHook` create that database. Each test only gets the `env` of
+  its target. `preRun` runs after these hooks, e.g. to load a schema. See
+  [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database).
 * [#603](https://github.com/nix-community/crate2nix/pull/603): crate2nixConfig's
   `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
