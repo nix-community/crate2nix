@@ -196,6 +196,69 @@ in
     };
   };
 
+  # A member's own features and those that another member enables for it can
+  # enable a feature of a dependency only together (`dep?/std`). The order of
+  # the members makes no difference, also not for a proc-macro, whose
+  # dependencies are resolved for the build platform, and in test builds.
+  testWorkspaceWeakDependencyFeature =
+    let
+      configs = procMacro: {
+        app = {
+          crateName = "app";
+          dependencies = [
+            {
+              name = "library";
+              packageId = "library";
+              usesDefaultFeatures = false;
+              features = [ "extra" ];
+            }
+          ];
+        };
+        library = {
+          crateName = "library";
+          inherit procMacro;
+          dependencies = [
+            {
+              name = "dep";
+              packageId = "dep";
+              optional = true;
+            }
+          ];
+          features = {
+            "default" = [ "std" ];
+            "std" = [ "dep?/std" ];
+            "extra" = [ "dep:dep" ];
+          };
+        };
+        dep = {
+          crateName = "dep";
+          features = { "std" = [ ]; };
+        };
+      };
+      resolve = { procMacro, splitHost, runTests, memberIds }:
+        let
+          features = (crate2nixFor "workspace").mergeWorkspaceFeaturesByKind {
+            crateConfigs = configs procMacro;
+            target = target runTests;
+            inherit memberIds splitHost runTests;
+          };
+          ofKind = features.${if procMacro && splitHost then "host" else "target"};
+        in
+        {
+          library = lib.intersectLists [ "default" "extra" "std" ] ofKind.library;
+          inherit (ofKind) dep;
+        };
+    in
+    {
+      expr = lib.unique (map resolve (lib.cartesianProduct {
+        procMacro = [ false true ];
+        splitHost = [ false true ];
+        runTests = [ false true ];
+        memberIds = [ [ "app" "library" ] [ "library" "app" ] ];
+      }));
+      expected = [{ library = [ "default" "extra" "std" ]; dep = [ "std" ]; }];
+    };
+
   testBuiltPackageDiffers = {
     expr = map featuresOf [
       (builtCrates "package" "member_a" false).shared
