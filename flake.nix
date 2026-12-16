@@ -82,6 +82,9 @@
           path = ./templates/flake-binary;
           description = "A Rust project or workspace, built with crate2nix";
           welcomeText = ''
+            In an existing project, first delete the files of the stub that you
+            don't need, e.g. `src/main.rs` in a workspace.
+
             Add the files to git, generate `Cargo.nix`, and build:
 
                 git add .

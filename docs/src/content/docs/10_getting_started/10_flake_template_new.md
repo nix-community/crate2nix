@@ -25,6 +25,9 @@ nix flake init --template github:nix-community/crate2nix
 If the directory is empty, it will also create a hello world stub. It works for a
 single package and for a workspace, with a top-level `Cargo.toml` and `Cargo.lock`.
 
+In an existing project, `nix flake init` keeps your files, and reports them as conflicts.
+Delete the files of the stub that you don't need, e.g. `src/main.rs` in a workspace.
+
 Then generate `Cargo.nix`. Flakes only see files that git knows:
 
 ```bash title="Generating Cargo.nix"
