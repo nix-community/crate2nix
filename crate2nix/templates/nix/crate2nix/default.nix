@@ -823,6 +823,7 @@ rec {
             testPostRun
           ]
         );
+      # `testPreRun` may set `f`, e.g. to a script that wraps the test.
       testCommand = testCommandFor "$f $testCrateFlags";
       # See above.
       binariesFromTestBuild = buildRustCrateSupports "testKinds" testCrate;
@@ -831,12 +832,12 @@ rec {
       # passes to rustc).
       dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
       doctestCommandWith =
-        args:
+        runner: args:
         if dotCargoConfigEnv == { } then
-          "$f $doctestFlags${args}"
+          "${runner} $doctestFlags${args}"
         else
-          "(source ${testPkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec $f $doctestFlags${args})";
-      doctestCommand = doctestCommandWith "";
+          "(source ${testPkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv)}; crate2nixSetCargoConfigEnv; exec ${runner} $doctestFlags${args})";
+      doctestCommand = doctestCommandWith "$f" "";
       # With `run` (crate2nixConfig's `test.run`, see `testRunFor`): the
       # settings of each test target, from the most general to the most
       # specific of `run."*"`, `run.<kind>."*"` and `run.<kind>.<target>`.
@@ -868,7 +869,7 @@ rec {
           preRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.preRun) levels));
           postRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.postRun) levels));
         };
-      # A shell command that runs the test `$f` of the kind `jsonKind` and
+      # A shell command that runs the test `$crate2nixTest` of the kind `jsonKind` and
       # with the name `name` with its settings; `command flags` is the
       # command with the flags of the settings.
       runTargetWith =
@@ -886,7 +887,7 @@ rec {
               ${
                 lib.concatStrings (lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n") s.env)
               }${s.preRun}
-              ${command s.flags} 2>&1 | tee -a $out
+              ${command s.flags} 2>&1 | tee -a "$crate2nixLog"
               ${s.postRun}
             )${lib.optionalString (only != null) "\ncrate2nixRan=\"$crate2nixRan $name\""}'';
       # The shell `case` for the target `word`, "<kind>/<name>" as in
@@ -912,7 +913,7 @@ rec {
           case "${word}" in
           ${lib.concatStrings (named ++ general)}esac
         '';
-      # Runs the test executable `$f` of the kind `$kind` and the name `$name`
+      # Runs the test executable `$crate2nixTest` of the kind `$kind` and the name `$name`
       # with its settings.
       runTargetCase = command: targetCase "$kind/$name" (runTargetWith command);
       # Prints "<file> <kind> <name>" of the test executables of `testKinds`.
@@ -1092,13 +1093,18 @@ rec {
             # each with the settings of its target.
             selected=$(${selectTests})
 
+            # After `env` and `preRun`, which may set `f` and `out` (e.g.
+            # `for f in fixtures/*`), only `$crate2nixTest` (the same as `$f`)
+            # and `$crate2nixLog` are used.
+            crate2nixLog=$out
             crate2nixRan=""
             # On file descriptor 3, so that the tests don't read it.
             while read -r file kind name <&3; do
               [ -n "$file" ] || continue
               f=$testRoot/$file
+              crate2nixTest=$f
               cp ${drv}/tests/$file $f
-              ${runTargetCase (flags: "$f $testCrateFlags ${lib.escapeShellArgs flags}")}
+              ${runTargetCase (flags: "\"$crate2nixTest\" $testCrateFlags ${lib.escapeShellArgs flags}")}
             done 3<<<"$selected"
           ''
       )
@@ -1119,12 +1125,15 @@ rec {
             # The documentation tests, with rustdoc --test. Without a
             # library, there is no runner.
             f=${drv.doctest}/bin/run-doctests
+            crate2nixTest=$f
             kind=doc
             name=${lib.escapeShellArg docName}
             if [ -x "$f" ]; then
               ${runTargetCase (
                 flags:
-                doctestCommandWith (lib.concatMapStrings (flag: " --test-args ${lib.escapeShellArg flag}") flags)
+                doctestCommandWith "\"$crate2nixTest\"" (
+                  lib.concatMapStrings (flag: " --test-args ${lib.escapeShellArg flag}") flags
+                )
               )}
             fi
           ''
