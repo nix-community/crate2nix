@@ -169,7 +169,11 @@ kinds and targets, and `targets = [ ]`, are errors, and so is a selected target
 that isn't among the test executables when the tests run (buildRustCrate names
 integration tests after their file, e.g. `tests/api_test.rs` for a `[[test]]`
 called `api`), so that `runTests` never succeeds without running what was
-selected. So is `runTests` when the build platform can't run the tests
+selected. Without `targets`, so are settings in the config's
+`crates.<member>.test.run` for a target that the member doesn't have, see
+[Validation and
+warnings](/crate2nix/30_building/36_crate2nix_config/#validation-and-warnings).
+So is `runTests` when the build platform can't run the tests
 (cross-compiling). The targets known up front: the targets of `integration` are the integration
 tests that `crate2nix generate` writes into `Cargo.nix` (`testTargets`), those
 of `bins` the binaries, those of `lib` and `doc` the library. `runTests` runs

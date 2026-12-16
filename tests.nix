@@ -2254,6 +2254,116 @@ in
         touch $out
       '';
 
+    # `test.run` settings for targets that the test build doesn't have: in
+    # `crates.<member>`, an error of the check, or a warning in its log if
+    # Cargo.toml has the target. The unit tests in ignoredTestingSettings.nix
+    # cover the settings that crate2nix reports when evaluating.
+    test_run_unknown_targets =
+      let
+        withArgs = args: config: (pkgs.callPackage
+          (tools.generatedCargoNix {
+            name = "test_run";
+            src = ./sample_projects/test_run;
+          })
+          ({
+            inherit (tools) buildRustCrateForPkgs;
+            crate2nixConfig = [
+              {
+                localCrates.checks.tests.enable = true;
+                localCrates.checks.doctests.enable = true;
+                localCrates.test.run = {
+                  "*".env = { GREETING = "hello"; LEVEL = "all"; };
+                  lib."*".flags = [ "--skip" "slow" ];
+                  bins."*".env.LEVEL = "bins";
+                  integration."*".env.LEVEL = "integration";
+                  integration.specific = { env.LEVEL = "specific"; inputs = [ pkgs.hello ]; };
+                  integration.disabled.enable = false;
+                  doc."*".env.DOC_VAR = "doc";
+                };
+              }
+              config
+            ];
+          } // args)).rootCrate;
+        withRun = run: withArgs { } { crates.test_run.test.run = run; };
+        failing = pkgs.testers.testBuildFailure;
+
+        unknown = withRun {
+          integration.typo.flags = [ "a" ];
+          integration.specific.env.A = "1";
+          bins.client.preRun = "true";
+          # The name of the library is `test_run`.
+          lib.test-run.env.A = "1";
+          doc.other.enable = true;
+        };
+        # Cargo.toml has them, but not this test build: `renamed` is called
+        # `renamed_file`, and `gated` needs a feature.
+        recorded = {
+          integration.renamed.env.A = "1";
+          bins.gated.env.A = "1";
+        };
+        # Nothing to report.
+        fine = withArgs { } {
+          crates.test_run.test.run = {
+            integration.typo = { enable = false; flags = [ "a" ]; };
+            integration.specific.env.A = "1";
+            integration.renamed_file.env.A = "1";
+            bins.test_run.env.A = "1";
+            lib.test_run.env.A = "1";
+            doc.test_run.env.A = "1";
+          };
+          # A warning when evaluating, as it is for several crates.
+          localCrates.test.run.integration.other.env.A = "1";
+        };
+        # Only the targets of the kinds that run, and only the selected ones.
+        onlyBins = unknown.runTests { kinds = [ "bins" ]; targets = [ "test_run" ]; };
+        onlyDoc = (withRun { integration.typo.flags = [ "a" ]; }).checks.doctests;
+        # `test = false`: not in Cargo.nix, but in the test build.
+        notRecorded = (pkgs.callPackage
+          (tools.generatedCargoNix {
+            name = "test_targets";
+            src = ./sample_projects/test_targets;
+          })
+          {
+            crate2nixConfig = {
+              localCrates.checks.tests.enable = true;
+              crates.test_targets.test.run.integration.manual.env.A = "1";
+            };
+          }).rootCrate;
+      in
+      # Without such settings, nothing is checked.
+      assert lib.hasInfix "crate2nixCheckTarget" unknown.checks.tests.checkPhase;
+      assert !(lib.hasInfix "crate2nixCheckTarget" (withRun { }).checks.tests.checkPhase);
+      pkgs.runCommand "test_run_unknown_targets" { } ''
+        for log in ${failing unknown.checks.tests}/testBuildFailure.log \
+          ${failing (unknown.runTests { })}/testBuildFailure.log; do
+          grep -F 'crate2nix: error: `crates."test_run".test.run.integration.typo` in crate2nixConfig: the test build of test_run has no such target. Its targets of this kind: disabled, general, renamed_file, specific.' $log
+          grep -F 'crate2nix: error: `crates."test_run".test.run.bins.client` in crate2nixConfig: the test build of test_run has no such target. Its targets of this kind: test_run.' $log
+          grep -F 'crate2nix: error: `crates."test_run".test.run.lib.test-run` in crate2nixConfig: the test build of test_run has no such target. Its targets of this kind: test_run.' $log
+          [ "$(grep -c 'crate2nix: error' $log)" = 3 ]
+          # Before any test ran.
+          if grep 'test result' $log; then exit 1; fi
+        done
+        log=${failing unknown.checks.doctests}/testBuildFailure.log
+        grep -F 'crate2nix: error: `crates."test_run".test.run.doc.other` in' $log
+        [ "$(grep -c 'crate2nix: error' $log)" = 1 ]
+
+        log=${(withRun recorded).checks.tests}
+        grep -F 'crate2nix: warning: `crates."test_run".test.run.integration.renamed` in crate2nixConfig has no effect' $log
+        grep -F 'crate2nix: warning: `crates."test_run".test.run.bins.gated` in crate2nixConfig has no effect' $log
+        [ "$(grep -c 'crate2nix: ' $log)" = 2 ]
+        grep 'test result: ok' $log
+
+        log=${(withArgs { rootFeatures = [ "default" "extra" ]; } { crates.test_run.test.run.bins.gated.env.A = "1"; }).checks.tests}
+        grep 'test result: ok' $log
+        if grep 'crate2nix: ' $log; then exit 1; fi
+
+        for log in ${fine.checks.tests} ${fine.checks.doctests} ${onlyBins} ${onlyDoc} ${notRecorded.checks.tests}; do
+          grep 'test result: ok' $log
+          if grep 'crate2nix: ' $log; then exit 1; fi
+        done
+        touch $out
+      '';
+
     # The `env` of `test.run` (and `runTests`) is visible to the setup hooks
     # of the `inputs`, each test only sees the `env` of its target, and
     # `preRun` runs after the `preCheck` hooks.

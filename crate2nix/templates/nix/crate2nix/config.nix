@@ -863,6 +863,9 @@ rec {
   */
   argumentValues = config: builtins.intersectAttrs argumentOptions config;
 
+  # The priority of the settings of the base configs.
+  baseConfigPriority = 1200;
+
   /*
     The settings of the base configs that `baseConfig` chooses, by name.
     Defined with priority 1200: they beat the defaults of the arguments of
@@ -875,7 +878,7 @@ rec {
   baseConfigs =
     { format }:
     let
-      base = lib.mkOverride 1200;
+      base = lib.mkOverride baseConfigPriority;
       # Settings that only the generated Cargo.nix can apply: JSON mode has
       # no profiles and no checks, and cargo resolved its features for the
       # whole workspace already. Wrapped in `mkIf` rather than left out, so
@@ -1117,6 +1120,68 @@ rec {
   # Whether an evaluated option has a definition, other than its default.
   isSet = option: option.highestPrio or 1500 < 1500;
 
+  # Whether a module of the user defines it, not only a base config.
+  isSetByUser = option: option.highestPrio or 1500 < baseConfigPriority;
+
+  # `value`, or `default` if evaluating it fails (as far as `tryEval`
+  # catches it). For looking for settings without effect in a single layer,
+  # which isn't the place to fail: `resolve` merges the layers, where a more
+  # specific one can resolve a conflict, and reports the errors.
+  valueOr =
+    default: value:
+    let
+      evaluated = builtins.tryEval value;
+    in
+    if evaluated.success then evaluated.value else default;
+
+  /*
+    The checks and the test runs that an evaluated layer asks for, beyond the
+    defaults and what a base config sets:
+
+    * `paths`: e.g. `[ "checks.clippy" "test.run" ]`.
+    * `targets`: the names of the single test targets with settings in
+      `test.run`, by kind, e.g. `{ integration = [ "api" ]; lib = [ ]; ... }`.
+
+    Settings with `enable = false` ask for nothing: what they disable
+    doesn't run anyway.
+  */
+  testingAskedFor =
+    evaluation:
+    let
+      # `isDefined name`: whether the user defines the option `name`.
+      asksFor =
+        options: isDefined: settings:
+        settings.enable != false
+        && lib.any (name: isDefined name && settings.${name} != options.${name}.default) (
+          builtins.attrNames options
+        );
+      checks = builtins.filter (
+        check:
+        valueOr false (
+          asksFor checkOptions.${check} (
+            name: isSetByUser evaluation.options.checks.${check}.${name}
+          ) evaluation.config.checks.${check}
+        )
+      ) (builtins.attrNames checkOptions);
+      run = evaluation.config.test.run;
+      runSet = isSetByUser evaluation.options.test.run;
+      runs = settings: valueOr false (asksFor runOptions (_: true) settings);
+      names = lib.mapAttrs (
+        kind: _:
+        lib.optionals runSet (
+          builtins.filter (name: runs run.${kind}.${name}) (valueOr [ ] (builtins.attrNames run.${kind}))
+        )
+      ) runKinds;
+    in
+    {
+      paths =
+        map (check: "checks.${check}") checks
+        ++ lib.optional (
+          runSet && (runs run."*" || lib.any (n: n != [ ]) (builtins.attrValues names))
+        ) "test.run";
+      targets = lib.mapAttrs (_: builtins.filter (name: name != "*")) names;
+    };
+
   /*
     The blocks of an evaluated layer that apply in a variant, as
     `{ name; block; options; }`: the layer's settings, its `buildPlatform` block
@@ -1340,6 +1405,12 @@ rec {
       unless cross-compiling).
     * `crates`: the crates of Cargo.nix by package id.
     * `isCross`: whether the build platform differs from the host platform.
+    * `memberTargets`: the workspace members, by package id, with the names
+      of the test targets that Cargo.nix records for them, by kind (as in
+      `test.run`), for reporting settings of checks and test runs that can't
+      apply. `null` doesn't report any (JSON mode has neither).
+    * `hasCrateOverride`: whether a crate, by package id, has a crate
+      override, which may add files to its source.
 
     Each layer is evaluated once on its own. A crate's settings merge the
     definitions of the layers that apply to it (see `mergeBlocks`), once per
@@ -1361,6 +1432,8 @@ rec {
       evaluations,
       crates,
       isCross,
+      memberTargets ? null,
+      hasCrateOverride ? _: false,
     }:
     let
       config = evaluations.target.config;
@@ -1489,6 +1562,19 @@ rec {
               "crates"
               labels.${packageId}
             ] (defaultLayers (crate ? localCrate) ++ map (k: layers.crates.${k.key}) keys)
+            // {
+              # See `testTargetsFor`.
+              testTargets =
+                let
+                  asked = map (k: {
+                    inherit (layers.crates.${k.key}) name;
+                    inherit (testingAskedFor layers.crates.${k.key}.evaluation) targets;
+                  }) keys;
+                in
+                lib.mapAttrs (
+                  kind: _: lib.zipAttrs (map (a: lib.genAttrs a.targets.${kind} (_: a.name)) asked)
+                ) runKinds;
+            }
           ) keysByPackageId;
         };
 
@@ -1565,6 +1651,19 @@ rec {
             or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
         );
 
+      # The single test targets of the crate `packageId` that its
+      # `crates.<key>` layers have `test.run` settings for, with the names of
+      # these layers: `{ integration.api = [ "crates.\"my_server\"" ]; lib =
+      # { }; ... }`. The other layers are for several crates, so that a target
+      # in them needn't be one of this crate, see `unusedTestingWarnings`.
+      testTargetsFor =
+        packageId:
+        let
+          # As in `testRunFor`.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
+        in
+        table.crates.${packageId}.testTargets or (lib.mapAttrs (_: _: { }) runKinds);
+
       # The crate's `skipNestedCrates` (`crates.<key>.skipNestedCrates`), or
       # `null` if no layer sets it.
       skipNestedCratesFor =
@@ -1593,6 +1692,11 @@ rec {
       ]
       ++ builtins.attrValues targetLayers.crates;
 
+      # " (in <files>)", for messages about a layer that `files` define.
+      definedIn =
+        files:
+        lib.optionalString (files != [ ]) " (in ${lib.concatMapStringsSep ", " (f: "`${f}`") files})";
+
       # Errors in the layers themselves: names that aren't options (with a
       # hint for those of `rejectedHints`, suggestions for typos) and flags
       # that belong in profiles.
@@ -1603,9 +1707,7 @@ rec {
           files,
         }:
         let
-          where =
-            lib.optionalString (files != [ ])
-              " (in ${lib.concatMapStringsSep ", " (f: "`${f}`") files})";
+          where = definedIn files;
           # The names defined at `path` that aren't options there.
           unknownAt =
             path:
@@ -1700,7 +1802,140 @@ rec {
         ) blocks
       ) allLayers;
 
-      errors = keyErrors { inherit config crates; } ++ layerErrors;
+      members = builtins.attrNames memberTargets;
+
+      # Errors for checks and test runs in a `crates.<key>` that only matches
+      # crates that aren't workspace members: only these have any.
+      nonMemberErrors = lib.concatLists (
+        lib.mapAttrsToList (
+          key: layer:
+          let
+            inherit (testingAskedFor layer.evaluation) paths;
+            parsed = parseKey key;
+            # Invalid keys are errors of their own (see `keyErrors`).
+            isValid = builtins.match "[^@:]+(@.*)?" key != null;
+            matches =
+              id:
+              crates.${id}.crateName == parsed.name
+              && (parsed.version == null || versionMatches parsed.version crates.${id}.version);
+            matching = builtins.filter matches (builtins.attrNames crates);
+          in
+          lib.optional (paths != [ ] && isValid && !(lib.any matches members) && matching != [ ])
+            "${
+              lib.concatMapStringsSep ", " (path: "`${layer.name}.${path}`") paths
+            }${definedIn layer.files}: only workspace members have checks and test runs, but the key matches only ${
+              lib.concatMapStringsSep ", " (id: "`${labels.${id}}`") matching
+            }."
+        ) targetLayers.crates
+      );
+
+      errors =
+        keyErrors { inherit config crates; }
+        ++ layerErrors
+        ++ lib.optionals (memberTargets != null) nonMemberErrors;
+
+      /*
+        Whether the test build of the workspace member `packageId` may have
+        the target `name` of the kind `kind`: unless it certainly doesn't.
+        Cargo.nix doesn't record all of them (see `recordedTestTargets` in
+        default.nix), so this also looks for the file, if the source is a
+        path (then nothing is built for that) and neither the config nor a
+        crate override may add files to it.
+      */
+      mayHaveTarget =
+        kind: name: packageId:
+        let
+          crate = crates.${packageId};
+          src = crate.localCrate.src or null;
+          settings = settingsFor (
+            {
+              inherit packageId;
+            }
+            # As `rootGraphOf` in default.nix builds it.
+            // (
+              if crate.procMacro or false then
+                {
+                  variant = "buildPlatformTests";
+                  usesBuildPackages = true;
+                }
+              else
+                { variant = "tests"; }
+            )
+          );
+          mayAddFiles =
+            hasCrateOverride packageId
+            || lib.any (name: settings ? ${name}) [
+              "src"
+              "patches"
+              "preConfigure"
+              "postConfigure"
+              "preBuild"
+              "overrideBuildRustCrateArgs"
+            ];
+          files = {
+            bins = [ "src/bin/${name}.rs" ] ++ lib.optional (name == crate.crateName) "src/main.rs";
+            integration = [
+              "tests/${name}.rs"
+              "tests/${name}/main.rs"
+              # The name that older nixpkgs give the latter.
+              "tests/${lib.removeSuffix "_main" name}/main.rs"
+            ];
+          };
+        in
+        builtins.elem name memberTargets.${packageId}.${kind}
+        ||
+          files ? ${kind}
+          && valueOr true (
+            mayAddFiles
+            || !(builtins.isPath src)
+            || lib.any (file: builtins.pathExists (src + "/${file}")) files.${kind}
+          );
+
+      # A warning for checks and test runs in the layers for several crates
+      # that apply to no workspace member.
+      unusedTestingWarnings =
+        let
+          isLocal = id: crates.${id} ? localCrate;
+          unusedIn =
+            layer: layerMembers:
+            let
+              asked = testingAskedFor layer.evaluation;
+              inLayer = lib.optionalString (layer.name != "allCrates") " in `${layer.name}`";
+              unknownTargets =
+                kind:
+                let
+                  known = lib.unique (lib.concatMap (id: memberTargets.${id}.${kind}) layerMembers);
+                in
+                map (
+                  name:
+                  let
+                    similar = lib.take 3 (builtins.filter (lib.strings.levenshteinAtMost 2 name) known);
+                  in
+                  "`${layer.name}.test.run.${kind}.${name}`${definedIn layer.files}: neither Cargo.nix nor the sources have this test target for a workspace member${inLayer}."
+                  +
+                    lib.optionalString (similar != [ ])
+                      " Did you mean ${lib.concatMapStringsSep ", " (n: "`${n}`") similar}?"
+                ) (builtins.filter (name: !(lib.any (mayHaveTarget kind name) layerMembers)) asked.targets.${kind});
+            in
+            if asked.paths == [ ] then
+              [ ]
+            else if layerMembers == [ ] then
+              [
+                "${
+                  lib.concatMapStringsSep ", " (path: "`${layer.name}.${path}`") asked.paths
+                }${definedIn layer.files}: only workspace members have checks and test runs, and none of them is${inLayer}."
+              ]
+            else
+              lib.concatMap unknownTargets (builtins.attrNames runKinds);
+          unused =
+            unusedIn targetLayers.allCrates members
+            ++ unusedIn targetLayers.localCrates (builtins.filter isLocal members)
+            ++ unusedIn targetLayers.dependencyCrates (builtins.filter (id: !(isLocal id)) members);
+        in
+        lib.optional (unused != [ ]) (
+          "crate2nix: these settings of crate2nixConfig have no effect:"
+          + lib.concatMapStrings (w: "\n  * ${w}") unused
+        );
 
       # Merges every combination up front, so that conflicts show up before
       # any crate is built, also in variants that a crate isn't built in.
@@ -1758,6 +1993,7 @@ rec {
 
       warnings =
         config.warnings
+        ++ lib.optionals (memberTargets != null) unusedTestingWarnings
         ++ lib.optional (isCross && withTargetSpecificFlags != [ ]) ''
           crate2nix: crates built to run on the build platform get CPU-specific flags
           (`-C target-cpu` or `-C target-feature`) from crate2nixConfig when cross-compiling:
@@ -1900,6 +2136,7 @@ rec {
         settingsFor
         checksFor
         testRunFor
+        testTargetsFor
         skipNestedCratesFor
         testManifestDirInStoreFor
         byCrate

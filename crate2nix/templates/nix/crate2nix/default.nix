@@ -704,6 +704,26 @@ rec {
     else
       "${v}";
 
+  /*
+    The names of the test targets that Cargo.nix records for the workspace
+    member with the config `crateConfig`, by the kinds of `test.run`. The
+    test build can have others (see tests.json): buildRustCrate names
+    integration tests after their files, and also builds those with `test =
+    false`, which aren't recorded; and it leaves out binaries whose
+    `required-features` aren't enabled.
+  */
+  recordedTestTargets =
+    crateConfig:
+    let
+      libName = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
+    in
+    {
+      lib = [ libName ];
+      bins = map (b: b.name) (crateConfig.crateBin or [ ]);
+      integration = map (t: t.name) (crateConfig.testTargets or [ ]);
+      doc = [ libName ];
+    };
+
   # `test.run` without settings, see `testRunFor`.
   emptyTestRun = {
     "*" = {
@@ -747,6 +767,11 @@ rec {
     only: with `run`, the names of the targets to run, whatever `run`
       enables, or `null`.
     extraRun: with `run`, settings (as `run."*"`) after all of `run`'s.
+    namedTargets: the single targets that crate2nixConfig configures for this
+      crate, see `testTargetsFor`. With `inCheckPhase`, one that should run
+      but isn't in tests.json fails the derivation, or is a warning in the
+      log if Cargo.nix records it (see `recordedTestTargets`), e.g. without
+      its `required-features`.
     manifestDirInStore: without `testBuild`, that of `crateTestBuild`.
     testPkgs: the package set that the crate is built for, see `rootPkgsOf`.
       With that of another platform, nixpkgs would skip the `checkPhase`.
@@ -778,6 +803,7 @@ rec {
       run ? null,
       only ? null,
       extraRun ? null,
+      namedTargets ? { },
       manifestDirInStore ? false,
       testPkgs ? pkgs,
     }:
@@ -1025,6 +1051,65 @@ rec {
             runHook postCheck
             crate2nixResetHookEnv
           '';
+      # Checks `namedTargets`, before anything runs. Not with `only`, where
+      # just the selected targets matter, which are checked at the end.
+      checkNamedTargets =
+        let
+          checks = lib.concatMap (
+            jsonKind:
+            let
+              kind = configKinds.${jsonKind};
+              recorded = (recordedTestTargets crateConfig).${kind};
+            in
+            lib.mapAttrsToList (
+              name: layers:
+              "crate2nixCheckTarget ${
+                lib.escapeShellArgs [
+                  jsonKind
+                  name
+                  (lib.concatMapStringsSep ", " (layer: "`${layer}.test.run.${kind}.${name}`") layers)
+                  (lib.optionalString (lib.elem name recorded) "recorded")
+                ]
+              }\n"
+            ) (lib.filterAttrs (name: _: (targetSettings jsonKind name).enable) (namedTargets.${kind} or { }))
+          ) testKinds;
+        in
+        lib.optionalString (only == null && checks != [ ]) ''
+          # The targets with settings of their own in crate2nixConfig's
+          # `crates.<key>.test.run` exist.
+          crate2nixCheckTarget() {
+            local targets="" reason="" has="It has no targets of this kind."
+            if [ "$1" != doc ]; then
+              targets=$(jq -r --arg kind "$1" '.[] | select(.kind == $kind) | .name' ${drv}/tests.json)
+            ${lib.optionalString runDoctests ''
+              elif [ -x ${drv.doctest}/bin/run-doctests ]; then
+                targets=${lib.escapeShellArg docName}
+            ''}fi
+            if grep -qxF -e "$2" <<<"$targets"; then
+              return
+            fi
+            if [ -n "$targets" ]; then
+              has="Its targets of this kind: ''${targets//$'\n'/, }."
+            fi
+            if [ -n "$4" ]; then
+              case "$1" in
+                lib) reason="because the crate has no library" ;;
+                doc) reason="because the crate has no library or the library has doctest = false" ;;
+                bin) reason="e.g. because its required-features aren't enabled" ;;
+                test) reason="e.g. because buildRustCrate names it after its file in tests/" ;;
+              esac
+              echo "crate2nix: warning: $3 in crate2nixConfig has no effect: this test build of ${crate.crateName} doesn't have the target, $reason. $has" | tee -a $out >&2
+            else
+              echo "crate2nix: error: $3 in crate2nixConfig: the test build of ${crate.crateName} has no such target. $has" >&2
+              crate2nixUnknownTarget=1
+            fi
+          }
+          crate2nixUnknownTarget=""
+          ${lib.concatStrings checks}if [ -n "$crate2nixUnknownTarget" ]; then
+            exit 1
+          fi
+
+        '';
       # The `inputs` of the settings of the selected kinds.
       runInputs = lib.optionals (run != null) (
         run."*".inputs
@@ -1182,7 +1267,7 @@ rec {
             dontConfigure = true;
             dontBuild = true;
             doCheck = true;
-            checkPhase = checkPhaseWithHooks;
+            checkPhase = checkNamedTargets + checkPhaseWithHooks;
           }
         else
           { buildPhase = script; }
@@ -2052,20 +2137,13 @@ rec {
           name = "${crate.name}-${name}";
           inCheckPhase = true;
           run = configRun;
+          inherit namedTargets;
         };
       configRun =
         if usesCrate2nixConfig then crate2nixConfigResolved.testRunFor packageId else emptyTestRun;
-      # The names of the targets of each kind, as in tests.json.
-      knownTargets =
-        let
-          libName = lib.replaceStrings [ "-" ] [ "_" ] (crateConfig.libName or crateConfig.crateName);
-        in
-        {
-          lib = [ libName ];
-          bins = map (b: b.name) (crateConfig.crateBin or [ ]);
-          integration = map (t: t.name) (crateConfig.testTargets or [ ]);
-          doc = [ libName ];
-        };
+      namedTargets =
+        if usesCrate2nixConfig then crate2nixConfigResolved.testTargetsFor packageId else { };
+      knownTargets = recordedTestTargets crateConfig;
       runTests =
         {
           kinds ? [
@@ -2104,6 +2182,7 @@ rec {
               crateConfig
               testKinds
               name
+              namedTargets
               testPkgs
               ;
             testBuild = if lib.elem "doc" testKinds then testBuilds.doctests else testBuilds.tests;
@@ -3225,6 +3304,13 @@ rec {
       };
       inherit crates;
       isCross = isCrossCompiling;
+      # (Without members, there is nothing to compare the config with.)
+      memberTargets =
+        if workspaceMemberIds == [ ] then
+          null
+        else
+          lib.genAttrs workspaceMemberIds (packageId: recordedTestTargets crates.${packageId});
+      hasCrateOverride = packageId: defaultCrateOverrides ? ${crates.${packageId}.crateName};
     };
 
   # Whether crate2nixConfig has settings only for the crates built for the

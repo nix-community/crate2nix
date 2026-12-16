@@ -17,6 +17,7 @@ let
     "enableFeatures"
     "expandFeatures"
     "filterEnabledDependencies"
+    "ignoredTestingSettings"
     "jsonModeIgnoredOptions"
     "makeDefaultTarget"
     "metadataFeatures"

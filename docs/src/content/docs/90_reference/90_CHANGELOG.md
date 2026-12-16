@@ -276,6 +276,16 @@ description: A list of all major changes per version.
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
   `doc`) or a target (`test.run.<kind>.<target>`), in the `tests` and `doc`
   checks; the more specific setting wins.
+* crate2nixConfig reports `checks` and `test.run` settings that can't apply,
+  which it ignored silently before. Errors: those in `crates.<key>` if the key
+  matches no workspace member (when evaluating), and those in
+  `crates.<member>.test.run` for a target that the member doesn't have (when
+  its tests run). A warning: those in `allCrates`, `localCrates` and
+  `dependencyCrates` that apply to no member, e.g.
+  `dependencyCrates.checks.tests`, and those for a target of `Cargo.toml` that
+  isn't in the test build, e.g. without its `required-features`. Settings with
+  `enable = false` are fine anywhere. See [Validation and
+  warnings](/crate2nix/30_building/36_crate2nix_config/#validation-and-warnings).
 * Setup hooks in the `inputs` of `test.run` and
   `workspaceMembers.<m>.runTests` that run in `preCheck` and `postCheck` see
   the variables of `env`, so e.g. `env.PGDATABASE = "api_test"` makes nixpkgs'
