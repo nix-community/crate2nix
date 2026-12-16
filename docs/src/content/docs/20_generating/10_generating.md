@@ -78,4 +78,5 @@ Use `crate2nix help` to show all commands and options.
 
 Look at the
 [./crate2nix/Cargo.nix](https://github.com/nix-community/crate2nix/blob/master/crate2nix/Cargo.nix)
-file of this project for a non-trivial example. (How meta!)
+file of this project for a non-trivial example. (How meta!) It is generated
+with `--no-embed-lib`, so it doesn't contain crate2nix's Nix library.

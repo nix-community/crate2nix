@@ -49,6 +49,15 @@ for this to work and support for git submodules is not working yet, see
 `regenerate_cargo_nix.sh` should do what you want and is run as part of
 `run_tests.sh` (see below).
 
+The checked-in `Cargo.nix` files don't embed crate2nix's Nix library but
+import it from the checkout (`--no-embed-lib --crate2nix-lib-path ...`), so
+changing the library doesn't change them. The `Cargo.nix` files that the tests
+generate in Nix builds embed it by default.
+
+After increasing the library's `interfaceVersion`, run
+`./regenerate_cargo_nix.sh` without `--no-cargo-build`: the old
+`crate2nix/Cargo.nix` can't use the new library.
+
 ### Updating `crate-hashes.json`
 
 `regenerate_cargo_nix.sh` does not automatically refetch any references
