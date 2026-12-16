@@ -82,11 +82,14 @@
           path = ./templates/flake-binary;
           description = "A Rust project or workspace, built with crate2nix";
           welcomeText = ''
-            In an existing project, first delete the files of the stub that you
-            don't need, e.g. `src/main.rs` in a workspace.
+            In an existing project, your files are kept (Nix calls them
+            conflicts). Delete the stub `src/main.rs` if you had none. If you had
+            no `Cargo.lock`, run `nix develop -c cargo generate-lockfile` after
+            `git add .`: the one of the template is for the stub.
 
             Add the files to git, generate `Cargo.nix`, and build:
 
+                git init    # if it is no git repository yet
                 git add .
                 nix develop -c crate2nix generate
                 git add Cargo.nix
@@ -94,8 +97,7 @@
                 nix flake check
 
             Generate `Cargo.nix` again whenever `Cargo.lock` or a `Cargo.toml`
-            changes. If you have no `Cargo.lock`, run
-            `nix develop -c cargo generate-lockfile` first. See
+            changes. See
             <https://nix-community.github.io/crate2nix/10_getting_started/40_recommended_setup/>.
           '';
         };

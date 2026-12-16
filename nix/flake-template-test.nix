@@ -51,6 +51,12 @@ assert initial.checks.${system} == { };
 assert lib.assertMsg
   (builtins.attrNames checks.${system} == [ "cargo-nix-up-to-date" "rustnix-clippy" "rustnix-tests" ])
   "The flake-binary template has other checks: ${toString (builtins.attrNames checks.${system})}";
+# The crates are built with the toolchain of rust-toolchain.toml.
+assert lib.assertMsg
+  (lib.elem
+    ((rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile (template + "/rust-toolchain.toml"))
+    packages.${system}.default.nativeBuildInputs)
+  "The flake-binary template does not build crates with the toolchain of its rust-toolchain.toml.";
 pkgs.runCommand "flake-template" { checks = builtins.attrValues checks.${system}; } ''
   ${packages.${system}.default}/bin/rustnix | grep 'Hello Nix flake!'
   touch $out
