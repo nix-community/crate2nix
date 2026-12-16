@@ -552,6 +552,17 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#411](https://github.com/nix-community/crate2nix/issues/411): The
+  `flake-binary` template no longer replaces `rustc` and `cargo` of nixpkgs
+  with the toolchain of `rust-toolchain.toml` in an overlay. With newer
+  versions of `rust-overlay`, that was an infinite recursion on Linux. The
+  template now passes the toolchain to crate2nix. Before, the crates were not
+  built with it at all, but with the `rustc` of crate2nix's nixpkgs. The
+  `flake.lock` of the template is updated, since its cargo from January 2024
+  could not read a `Cargo.lock` of version 4, and `x86_64-darwin` is
+  gone from its `systems`, as in crate2nix itself. To fix an existing project,
+  update crate2nix and copy the changes of `flake.nix` and
+  `nix/rust-overlay/flake-module.nix`.
 * The integration tests and binaries of a proc-macro package can use the macro
   of their own package. Before, they failed with
   `extern location for … does not exist: ….rlib`, and the `clippy` and

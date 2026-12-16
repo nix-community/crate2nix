@@ -66,6 +66,11 @@
           tools-unit-tests = pkgs.callPackage ../tools-tests/run.nix {
             inherit nixTestRunner;
           };
+          flake-template = import ../nix/flake-template-test.nix {
+            inherit lib system;
+            inherit (inputs) nixpkgs flake-parts devshell;
+            crate2nix = self;
+          };
         } // (pkgs.callPackage ../tests.nix {
           inherit (inputs) nixpkgs;
           nixTestRunnerSrc = inputs.nix-test-runner;
