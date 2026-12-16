@@ -565,6 +565,15 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#411](https://github.com/nix-community/crate2nix/issues/411): The
+  `flake-binary` template no longer replaces `rustc` and `cargo` of nixpkgs in
+  an overlay, which was an infinite recursion on Linux with newer versions of
+  `rust-overlay`. It now passes the toolchain of `rust-toolchain.toml` to
+  crate2nix; before, the crates were built with the `rustc` of crate2nix's
+  nixpkgs instead. To fix an existing project, run `nix flake update` and copy
+  the changes of `flake.nix` and `nix/rust-overlay/flake-module.nix`. The
+  template's `flake.lock` is updated, and `x86_64-darwin` is gone from its
+  `systems`, as in crate2nix.
 * [#595](https://github.com/nix-community/crate2nix/issues/595): Doctests
   (`"doc"` in `runTests`, the `doctests` check) of crates that link a native
   library, with `cargo:rustc-link-lib` or `cargo:rustc-flags=-l …` in their
