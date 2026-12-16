@@ -287,6 +287,10 @@ description: A list of all major changes per version.
   `postgresqlTestHook` create that database. Each test only gets the `env` of
   its target. `preRun` runs after these hooks, e.g. to load a schema. See
   [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database).
+* `env` and `preRun` of `test.run` and `workspaceMembers.<m>.runTests` can set
+  the shell variables `f` and `out`, e.g. with `for f in fixtures/*`. Before,
+  crate2nix executed the value of `f` instead of the test. `testPreRun` still
+  can wrap the test by setting `f`.
 * [#603](https://github.com/nix-community/crate2nix/pull/603): crate2nixConfig's
   `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
