@@ -273,6 +273,12 @@ description: A list of all major changes per version.
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
   `doc`) or a target (`test.run.<kind>.<target>`), in the `tests` and `doc`
   checks; the more specific setting wins.
+* Setup hooks in the `inputs` of `test.run` and
+  `workspaceMembers.<m>.runTests` that run in `preCheck` and `postCheck` see
+  the variables of `env`, so e.g. `env.PGDATABASE = "api_test"` makes nixpkgs'
+  `postgresqlTestHook` create that database. Each test only gets the `env` of
+  its target. `preRun` runs after these hooks, e.g. to load a schema. See
+  [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database).
 * [#603](https://github.com/nix-community/crate2nix/pull/603): crate2nixConfig's
   `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
@@ -778,7 +784,7 @@ description: A list of all major changes per version.
   * `CARGO_CRATE_NAME` (partly addresses
     [#158](https://github.com/nix-community/crate2nix/issues/158)). It is the
     library's name for all targets of a package, see
-    [Known restrictions](/crate2nix/90_reference/20_known_restrictions/).
+    [buildRustCrate fork & nixpkgs](/crate2nix/30_building/50_build_rust_crate/#known-limitations).
   * `CARGO_PKG_DESCRIPTION`, with `--crate-metadata` (fixes
     [#356](https://github.com/nix-community/crate2nix/issues/356)), which now
     also forwards the `description` from `Cargo.toml`.

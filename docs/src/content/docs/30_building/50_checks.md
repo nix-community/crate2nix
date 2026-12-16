@@ -119,6 +119,7 @@ disables single test targets:
     "*".env.RUST_LOG = "debug";
     lib."*".flags = [ "--skip" "slow" ];
     integration.api.inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+    integration.api.env.PGDATABASE = "api_test";
     integration.needs_network.enable = false;
   };
 }
