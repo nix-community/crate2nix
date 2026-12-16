@@ -1793,6 +1793,116 @@ rec {
         checkOnlyTestKindsOutputs
         ;
 
+      # The binaries and the integration tests of a proc-macro package can use
+      # its macro, which is only a dynamic library, also with `testKinds`, and
+      # with `checkOnly`, where the macro is compiled for them.
+      inherit
+        (
+          let
+            crateArgs = {
+              crateName = "own-proc-macro";
+              procMacro = true;
+              edition = "2021";
+              src = symlinkJoin {
+                name = "own-proc-macro-src";
+                paths = [
+                  (mkFile "src/lib.rs" ''
+                    use proc_macro::TokenStream;
+                    #[proc_macro]
+                    pub fn answer(_input: TokenStream) -> TokenStream {
+                      "42".parse().unwrap()
+                    }
+                    #[test]
+                    fn lib_test() {}
+                  '')
+                  (mkFile "src/main.rs" ''
+                    fn main() {
+                      println!("{}", own_proc_macro::answer!());
+                    }
+                    #[test]
+                    fn bin_test() {
+                      assert_eq!(own_proc_macro::answer!(), 42);
+                    }
+                  '')
+                  (mkFile "tests/integ.rs" ''
+                    #[test]
+                    fn integ_test() {
+                      assert_eq!(own_proc_macro::answer!(), 42);
+                    }
+                  '')
+                ];
+              };
+            };
+            testKinds = [
+              "lib"
+              "bin"
+              "test"
+            ];
+            checkOnlyTests = {
+              crateArgs = crateArgs // {
+                checkOnly = true;
+                buildTests = true;
+              };
+              expectedFiles = [
+                "./bin/libinteg.rmeta"
+                "./bin/libown_proc_macro.rmeta"
+                "./cargo-bin-exe/libown_proc_macro.rmeta"
+                "./lib/libown_proc_macro-test.rmeta"
+                "./lib/libown_proc_macro.rmeta"
+              ];
+            };
+          in
+          {
+            ownProcMacro =
+              let
+                run = args: mkHostCrate (crateArgs // args);
+                tests = run { buildTests = true; };
+                testsOfKinds = run {
+                  buildTests = true;
+                  inherit testKinds;
+                };
+              in
+              runCommand "run-ownProcMacro" { } ''
+                ${run { }}/bin/own-proc-macro | tee $out
+                grep -qx 42 $out
+                for tests in ${tests} ${testsOfKinds}; do
+                  $tests/tests/integ | tee -a $out
+                  $tests/tests/own-proc-macro | tee -a $out
+                done
+                [ "$(grep -c 'test integ_test ... ok' $out)" = 2 ]
+                [ "$(grep -c 'test bin_test ... ok' $out)" = 2 ]
+              '';
+            ownProcMacroCheckOnly = assertOutputs {
+              name = "ownProcMacroCheckOnly";
+              crateArgs = crateArgs // {
+                checkOnly = true;
+              };
+              expectedFiles = [
+                "./bin/libown_proc_macro.rmeta"
+                "./lib/libown_proc_macro.rmeta"
+              ];
+            };
+            ownProcMacroCheckOnlyTests = assertOutputs (
+              checkOnlyTests // { name = "ownProcMacroCheckOnlyTests"; }
+            );
+            ownProcMacroCheckOnlyClippy = assertOutputs {
+              name = "ownProcMacroCheckOnlyClippy";
+              crateArgs = checkOnlyTests.crateArgs // {
+                useClippy = true;
+                inherit testKinds;
+                # Reported only once, so not for the compiled macro.
+                lints.rust.warnings = "deny";
+              };
+              inherit (checkOnlyTests) expectedFiles;
+            };
+          }
+        )
+        ownProcMacro
+        ownProcMacroCheckOnly
+        ownProcMacroCheckOnlyTests
+        ownProcMacroCheckOnlyClippy
+        ;
+
       # A denied clippy lint in a binary still fails a `checkOnly` build: the
       # binaries are checked with clippy-driver, too.
       checkOnlyUseClippyDenyFails =
