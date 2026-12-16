@@ -17,10 +17,14 @@ In a flake with flake-parts:
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
-    crate2nix.url = "github:nix-community/crate2nix";
+    crate2nix.url = "github:nix-community/crate2nix/0.15.0";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # ...
   };
-  
+
   outputs =
     inputs @ { self
     , nixpkgs
@@ -33,7 +37,6 @@ In a flake with flake-parts:
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-linux"
         "aarch64-darwin"
       ];
 
@@ -41,22 +44,31 @@ In a flake with flake-parts:
         let
           pkgs = import nixpkgs {
             inherit system;
-            
             overlays = [ rust-overlay.overlays.default ];
           };
-          
+
+          # The toolchain that runs on the platform of the package set `p`.
+          # Or: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml
+          toolchainFor = p: p.rust-bin.stable.latest.default;
+
+          # Works for cross-compilation, too, see below.
           buildRustCrateForPkgs =
-            crate:
+            pkgs:
+            let
+              toolchain = toolchainFor pkgs.pkgsBuildHost;
+            in
             pkgs.buildRustCrate.override {
-              rustc = pkgs.rust-bin.stable.latest.default;
-              cargo = pkgs.rust-bin.stable.latest.default;
+              rustc = toolchain;
+              cargo = toolchain;
             };
-            
+
           generatedCargoNix = inputs.crate2nix.tools.${system}.generatedCargoNix {
             name = "rustnix";
             src = ./.;
+            # Runs `cargo metadata` to generate Cargo.nix.
+            cargo = toolchainFor pkgs;
           };
-          
+
           cargoNix = import generatedCargoNix {
             inherit pkgs buildRustCrateForPkgs;
           };
@@ -67,7 +79,7 @@ In a flake with flake-parts:
                 runTests = true;
               };
             };
-  
+
             packages = {
               rustnix = cargoNix.rootCrate.build;
               default = packages.rustnix;
@@ -76,3 +88,25 @@ In a flake with flake-parts:
     };
 }
 ```
+
+This keeps nixpkgs' own `rustc` and `cargo` untouched, so other packages from
+nixpkgs are not rebuilt with your toolchain, and it avoids the infinite
+recursion that overriding `rustc`/`cargo` in a global overlay can cause with
+`rust-overlay` (see [#411](https://github.com/nix-community/crate2nix/issues/411)).
+
+## Cross-compilation
+
+crate2nix calls `buildRustCrateForPkgs` with different package sets: that of the
+target for the crates of your program, and its `buildPackages` for build scripts
+and proc-macros. Two things matter:
+
+* Use the `pkgs` argument that the function receives, not the outer `pkgs`.
+* Take the toolchain from its `pkgsBuildHost`. A compiler has to *run* on the
+  machine that builds and to *generate code* for the target, which is what
+  `pkgs.pkgsBuildHost.rust-bin` gives you, with the target's standard library.
+  `pkgs.rust-bin` without `pkgsBuildHost` is a compiler that runs on the target.
+
+In a native build, all of these are the same.
+
+`pkgsBuildHost` also gives build scripts and proc-macros the toolchain of a native
+build, so that their derivations can be shared with it.

@@ -11,7 +11,7 @@ Do you want to build a rust binary but you cannot simply add the necessary nix-f
 to the source repository? You don't need to.
 
 The `crate2nix` repo itself contains an example where it builds an external repository
-using the [tools.nix](./31_auto_generating) support:
+using the [tools.nix](/crate2nix/20_generating/20_auto_generating/) support:
 
 ```nix
 # nix/nix-test-runner.nix

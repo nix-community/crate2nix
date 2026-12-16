@@ -16,6 +16,11 @@ gives me a feeling of what is worth working on.
 * Target-specific features do not work automatically, see
   [#129](https://github.com/nix-community/crate2nix/issues/129). You should be able to
   enable the required features manually, however.
+* All crates are built with `buildRustCrate` from your `nixpkgs`, whose
+  limitations apply. 0.16 can also use crate2nix's own variant, with bug fixes and
+  more features, see [buildRustCrate fork &
+  nixpkgs](https://nix-community.github.io/crate2nix/0.16/30_building/50_build_rust_crate/)
+  in the 0.16 docs.
 * A crate will only have access to its own source directory during build time
   and not e.g. to other directories in the same workspace. See [crate2nix, issue
   17](https://github.com/nix-community/crate2nix/issues/17). I used to consider this
@@ -39,8 +44,8 @@ Former restrictions, now supported:
   crates](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#renaming-dependencies-in-cargotoml)
   with an explicit `package` name don't work yet.~~
 * Git sources are now also supported. Starting with 0.7 sub modules also work.
-  Finding crates in arbitrary sub directories of git sources (which cargo
-  supports!)is not supported, see #53.
+  Starting with 0.8, crates in sub directories of git repositories are found, see
+  [#53](https://github.com/nix-community/crate2nix/issues/53).
 * ~~Before 0.4.x: Only *default crate features* are supported. It should be easy
   to support a different feature set at build generation time since we can
   simply pass this set to `cargo metadata`. Feature selection during build time
