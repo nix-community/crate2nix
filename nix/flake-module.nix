@@ -24,6 +24,12 @@
   perSystem = { config, options, pkgs, lib, ... }:
     let
       cfg = config.crate2nix;
+      # Without `Cargo.nix`, the flake has no packages and checks of it, but
+      # e.g. a dev shell with crate2nix to generate it.
+      cargoNixExists = lib.warnIf missing
+        "crate2nix: ${toString cfg.cargoNix} doesn't exist (or git doesn't track it), so its packages and checks are missing. Run `crate2nix generate` and `git add` the file."
+        (!missing);
+      missing = builtins.isPath cfg.cargoNix && !builtins.pathExists cfg.cargoNix;
       inherit (lib) mkOption types;
     in
     {
@@ -94,7 +100,7 @@
           # common crates (older Cargo.nix files don't have them).
           members = cargoNix.allWorkspaceMembers.members or (lib.mapAttrs (_: member: member.build) (cargoNix.workspaceMembers or { }));
         in
-        lib.mkIf cfg.packages.enable (
+        lib.mkIf (cfg.packages.enable && cargoNixExists) (
           lib.mapAttrs (_: lib.mkDefault) (
             members
             // {
@@ -103,7 +109,7 @@
           )
         );
 
-      config.checks = lib.mkIf cfg.checks.enable (
+      config.checks = lib.mkIf (cfg.checks.enable && cargoNixExists) (
         lib.mapAttrs (_: lib.mkDefault) (cfg.cargoNixResult.checks or { })
       );
 

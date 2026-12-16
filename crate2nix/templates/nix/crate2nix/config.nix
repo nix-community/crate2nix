@@ -645,9 +645,182 @@ rec {
         default = [ ];
         description = "Warnings to print when the config is used.";
       };
+      toolchain = toolchainOptions;
     }
     // argumentOptions;
   };
+
+  # The options of `toolchain`.
+  toolchainOptions = {
+    package = mkOption {
+      # A plain package gets an error that says what to write.
+      type = types.nullOr (types.either types.package (types.functionTo types.package));
+      apply =
+        package:
+        if package == null || lib.isFunction package then
+          package
+        else
+          throw ''
+            crate2nix: toolchain.package in crate2nixConfig must be a function from a package set to the toolchain, e.g.
+              toolchain.package = p: p.rust-bin.nightly.latest.default;
+            crate2nix calls it with the right package set, also when cross-compiling.'';
+      example = lib.literalExpression "p: p.rust-bin.nightly.latest.default";
+      description = ''
+        The Rust toolchain to build the crates with: a function from a
+        package set to a package with `rustc` and `cargo` (and
+        `clippy-driver` for the clippy checks) that runs on the host
+        platform of the package set and compiles for its target platform.
+        crate2nix calls it with the right package set when
+        cross-compiling. By default, what the other options of `toolchain`
+        choose, or else the toolchain of `buildRustCrateForPkgs`.
+      '';
+    };
+    file = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = lib.literalExpression "./rust-toolchain.toml";
+      description = ''
+        The `rust-toolchain.toml` of the toolchain. It comes from
+        `rustOverlay` or `fenix`, or else from `pkgs.rust-bin`, the overlay
+        of rust-overlay. With fenix, set `sha256`, too, and list the
+        targets in the file to cross-compile.
+      '';
+    };
+    rustOverlay = mkOption {
+      type = types.nullOr types.raw;
+      default = null;
+      example = lib.literalExpression "inputs.rust-overlay";
+      description = ''
+        rust-overlay's flake, to get the toolchain from it: that of `file`,
+        or else the latest stable one. The overlay doesn't have to be in
+        `pkgs`.
+      '';
+    };
+    fenix = mkOption {
+      type = types.nullOr types.raw;
+      default = null;
+      example = lib.literalExpression "inputs.fenix";
+      description = ''
+        fenix's flake, to get the toolchain from it: that of `file`, or
+        else the latest stable one.
+      '';
+    };
+    sha256 = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = ''
+        The hash of the toolchain of `file`, which fenix needs
+        (`fromToolchainFile`). Only for `fenix` with `file`.
+      '';
+    };
+  };
+
+  /*
+    The function from a package set to the toolchain that the options of
+    `toolchain` choose, or null.
+  */
+  toolchainFunction =
+    toolchain:
+    let
+      inherit (toolchain)
+        package
+        file
+        rustOverlay
+        fenix
+        sha256
+        ;
+      fromRustBin =
+        rustBin:
+        if file != null then rustBin.fromRustupToolchainFile file else rustBin.stable.latest.default;
+      fromFenix =
+        p:
+        let
+          packages = fenix.packages.${p.stdenv.hostPlatform.system};
+          target = p.stdenv.targetPlatform.rust.rustcTarget;
+          isCross = target != p.stdenv.hostPlatform.rust.rustcTarget;
+          # Without the target, the first crate would fail with "can't find
+          # crate for `std`". (A file without `.toml` may be no TOML.)
+          lacksTarget =
+            isCross
+            && lib.hasSuffix ".toml" (toString file)
+            && !(builtins.elem target ((builtins.fromTOML (builtins.readFile file)).toolchain.targets or [ ]));
+        in
+        if file != null && sha256 == null then
+          throw ''
+            crate2nix: toolchain.fenix with toolchain.file in crate2nixConfig needs the hash of the toolchain. Set
+              toolchain.sha256 = lib.fakeHash;
+            and replace it by the hash that the error then shows.''
+        else if file != null && lacksTarget then
+          throw ''
+            crate2nix: to compile for ${target} with toolchain.fenix, add the target to ${baseNameOf file} and update toolchain.sha256:
+              targets = [ "${target}" ]''
+        else if file != null then
+          packages.fromToolchainFile { inherit file sha256; }
+        else if !isCross then
+          packages.stable.defaultToolchain
+        else
+          packages.combine [
+            packages.stable.defaultToolchain
+            packages.targets.${target}.stable.rust-std
+          ];
+    in
+    if package != null then
+      package
+    else if rustOverlay != null && fenix != null then
+      throw "crate2nix: crate2nixConfig sets both toolchain.rustOverlay and toolchain.fenix. Set one of them, or the other one to `lib.mkForce null`."
+    else if sha256 != null && (fenix == null || file == null) then
+      throw "crate2nix: toolchain.sha256 in crate2nixConfig is only for toolchain.fenix with toolchain.file. Remove it."
+    else if rustOverlay != null && !(rustOverlay ? lib.mkRustBin) then
+      throw "crate2nix: toolchain.rustOverlay in crate2nixConfig must be the flake of rust-overlay, e.g. `inputs.rust-overlay`, not its overlay."
+    else if fenix != null && !(fenix ? packages) then
+      throw "crate2nix: toolchain.fenix in crate2nixConfig must be the flake of fenix, e.g. `inputs.fenix`, not its packages."
+    else if rustOverlay != null then
+      p: fromRustBin (rustOverlay.lib.mkRustBin { } p)
+    else if fenix != null then
+      fromFenix
+    else if file != null then
+      p:
+      fromRustBin (
+        p.rust-bin or (throw ''
+          crate2nix: toolchain.file in crate2nixConfig needs a source for the toolchain. Set
+            toolchain.rustOverlay = inputs.rust-overlay;
+          or toolchain.fenix = inputs.fenix; or use a nixpkgs with the overlay of rust-overlay.'')
+      )
+    else
+      null;
+
+  /*
+    `config.buildRustCrateForPkgs`, with the toolchain of
+    `config.toolchain`, if any.
+
+    The toolchain is that of `pkgs.pkgsBuildHost`: it runs on the build
+    platform, also when cross-compiling, and proc-macros and build
+    dependencies use that of a native build.
+  */
+  buildRustCrateForPkgsWithToolchain =
+    config:
+    let
+      toolchain = toolchainFunction config.toolchain;
+    in
+    if toolchain == null then
+      config.buildRustCrateForPkgs
+    else
+      pkgs:
+      let
+        buildRustCrate = config.buildRustCrateForPkgs pkgs;
+        rust = toolchain pkgs.pkgsBuildHost;
+      in
+      if !(builtins.isAttrs buildRustCrate && buildRustCrate ? override) then
+        throw "crate2nix: `toolchain` in crate2nixConfig needs a `buildRustCrate` with `.override`, like `pkgs.buildRustCrate`. Set the toolchain in your `buildRustCrateForPkgs` instead."
+      else
+        buildRustCrate.override (
+          {
+            rustc = rust;
+            cargo = rust;
+          }
+          # Not in older nixpkgs.
+          // lib.optionalAttrs (lib.functionArgs buildRustCrate.override ? clippy) { clippy = rust; }
+        );
 
   /*
     The settings of the whole build. Some are also arguments of Cargo.nix
@@ -864,9 +1037,15 @@ rec {
 
   /*
     The arguments of Cargo.nix with the values of the evaluated config
-    `config`, for those that are options.
+    `config`, for those that are options. `buildRustCrateForPkgs` builds
+    with the `toolchain` of the config.
   */
-  argumentValues = config: builtins.intersectAttrs argumentOptions config;
+  argumentValues =
+    config:
+    builtins.intersectAttrs argumentOptions config
+    // {
+      buildRustCrateForPkgs = buildRustCrateForPkgsWithToolchain config;
+    };
 
   # The priority of the settings of the base configs.
   baseConfigPriority = 1200;

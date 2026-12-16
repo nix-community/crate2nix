@@ -51,7 +51,35 @@ let
     crate2nix.packages.enable = true;
     packages.default = pkgs.hello;
   };
+  # `toolchain` of the config builds the crates, here with nixpkgs' rustc in
+  # another derivation.
+  toolchain = p: p.symlinkJoin {
+    name = "test-toolchain";
+    paths = [ p.rustc p.cargo ];
+  };
+  withToolchain = (evaluateWith {
+    crate2nix.config.toolchain.package = toolchain;
+  }).config.crate2nix.cargoNixResult.rootCrate.build;
+  # Before `crate2nix generate`: no packages and checks, but the rest of the
+  # flake evaluates.
+  withoutFile = (lib.evalModules {
+    modules = [
+      perSystem
+      { _module.args.pkgs = pkgs; }
+      { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+      {
+        crate2nix = {
+          cargoNix = ./no-such-Cargo.nix;
+          packages.enable = true;
+          checks.enable = true;
+        };
+      }
+    ];
+  }).config;
 in
+assert withoutFile.packages == { } && withoutFile.checks == { };
+assert builtins.elem (toolchain pkgs.pkgsBuildHost) withToolchain.nativeBuildInputs;
 assert withoutConfig.crate2nixConfig.baseConfig == null;
 assert withoutConfig.crate2nixConfig.rootFeatures == [ "default" ];
 assert overridden.config.packages.default == pkgs.hello;

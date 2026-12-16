@@ -649,7 +649,7 @@ workspace with several members).
 
 ### Settings of the whole build
 
-Besides the layers, the config has options for how the whole `Cargo.nix`
+Besides the layers and the [toolchain](#rust-toolchain), the config has options for how the whole `Cargo.nix`
 resolves and builds its crates. A project keeps them in
 `crate2nix-config.nix`, so that every import of its `Cargo.nix` uses them:
 
@@ -684,6 +684,7 @@ e.g. `pkgs.callPackage ./Cargo.nix { crate2nixConfig.cargoProfile = "dev"; }`.
 
 * **An argument that is passed wins**, over every module and even over
   `lib.mkForce` (it is defined with priority 10, `lib.mkForce` with 50).
+  Only `toolchain` also applies to a passed `buildRustCrateForPkgs`.
 * **Modules beat the defaults** (which are defined with
   `lib.mkOptionDefault`), also with `lib.mkDefault`.
 * Several modules merge as usual: lists concatenate (`rootFeatures`),
@@ -735,6 +736,44 @@ A `crate2nix-config.nix` checked into a repository thus changes, e.g., the
 features of every build that imports its `Cargo.nix` without passing
 `rootFeatures`. That is the point of project defaults, but it means the file
 is part of the build's inputs like `Cargo.toml`.
+
+### Rust toolchain
+
+By default, the crates are built with the `rustc` of `buildRustCrateForPkgs`, i.e.
+that of your nixpkgs. `toolchain` chooses another one. Set it where you have your
+flake inputs, e.g. with the [flake-parts module](#with-flake-parts) or in the
+`crate2nixConfig` argument:
+
+```nix
+crate2nixConfig.toolchain = {
+  file = ./rust-toolchain.toml;
+  rustOverlay = inputs.rust-overlay;
+};
+```
+
+* `file`: the `rust-toolchain.toml`. Without, `rustOverlay` and `fenix` give the latest
+  stable toolchain.
+* `rustOverlay`: the flake of [rust-overlay](https://github.com/oxalica/rust-overlay).
+  You don't need its overlay. If your `pkgs` has the overlay, `file` is enough, also in
+  `crate2nix-config.nix`.
+* `fenix`: the flake of [fenix](https://github.com/nix-community/fenix), instead of
+  `rustOverlay`. For a `file`, it needs the hash of the toolchain in `sha256`, and, if you
+  cross-compile, the targets in the file. Write a version there rather than `stable`,
+  whose hash changes with each release. fenix reads a `file` with [import from
+  derivation](/crate2nix/20_generating/20_auto_generating/); rust-overlay doesn't.
+* `package`: any other toolchain, as a function of a package set, e.g.
+  `p: p.rust-bin.nightly.latest.default`. It wins over the others. crate2nix calls it with
+  the right package set [for
+  cross-compilation](/crate2nix/35_toolchains/20_using_a_rust_overlay/#cross-compilation).
+
+The toolchain is put into the `buildRustCrate` in use, nixpkgs' or
+[crate2nix's](/crate2nix/30_building/50_build_rust_crate/), as `rustc`, `cargo` and
+`clippy`. This also replaces those of a `buildRustCrateForPkgs` that is passed as an
+argument. nixpkgs itself keeps its own `rustc`. For the clippy checks, the toolchain needs
+the `clippy` component.
+
+`generatedCargoNix` and `appliedCargoNix` run `cargo metadata` before this config is
+evaluated: pass them your `cargo` as an argument if nixpkgs' is too old.
 
 ## Option reference
 
@@ -819,6 +858,7 @@ Top level:
 | `crates`                                                                                                                                                                                                                                                                                                     | `crates.<name>` and `crates."<name>@<version>"`                       |
 | `warnings`                                                                                                                                                                                                                                                                                                   | extra warnings, printed when the config is used                       |
 | `baseConfig`                                                                                                                                                                                                                                                                                                 | pre-configured defaults, see [Base configs](#base-configs-baseconfig) |
+| `toolchain`                                                                                                                                                                                                                                                                                                  | the Rust toolchain, see [Rust toolchain](#rust-toolchain)             |
 | `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `skipNestedCrates`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](#settings-of-the-whole-build)       |
 
 For inspection, `Cargo.nix` (and JSON mode) also has

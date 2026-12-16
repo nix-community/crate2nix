@@ -26,6 +26,7 @@ let
     "searchCrateInOverriddenSrc"
     "sharedMemberChecks"
     "targetArch"
+    "toolchain"
     "workspaceBuiltRustCrates"
     "workspaceFeatures"
   ];

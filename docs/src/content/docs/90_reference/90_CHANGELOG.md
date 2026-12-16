@@ -400,6 +400,11 @@ description: A list of all major changes per version.
   the same derivation. The `test` derivation of a build with `runTests` exposes
   the same test executables as `test.testCrate`. Thank you, @emanueljg! See
   [Building the test binaries without running them](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them).
+* The `toolchain` options of
+  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain)
+  build the crates with your own Rust toolchain, also when cross-compiling, e.g.
+  that of a `rust-toolchain.toml` with `rust-overlay` or `fenix`. See [Recommended
+  setup](/crate2nix/10_getting_started/40_recommended_setup/).
 * The base config `"0.16"` builds with [crate2nix's
   `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/) if `Cargo.nix` is
   generated with `--no-embed-lib`. It needs nixpkgs 26.11; older ones are now an
