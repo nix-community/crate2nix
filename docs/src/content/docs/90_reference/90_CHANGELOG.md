@@ -521,6 +521,13 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* The integration tests and binaries of a proc-macro package can use the macro
+  of their own package. Before, they failed with
+  `extern location for … does not exist: ….rlib`, and the `clippy` and
+  `clippyTests` checks with a crash of rustc. This needs crate2nix's
+  [`buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/); nixpkgs'
+  still has the bug. See
+  [#651](https://github.com/nix-community/crate2nix/issues/651).
 * [#637](https://github.com/nix-community/crate2nix/pull/637): Generating for
   several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
   or out-of-tree `sources` in `crate2nix-generate.json`) where one depends on
