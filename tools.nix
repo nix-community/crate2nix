@@ -279,8 +279,8 @@ rec {
   # ./nix/build-rust-crate/README.md.
   #
   # `buildRustCrateForPkgs pkgs` is a drop-in replacement for
-  # `pkgs.buildRustCrate` (and builds the same derivations as the
-  # `pkgs.buildRustCrate` of the nixpkgs revision that it is copied from).
+  # `pkgs.buildRustCrate` (that of the nixpkgs revision that it is copied
+  # from, plus the changes in ./nix/build-rust-crate/patches).
   # Opt-in for now: pass `buildRustCrateForPkgs` to a `Cargo.nix` (or to
   # `appliedCargoNix`) to use it:
   #

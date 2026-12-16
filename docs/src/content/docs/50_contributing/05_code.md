@@ -4,7 +4,9 @@ description: Some pointers for contributing code successfully.
 ---
 
 Read [Project Overview & Terminology](/crate2nix/70_design/10_structure_and_phases/)
-for a first overview.
+for a first overview, and our [contribution policy](/crate2nix/50_contributing/00_intro/),
+which also covers [AI-assisted
+contributions](/crate2nix/50_contributing/00_intro/#-aillm-assisted-contributions).
 
 We really appreciate tests for all new features. Please run `./run_tests.sh`
 before submitting a pull request and/or react to test failures in the pull
@@ -68,7 +70,10 @@ the generated Cargo.nix will be overwritten by `./regenerate_cargo_nix.sh`.
 ## Hacking on `buildRustCrate` in nixpkgs
 
 Since `crate2nix` heavily depends on `buildRustCrate` in `nixpkgs`, it makes
-sense to hack on them together.
+sense to hack on them together. For changes to crate2nix's [own
+variant](/crate2nix/30_building/50_build_rust_crate/) of it, see
+[`nix/build-rust-crate/README.md`](https://github.com/nix-community/crate2nix/blob/master/nix/build-rust-crate/README.md)
+instead.
 
 To be able to provide pull requests, you probably want to fork
 [nixpkgs](https://github.com/NixOS/nixpkgs) first. Once you have done that,

@@ -106,9 +106,11 @@ Full documentation is at
 
 ## Contributing
 
-Contributions are welcome! See the
-[contributing guide](https://nix-community.github.io/crate2nix/50_contributing/00_intro/)
-for details.
+Contributions are welcome! Please read our [contribution
+policy](https://nix-community.github.io/crate2nix/50_contributing/00_intro/)
+first. It also covers [AI-assisted
+contributions](https://nix-community.github.io/crate2nix/50_contributing/00_intro/#-aillm-assisted-contributions):
+fine, if you disclose them, own them and verify them.
 
 ## License
 

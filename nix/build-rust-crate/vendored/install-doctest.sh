@@ -4,13 +4,13 @@
 #
 # - bin/run-doctests: runs `rustdoc --test` with the arguments of the
 #   library's build (dependencies, features, `--cfg`s and link flags from the
-#   build script, edition), the environment variables that cargo sets for
-#   rustdoc (CARGO_*, `cargo:rustc-env`) and the linker flags of the C
-#   compiler wrapper (for the libraries in `buildInputs`). Paths into OUT_DIR
-#   and the crate's directory refer to the copies below. Other environment
-#   variables of the build are not passed on. Further arguments are passed
-#   to rustdoc, e.g. `--test-args --skip=slow`. The tests run in src/
-#   (read-only), like cargo runs them in the crate's directory.
+#   build script except `-l`, edition), the environment variables that cargo
+#   sets for rustdoc (CARGO_*, `cargo:rustc-env`) and the linker flags of the
+#   C compiler wrapper (for the libraries in `buildInputs`). Paths into
+#   OUT_DIR and the crate's directory refer to the copies below. Other
+#   environment variables of the build are not passed on. Further arguments
+#   are passed to rustdoc, e.g. `--test-args --skip=slow`. The tests run in
+#   src/ (read-only), like cargo runs them in the crate's directory.
 # - src/: the sources of the crate, the library's documentation comments
 #   are read from there.
 # - lib/: the library, linked into the tests.
@@ -70,8 +70,22 @@ install_doctest() {
   set -f
   words=($opts)
   set +f
-  local w last
+  local w last skip_value=""
   for w in "${words[@]}"; do
+    # Unlike rustc, rustdoc has no `-l LIB` (or `-lLIB`). Like cargo, leave it
+    # out: the library records the native libraries that it was built with, so
+    # the tests link with them anyway, found with the `-L` flags.
+    if [[ -n "$skip_value" ]]; then
+      skip_value=""
+      continue
+    fi
+    case "$w" in
+      -l)
+        skip_value=1
+        continue
+        ;;
+      -l*) continue ;;
+    esac
     w="$(relocate "$w")"
     if [[ "$w" == *"$NIX_BUILD_TOP"* ]]; then
       # Also drop the option that this is the value of.
@@ -80,7 +94,7 @@ install_doctest() {
         last="${args[${#args[@]}-1]}"
       fi
       case "$last" in
-        -L | -l | -C | --cfg | --check-cfg | --extern | --edition | --target)
+        -L | -C | --cfg | --check-cfg | --extern | --edition | --target)
           unset 'args[${#args[@]}-1]'
           echo "install_doctest: dropping '$last $w', which refers to the build directory" >&2
           ;;

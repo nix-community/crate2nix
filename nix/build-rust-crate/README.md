@@ -7,7 +7,7 @@ crate2nix is closely coupled to `buildRustCrate`, and new crate2nix features
 own copy lets us add them without waiting for a nixpkgs release, while keeping
 the changes small enough to propose them back to nixpkgs.
 
-User documentation:
+User documentation, with the list of changes and their nixpkgs pull requests:
 <https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/>.
 
 ## Upstream revision
@@ -50,7 +50,8 @@ plus the patches in `patches/`.
   crate2nix's (`*_crate2nixBuildRustCrate`).
 * **Upstreamable.** Keep `vendored/` as close to upstream as possible: one
   patch per feature, each with a description and its upstream status (e.g. a
-  link to the nixpkgs PR). Keep the nixpkgs code style (`nixfmt`), and don't
+  link to the nixpkgs PR). List it in the tables of the user documentation,
+  too, with the same status. Keep the nixpkgs code style (`nixfmt`), and don't
   run crate2nix's formatter (`nixpkgs-fmt`) on `vendored/`. The formatting
   command in `run_tests.sh` and CLAUDE.md skips it, but a bare `nix fmt`
   would not (the `buildRustCrate_vendoredIsUpstreamPlusPatches` check catches
