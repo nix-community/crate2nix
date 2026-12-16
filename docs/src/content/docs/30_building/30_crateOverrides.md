@@ -1,77 +1,108 @@
 ---
-title: "Using crate overrides"
+title: "Native dependencies and crate overrides"
 ---
 
-You can patch the individual crate derivations with `crateOverrides`, for
-example to add native library dependencies such as openssl!
+Some crates need native libraries or tools, e.g. openssl. nixpkgs' [default crate
+overrides](https://github.com/NixOS/nixpkgs/blob/master/pkgs/build-support/rust/default-crate-overrides.nix)
+add them for many popular crates, and crate2nix uses these. For other crates, add
+them yourself.
 
-NixOS comes with
-[`defaultCrateOverrides`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/build-support/rust/default-crate-overrides.nix)
-which specifies mostly some additional native `buildInputs` for various popular
-crates. If you are using a rust crate with native dependencies which is not yet
-covered, you can add additional `buildInputs` with the `crateOverride` parameter
-(similar to `features`):
+## With crate2nixConfig
 
-```nix
-let
-  customBuildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
-    defaultCrateOverrides = pkgs.defaultCrateOverrides // {
-      funky-things = attrs: {
-        buildInputs = [ pkgs.openssl ];
-      };
-    };
-  };
-  generatedBuild = callPackage ./crate2nix/Cargo.nix {
-    buildRustCrateForPkgs = customBuildRustCrateForPkgs;
-  };
-in generatedBuild.rootCrate.build
-```
-
-You can also use the power of nix to add an input conditionally, e.g. only
-when the crate is built for Linux:
+Set what a crate needs in `crate2nix-config.nix`, next to `Cargo.nix`:
 
 ```nix
-let
-  customBuildRustCrateForPkgs = pkgs: pkgs.buildRustCrate.override {
-    defaultCrateOverrides = pkgs.defaultCrateOverrides // {
-      funky-things = attrs: {
-        buildInputs =
-          [ pkgs.openssl ]
-          ++ pkgs.lib.optionals
-            pkgs.stdenv.hostPlatform.isLinux
-            [ pkgs.dbus ];
-      };
-    };
+# crate2nix-config.nix
+{ pkgs, lib, ... }:
+{
+  crates.funky-things = {
+    nativeBuildInputs = [ pkgs.pkg-config ];
+    buildInputs = [
+      pkgs.openssl
+    ]
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.dbus ];
+    env.FUNKY_STATIC = "0";
+    patches = [ ./funky-things.patch ];
   };
-  generatedBuild = callPackage ./crate2nix/Cargo.nix {
-    buildRustCrateForPkgs = customBuildRustCrateForPkgs;
-  };
-in generatedBuild.rootCrate.build
+}
 ```
 
-When cross-compiling, `buildRustCrateForPkgs` is called with the package set
-of each platform that crates are built for: with `pkgs.buildPackages` for
-build dependencies, proc-macros and their dependencies, and with `pkgs` for
-the others. So take the inputs of an override from the `pkgs` argument of
-`buildRustCrateForPkgs`, as above, so that each crate gets them for its own
-platform.
+* `buildInputs`, `nativeBuildInputs` and options for `rustc` are added to those of
+  nixpkgs' crate overrides. If nixpkgs' override of the crate also sets another
+  attribute, e.g. `extraLinkFlags` or the same environment variable, nixpkgs' value
+  wins without a warning: use a [crate override](#with-crate-overrides) then. See
+  [Merging](/crate2nix/30_building/36_crate2nix_config/#merging).
+* `pkgs` is the package set that the crate is built with, also when
+  cross-compiling: build dependencies and proc-macros get the inputs of the build
+  platform.
+* `allCrates`, `localCrates` and `dependencyCrates` set the same options for many
+  crates, e.g. extra options for `rustc`.
 
-To change the arguments of all crates, e.g. to pass extra options to `rustc`,
-use `allCrates` of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) instead.
+See [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/) for all options.
 
-`crateOverrides` are not restricted to buildInputs however. You should also be
-able to add patches and the like! (I didn't try that, though.)
+## With crate overrides
 
-The source of a git dependency is its whole repository, and `workspace_member`
-says in which directory the crate is, e.g. `"lib1"`. An override that replaces
-`src` without setting `workspace_member`, e.g. with the crate's own directory
-(`lib1 = attrs: { src = "${attrs.src}/lib1"; };`), gets `workspace_member =
-null`, so `buildRustCrate` searches the new `src` for the crate; set
-`workspace_member` in the override to choose the directory yourself. This
-also holds for the crate overrides of a custom `buildRustCrateForPkgs`, e.g.
-`pkgs: pkgs.buildRustCrate.override { defaultCrateOverrides = ...; }`.
+Crate overrides still work, and you can use both. You need one to change what
+nixpkgs' crate override of the same crate sets, since crate overrides apply after
+crate2nixConfig. They are also useful if you share them with other users of
+`buildRustCrate`.
+
+A crate override is a function from the attributes of a crate to those that it
+replaces. For example, nixpkgs' override of `libsqlite3-sys` sets an environment
+variable to link nixpkgs' SQLite. To compile the SQLite that comes with the crate
+(its feature `bundled`) instead:
+
+```nix
+# crate2nix-config.nix
+{ pkgs, ... }:
+{
+  defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+    libsqlite3-sys =
+      attrs:
+      pkgs.defaultCrateOverrides.libsqlite3-sys attrs
+      // {
+        LIBSQLITE3_SYS_USE_PKG_CONFIG = "0";
+      };
+  };
+}
+```
+
+Call nixpkgs' override of the crate first, as here, if there is one. Yours replaces it,
+so its inputs would be missing otherwise.
+
+When cross-compiling, all crates get the overrides from this option, with the
+inputs for the target, also build dependencies and proc-macros, which need those of the
+build platform. If these have native dependencies, set `buildRustCrateForPkgs` instead.
+crate2nix calls it with the package set of each platform:
+
+```nix
+# crate2nix-config.nix
+{
+  buildRustCrateForPkgs =
+    pkgs:
+    pkgs.buildRustCrate.override {
+      defaultCrateOverrides = pkgs.defaultCrateOverrides // {
+        libsqlite3-sys =
+          attrs:
+          pkgs.defaultCrateOverrides.libsqlite3-sys attrs
+          // {
+            LIBSQLITE3_SYS_USE_PKG_CONFIG = "0";
+          };
+      };
+    };
+}
+```
 
 `crateOverrides` are a feature of the underlying [`buildRustCrate` support in
 NixOS](https://nixos.org/manual/nixpkgs/stable/#compiling-rust-crates-using-nix-instead-of-cargo)
 that crate2nix uses.
+
+## Replacing the source of a git dependency
+
+The source of a git dependency is its whole repository, and `workspace_member`
+says in which directory the crate is, e.g. `"lib1"`. A crate override (or
+`overrideBuildRustCrateArgs` of crate2nixConfig) that replaces `src` without
+setting `workspace_member`, e.g. with the crate's own directory
+(`lib1 = attrs: { src = "${attrs.src}/lib1"; };`), gets
+`workspace_member = null`, so `buildRustCrate` searches the new `src` for the
+crate; set `workspace_member` in the override to choose the directory yourself.

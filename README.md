@@ -100,7 +100,7 @@ Full documentation is at
 - [Generation strategies](https://nix-community.github.io/crate2nix/20_generating/10_generating/)
 - [Building binaries](https://nix-community.github.io/crate2nix/30_building/10_building_binaries/)
 - [Feature selection](https://nix-community.github.io/crate2nix/30_building/20_choosing_features/)
-- [Crate overrides](https://nix-community.github.io/crate2nix/30_building/30_crateoverrides/)
+- [Native dependencies and crate overrides](https://nix-community.github.io/crate2nix/30_building/30_crateoverrides/)
 - [Known restrictions](https://nix-community.github.io/crate2nix/90_reference/20_known_restrictions/)
 - [Changelog](https://nix-community.github.io/crate2nix/90_reference/90_changelog/)
 

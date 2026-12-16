@@ -50,7 +50,23 @@ and profiles only apply if something else turns them on (see
 [`applyCargoProfiles`](#applycargoprofiles)). `release` is a deprecated
 argument of `Cargo.nix`: if you pass it, it wins over `cargoProfile`.
 
-You can also choose the profile per crate you build:
+`cargoProfile` applies to the whole build. To change the settings of a single
+package, use the `package` section of the profile, in `Cargo.toml` or in
+[`cargoProfiles`](#changing-profiles-from-nix):
+
+```nix
+# crate2nix-config.nix
+{
+  cargoProfiles.release.package.image.opt-level = 3;
+}
+```
+
+Setting `cargoProfiles` turns profiles on for the whole build, so the `[profile.*]`
+sections of `Cargo.toml` then apply to all crates, see
+[`applyCargoProfiles`](#applycargoprofiles).
+
+To build one crate with a second profile, next to the normal build, override
+the build:
 
 ```nix
 cargoNix.rootCrate.build.override { cargoProfile = "dev"; }
@@ -230,6 +246,7 @@ perSystem = { system, ... }:
   in
   {
     packages.default = cargoNix.rootCrate.build;
+    # A second build with another profile.
     packages.dev = cargoNix.rootCrate.build.override { cargoProfile = "dev"; };
   };
 ```
