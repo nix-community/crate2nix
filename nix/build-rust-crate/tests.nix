@@ -36,6 +36,8 @@ let
   derivationChangingPatches = [
     # The metadata of all crates.
     "0009-metadata-hash.patch"
+    # lib.sh, which is part of the build script of all crates.
+    "0010-own-proc-macro.patch"
   ];
 
   # Shell commands that apply `patches` to the directory `dir`.

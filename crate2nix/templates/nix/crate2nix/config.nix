@@ -2,7 +2,7 @@
 # the functions that evaluate it and apply it to the crates.
 #
 # The generated Cargo.nix includes this file as `internal.crate2nixConfigLib`.
-# Status: prototype, see
+# Documentation:
 # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
 { lib }:
 let
@@ -28,7 +28,7 @@ let
     release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
-    useClippy = "clippy isn't a setting of the build. crate2nix plans to run it as a check, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
+    useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
   };
 
   # The arguments of `buildRustCrate` (nixpkgs' and crate2nix's), which
@@ -347,10 +347,14 @@ let
       # rather than a submodule, so that the definitions of each option stay
       # reachable for merging them per crate.
       buildPlatform = buildOptions;
+      # Settings for the crate where it is built for the target, i.e. isn't
+      # built to run during the build: the counterpart of `buildPlatform`.
+      targetPlatform = buildOptions;
       test = {
         # Settings for compiling the crate in the test graph only (the test
         # builds of `runTests` and `testBuildOnly`), never for `build`. Merged
-        # with the other settings; no `buildPlatform` of its own.
+        # with the other settings; no `buildPlatform` or `targetPlatform` of
+        # its own.
         build = buildOptions;
         # How the compiled tests run, which never recompiles them.
         run = testRunOption;
@@ -522,7 +526,8 @@ let
         Like `clippy`, it only checks them, without code generation, if
         the `buildRustCrate` supports it (`checkOnly`).
         Together, `clippy` and `clippyTests` lint the targets of
-        `cargo clippy --all-targets` except for examples and benchmarks.
+        `cargo clippy --all-targets` except for build scripts, examples and
+        benchmarks.
       '';
     };
   };
@@ -868,12 +873,18 @@ rec {
       # already. Wrapped in `mkIf` rather than left out, so that the names of
       # the settings don't depend on the config.
       forCargoNix = lib.mkIf (format == "nix");
-      v0_16 = {
+    in
+    {
+      "0.16" = {
         # Build with the cargo profile and cargo's defaults for it, and
         # with the settings of .cargo/config.toml, like cargo.
         applyCargoProfiles = forCargoNix (base true);
         cargoProfileDefaults = forCargoNix (base true);
         dotCargoConfig = base true;
+        # One feature resolution for all workspace members, which also lets
+        # them share one evaluation of their dependencies. The same as
+        # "package" for a single package.
+        featureUnification = forCargoNix (base "workspace");
         # Warnings of the workspace's own crates show in the build log.
         localCrates.capLints = base "warn";
         # With the lints of their Cargo.toml, as cargo builds them (capped
@@ -881,15 +892,6 @@ rec {
         localCrates.lints = base "cargo";
         # The tests of the workspace members, as a check of their own.
         localCrates.checks.tests.enable = base true;
-      };
-    in
-    {
-      "0.16" = v0_16;
-      # Plus one feature resolution for all workspace members, which also
-      # lets them share one evaluation of their dependencies. In JSON mode,
-      # the same as "0.16".
-      "0.16-workspace" = v0_16 // {
-        featureUnification = forCargoNix (base "workspace");
       };
     };
 
@@ -904,14 +906,26 @@ rec {
     {
       _file = "crate2nix's base configs";
       options.baseConfig = mkOption {
-        type = types.nullOr (types.enum baseConfigNames);
+        # "0.16-workspace" is an undocumented alias of "0.16", for configs
+        # written for development versions before 0.16. The description, which
+        # errors show, leaves it out.
+        type =
+          let
+            names = types.enum baseConfigNames;
+          in
+          types.nullOr (
+            types.coercedTo (types.enum [ "0.16-workspace" ]) (_: "0.16") names
+            // {
+              inherit (names) description;
+            }
+          );
         default = null;
         description = ''
           Pre-configured defaults, by the crate2nix release that introduced
-          them, e.g. "0.16" or "0.16-workspace". `null` keeps the defaults
-          of crate2nix 0.15. Every setting can still be changed by a module,
-          and arguments passed to Cargo.nix win. In JSON mode, a base
-          config leaves out the settings that JSON mode can't apply.
+          them, e.g. "0.16". `null` keeps the defaults of crate2nix 0.15.
+          Every setting can still be changed by a module, and arguments
+          passed to Cargo.nix win. In JSON mode, a base config leaves out
+          the settings that JSON mode can't apply.
         '';
       };
       options.format = mkOption {
@@ -1098,8 +1112,8 @@ rec {
   /*
     The blocks of an evaluated layer that apply in a variant, as
     `{ name; block; options; }`: the layer's settings, its `buildPlatform` block
-    for crates built to run during the build, its `test.build` block in the
-    test graph.
+    for crates built to run during the build or its `targetPlatform` block for
+    all others, its `test.build` block in the test graph.
   */
   blocksOf =
     variant:
@@ -1113,11 +1127,22 @@ rec {
         block = "";
       }
     ]
-    ++ lib.optional variant.forBuildPlatform {
-      inherit name;
-      block = ".buildPlatform";
-      options = options.buildPlatform;
-    }
+    ++ [
+      (
+        if variant.forBuildPlatform then
+          {
+            inherit name;
+            block = ".buildPlatform";
+            options = options.buildPlatform;
+          }
+        else
+          {
+            inherit name;
+            block = ".targetPlatform";
+            options = options.targetPlatform;
+          }
+      )
+    ]
     ++ lib.optional variant.forTests {
       inherit name;
       block = ".test.build";
@@ -1316,7 +1341,7 @@ rec {
     merges of their own.
 
     Returns `{ config; errors; apply; settingsFor; byCrate; layers; touches;
-    hasBuildPlatformSettings; warnings; }`, where `apply { packageId,
+    hasRoleSettings; warnings; }`, where `apply { packageId,
     forBuildPlatform, forTests, usesBuildPackages } attrs` applies the config
     to the `buildRustCrate` arguments `attrs` of a crate: `forBuildPlatform`
     for a crate that runs during the build, `forTests` in the test graph,
@@ -1521,9 +1546,11 @@ rec {
       testRunFor =
         packageId:
         let
+          # A proc-macro is built for the build platform, and so are its tests.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
           entry =
-            tables.target.crates.${packageId}
-              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+            table.crates.${packageId}
+              or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
         in
         builtins.seq checked (
           entry.testRun.run
@@ -1543,9 +1570,11 @@ rec {
       testManifestDirInStoreFor =
         packageId:
         let
+          # As in `testRunFor`.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
           entry =
-            tables.target.crates.${packageId}
-              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+            table.crates.${packageId}
+              or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
         in
         builtins.seq checked (entry.testRun.manifestDirInStore or true);
 
@@ -1611,6 +1640,10 @@ rec {
               settings = evaluation.config.buildPlatform;
             }
             {
+              label = "${name}.targetPlatform";
+              settings = evaluation.config.targetPlatform;
+            }
+            {
               label = "${name}.test.build";
               settings = evaluation.config.test.build;
             }
@@ -1619,6 +1652,7 @@ rec {
             [
               [ ]
               [ "buildPlatform" ]
+              [ "targetPlatform" ]
               [ "test" ]
               [
                 "test"
@@ -1684,12 +1718,19 @@ rec {
 
       # The crates that can be built to run during the build: proc-macros,
       # build dependencies and everything they depend on (whatever the
-      # features and targets).
+      # features and targets), and for the tests of local proc-macros, their
+      # dev-dependencies.
       buildPlatformCandidates = map (c: c.key) (
         builtins.genericClosure {
           startSet = map (key: { inherit key; }) (
             builtins.filter (id: crates.${id}.procMacro or false) (builtins.attrNames crates)
-            ++ lib.concatMap (c: map (d: d.packageId) (c.buildDependencies or [ ])) (builtins.attrValues crates)
+            ++ lib.concatMap (
+              c:
+              map (d: d.packageId) (
+                c.buildDependencies or [ ]
+                ++ lib.optionals (c ? localCrate && c.procMacro or false) (c.devDependencies or [ ])
+              )
+            ) (builtins.attrValues crates)
           );
           operator = { key }: map (d: { key = d.packageId; }) (crates.${key}.dependencies or [ ]);
         }
@@ -1714,9 +1755,8 @@ rec {
           (`-C target-cpu` or `-C target-feature`) from crate2nixConfig when cross-compiling:
           ${lib.concatMapStringsSep ", " (id: "`${labels.${id}}`") (lib.take 5 withTargetSpecificFlags)}${
             lib.optionalString (lib.length withTargetSpecificFlags > 5) ", …"
-          }. Set them for the target only, e.g. in `crates.<name>` of crates that aren't
-          built for the build platform or with the `targetFeatures` argument, or undo them
-          in `buildPlatform` blocks.'';
+          }. Set them for the target only, in `targetPlatform` blocks (e.g.
+          `allCrates.targetPlatform.extraRustcOpts`) or with the `targetFeatures` argument.'';
       checked =
         if errors != [ ] then
           throw ("crate2nix: invalid crate2nixConfig:\n" + lib.concatMapStrings (e: "  * ${e}\n") errors)
@@ -1733,11 +1773,22 @@ rec {
         ]
       ) crates;
 
-      hasBuildPlatformSettings = lib.any (
+      # Whether any layer has settings for only one of the two roles
+      # (`buildPlatform` or `targetPlatform`): a crate that is built in both
+      # needs two derivations then.
+      hasRoleSettings = lib.any (
         { evaluation, ... }:
-        lib.any (name: isSet evaluation.options.buildPlatform.${name}) (
-          builtins.filter (name: evaluation.options.buildPlatform ? ${name}) settingNames
-        )
+        lib.any
+          (
+            role:
+            lib.any (name: isSet evaluation.options.${role}.${name}) (
+              builtins.filter (name: evaluation.options.${role} ? ${name}) settingNames
+            )
+          )
+          [
+            "buildPlatform"
+            "targetPlatform"
+          ]
       ) allLayers;
 
       # Whether any layer has `test.build` settings, for the target or (when
@@ -1845,7 +1896,7 @@ rec {
         testManifestDirInStoreFor
         byCrate
         touches
-        hasBuildPlatformSettings
+        hasRoleSettings
         hasTestBuildSettings
         warnings
         ;

@@ -83,6 +83,9 @@ in
 ...
 ```
 
+The [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+`baseConfig = "0.16"` sets it, too.
+
 The possible values are:
 
 | Value | Behaviour |

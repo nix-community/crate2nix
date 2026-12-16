@@ -72,12 +72,24 @@ let
     src = ./.;
   };
 
-  project = pkgs.callPackage "${generated}/default.nix" {};
+  project = pkgs.callPackage "${generated}/default.nix" {
+    crate2nixConfig = {
+      # Opt in to the defaults of crate2nix 0.16: build with cargo's profiles
+      # and `.cargo/config.toml`, unify features across the workspace, show
+      # warnings, and add the tests as a check.
+      baseConfig = "0.16";
+    };
+  };
 in
   project.rootCrate.build
 ```
 
 Or the shorthand `appliedCargoNix` which combines generation and import.
+
+Without a `baseConfig`, crate2nix keeps the defaults of 0.15. See
+[`crate2nixConfig`](https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/)
+for all settings; they can also go into a `crate2nix-config.nix` next to
+`Cargo.nix`.
 
 ## Documentation
 

@@ -2475,6 +2475,186 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `targetPlatform`: another compiler and flags for the
+    # crates of the target (like Kani or Miri), but not for proc-macros, build
+    # dependencies and what they depend on.
+    crate2nix_config_target_platform =
+      let
+        generated = tools.generatedCargoNix {
+          name = "split_host_features";
+          src = ./sample_projects/split_host_features;
+        };
+        # rustc, but fails for proc-macros and counts as a package of its own.
+        driver = pkgs.writeShellScriptBin "rustc" ''
+          case " $* " in
+            *" proc-macro "*) echo "the target's compiler got a proc-macro" >&2; exit 1 ;;
+          esac
+          exec ${pkgs.rustc}/bin/rustc "$@"
+        '';
+        rootWith = testPkgs: crate2nixConfig: (testPkgs.callPackage generated { inherit crate2nixConfig; }).rootCrate.build;
+        targetOnly = driver: {
+          allCrates.targetPlatform = {
+            extraRustcOpts = [ "--cfg" "target_only" ];
+            overrideBuildRustCrateArgs = _: { rust = driver; };
+          };
+        };
+        # The same with `buildPlatform` only.
+        workaround = { lib, ... }: {
+          allCrates = {
+            extraRustcOpts = [ "--cfg" "target_only" ];
+            overrideBuildRustCrateArgs = _: { rust = driver; };
+            buildPlatform = {
+              extraRustcOpts = lib.mkForce [ ];
+              overrideBuildRustCrateArgs = lib.mkForce [ ];
+            };
+          };
+        };
+        hasFlag = drv: lib.hasInfix "--cfg target_only" drv.buildPhase;
+        dependency = name: drv: lib.findFirst (d: d.crateName == name) (throw "no ${name}") drv.dependencies;
+        # `shared` is a dependency of the root crate and of the proc-macro.
+        separates = testPkgs: resolverVersion:
+          let
+            root = rootWith testPkgs [ (targetOnly driver) { inherit resolverVersion; } ];
+            plain = rootWith testPkgs { inherit resolverVersion; };
+          in
+          hasFlag root
+            && hasFlag (dependency "shared" root)
+            && !hasFlag (dependency "macros" root)
+            && !hasFlag (dependency "shared" (dependency "macros" root))
+            && (dependency "macros" root).drvPath == (dependency "macros" plain).drvPath;
+      in
+      assert lib.all (separates pkgs) [ "1" "2" ];
+      assert separates pkgs.pkgsCross.aarch64-multiplatform "2";
+      assert (rootWith pkgs (targetOnly driver)).drvPath == (rootWith pkgs workaround).drvPath;
+      pkgs.runCommand "crate2nix_config_target_platform" { } ''
+        ${rootWith pkgs (targetOnly driver)}/bin/split_host_features \
+          | grep 'target build without host-only'
+        touch $out
+      '';
+
+    # A proc-macro that is a workspace member is built for the build platform,
+    # like cargo builds it for the host, also if it is built directly.
+    proc_macro_member =
+      let
+        src = ./sample_projects/proc_macro_member;
+        generated = tools.generatedCargoNix {
+          name = "proc_macro_member";
+          inherit src;
+        };
+        generatedJson = tools.generatedCargoNix {
+          name = "proc_macro_member_json";
+          inherit src;
+          additionalCargoNixArgs = [ "--format" "json" ];
+        };
+        cargoNixWith = testPkgs: crate2nixConfig: testPkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          inherit crate2nixConfig;
+        };
+        jsonWith = testPkgs: crate2nixConfig: import ./lib/build-from-json.nix {
+          pkgs = testPkgs;
+          inherit src crate2nixConfig;
+          inherit (tools) buildRustCrateForPkgs;
+          resolvedJson = "${generatedJson}/crate/Cargo-generated.nix";
+        };
+        cross = pkgs.pkgsCross.aarch64-multiplatform;
+        roles = {
+          allCrates.buildPlatform.extraRustcOpts = [ "--cfg" "role_build" ];
+          allCrates.targetPlatform.extraRustcOpts = [ "--cfg" "role_target" ];
+          localCrates.checks = {
+            tests.enable = true;
+            doctests.enable = true;
+            clippy = { enable = true; tests = true; };
+          };
+          # Run by the tests, so for the build platform.
+          crates.macros.test.run."*".preRun = "hello | tee -a $out";
+        };
+        withInputs = { pkgs, ... }: { crates.macros.test.run."*".inputs = [ pkgs.hello ]; };
+        dependency = name: drv: lib.findFirst (d: d.crateName == name) (throw "no ${name}") drv.dependencies;
+        isFor = role: drv: lib.hasInfix "--cfg role_${role}" drv.buildPhase
+          && !lib.hasInfix "--cfg role_${if role == "build" then "target" else "build"}" drv.buildPhase;
+        system = drv: drv.stdenv.hostPlatform.config;
+        # The direct build of the proc-macro is that which `program` uses.
+        sameBuild = testPkgs: cargoNix:
+          let
+            inherit (cargoNix.workspaceMembers) program macros helper;
+            all = cargoNix.allWorkspaceMembers.members;
+          in
+          macros.build.drvPath == (dependency "macros" program.build).drvPath
+            && all.macros.drvPath == macros.build.drvPath
+            && all.program.drvPath == program.build.drvPath
+            && system macros.build == testPkgs.stdenv.buildPlatform.config
+            && system macros.testBuildOnly == testPkgs.stdenv.buildPlatform.config
+            && system (dependency "testing" macros.testBuildOnly) == testPkgs.stdenv.buildPlatform.config
+            && system program.build == testPkgs.stdenv.hostPlatform.config
+            && system helper.build == testPkgs.stdenv.hostPlatform.config;
+        rightRoles = cargoNix:
+          let
+            inherit (cargoNix.workspaceMembers) program macros helper;
+          in
+          lib.all (isFor "build") [
+            macros.build
+            macros.testBuildOnly
+            (dependency "helper" macros.build)
+            (dependency "testing" macros.testBuildOnly)
+          ] && lib.all (isFor "target") [ program.build helper.build (dependency "helper" program.build) ];
+        unifications = [ "package" "workspace" "metadata" ];
+        combinations = lib.cartesianProduct {
+          testPkgs = [ pkgs cross ];
+          featureUnification = unifications;
+          resolverVersion = [ "1" "2" ];
+        };
+        native = cargoNixWith pkgs [ roles withInputs ];
+        crossed = cargoNixWith cross [ roles withInputs ];
+        # With featureUnification = "workspace", the features that the
+        # proc-macro enables also count for the target, as with cargo.
+        unified = (cargoNixWith pkgs { featureUnification = "workspace"; }).workspaceMembers;
+        separate = (cargoNixWith pkgs { }).workspaceMembers;
+        # `panic = "abort"` is for the target only.
+        aborting = (cargoNixWith pkgs {
+          applyCargoProfiles = true;
+          cargoProfiles.release.panic = "abort";
+        }).workspaceMembers;
+        hasAbort = drv: lib.hasInfix "-C panic=abort" drv.buildPhase;
+      in
+      assert lib.all
+        ({ testPkgs, featureUnification, resolverVersion }:
+          let
+            cargoNix = cargoNixWith testPkgs [ roles withInputs { inherit featureUnification resolverVersion; } ];
+          in
+          sameBuild testPkgs cargoNix
+            && rightRoles cargoNix
+            # The checks with and without shared crate table.
+            && lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.checks)
+            == lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.allWorkspaceMembersChecks.checks))
+        combinations;
+      assert lib.all (testPkgs: sameBuild testPkgs (jsonWith testPkgs { })) [ pkgs cross ];
+      assert lib.all (testPkgs: rightRoles (jsonWith testPkgs (removeAttrs roles [ "localCrates" "crates" ]))) [ pkgs cross ];
+      assert unified.helper.build.crateFeatures == [ "macro-support" ] && separate.helper.build.crateFeatures == [ ];
+      assert hasAbort aborting.program.build && !hasAbort aborting.macros.build;
+      pkgs.runCommand "proc_macro_member" { } ''
+        ${native.workspaceMembers.program.build}/bin/program | tee $out
+        grep 'Hello, proc-macro member!' $out
+        grep 'helper for the target: macro support false' $out
+        ${unified.program.build}/bin/program | grep 'helper for the target: macro support true'
+        # Here, `custom` gets the macro with the features that both it and the
+        # direct build enable, which together enable one of a dependency.
+        # `custom` is before `macros` in the order of the members, the users of
+        # its default features after it: it must resolve both together itself.
+        ${unified.custom.build}/bin/custom | grep 'Hello from custom, proc-macro member!'
+        ${separate.custom.build}/bin/custom | grep 'Hello from custom, proc-macro member!'
+
+        # The tests run, also with the package set for another platform.
+        for log in ${native.checks.macros-tests} ${crossed.checks.macros-tests} \
+          ${crossed.workspaceMembers.macros.runTests { }}; do
+          grep 'test tests::expands_to_a_literal ... ok' $log
+          grep 'test expands_in_an_integration_test ... ok' $log
+          grep 'Hello, world!' $log
+        done
+        grep 'test tests::expands_to_a_literal ... ok' \
+          ${(crossed.workspaceMembers.macros.build.override { runTests = true; testInputs = [ ]; }).test}
+        ls ${crossed.checks.macros-doctests} ${crossed.checks.macros-clippy} ${crossed.checks.macros-clippyTests}
+      '';
+
     json_cargo_lints =
       let
         src = ./sample_projects/cargo_lints;
@@ -3377,16 +3557,18 @@ in
         withLayers = argsOf ({ lib, ... }: {
           allCrates.extraRustcOpts = [ "--cfg" "all" ];
           allCrates.buildPlatform.extraRustcOpts = [ "--cfg" "build_platform" ];
+          allCrates.targetPlatform.extraRustcOpts = [ "--cfg" "target_platform" ];
           localCrates.test.build.extraRustcOpts = [ "--cfg" "test" ];
           allCrates.capLints = lib.mkDefault "allow";
           crates.lib1.capLints = "warn";
         });
         checks = {
-          layers = withLayers.builtCrates.crates.lib1.extraRustcOpts == [ "--cfg" "all" ];
+          layers = withLayers.builtCrates.crates.lib1.extraRustcOpts
+            == [ "--cfg" "all" "--cfg" "target_platform" ];
           build_platform_graph = withLayers.builtCrates.build.crates.lib1.extraRustcOpts
             == [ "--cfg" "all" "--cfg" "build_platform" ];
           test_root = withLayers.workspaceMembers.app.testBuildOnly.extraRustcOpts
-            == [ "--cfg" "all" "--cfg" "test" ];
+            == [ "--cfg" "all" "--cfg" "target_platform" "--cfg" "test" ];
           priorities = withLayers.builtCrates.crates.lib1.capLints == "warn"
             && withLayers.builtCrates.crates.app.capLints == "allow";
           inspection = withLayers.crate2nixConfigCrates."lib1@0.1.0".normal.capLints == "warn";

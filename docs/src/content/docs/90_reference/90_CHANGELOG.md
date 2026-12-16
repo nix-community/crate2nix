@@ -123,8 +123,38 @@ description: A list of all major changes per version.
     };
     ```
 
+* Proc-macros are always built for the build platform, like cargo builds
+  them for the host, also if you build them directly: in
+  `workspaceMembers.<macro>.build`, `rootCrate.build`,
+  `allWorkspaceMembers`, the test builds and the checks, in the generated
+  `Cargo.nix` and in `build-from-json.nix`. The direct build is then the
+  same derivation that the crates which use the macro get (with the same
+  features). Before, it counted as a crate of the target.
+
+  When cross-compiling, these attributes were a library for the target
+  platform, which no compiler on the build machine can load. Now they are
+  for the build platform, and the macro's tests run there. crate2nix warns
+  if the package also has binaries: they are built for the build platform,
+  too. Without cross-compiling, the derivations change only if
+  `crate2nixConfig`'s `buildPlatform` or `targetPlatform` settings, the
+  profile's `build-override`, `panic = "abort"` or the features of the
+  macro's dependencies for the build platform make a difference. With
+  `featureUnification = "workspace"` and resolver "2" or "3", the features
+  of the macro's direct build (by default its default features) now also
+  count where other members use it, so their builds can change. See
+  [proc-macro workspace members](/crate2nix/30_building/36_crate2nix_config/#proc-macro-workspace-members).
+
 ### New features
 
+* [#645](https://github.com/nix-community/crate2nix/pull/645):
+  `targetPlatform` in every layer of `crate2nixConfig`
+  (e.g. `allCrates.targetPlatform.extraRustcOpts`), the counterpart of
+  `buildPlatform`: settings for all crates except those that run during the
+  build (proc-macros, build dependencies and what they depend on), e.g. the
+  compiler and the flags of Kani or Miri, or `-C target-cpu`. Also in JSON mode.
+  See [settings for the crates of the
+  target](/crate2nix/30_building/36_crate2nix_config/#settings-for-the-crates-of-the-target).
+  Thank you, @lovesegfault, for the use case in [#481](https://github.com/nix-community/crate2nix/pull/481).
 * `featureUnification = "metadata"`: every crate gets the features that
   `cargo metadata` resolved when `Cargo.nix` was generated, as in JSON mode,
   instead of resolving features at evaluation time. All builds, test builds
@@ -167,9 +197,10 @@ description: A list of all major changes per version.
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
 * [#591](https://github.com/nix-community/crate2nix/pull/591):
-  `crate2nixConfig.baseConfig = "0.16"` (or `"0.16-workspace"`) opts into
-  new defaults: build like cargo (cargo profiles with cargo's defaults,
-  `.cargo/config.toml`) and show the warnings of the workspace's own crates.
+  `crate2nixConfig.baseConfig = "0.16"` opts into new defaults: build like
+  cargo (cargo profiles with cargo's defaults, `.cargo/config.toml`), resolve
+  the features of all workspace members together (`featureUnification =
+  "workspace"`) and show the warnings of the workspace's own crates.
   Every setting can still be changed; without a base config, nothing
   changes.
 * [#592](https://github.com/nix-community/crate2nix/pull/592),
@@ -198,8 +229,8 @@ description: A list of all major changes per version.
   local crates (with `lints.workspace = true` resolved) into `Cargo.nix` and
   the JSON output, and the new `crate2nixConfig` option `lints = "cargo"`
   passes their `rust` and `clippy` lints to `buildRustCrate`, as cargo
-  does; `lints` also takes a table of its own. The base configs `"0.16"`
-  and `"0.16-workspace"` set `localCrates.lints = "cargo"`. Without it,
+  does; `lints` also takes a table of its own. The base config `"0.16"`
+  sets `localCrates.lints = "cargo"`. Without it,
   `[lints]` are ignored as before.
 * [#599](https://github.com/nix-community/crate2nix/pull/599): Experimental:
   checks. `crate2nixConfig` decides which checks a workspace member has
@@ -209,7 +240,7 @@ description: A list of all major changes per version.
   own, never part of `build`. The first check is `tests`: all test
   executables of the member, run in the `checkPhase` with `runHook
   preCheck`/`postCheck`, so that setup hooks such as `postgresqlTestHook`
-  work. The base configs `"0.16"` and `"0.16-workspace"` enable it for the
+  work. The base config `"0.16"` enables it for the
   local crates; the flake-parts module adds the checks with
   `crate2nix.checks.enable = true`. Without a config, there are no checks.
 * [#600](https://github.com/nix-community/crate2nix/pull/600): Experimental:
@@ -524,6 +555,13 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* The integration tests and binaries of a proc-macro package can use the macro
+  of their own package. Before, they failed with
+  `extern location for … does not exist: ….rlib`, and the `clippy` and
+  `clippyTests` checks with a crash of rustc. This needs crate2nix's
+  [`buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/); nixpkgs'
+  still has the bug. See
+  [#651](https://github.com/nix-community/crate2nix/issues/651).
 * [#637](https://github.com/nix-community/crate2nix/pull/637): Generating for
   several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
   or out-of-tree `sources` in `crate2nix-generate.json`) where one depends on
@@ -1086,7 +1124,7 @@ This fixes the following isues:
 
 Want to customize your test execution? Use the `testPreRun` and `testPostRun`
 crate attributes (next to `runTests`, see
-[README.md](./README.md#running-rust-tests)). `crate2nix` executes the
+[Rust tests](/crate2nix/30_building/40_tests/)). `crate2nix` executes the
 bash snippets in `testPreRun` and `testPostRun` directly before and after the
 actual test command, and in the same shell. Some example use-cases include:
 
@@ -1115,7 +1153,7 @@ is motivated to put in some time into reviewing PRs, updating docs, fixing bugs,
   on different versions of the same crate!
 * Some strides towards cross-compilation support. Docs missing and would be
   appreciated! Thanks, @Ericson2314, @lopsided98!
-* [Experimental out-of-tree support](./out-of-tree-sources.md) — with no time
+* [Experimental out-of-tree support](/crate2nix/40_external_sources/20_generating_for_fetched_sources/) — with no time
   to work further on it :(
 
 ### Under the hood
@@ -1343,7 +1381,8 @@ The enabled features for a crate now are resolved at build time! That means you 
 ### Internal: nix test runner
 
 For this release, I needed substantial amount of nix code so I created some nix unit tests. They are invoked by
-`cargo test` like all other tests and live in the [./templates/nix/crate2nix/tests](./templates/nix/crate2nix/tests)
+`cargo test` like all other tests and live in
+[./templates/nix/crate2nix/tests](https://github.com/nix-community/crate2nix/tree/master/crate2nix/templates/nix/crate2nix/tests)
 directory.
 
 ### Feedback: What is needed for a 1.0 release?

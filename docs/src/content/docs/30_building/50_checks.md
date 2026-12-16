@@ -1,199 +1,225 @@
 ---
-title: Checks (tests, clippy, rustfmt and your own)
+title: Checks (tests, doctests and clippy)
 sidebar:
-  badge: { text: 'Proposal', variant: 'caution' }
+  badge: { text: 'Experimental', variant: 'caution' }
 ---
 
-:::caution[Proposal]
-Approved, not implemented yet. This page describes one model for everything that checks
-a crate without producing it: the test kinds of
-[`runTests`](/crate2nix/30_building/40_tests/#choosing-which-tests-run), clippy
-([#195](https://github.com/nix-community/crate2nix/issues/195), PR
-[#445](https://github.com/nix-community/crate2nix/pull/445)), rustfmt
-([#449](https://github.com/nix-community/crate2nix/issues/449)) and checks
-you define yourself, such as cargo-nextest
-([#462](https://github.com/nix-community/crate2nix/pull/462)). The open
-questions at the end are still open.
-:::
+A check is a derivation that looks at one workspace member and either succeeds
+or fails the build. crate2nix has four built-in checks:
 
-:::note[Configuration]
-The design of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/)
-selects checks in a module instead (`checks.<name>.enable`), exposes them as
-`workspaceMembers.<name>.checks.<check>` and `cargoNix.checks`, and drops the
-`build.override { checks = [ … ]; }` form described here, so that checks
-never hang off the release build.
-The `tests`, `doctests`, `clippy` and `clippyTests` checks are implemented that way (experimental): see
-[Checks in a flake](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake).
+| Check         | Like cargo's                         | Does                                                                                             |
+| :------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------- |
+| `tests`       | `cargo test --lib --bins --test '*'` | runs the unit tests of the library and of the binaries, and the integration tests                |
+| `doctests`    | `cargo test --doc`                   | runs the documentation tests of the library                                                      |
+| `clippy`      | `cargo clippy`                       | lints the library and the binaries                                                               |
+| `clippyTests` | `cargo clippy --tests`               | lints the library and the binaries compiled as tests (`#[cfg(test)]`), and the integration tests |
+
+You enable them in a
+[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) module. No
+check is enabled by default, but the [base
+config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+`"0.16"` enables `tests` for all workspace members.
+
+:::caution[Experimental]
+The names and the details of the options may still change. A rustfmt check and
+checks that you define in `crate2nixConfig` are [not implemented
+yet](#not-implemented-yet).
 :::
 
 ## What checks have in common
 
-Running the unit tests, the integration tests, the doctests, clippy or rustfmt
-on a crate are all the same kind of thing: a derivation that looks at one crate
-and either succeeds, with a log, or fails the build. They differ only in what
-they need from the crate:
-
-| Check      | Needs                                                    | Runs                                     |
-| :--------- | :------------------------------------------------------- | :--------------------------------------- |
-| `"lib"`    | the test executables (`testBinaries`)                    | the library's unit tests                 |
-| `"bins"`   | the test executables (`testBinaries`)                    | the binaries' unit tests                 |
-| `"tests"`  | the test executables (`testBinaries`)                    | the integration tests                    |
-| `"doc"`    | the compiled library and its build script output         | `rustdoc --test` on the library          |
-| `"clippy"` | the crate's compilation, with `clippy-driver` as `rustc` | clippy's lints, `-Dwarnings` by default  |
-| `"fmt"`    | only the crate's source                                  | `rustfmt --check` on the crate's targets |
-
-crate2nix defines all of them with the same building block, a **check**, and
-you can define your own with it.
+* Every check is a derivation of its own and never part of `build`: a failing
+  test or lint doesn't keep you from building the crate.
+* Checks only check the selected member, not its dependencies, which are built
+  normally and shared with the regular build (`clippy`) or the test build (the
+  other checks).
+* Checks exist for workspace members only. Enabling one for another crate, e.g.
+  in `dependencyCrates`, has no effect.
+* They are built with the settings of the `Cargo.nix`: its `rootFeatures`,
+  profiles and `crate2nixConfig`. Unlike `build`, they have no
+  `.override { features = …; }`.
 
 ## Selecting checks
 
-`checks` takes a list, like `runTests`. Strings name the built-in checks:
-
-```nix
-cargoNix.rootCrate.build.override {
-  checks = [ "lib" "bins" "tests" "clippy" "fmt" ];
-}
-```
-
-The selected checks run in their own derivations, and the build depends on
-them, as with `runTests` today: building the result runs the checks, and the
-crate itself is the normal build output, so nothing is built twice.
-
-`runTests` stays as it is: `runTests = [ "lib" "bins" ]` is the same as having
-`"lib"` and `"bins"` in `checks`, and `runTests = true` adds
-`[ "lib" "bins" "tests" ]`.
-
-Every check is also available as a derivation of its own, without overriding,
-so each can be a separate flake check:
+`checks.<name>.enable` enables a check, for all members in `localCrates` or for
+one in `crates.<name>`:
 
 ```nix
 let
-  member = cargoNix.workspaceMembers.my_server;
+  cargoNix = pkgs.callPackage ./Cargo.nix {
+    # Needed for `doctests`, `clippy` and `clippyTests`.
+    buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
+    crate2nixConfig = { lib, ... }: {
+      localCrates.checks = {
+        tests.enable = true;
+        doctests.enable = true;
+        # `mkDefault`, so that a single crate can disable it.
+        clippy.enable = lib.mkDefault true;
+        clippy.tests = true; # the `clippyTests` check
+      };
+      crates.my_bindings.checks.clippy.enable = false;
+    };
+  };
 in
 {
-  checks = {
-    my_server-tests = member.checks.tests; # "lib", "bins" and "tests"
-    my_server-doctests = member.checks.doctests;
-    my_server-clippy = member.checks.clippy;
-    my_server-fmt = member.checks.fmt;
+  # { my_server-tests = …; my_server-doctests = …; my_server-clippy = …; … }
+  checks = cargoNix.checks;
+}
+```
+
+| Option                   | Type            | Default            | Meaning                                                                        |
+| :----------------------- | :-------------- | :----------------- | :----------------------------------------------------------------------------- |
+| `checks.tests.enable`    | `null` or bool  | `null` (disabled)  | whether the member has the `tests` check                                       |
+| `checks.doctests.enable` | `null` or bool  | `null` (disabled)  | whether the member has the `doctests` check                                    |
+| `checks.clippy.enable`   | `null` or bool  | `null` (disabled)  | whether the member has the `clippy` check                                      |
+| `checks.clippy.tests`    | bool            | `false`            | with `clippy.enable`, whether the member also has the `clippyTests` check      |
+| `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]` | arguments for `clippy-driver`; definitions replace the default and concatenate |
+
+The enabled checks are available as
+
+* `workspaceMembers.<member>.checks.<check>` and, if there is a `rootCrate`,
+  `rootCrate.checks.<check>`,
+* `cargoNix.checks."<member>-<check>"`: those of all members, e.g. for a flake's
+  `checks`,
+* `cargoNix.allWorkspaceMembersChecks.checks."<member>-<check>"`: the same
+  derivations, evaluated together. That is faster if you need all of them, except
+  with `featureUnification = "workspace"` (as in the base config `"0.16"`), where
+  `cargoNix.checks` is as fast, see
+  [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
+
+In a flake with the `checks` above for each system:
+
+```bash
+nix build .#checks.x86_64-linux.my_server-clippy
+```
+
+`nix build -f Cargo.nix workspaceMembers.my_server.checks.clippy` works, too, if
+`crate2nix-config.nix` next to `Cargo.nix` enables the check and sets
+`buildRustCrateForPkgs`.
+
+The [flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts)
+adds them to the flake's `checks` with `crate2nix.checks.enable = true`.
+
+## Tests and doctests
+
+`tests` runs all test executables of the member in one derivation, whose output
+is the log. `doctests` does the same for the documentation tests; for a member
+without doctests, it succeeds. If both are enabled, they share one test build.
+
+The tests run in a writable copy of the crate's source, the doctests in a
+read-only one. Both run in the `checkPhase` with `runHook preCheck` and `runHook
+postCheck`, so that setup hooks such as `postgresqlTestHook` work. `test.run` of
+`crate2nixConfig` sets the environment variables, packages, flags and hooks, or
+disables single test targets:
+
+```nix
+{ pkgs, ... }:
+{
+  crates.my_server.test.run = {
+    "*".env.RUST_LOG = "debug";
+    lib."*".flags = [ "--skip" "slow" ];
+    integration.api.inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+    integration.needs_network.enable = false;
   };
 }
 ```
 
-`member.checks.<name>` takes the same overrides as `build` (`features`,
-`crateOverrides`, ...).
+See [A test that needs a
+database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database)
+for `test.run` and `test.build`, and [Rust tests](/crate2nix/30_building/40_tests/)
+for the test builds, `runTests` and fixtures.
 
-## Your own checks
+## Clippy
 
-A list entry that isn't a string is a check you define. Built-in checks are
-always strings, your own never are, so the two can't be confused, and
-crate2nix can add built-in checks later without clashing with yours.
+`clippy` compiles the member's library and binaries with `clippy-driver`, against
+the same dependencies and with the same profile as `build`. Unlike `cargo clippy`,
+which uses the `dev` profile, it thus doesn't see code under
+`#[cfg(debug_assertions)]` in a `release` build. It only checks the crate, without
+generating code.
 
-`crate2nix.lib.mkCheck` creates one:
+* **Arguments**: `checks.clippy.args` come after the crate's other flags, so they
+  override them. With the default, `-Dwarnings`, every warning fails the check.
+  To keep it when you add arguments, repeat it:
 
-```nix
-let
-  helpSmokeTest = crate2nix.lib.mkCheck {
-    name = "help";
-    # Run the binary that this crate builds.
-    script = { build, ... }: ''
-      ${build}/bin/my-cli --help
-    '';
-  };
-in
-cargoNix.rootCrate.build.override {
-  checks = [ "lib" "bins" helpSmokeTest ];
-}
-```
+  ```nix
+  {
+    localCrates.checks.clippy.args = [ "-Dwarnings" "-Wclippy::pedantic" ];
+  }
+  ```
 
-`script` is called with the **check context** and returns a shell snippet. It
-runs in a derivation with `checkInputs` in `PATH`. A failing command fails the
-check, and its output ends up in the log, which is the check's output.
+* **`[lints]` of `Cargo.toml`** only apply with `lints = "cargo"`, e.g.
+  `localCrates.lints = "cargo"`, which the base config `"0.16"` sets. This is an
+  option of the crate, so `build` gets them, too.
+* **`capLints`** of the crate doesn't apply to the check: lints are never capped.
+* **`clippy.toml`** is found in the crate's own directory. A member's source
+  doesn't include the files of the workspace root, so a `clippy.toml` there only
+  applies to a root crate. For the members, set the environment variable
+  `CLIPPY_CONF_DIR` to a directory with the file, e.g.
+  `localCrates.env.CLIPPY_CONF_DIR = ./clippy;`. `build` gets the variable, too.
+* **Build scripts** are compiled with `rustc` and not linted, unlike with
+  `cargo clippy`.
+* **Hooks**: `preConfigure`, `postConfigure` and `preBuild` of the crate run. The
+  hooks after compilation (`postBuild`, `preInstall`, `postInstall`, `preFixup`,
+  `postFixup`) don't, as there are no libraries or executables for them.
 
-The context is what the built-in checks use, too:
-
-| Attribute      | Content                                                                                                                    |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `crate`        | `{ crateName, version, packageId, features, relativePath, ... }`, as for `localCratesFileset`                              |
-| `src`          | the crate's [filtered source](/crate2nix/30_building/32_source_filtering/)                                                 |
-| `build`        | the crate's normal build (`bin/`, and the library in `lib`)                                                                |
-| `testBinaries` | the [test executables](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them) with `tests.json` |
-| `toolchain`    | `rustc`, `cargo`, `rustdoc`, `clippy`, `rustfmt` of `buildRustCrateForPkgs`, where available                               |
-| `pkgs`         | the package set the crate is built with                                                                                    |
-
-Only what the script refers to is built: a check that only uses `src` doesn't
-wait for the crate's compilation, which is how `"fmt"` reports formatting
-errors before anything is compiled.
-
-A check that reruns the compilation with a different compiler, as `"clippy"`
-does with `clippy-driver`, sets `rustcWrapper` instead of `script`:
-
-```nix
-crate2nix.lib.mkCheck {
-  name = "clippy-pedantic";
-  rustcWrapper = { toolchain, ... }:
-    "${toolchain.clippy}/bin/clippy-driver -Wclippy::pedantic -Dwarnings";
-}
-```
-
-The crate is then compiled once more with the wrapper in place of `rustc`; the
-build script and the dependencies are taken from the normal build.
-
-`mkCheck` also takes `checkInputs` and `env`. `testInputs`, `testPreRun` and
-`testPostRun` keep working for the test checks.
-
-### Example: running the tests with cargo-nextest
-
-cargo-nextest isn't built in, but it fits a check: it only needs the test
-executables and their kinds from `tests.json`.
-
-```nix
-let
-  nextest = crate2nix.lib.mkCheck {
-    name = "nextest";
-    checkInputs = { pkgs, ... }: [ pkgs.cargo-nextest pkgs.jq ];
-    script = { testBinaries, ... }: ''
-      # Write the binaries metadata that nextest expects, from
-      # ${testBinaries}/tests.json, then run the executables in
-      # ${testBinaries}/tests with
-      cargo nextest run --binaries-metadata binaries.json ...
-    '';
-  };
-in
-cargoNix.rootCrate.build.override {
-  checks = [ nextest "doc" ];
-}
-```
-
-Since nextest's metadata formats change with nextest, such a check is best
-kept next to your project, or in a separate library of checks, rather than in
-`Cargo.nix`.
+`clippyTests` does the same for the test targets, with the dev-dependencies and
+the settings of the test build (e.g. `test.build` and the test profile). Lints in
+code under `#[cfg(test)]` or in `tests/` only fail `clippyTests`, not `clippy`.
+Both together cover the targets of `cargo clippy --all-targets` except for build
+scripts, and for examples and benchmarks, which crate2nix doesn't build.
 
 ## Semantics
 
-* Checks only check the selected crate, not its dependencies, which are built
-  normally and shared with the regular build.
-* `"clippy"` compiles the crate's library and binaries (and its test targets if
-  a test check is selected) with `clippy-driver`. Build scripts are compiled
-  with `rustc`, as with `cargo clippy`. The default arguments are
-  `[ "-Dwarnings" ]`; set `clippyArgs` to change them. Lint levels from
-  `[lints]` in `Cargo.toml` apply, as with `cargo clippy`.
-* `"fmt"` runs `rustfmt --check` with the crate's edition on all Rust files of
-  the crate's targets and `build.rs`, using `rustfmt.toml` from the crate or the
-  workspace root if it is part of the source. Generated code (`OUT_DIR`) isn't
-  checked.
-* clippy and rustfmt must come from the same toolchain as `rustc`. With nixpkgs'
-  toolchain, crate2nix uses `pkgs.clippy` and `pkgs.rustfmt`; for a
-  [custom toolchain](/crate2nix/35_toolchains/10_custom_toolchains/), pass them
-  to `buildRustCrate`.
-* Checks that need a change to `buildRustCrate` (`"doc"`, `"clippy"` and
-  `rustcWrapper`) need crate2nix's own variant of `buildRustCrate`, which is
-  opt-in via `tools.nix` and the flake at first.
-  With nixpkgs' `buildRustCrate`, the other checks work, and these are an
-  evaluation error that explains how to switch.
-* Cross-compilation: checks that run executables of the host platform are
-  skipped if the build platform can't run them; clippy and rustfmt always run.
-* JSON mode: `lib/build-from-json.nix` gets the same arguments.
+* `doctests`, `clippy` and `clippyTests` need [crate2nix's
+  `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/), as in the
+  example above. With nixpkgs' one, evaluating them is an error that says how to
+  switch. `tests` works with both.
+* clippy must come from the same toolchain as `rustc`. The default is
+  `pkgs.clippy`; for a
+  [custom toolchain](/crate2nix/35_toolchains/10_custom_toolchains/), override it
+  together with `rustc` and `cargo`, e.g. with a [Rust
+  overlay](/crate2nix/35_toolchains/20_using_a_rust_overlay/):
+
+  ```nix
+  buildRustCrateForPkgs = pkgs:
+    let
+      toolchain = pkgs.rust-bin.stable.latest.default;
+    in
+    (crate2nix.lib.buildRustCrateForPkgs pkgs).override {
+      rustc = toolchain;
+      cargo = toolchain;
+      clippy = toolchain;
+    };
+  ```
+
+* Cross-compilation: `tests` and `doctests` don't exist if the build platform
+  can't run executables of the host platform, except those of proc-macros, which
+  are [built for the build
+  platform](/crate2nix/30_building/36_crate2nix_config/#proc-macro-workspace-members).
+  The clippy checks always exist.
+* [JSON mode](/crate2nix/30_building/36_crate2nix_config/#json-mode)
+  (`lib/build-from-json.nix`) has no checks. It accepts these options but
+  ignores them.
+
+## Your own checks
+
+You don't need support from crate2nix for a check that uses the crate's binaries
+or its test executables: write a derivation that uses
+`workspaceMembers.<member>.build` or
+[`testBuildOnly`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them):
+
+```nix
+{
+  checks = cargoNix.checks // {
+    my_cli-help = pkgs.runCommand "my-cli-help" { } ''
+      ${cargoNix.workspaceMembers.my_cli.build}/bin/my-cli --help > $out
+    '';
+  };
+}
+```
+
+To run selected tests in a derivation of their own, use
+[`runTests`](/crate2nix/30_building/40_tests/#running-selected-tests-runtests).
 
 ## Workspace-wide checks
 
@@ -211,15 +237,17 @@ checks.fmt = pkgs.runCommand "cargo-fmt-check" {
 '';
 ```
 
-## Open questions / alternatives
+## Not implemented yet
 
-* Name: `checks` as the general list next to `runTests`, or one list under
-  `runTests` that also takes `"clippy"` and `"fmt"` (simpler, but they aren't
-  tests)?
-* Should `"clippy"` replace the normal compilation, so that the checked crate
-  is the deployed crate (PR #445), instead of compiling the crate a second
-  time? That saves a compilation, but a lint then blocks the build output.
-* Is `rustcWrapper` general enough to be public, or should custom checks be
-  limited to `script`?
-* Should crate2nix ship a separate library of optional checks (nextest,
-  cargo-machete, ...) outside `Cargo.nix`?
+These parts of the design don't exist yet. Setting their options is an error.
+
+* **A `fmt` check** (`checks.fmt.enable`) that runs `rustfmt --check` on one
+  member ([#449](https://github.com/nix-community/crate2nix/issues/449)). Until
+  then, use a [workspace-wide check](#workspace-wide-checks).
+* **Your own checks in `crate2nixConfig`** (`checks.<name>.check`), made with a
+  function `mkCheck` from a script that gets the crate's source, build, test
+  build and toolchain. This would also be the way to run the tests with
+  cargo-nextest
+  ([#462](https://github.com/nix-community/crate2nix/pull/462)).
+* **One derivation per test target** (`checks.testTargets`), see
+  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#not-implemented-yet).

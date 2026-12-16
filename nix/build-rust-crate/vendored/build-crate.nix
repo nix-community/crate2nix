@@ -231,10 +231,41 @@ let
     export -f build_bin_with_code
     externLibMetadata() {
       if [[ -n "$EXTRA_LIB" ]]; then
-        EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-${metadata}.rmeta"
+        ${
+          if lib.elem "proc-macro" crateType then
+            "externProcMacro"
+          else
+            ''EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-${metadata}.rmeta"''
+        }
       fi
     }
-
+    ${lib.optionalString (lib.elem "proc-macro" crateType) ''
+      # rustc runs a proc-macro to expand the code that uses it, so the
+      # metadata isn't enough: like `cargo check`, compile it for the binaries
+      # and the integration tests of its own package, if there are any. Not to
+      # target/lib, which is installed, and without reporting lints again.
+      externProcMacro() {
+        local lib="target/proc-macro/lib$CRATE_NAME-${metadata}$LIB_EXT" src=src/lib.rs i used=
+        for i in ${
+          lib.optionalString (buildsTestKind "bin" && hasBins == null) "src/main.rs src/bin/*.rs"
+        } ${lib.optionalString (buildsTestKind "bin" && hasBins == true) "."} ${
+          lib.optionalString (buildTests && buildsTestKind "test") "tests"
+        }; do
+          if [[ -e "$i" ]]; then used=1; fi
+        done
+        EXTRA_LIB=""
+        [[ -n "$used" ]] || return 0
+        if [[ -e "$LIB_PATH" ]]; then src="$LIB_PATH"; fi
+        if [[ ! -e "$lib" ]]; then
+          RUSTC_DRIVER=rustc CAP_LINTS=allow \
+            LIB_RUSTC_OPTS="''${LIB_RUSTC_OPTS/--emit=metadata/--emit=link}" \
+            build_lib "$src"
+          mkdir -p target/proc-macro
+          mv "target/lib/$(basename "$lib")" "$lib"
+        fi
+        EXTRA_LIB=" --extern $CRATE_NAME=$lib"
+      }
+    ''}
   '';
   checkOnlyExternLib = lib.optionalString checkOnly "\nexternLibMetadata";
   # checkOnly: the metadata of the library's test executable must not

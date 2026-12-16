@@ -1,0 +1,19 @@
+[package]
+name = "macros"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+
+[features]
+default = ["std"]
+std = ["literal?/std"]
+literal = ["dep:literal"]
+
+[dependencies]
+literal = { path = "../literal", optional = true }
+helper = { path = "../helper", features = ["macro-support"] }
+
+[dev-dependencies]
+testing = { path = "../testing" }

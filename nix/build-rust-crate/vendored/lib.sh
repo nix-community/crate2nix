@@ -30,6 +30,10 @@ build_lib() {
   if [ -e target/deps/lib$CRATE_NAME-$metadata$LIB_EXT ]; then
      EXTRA_LIB="$EXTRA_LIB --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-$metadata$LIB_EXT"
   fi
+  # rustc only writes a dynamic library for a proc-macro, no .rlib.
+  if [[ " $LIB_RUSTC_OPTS " == *" --crate-type proc-macro "* ]]; then
+     EXTRA_LIB=" --extern $CRATE_NAME=target/lib/lib$CRATE_NAME-$metadata$LIB_EXT"
+  fi
 }
 
 build_bin() {

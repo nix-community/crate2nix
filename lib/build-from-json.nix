@@ -137,6 +137,7 @@ let
             procMacro = crateInfo.procMacro or false;
             dependencies = crateInfo.dependencies or [ ];
             buildDependencies = crateInfo.buildDependencies or [ ];
+            devDependencies = crateInfo.devDependencies or [ ];
           }
           // lib.optionalAttrs ((crateInfo.source or null) == null || (crateInfo.source.type or "local") == "local") {
             localCrate = true;
@@ -692,7 +693,37 @@ let
   # derivation in a graph of its own. A dev dependency that depends back on
   # the member gets the member's normal build, as with cargo.
   testBuildOnlyFor = packageId:
-    buildCrate builtCrates pkgs (buildRustCrateFor pkgs) true packageId;
+    let
+      isProcMacro = resolved.crates.${packageId}.procMacro or false;
+      cratePkgs = if isProcMacro then pkgs.buildPackages else pkgs;
+    in
+    buildCrate (rootGraphOf packageId) cratePkgs (buildRustCrateFor cratePkgs) true packageId;
+
+  # The graph that a workspace member is built in: a proc-macro runs during
+  # the build, so it is built for the build platform also if it is built
+  # directly (as in the generated Cargo.nix, see `rootGraphOf` there).
+  rootGraphOf = packageId:
+    if resolved.crates.${packageId}.procMacro or false
+    then builtins.seq procMacroBinsChecked.${packageId} builtCrates.build
+    else builtCrates;
+
+  # Warns once per proc-macro with binaries when cross-compiling, as the
+  # generated Cargo.nix.
+  procMacroBinsChecked = lib.mapAttrs
+    (_: crateInfo:
+      let
+        bins = map (bin: bin.name or crateInfo.crateName) (crateInfo.crateBin or [ ]);
+      in
+      if isCrossCompiling && crateInfo.procMacro or false && bins != [ ] then
+        lib.warn
+          ("crate2nix: the binaries of the proc-macro package `${crateInfo.crateName}` "
+            + "(${lib.concatMapStringsSep ", " (bin: "`${bin}`") bins}) are built for the build platform, "
+            + "not for ${stdenv.hostPlatform.config}. Move them to a package of their own.")
+          true
+      else
+        true
+    )
+    resolved.crates;
 
 in
 {
@@ -700,7 +731,7 @@ in
     (
       name: packageId: {
         inherit packageId;
-        build = builtCrates.crates.${packageId};
+        build = (rootGraphOf packageId).crates.${packageId};
         testBuildOnly = testBuildOnlyFor packageId;
       }
     )
@@ -710,7 +741,7 @@ in
     if resolved.root != null then
       {
         packageId = resolved.root;
-        build = builtCrates.crates.${resolved.root};
+        build = (rootGraphOf resolved.root).crates.${resolved.root};
         testBuildOnly = testBuildOnlyFor resolved.root;
       }
     else
@@ -719,7 +750,7 @@ in
   allWorkspaceMembers =
     let
       # As in the generated Cargo.nix: the members' derivations by name.
-      members = lib.mapAttrs (_name: packageId: builtCrates.crates.${packageId}) resolved.workspaceMembers;
+      members = lib.mapAttrs (_name: packageId: (rootGraphOf packageId).crates.${packageId}) resolved.workspaceMembers;
     in
     pkgs.symlinkJoin {
       name = "all-workspace-members";

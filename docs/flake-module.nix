@@ -38,32 +38,21 @@
         };
       };
 
-      packages.docs = pkgs.buildNpmPackage {
-        pname = "docs";
-        version = "0.1.0";
+      packages.docs = pkgs.callPackage ./site.nix { inherit nodejs; };
 
-        inherit nodejs;
-
-        src =
-          pkgs.nix-gitignore.gitignoreSource [
-            ".vscode"
-            "README.md"
-            ".gitignore"
-            "nix"
-            "flake.*"
-          ]
-            ./.;
-
-        # Make sharp use its prebuilt libvips from the npm cache, never a system one.
-        env.SHARP_IGNORE_GLOBAL_LIBVIPS = "1";
-
-        installPhase = ''
-          runHook preInstall
-          cp -pr --reflink=auto dist $out/
-          runHook postInstall
-        '';
-
-        npmDepsHash = "sha256-S3iUQUOmX0Od5Ii5PH2ooz5wwBID8x1R7xYFO16Q0h4=";
-      };
+      # The docs in the states that RELEASE.md goes through next, so that
+      # problems don't only show up with the release.
+      checks =
+        let
+          inherit (config.packages.docs) minor releases;
+          nextMinor = "${lib.versions.major minor}.${toString (lib.toInt (lib.versions.minor minor) + 1)}";
+        in
+        {
+          docs-release = config.packages.docs.override { crateVersion = "${minor}.0"; };
+          docs-after-release = config.packages.docs.override {
+            crateVersion = "${nextMinor}.0-alpha.1";
+            releases = [{ version = minor; docs = ./.; }] ++ releases;
+          };
+        };
     };
 }

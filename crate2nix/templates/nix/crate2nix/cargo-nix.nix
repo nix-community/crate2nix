@@ -353,7 +353,11 @@ let
           let
             builtByPackageId =
               if featureUnification != "package" then
-                internal.workspaceBuiltRustCrates.build.crates
+                builtins.mapAttrs (
+                  packageId: _:
+                  (internal.rootGraphOf internal.crates packageId internal.workspaceBuiltRustCrates.build)
+                  .crates.${packageId}
+                ) internal.crates
               else
                 internal.builtRustCratesForRoots {
                   packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
