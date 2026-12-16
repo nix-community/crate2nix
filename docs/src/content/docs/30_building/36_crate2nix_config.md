@@ -221,6 +221,11 @@ pkgs.callPackage ./Cargo.nix {
   regeneration check stays stable) and refers to no store path that may be
   garbage-collected. Such a
   `Cargo.nix` always needs `crate2nixLib` passed.
+* **For a repository that contains crate2nix**, e.g. vendored:
+  `crate2nix generate --no-embed-lib --crate2nix-lib-path <dir>` makes the
+  library in `<dir>` (with `lib.nix`) the default, a Nix path relative to
+  the `Cargo.nix`, e.g. `../crate2nix/crate2nix/templates/nix/crate2nix`.
+  crate2nix's own `Cargo.nix` and those of its sample projects use this.
 
 ### Native dependencies
 
