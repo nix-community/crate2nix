@@ -65,6 +65,9 @@ let
           crate2nixConfigLib,
           dotCargoConfigLib,
           cargoNixInternal,
+          # crate2nix's `buildRustCrateForPkgs`, for the base configs. Null if the
+          # library is embedded: a Cargo.nix doesn't contain it.
+          crate2nixBuildRustCrateForPkgs ? null,
         }:
         {
           # The arguments of Cargo.nix that were passed (`@cargoNixArgs`).
@@ -102,7 +105,7 @@ let
             crate2nixConfigFile
             ;
 
-          crate2nixConfigLib' = crate2nixConfigLib { inherit lib; };
+          crate2nixConfigLib' = crate2nixConfigLib { inherit lib crate2nixBuildRustCrateForPkgs; };
 
           # The modules of `crate2nixConfig` of users: the file's, then the
           # argument's.
@@ -477,7 +480,12 @@ let
             # The generated Cargo.nix includes this file as `internal.crate2nixConfigLib`.
             # Documentation:
             # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
-            { lib }:
+            {
+              lib,
+              # crate2nix's `buildRustCrateForPkgs` for the base configs, or null if it
+              # isn't available.
+              crate2nixBuildRustCrateForPkgs ? null,
+            }:
             let
               inherit (lib) mkOption types;
 
@@ -1373,6 +1381,11 @@ let
                     localCrates.lints = base "cargo";
                     # The tests of the workspace members, as a check of their own.
                     localCrates.checks.tests.enable = forCargoNix (base true);
+                    # crate2nix's `buildRustCrate`, with more features and fixes than
+                    # nixpkgs'. A Cargo.nix that embeds the library doesn't have it.
+                    buildRustCrateForPkgs = forCargoNix (
+                      lib.mkIf (crate2nixBuildRustCrateForPkgs != null) (base crate2nixBuildRustCrateForPkgs)
+                    );
                   };
                 };
 

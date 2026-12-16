@@ -139,10 +139,10 @@ a project opts into:
 }
 ```
 
-| `baseConfig`     | Settings                                                                                                                                                                                                                                                |
-| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `null` (default) | none of the settings below                                                                                                                                                                                                                              |
-| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true` |
+| `baseConfig`     | Settings                                                                                                                                                                                                                                                                                                                                                                                       |
+| :--------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default) | none of the settings below                                                                                                                                                                                                                                                                                                                                                                     |
+| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true`; `buildRustCrateForPkgs` = [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/) (only without embedded library) |
 
 `featureUnification = "workspace"` resolves the features of all workspace
 members together, like `cargo build --workspace`, which also lets them share
@@ -193,7 +193,9 @@ pkgs.callPackage ./Cargo.nix {
 ```
 
 * It builds the same derivations as a `Cargo.nix` that embeds the library
-  of the same crate2nix version. Which base config it uses is up to the
+  of the same crate2nix version, with one exception: with `baseConfig = "0.16"`,
+  it uses [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/),
+  which an embedded library doesn't contain. Which base config it uses is up to the
   `crate2nixConfig` modules, as with an embedded library.
 * The library comes with the crate2nix version the project uses
   (`crate2nixLib.cargoNixLib`, see `crate2nix/templates/nix/crate2nix/lib.nix`).

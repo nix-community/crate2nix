@@ -12,6 +12,9 @@
   crate2nixConfigLib,
   dotCargoConfigLib,
   cargoNixInternal,
+  # crate2nix's `buildRustCrateForPkgs`, for the base configs. Null if the
+  # library is embedded: a Cargo.nix doesn't contain it.
+  crate2nixBuildRustCrateForPkgs ? null,
 }:
 {
   # The arguments of Cargo.nix that were passed (`@cargoNixArgs`).
@@ -49,7 +52,7 @@ let
     crate2nixConfigFile
     ;
 
-  crate2nixConfigLib' = crate2nixConfigLib { inherit lib; };
+  crate2nixConfigLib' = crate2nixConfigLib { inherit lib crate2nixBuildRustCrateForPkgs; };
 
   # The modules of `crate2nixConfig` of users: the file's, then the
   # argument's.

@@ -375,6 +375,10 @@ description: A list of all major changes per version.
   the same derivation. The `test` derivation of a build with `runTests` exposes
   the same test executables as `test.testCrate`. Thank you, @emanueljg! See
   [Building the test binaries without running them](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them).
+* The base config `"0.16"` builds with [crate2nix's
+  `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/) if `Cargo.nix` is
+  generated with `--no-embed-lib`. It needs nixpkgs 26.11; older ones are now an
+  error that says how to use nixpkgs' `buildRustCrate` instead.
 * crate2nix ships its own variant of nixpkgs' `buildRustCrate`: a copy of
   nixpkgs' `pkgs/build-support/rust/build-rust-crate` from a pinned revision
   (plus a patch for doctests), in `nix/build-rust-crate` with a script to

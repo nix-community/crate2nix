@@ -281,8 +281,9 @@ rec {
   # `buildRustCrateForPkgs pkgs` is a drop-in replacement for
   # `pkgs.buildRustCrate` (that of the nixpkgs revision that it is copied
   # from, plus the changes in ./nix/build-rust-crate/patches).
-  # Opt-in for now: pass `buildRustCrateForPkgs` to a `Cargo.nix` (or to
-  # `appliedCargoNix`) to use it:
+  # The base config "0.16" uses it for a `Cargo.nix` that doesn't embed
+  # crate2nix's library. Otherwise, pass `buildRustCrateForPkgs` to a
+  # `Cargo.nix` (or to `appliedCargoNix`) to use it:
   #
   #     import ./Cargo.nix {
   #       inherit pkgs;

@@ -37,10 +37,10 @@ plus the patches in `patches/`.
   nixpkgs' `buildRustCrate` (at the vendored revision) with the same behaviour,
   except for the bug fixes in `patches/`, so `buildRustCrateForPkgs pkgs` can
   replace `pkgs.buildRustCrate`. Patches may only add things and fix bugs.
-* **Opt-in for now.** The generated `Cargo.nix` and `appliedCargoNix` still
-  default to `pkgs.buildRustCrate`; users opt in by passing
-  `buildRustCrateForPkgs`. It may become the default of `appliedCargoNix` in a
-  later release.
+* **Opt-in.** The generated `Cargo.nix` and `appliedCargoNix` default to
+  `pkgs.buildRustCrate`. Users opt in with the base config `"0.16"`, if the
+  `Cargo.nix` doesn't embed crate2nix's library (an embedded one doesn't contain
+  this directory), or by passing `buildRustCrateForPkgs`.
 * **Both builders work.** Everything works with both builders, except features
   that need crate2nix's `buildRustCrate`: those fail with a clear error under
   `pkgs.buildRustCrate`. Such a feature adds its name to `marker.features` in

@@ -10,7 +10,7 @@ A `Cargo.nix` builds each crate with a `buildRustCrate` function. There are two:
   `pkgs.buildRustCrate`: the default.
 * crate2nix's `buildRustCrate`: a copy of it from a pinned nixpkgs revision plus
   [a small series of patches](https://github.com/nix-community/crate2nix/tree/master/nix/build-rust-crate/patches).
-  You opt in.
+  You opt in, see [When is it used?](#when-is-it-used)
 
 ## Why a fork?
 
@@ -29,11 +29,21 @@ The fork is meant to stay small and to shrink:
 
 ## When is it used?
 
-Only if you pass it. A generated `Cargo.nix`,
-[`generatedCargoNix`, `appliedCargoNix`](/crate2nix/20_generating/20_auto_generating/) and
-the [flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts)
-use `pkgs.buildRustCrate` by default. `appliedCargoNix` may switch to
-crate2nix's in a later release; the generated `Cargo.nix` will not.
+* **With [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)**,
+  if your `Cargo.nix` is generated with [`--no-embed-lib`](/crate2nix/30_building/36_crate2nix_config/#shipped-with-crate2nix-or-embedded).
+  A `Cargo.nix` that embeds crate2nix's library, the default of `crate2nix generate`,
+  doesn't contain the fork and keeps using `pkgs.buildRustCrate`.
+* **If you [pass it](#using-it)**, with any `Cargo.nix`.
+
+Otherwise, crates are built with `pkgs.buildRustCrate`. To keep that with the base
+config, set it in `crate2nix-config.nix`:
+
+```nix
+{
+  baseConfig = "0.16";
+  buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;
+}
+```
 
 You need it for:
 
