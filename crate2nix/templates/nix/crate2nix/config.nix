@@ -28,7 +28,7 @@ let
     release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
     buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
-    useClippy = "clippy isn't a setting of the build. crate2nix plans to run it as a check, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
+    useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
   };
 
   # The arguments of `buildRustCrate` (nixpkgs' and crate2nix's), which
@@ -526,7 +526,8 @@ let
         Like `clippy`, it only checks them, without code generation, if
         the `buildRustCrate` supports it (`checkOnly`).
         Together, `clippy` and `clippyTests` lint the targets of
-        `cargo clippy --all-targets` except for examples and benchmarks.
+        `cargo clippy --all-targets` except for build scripts, examples and
+        benchmarks.
       '';
     };
   };

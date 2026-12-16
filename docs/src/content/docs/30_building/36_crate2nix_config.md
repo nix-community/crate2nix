@@ -1014,7 +1014,8 @@ Errors stop the evaluation with all problems at once:
   ```text
   error: crate2nix: invalid crate2nixConfig:
     * `allCrates.buildPlatform.useClippy` (in `/…/crate2nix-config.nix`) is not an option:
-      clippy isn't a setting of the build. crate2nix plans to run it as a check, see …
+      clippy isn't a setting of the build. It runs as a check of its own: set
+      `checks.clippy.enable = true`, see …
     * `dependencyCrates.noSuchThing` (in `/…/crate2nix-config.nix`) is not an option.
     * `crates."my_macros".extraRustcOpt` (in `/…/crate2nix-config.nix`) is not an option.
       Did you mean `crates."my_macros".extraRustcOpts`?
@@ -1407,7 +1408,8 @@ Implemented (the checks and `test.run` are experimental):
   (`.rmeta`), and it leaves out the same hooks. The dependencies and
   dev-dependencies are built as usual. Lints only in test code (`#[cfg(test)]`,
   `tests/`) fail it, not `clippy`; with `clippy`, it covers the targets
-  of `cargo clippy --all-targets` except for examples and benchmarks. It
+  of `cargo clippy --all-targets` except for build scripts, examples and
+  benchmarks. It
   is a check of its own rather than part of `clippy`, so that both build in
   parallel, a failure names the targets that have the lint, and `clippy`
   stays the same derivation. Its derivation is named
