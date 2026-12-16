@@ -153,8 +153,9 @@ cargoNix.workspaceMembers.my_server.runTests {
   # Only these targets (default: all of the kinds), also ones that the
   # config's `test.run` disables.
   targets = [ "api" ];
+  # The hook starts a database and sets PGHOST, PGUSER and PGDATABASE.
   inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
-  env.PGDATABASE = "api_test";
+  env.RUST_LOG = "debug";
   flags = [ "--test-threads=1" ];
   # Also: preRun, postRun, name.
 }

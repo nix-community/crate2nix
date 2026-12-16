@@ -475,7 +475,7 @@ let
             # the functions that evaluate it and apply it to the crates.
             #
             # The generated Cargo.nix includes this file as `internal.crate2nixConfigLib`.
-            # Status: prototype, see
+            # Documentation:
             # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
             { lib }:
             let
