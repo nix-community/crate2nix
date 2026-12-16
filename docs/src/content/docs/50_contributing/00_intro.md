@@ -1,5 +1,5 @@
 ---
-title: Intro
+title: Contribution policy
 description: About contributing to crate2nix, and our contribution policy.
 ---
 
@@ -11,6 +11,8 @@ This page is our contribution policy. In short:
   it](#-aillm-assisted-contributions).
 * Add [tests](/crate2nix/50_contributing/05_code/#running-tests) and a
   [CHANGELOG entry](#-changelog).
+* You license your changes under all current
+  [licenses](https://github.com/nix-community/crate2nix#license) of the project.
 
 ## 🧭 What we are looking for
 
