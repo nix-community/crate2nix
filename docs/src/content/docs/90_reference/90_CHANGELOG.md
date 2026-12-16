@@ -196,6 +196,10 @@ description: A list of all major changes per version.
   JSON mode (`lib/build-from-json.nix`) takes `crate2nixConfig` and
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
+* JSON mode warns about the `checks` and `test.run` settings of a
+  `crate2nixConfig`, which it ignores, as about the other options that don't
+  apply there. Before, it ignored them silently. A `baseConfig` causes no
+  warning: in JSON mode, it no longer enables the `tests` check.
 * [#591](https://github.com/nix-community/crate2nix/pull/591):
   `crate2nixConfig.baseConfig = "0.16"` opts into new defaults: build like
   cargo (cargo profiles with cargo's defaults, `.cargo/config.toml`), resolve

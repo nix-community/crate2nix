@@ -31,8 +31,8 @@
   # `<src>/.cargo/config.toml`) applies as in Cargo.nix, and
   # `buildRustCrateForPkgs` and `defaultCrateOverrides` are options, too.
   # The other options for the whole build (features, profiles,
-  # `targetFeatures`, `localCratesSrc`, ...) don't apply in JSON mode and
-  # warn. See
+  # `targetFeatures`, `localCratesSrc`, ...) and the `checks` and `test.run`
+  # of crates don't apply in JSON mode and warn. See
   # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
   crate2nixConfig ? [ ]
 , # Optional: a file with a crate2nixConfig module, used if it exists; `null`
@@ -151,10 +151,44 @@ let
     isCross = isCrossCompiling;
   };
 
+  # The `checks` and `test.run` settings of the layers, which don't apply in
+  # JSON mode, e.g. `localCrates.checks.clippy`: those that a module sets to
+  # something else than their defaults. Not blocks with `enable = false`, as
+  # JSON mode runs no checks and no tests. Base configs set none of them here
+  # (`format = "json"`).
+  crate2nixConfigIgnoredLayerSettings =
+    let
+      inherit (crate2nixConfigResolved) layers;
+      # A layer that nothing sets.
+      defaults = (crate2nixConfigLib.evaluateLayer pkgs
+        (crate2nixConfigLib.evaluate { modules = [ ]; inherit pkgs; }).config.allCrates).config;
+      # A value that can't be evaluated is set, too. As far as `tryEval`
+      # catches its errors, this isn't the place to fail for it: `resolve`
+      # merges the layers, where a more specific one can resolve a conflict,
+      # and reports the errors with their layers.
+      trueOrFails = value:
+        let evaluated = builtins.tryEval value;
+        in !evaluated.success || evaluated.value;
+      asksFor = defaults: settings:
+        settings.enable != false
+        && lib.any (name: settings.${name} != defaults.${name}) (builtins.attrNames defaults);
+      testRunAsksFor = run:
+        lib.any (asksFor defaults.test.run."*")
+          ([ run."*" ] ++ lib.concatMap (kind: builtins.attrValues run.${kind})
+            (builtins.attrNames (removeAttrs defaults.test.run [ "*" ])));
+      ignoredIn = layerName: layer:
+        map (check: "${layerName}.checks.${check}")
+          (builtins.filter (check: trueOrFails (asksFor defaults.checks.${check} layer.checks.${check}))
+            (builtins.attrNames defaults.checks))
+        ++ lib.optional (trueOrFails (testRunAsksFor layer.test.run)) "${layerName}.test.run";
+    in
+    lib.concatMap (name: ignoredIn name layers.${name}) [ "allCrates" "localCrates" "dependencyCrates" ]
+    ++ lib.concatLists (lib.mapAttrsToList (key: ignoredIn "crates.\"${key}\"") layers.crates);
+
   # The other argument options don't apply in JSON mode: cargo resolved the
   # features, and profiles, target flags and local sources aren't supported.
-  # Warns once, when the config is first used or inspected.
-  crate2nixConfigIgnoredChecked =
+  # There are no checks and test runs either.
+  crate2nixConfigIgnoredWarnings =
     let
       # featureUnification = "metadata" is what JSON mode does.
       ignored = builtins.filter
@@ -163,19 +197,25 @@ let
           && crate2nixConfigTargetEvaluation.config.featureUnification == "metadata"))
         (builtins.attrNames crate2nixConfigIgnoredDefaults);
       features = lib.intersectLists [ "rootFeatures" "featureUnification" "resolverVersion" ] ignored;
+      layerSettings = crate2nixConfigIgnoredLayerSettings;
     in
-    if ignored == [ ] then
-      true
-    else
-      lib.warn
-        ("crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " ignored}."
-          + lib.optionalString (features != [ ]) " Pass the features to `crate2nix generate --format json`.")
-        true;
+    lib.optional (ignored ++ layerSettings != [ ])
+      ("crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " (ignored ++ layerSettings)}."
+        + lib.optionalString (features != [ ]) " Pass the features to `crate2nix generate --format json`."
+        + lib.optionalString (layerSettings != [ ]) " Checks and test runs need a generated Cargo.nix.");
+
+  # Warns once, when the config is first used or inspected.
+  crate2nixConfigIgnoredChecked =
+    lib.foldl' (acc: warning: lib.warn warning acc) true crate2nixConfigIgnoredWarnings;
 
   applyCrate2nixConfig =
     args: attrs:
+    let
+      applied = crate2nixConfigResolved.apply args attrs;
+    in
     if crate2nixConfigUsed then
-      builtins.seq crate2nixConfigIgnoredChecked (crate2nixConfigResolved.apply args attrs)
+    # `applied` first, for the errors of the config.
+      builtins.seq applied (builtins.seq crate2nixConfigIgnoredChecked applied)
     else
       attrs;
 
@@ -772,5 +812,5 @@ in
   inherit builtCrates;
 
   # Exposed for tests.
-  inherit rustTargetEnv;
+  inherit rustTargetEnv crate2nixConfigIgnoredWarnings;
 }
