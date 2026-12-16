@@ -225,9 +225,9 @@ rec {
     (`cargoProfile`, `dotCargoConfig`, `localCratesFileset`, ...) go into
     `crate2nixConfig`, e.g. `crate2nixConfig = { cargoProfile = "dev"; }`.
 
-    `Cargo.nix` uses `pkgs.buildRustCrate` by default. Pass
-    `buildRustCrateForPkgs` (see below) to opt in to crate2nix's
-    buildRustCrate.
+    `Cargo.nix` uses `pkgs.buildRustCrate` by default. To opt in to
+    crate2nix's buildRustCrate, pass `buildRustCrateForPkgs` (see below), or
+    use the base config "0.16" with `embedLib = false`.
 
     With `manifestsOnly`, the local crates are built from `src`: it adds a
     `crate2nixConfig` module with `localCratesSrc = path: src + path` as a
@@ -281,8 +281,9 @@ rec {
   # `buildRustCrateForPkgs pkgs` is a drop-in replacement for
   # `pkgs.buildRustCrate` (that of the nixpkgs revision that it is copied
   # from, plus the changes in ./nix/build-rust-crate/patches).
-  # Opt-in for now: pass `buildRustCrateForPkgs` to a `Cargo.nix` (or to
-  # `appliedCargoNix`) to use it:
+  # The base config "0.16" uses it for a `Cargo.nix` that doesn't embed
+  # crate2nix's library. Otherwise, pass `buildRustCrateForPkgs` to a
+  # `Cargo.nix` (or to `appliedCargoNix`) to use it:
   #
   #     import ./Cargo.nix {
   #       inherit pkgs;

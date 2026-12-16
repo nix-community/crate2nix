@@ -139,10 +139,10 @@ a project opts into:
 }
 ```
 
-| `baseConfig`     | Settings                                                                                                                                                                                                                                                |
-| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `null` (default) | none of the settings below                                                                                                                                                                                                                              |
-| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true` |
+| `baseConfig`     | Settings                                                                                                                                                                                                                                                                                                                                                                                       |
+| :--------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default) | none of the settings below                                                                                                                                                                                                                                                                                                                                                                     |
+| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true`; `buildRustCrateForPkgs` = [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/) (only without embedded library) |
 
 `featureUnification = "workspace"` resolves the features of all workspace
 members together, like `cargo build --workspace`, which also lets them share
@@ -162,7 +162,12 @@ apply.
 * **Frozen once released**: `"0.16"` means the same in crate2nix 0.17 and
   later. New defaults get a new name (`"0.17"`), so upgrading crate2nix
   doesn't change a build until its `baseConfig` changes. A setting that
-  isn't ready when 0.16 is released goes into a later base config.
+  isn't ready when 0.16 is released goes into a later base config. This is about the
+  choice of crate2nix's `buildRustCrate`, not its content: it comes with the crate2nix
+  version you use, so fixes to it can change derivations.
+* **crate2nix's `buildRustCrate`** needs nixpkgs 26.11, and ignores overlays that
+  change `pkgs.buildRustCrate`. If you have one, or an older nixpkgs, set
+  `buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;`.
 * Unknown names are an error that lists the known ones.
 
 ### Shipped with crate2nix, or embedded
@@ -193,7 +198,9 @@ pkgs.callPackage ./Cargo.nix {
 ```
 
 * It builds the same derivations as a `Cargo.nix` that embeds the library
-  of the same crate2nix version. Which base config it uses is up to the
+  of the same crate2nix version, with one exception: with `baseConfig = "0.16"`,
+  it uses [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/),
+  which an embedded library doesn't contain. Which base config it uses is up to the
   `crate2nixConfig` modules, as with an embedded library.
 * The library comes with the crate2nix version the project uses
   (`crate2nixLib.cargoNixLib`, see `crate2nix/templates/nix/crate2nix/lib.nix`).

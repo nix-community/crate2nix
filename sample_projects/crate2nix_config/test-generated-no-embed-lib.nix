@@ -30,10 +30,30 @@ let
 in
 assert cargoNix.crate2nixConfig.baseConfig == "0.16";
 assert cargoNix.crate2nixConfig.featureUnification == "workspace";
+# The base config "0.16" uses crate2nix's buildRustCrate. Modules and
+# arguments win, and without base config it is nixpkgs'.
+let
+  nixpkgsBuilder = pkgs: pkgs.buildRustCrate;
+  usesCrate2nixs = cargoNix: (cargoNix.rootCrate.build.crate2nix.builder or null) == "crate2nix";
+in
+assert usesCrate2nixs cargoNix;
+assert !(usesCrate2nixs withoutLib);
+# The library in the store has all of crate2nix's buildRustCrate.
+assert (pkgs.callPackage generatedCargoNix { crate2nixConfig.baseConfig = "0.16"; }).rootCrate.build.drvPath
+  == cargoNix.rootCrate.build.drvPath;
+assert !(usesCrate2nixs (cargoNix.override { buildRustCrateForPkgs = nixpkgsBuilder; }));
+assert !(usesCrate2nixs (cargoNix.override {
+  crate2nixConfig = { baseConfig = "0.16"; buildRustCrateForPkgs = nixpkgsBuilder; };
+}));
 assert withoutLibBuild.success && withoutLibBuild.value == (pkgs.callPackage generatedCargoNix { crate2nixLib = tools; }).rootCrate.build.drvPath;
 # Both with the same sources: the generated files may be in different places.
+# And with the same buildRustCrate: an embedded library doesn't have crate2nix's.
 let
-  sameSources = { baseConfig = "0.16"; localCratesSrc = path: ./. + path; };
+  sameSources = {
+    baseConfig = "0.16";
+    localCratesSrc = path: ./. + path;
+    inherit (tools) buildRustCrateForPkgs;
+  };
 in
 assert (cargoNix.override { crate2nixConfig = sameSources; }).rootCrate.build.drvPath
   == (embedded.override { crate2nixConfig = sameSources; }).rootCrate.build.drvPath;

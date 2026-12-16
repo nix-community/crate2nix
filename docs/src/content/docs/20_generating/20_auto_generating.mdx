@@ -37,8 +37,8 @@ There are two commands in the `tools.nix` file:
   of the whole build that aren't arguments of `Cargo.nix`, e.g.
   `cargoProfile`, `dotCargoConfig` or `localCratesFileset`, go into
   `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. It builds
-  with `pkgs.buildRustCrate` unless you pass a `buildRustCrateForPkgs`, e.g.
-  the one of [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/).
+  with `pkgs.buildRustCrate` unless you choose [crate2nix's
+  `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
 
 In a flake with flake-parts:
 
