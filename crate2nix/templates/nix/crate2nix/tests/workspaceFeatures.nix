@@ -259,6 +259,48 @@ in
       expected = [{ library = [ "default" "extra" "std" ]; dep = [ "std" ]; }];
     };
 
+  # A feature that another member enables can also be one of a
+  # dev-dependency, for the test builds, in any order of the members.
+  testWorkspaceDevDependencyFeature =
+    let
+      crateConfigs = {
+        app = {
+          crateName = "app";
+          dependencies = [
+            {
+              name = "library";
+              packageId = "library";
+              features = [ "extra" ];
+            }
+          ];
+        };
+        library = {
+          crateName = "library";
+          devDependencies = [
+            {
+              name = "testing";
+              packageId = "testing";
+            }
+          ];
+          features = { "extra" = [ "testing/x" ]; };
+        };
+        testing = {
+          crateName = "testing";
+          features = { "x" = [ ]; };
+        };
+      };
+      resolve = runTests: memberIds:
+        ((crate2nixFor "workspace").mergeWorkspaceFeatures {
+          target = target runTests;
+          inherit crateConfigs memberIds runTests;
+        }).testing or null;
+      orders = [ [ "app" "library" ] [ "library" "app" ] ];
+    in
+    {
+      expr = map (resolve true) orders ++ map (resolve false) orders;
+      expected = [ [ "x" ] [ "x" ] null null ];
+    };
+
   testBuiltPackageDiffers = {
     expr = map featuresOf [
       (builtCrates "package" "member_a" false).shared

@@ -6715,12 +6715,22 @@ let
                       packageId = rootPackageId;
                       features = if rootPackageId == packageId then features else rootFeatures;
                     };
+                  mergeRoots = featuresByPackageId: lib.foldl' mergeRoot featuresByPackageId rootPackageIds;
+                  # The dev-dependencies of a root are only resolved with the root itself,
+                  # so features that later roots enable for it, e.g. `dev_dependency/x`,
+                  # need another pass. Ends, since features are only added.
+                  mergeRootsUntilStable =
+                    featuresByPackageId:
+                    let
+                      merged = mergeRoots featuresByPackageId;
+                    in
+                    if merged == featuresByPackageId then merged else mergeRootsUntilStable merged;
                 in
                 featuresByKind splitHost (
-                  lib.foldl' mergeRoot {
+                  (if runTests then mergeRootsUntilStable else mergeRoots) {
                     target = { };
                     host = { };
-                  } rootPackageIds
+                  }
                 );
 
               # mergeWorkspaceFeaturesByKind for the workspace members with rootFeatures

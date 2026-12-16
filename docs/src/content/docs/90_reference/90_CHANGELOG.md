@@ -556,8 +556,9 @@ description: A list of all major changes per version.
   those that other members enable for it now count together, as with cargo.
   Before, a feature such as `std = ["dep?/std"]` could miss `dep`'s `std` if
   only another member enabled the optional `dep`, and the build failed with
-  errors like `the item is gated behind the … feature`. It depended on the
-  order of the members. Only workspaces with such features get other
+  errors like `the item is gated behind the … feature`. The same goes for
+  features of dev-dependencies (`testing/x`) in test builds. It depended on
+  the order of the members. Only workspaces with such features get other
   derivations.
 * The integration tests and binaries of a proc-macro package can use the macro
   of their own package. Before, they failed with
