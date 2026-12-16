@@ -74,7 +74,7 @@ in
           };
           flake-template = import ../nix/flake-template-test.nix {
             inherit lib system;
-            inherit (inputs) nixpkgs flake-parts devshell;
+            inherit (inputs) nixpkgs flake-parts;
             crate2nix = self;
           };
         } // (pkgs.callPackage ../tests.nix {

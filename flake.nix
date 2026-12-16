@@ -80,7 +80,21 @@
         default = flake-binary;
         flake-binary = {
           path = ./templates/flake-binary;
-          description = "An example of crate2nix";
+          description = "A Rust project or workspace, built with crate2nix";
+          welcomeText = ''
+            Add the files to git, generate `Cargo.nix`, and build:
+
+                git add .
+                nix develop -c crate2nix generate
+                git add Cargo.nix
+                nix build
+                nix flake check
+
+            Generate `Cargo.nix` again whenever `Cargo.lock` or a `Cargo.toml`
+            changes. If you have no `Cargo.lock`, run
+            `nix develop -c cargo generate-lockfile` first. See
+            <https://nix-community.github.io/crate2nix/10_getting_started/40_recommended_setup/>.
+          '';
         };
       };
 

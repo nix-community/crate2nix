@@ -7,23 +7,51 @@
 #
 # So it doesn't test the other inputs in the template's flake.lock: after
 # updating that file, run `nix flake check` in a copy of the template.
-{ lib, system, crate2nix, nixpkgs, flake-parts, devshell }:
+{ lib, system, crate2nix, nixpkgs, flake-parts }:
 let
   template = ../templates/flake-binary;
+  pkgs = nixpkgs.legacyPackages.${system};
   lock = builtins.fromJSON (builtins.readFile (template + "/flake.lock"));
-  inputs = {
-    inherit self crate2nix nixpkgs flake-parts devshell;
-    rust-overlay = builtins.fetchTree lock.nodes.${lock.nodes.${lock.root}.inputs.rust-overlay}.locked;
+  rustOverlaySource = builtins.fetchTree lock.nodes.${lock.nodes.${lock.root}.inputs.rust-overlay}.locked;
+  rust-overlay = rustOverlaySource // (import "${rustOverlaySource}/flake.nix").outputs {
+    self = rust-overlay;
+    inherit nixpkgs;
   };
-  outputs = (import (template + "/flake.nix")).outputs inputs;
-  self = outputs // { inherit inputs outputs; outPath = template; };
+  flakeOf = outPath:
+    let
+      inputs = { inherit self crate2nix nixpkgs flake-parts rust-overlay; };
+      outputs = (import (outPath + "/flake.nix")).outputs inputs;
+      self = outputs // { inherit inputs outputs outPath; sourceInfo = { inherit outPath; }; };
+    in
+    outputs;
 
-  inherit (outputs.packages.${system}) rust-toolchain rustnix;
+  # As after `nix flake init`: the dev shell has what generates `Cargo.nix`.
+  initial = flakeOf template;
+  devShell = initial.devShells.${system}.default;
+
+  # With the `Cargo.nix` that the commands of the template's welcome text
+  # generate. (Without network, with the vendored crates of
+  # `generatedCargoNix`.)
+  generated = crate2nix.tools.${system}.generatedCargoNix { name = "template"; src = template; };
+  project = pkgs.runCommand "template-with-cargo-nix" { } ''
+    cp -r ${template} $out
+    chmod u+w $out
+    cp -r $out project
+    cd project
+    export CARGO_HOME=$TMPDIR/cargo-home HOME=$TMPDIR
+    mkdir $CARGO_HOME
+    cp ${generated}/cargo/config $CARGO_HOME/config.toml
+    export PATH=${lib.makeBinPath devShell.nativeBuildInputs}:$PATH
+    crate2nix generate
+    cp Cargo.nix $out/
+  '';
+  inherit (flakeOf project) checks packages;
 in
-# With nixpkgs' rustc replaced by rust-toolchain, these don't evaluate on Linux,
-  # https://github.com/nix-community/crate2nix/issues/411.
-assert builtins.isString rust-toolchain.drvPath;
-assert builtins.isString outputs.devShells.${system}.default.drvPath;
-assert lib.assertMsg (lib.elem rust-toolchain rustnix.nativeBuildInputs)
-  "The flake-binary template does not build crates with its rust-toolchain.";
-outputs.checks.${system}.rustnix
+assert initial.checks.${system} == { };
+assert lib.assertMsg
+  (builtins.attrNames checks.${system} == [ "cargo-nix-up-to-date" "rustnix-clippy" "rustnix-tests" ])
+  "The flake-binary template has other checks: ${toString (builtins.attrNames checks.${system})}";
+pkgs.runCommand "flake-template" { checks = builtins.attrValues checks.${system}; } ''
+  ${packages.${system}.default}/bin/rustnix | grep 'Hello Nix flake!'
+  touch $out
+''
