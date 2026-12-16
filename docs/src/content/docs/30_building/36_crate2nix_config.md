@@ -464,10 +464,14 @@ tests of a kind (`lib`, `bins`, `integration`, `doc`) and
     run.lib."*".flags = [ "--skip" "slow" ];
 
     # The integration test `tests/api.rs`, with a PostgreSQL server in the
-    # sandbox. nixpkgs' postgresqlTestHook starts it before the tests, sets
-    # PGHOST, PGUSER and PGDATABASE, and stops it after them.
+    # sandbox. nixpkgs' postgresqlTestHook starts it before the tests, with
+    # the database PGDATABASE, sets PGHOST and PGUSER, and stops it after
+    # them.
     run.integration.api = {
       inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+      env.PGDATABASE = "api_test";
+      # Runs when the server is up.
+      preRun = "psql -v ON_ERROR_STOP=1 -f tests/fixtures/schema.sql";
       flags = [ "--test-threads=1" ];
     };
   };
@@ -481,9 +485,32 @@ preCheck` and `runHook postCheck`, so such hooks work without glue
 these hooks). As the tests of a check run in one derivation, the `inputs` of any
 target are inputs of all of them, and setup hooks apply to all.
 
-`env` and `preRun` only apply around each test executable, so setup hooks,
-which run before, don't see them: with `env.PGDATABASE = "api_test"`, the test
-would look for a database that `postgresqlTestHook` doesn't create.
+The hooks of `preCheck` run once, before all tests, and see the variables of
+`env`, so `env` also configures them, e.g. with `PGDATABASE` or
+`postgresqlTestUserOptions`:
+
+* They see the variables of every target that the derivation runs, so
+  `test.run.integration.api.env`, too. If targets have different values for a
+  variable, they see the one of `test.run."*".env`, or none if it isn't set
+  there. With [`runTests`](/crate2nix/30_building/40_tests/#running-selected-tests-runtests),
+  only the selected targets count.
+* Each test still only gets the `env` of its target, not that of other targets:
+  without `PGDATABASE` in their own `env`, other tests don't see the one of
+  `api`. If several targets use the database, set it for all of them, e.g. in
+  `test.run."*".env`. Variables that a hook sets itself, like `PGHOST` above,
+  are there for all tests.
+* `postCheck` hooks see the same variables as those of `preCheck`. Hooks of
+  other phases don't see `env`, and no hook sees a `PATH` in it: theirs has the
+  `inputs`.
+
+`preRun` runs after the hooks of `preCheck`, before each test executable, so it
+can use what they started, e.g. to create tables. The hooks don't see what it
+exports.
+
+nixpkgs supports `postgresqlTestHook` only on Linux. On macOS, evaluating the
+check fails; disabling the target isn't enough, as its `inputs` stay. Make both
+conditional there, e.g. with `lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+… ]` for `inputs` and `enable = pkgs.stdenv.hostPlatform.isLinux`.
 
 When the sandbox isn't enough, e.g. for a NixOS VM test, disable the target in
 the check with `test.run.integration.<target>.enable = false` and run it with
@@ -742,7 +769,9 @@ come in that order. With no `enable`, a check runs all tests of its kinds
 (`tests`: `lib`, `bins` and `integration`; `doctests`: `doc`); a check never
 runs other kinds. `flags` go to the test executables, for `doc` as `rustdoc
 --test-args`; `preRun` and `postRun` run around each test executable, in a
-subshell with `env`. A failing one stops the check, without its `postRun`. The
+subshell with `env`, after the setup hooks of `inputs` in `preCheck`, which see
+`env`, too (see [A test that needs a database](#a-test-that-needs-a-database)).
+A failing one stops the check, without its `postRun`. The
 targets are named as in `tests.json`, the library with `_` for `-`; `doc` has
 one, the library. Priorities belong on single options (`test.run."*".flags =
 lib.mkDefault [ … ]`): as for submodules in NixOS, a priority on a block
