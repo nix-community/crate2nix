@@ -1471,7 +1471,8 @@ rec {
       layersFor =
         evaluation:
         let
-          pkgs = evaluation.config._module.args.pkgs;
+          # `evalModules` returns `_module` next to `config`, not in it.
+          pkgs = evaluation._module.args.pkgs;
           layer = name: {
             inherit name;
             evaluation = evaluateLayer pkgs evaluation.config.${name};
