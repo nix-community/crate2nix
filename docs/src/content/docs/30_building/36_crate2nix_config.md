@@ -268,7 +268,8 @@ their own:
   # proc-macro, also in a debug build of the workspace.
   crates.serde_derive.buildPlatform.extraRustcOpts = [ "-C" "debuginfo=0" ];
 
-  # CPU-specific flags only for the crates of the target.
+  # CPU-specific flags for your own crates (also for your proc-macros; the
+  # planned `targetPlatform` below leaves those out).
   localCrates.extraRustcOpts = [ "-C" "target-cpu=x86-64-v3" ];
 }
 ```
@@ -281,6 +282,189 @@ it; see [the caveat below](#build-platform-crates).
 For optimization levels, use cargo's `build-override` in
 [profiles](/crate2nix/30_building/60_profiles/) instead: `opt-level` in
 `extraRustcOpts` is [rejected](#validation-and-warnings).
+
+### Settings for the crates of the target
+
+:::caution[Proposal]
+Not implemented yet: `targetPlatform` is planned, and setting it is an error
+for now. This section describes it as if it existed.
+[Until then](#without-targetplatform) shows what works today.
+:::
+
+`targetPlatform` is the counterpart of `buildPlatform`: its settings apply to
+all crates except those that run during the build. Every crate is compiled for
+exactly one of the two roles at a time, also when you don't cross-compile.
+Proc-macros [always](#proc-macro-workspace-members) have the `buildPlatform`
+role.
+
+Use it for flags or a toolchain that build scripts and proc-macros can't be
+compiled with. For example, [Kani](https://github.com/model-checking/kani) and
+[Miri](https://github.com/rust-lang/miri) compile the crates of the target with
+a `rustc` driver of their own, while proc-macros and build scripts must stay
+ordinary libraries and programs that run during the build:
+
+```nix
+# `kaniRustc`: a package with Kani's compiler driver as `bin/rustc`, based on
+# the same version of rustc that builds the other crates.
+{
+  allCrates.targetPlatform = {
+    extraRustcOpts = [ "--cfg=kani" ];
+    overrideBuildRustCrateArgs = _: { rust = kaniRustc; };
+  };
+}
+```
+
+Proc-macros, build dependencies and everything they depend on keep the plain
+`rustc`, without the flag, and their derivations stay the same.
+
+`targetPlatform` works in every layer, e.g. for CPU-specific flags that reach
+neither your proc-macros nor the dependencies of your build scripts:
+
+```nix
+{
+  localCrates.targetPlatform.extraRustcOpts = [ "-C" "target-cpu=x86-64-v3" ];
+}
+```
+
+What to know:
+
+* **Both compilers must be the same version of `rustc`.** The compiler of the
+  target crates loads the proc-macros and links build scripts with the build
+  dependencies, which the plain `rustc` compiled. With another version, it fails
+  with error E0514 ("compiled by an incompatible version of rustc"). Build all
+  crates with the toolchain that the driver is based on (`buildRustCrateForPkgs`)
+  and set only the driver in `targetPlatform`.
+* **Build scripts belong to their crate.** The `build.rs` of a target crate is
+  compiled in the derivation of that crate. `targetPlatform.extraRustcOpts`
+  doesn't reach it (`extraRustcOptsForBuildRs` does), but a `rust` set with
+  `overrideBuildRustCrateArgs` compiles it, too. So `kaniRustc` must also be
+  able to compile an ordinary program that runs during the build.
+* **Checks and test builds use these settings, too.** For Kani or Miri, import
+  `Cargo.nix` a second time with this config, so that the normal builds and
+  checks stay as they are. The `clippy` check compiles the member itself with
+  `clippy-driver`, which must match the version of `rustc` as well.
+* **Crates in both roles** are compiled twice, as with `buildPlatform`; see
+  [the caveat below](#build-platform-crates).
+
+<!-- markdownlint-disable MD033 -->
+<details>
+<summary>Why the names <code>buildPlatform</code> and <code>targetPlatform</code>?</summary>
+
+The two roles have different names in other tools:
+
+|                 | Runs during the build | What you build             |
+| :-------------- | :-------------------- | :------------------------- |
+| crate2nixConfig | `buildPlatform`       | `targetPlatform` (planned) |
+| cargo           | host                  | target                     |
+| nixpkgs         | `buildPlatform`       | `hostPlatform`             |
+| Bazel, Buck2    | execution platform    | target platform            |
+
+`buildPlatform` is nixpkgs' term. Cargo's "host" for the same role would be
+misleading in Nix code, where the host is the platform that the result runs on.
+
+`targetPlatform` agrees with cargo (`cargo build --target`), Bazel and Buck2.
+The drawback: in nixpkgs, `targetPlatform` is the platform that a *compiler*
+generates code for, which has no meaning for an ordinary crate.
+
+The other candidates:
+
+* `hostPlatform` is correct in nixpkgs' terms, but cargo calls the build machine
+  the host, so cargo users would read it as the opposite role.
+* `target` can be mistaken for a cargo target (library, binary, test).
+* `runtimePlatform` clashes with neither, but no other tool uses it, and
+  proc-macros and build scripts run, too.
+
+Both names stand for a role rather than a machine: without cross-compiling, the
+platforms are the same, but each crate still gets only the settings of its role.
+
+</details>
+<!-- markdownlint-enable MD033 -->
+
+#### Proc-macro workspace members
+
+This is part of the proposal and changes `buildPlatform`, too. A proc-macro
+always runs during the build, so a crate with a proc-macro library always gets
+the `buildPlatform` role, with everything it depends on, also if you build it
+directly: in `workspaceMembers.<macro>.build`, `rootCrate.build`,
+`allWorkspaceMembers`, the test builds and the checks. Cargo also builds a
+proc-macro library for the host, even with `cargo build -p <macro> --target …`.
+
+Today, a proc-macro only has this role where another crate uses it. If you build
+it directly, it counts as a crate of the target:
+
+* `buildPlatform` settings don't apply to it.
+* It is compiled with `-C panic=abort` if the profile sets that, which cargo
+  never does for proc-macros.
+* When cross-compiling, it is built for the target, where no compiler can load it
+  on the build machine.
+
+What changes compared to today:
+
+* The direct build is the same derivation that the crates which use the macro
+  get, if the macro and its dependencies have the same features.
+* When cross-compiling, proc-macro members are built for the build platform, so
+  that their tests can run there.
+* When not cross-compiling, the direct build changes only where the roles differ:
+  with `buildPlatform` settings, with `build-override` or `panic = "abort"` in the
+  [profile](/crate2nix/30_building/60_profiles/), or if its dependencies have
+  other features for the build platform (resolver "2" and "3"). The `build` of
+  other crates stays the same.
+* In its test build, the dev-dependencies get the `buildPlatform` role as well. If
+  the roles differ, they are compiled once more for these tests. With
+  `featureUnification = "workspace"`, the features that they enable also count for
+  the build platform's crates in the test builds of other members, as with cargo.
+
+Three differences to cargo remain, the first two because crate2nix builds a whole
+package in one derivation, with one set of dependencies:
+
+* **Integration tests**: cargo compiles the unit tests and documentation tests of
+  a proc-macro for the host, but the files in `tests/` for the target. Here, all of
+  them get the `buildPlatform` role, so `targetPlatform` can't set options for
+  them. Settings in `test.build` apply in both roles. (Today, integration tests
+  and binaries that use the macro of their own package don't compile with
+  crate2nix at all.)
+* **Binaries** in the same package as a proc-macro: cargo builds them for the
+  target. Here, they get the `buildPlatform` role, too. When cross-compiling,
+  crate2nix warns that they are built for the build platform; move them to a
+  package of their own.
+* **Profiles**: cargo leaves out the profile's `build-override` section for a
+  proc-macro that is built directly, but not for its dependencies. crate2nix
+  applies it to both, so that the macro isn't compiled twice.
+
+#### Without `targetPlatform`
+
+Set the target's settings for all crates and reset them in `buildPlatform` with
+`lib.mkForce`. With `Cargo.nix`, this gives the same derivations, except for
+proc-macro workspace members that are [built
+directly](#proc-macro-workspace-members): these get the target's settings. In JSON
+mode, all proc-macros and the crates that depend on them get other derivations,
+with the same flags:
+
+```nix
+{ lib, ... }:
+{
+  allCrates = {
+    extraRustcOpts = [ "--cfg=kani" ];
+    overrideBuildRustCrateArgs = _: { rust = kaniRustc; };
+    buildPlatform = {
+      extraRustcOpts = lib.mkForce [ ];
+      overrideBuildRustCrateArgs = lib.mkForce [ ];
+    };
+  };
+}
+```
+
+`lib.mkForce [ ]` drops what any layer sets for these crates, including
+`test.build`, not only the target's settings. Repeat a setting that a crate needs
+in both roles for that crate, also with `lib.mkForce`, e.g. for
+`crates.foo.extraRustcOpts = [ "x" ]`:
+
+```nix
+{ lib, ... }:
+{
+  crates.foo.buildPlatform.extraRustcOpts = lib.mkForce [ "x" ];
+}
+```
 
 ### Workspace-hack crates
 
@@ -609,7 +793,8 @@ shared across members. This is not part of this proposal's first step.
 ## Option reference
 
 Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
-build options, plus `buildPlatform`, `test` and `checks`:
+build options, plus `buildPlatform`, `targetPlatform` (planned), `test` and
+`checks`:
 
 | Option                                                                  | Type                                   | Combined                                                     |
 | :---------------------------------------------------------------------- | :------------------------------------- | :----------------------------------------------------------- |
@@ -629,6 +814,7 @@ build options, plus `buildPlatform`, `test` and `checks`:
 | `dropDependencies`                                                      | bool (only `crates.<key>`)             | any                                                          |
 | `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)   | single value; `null`: the option of the whole build          |
 | `buildPlatform`                                                         | the build options above                | merged for crates built for the build platform               |
+| `targetPlatform` ([planned](#settings-for-the-crates-of-the-target))    | the build options above                | merged for all other crates                                  |
 | `test.build`                                                            | the build options above                | merged in the test graph                                     |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
 | `test.manifestDirInStore`                                               | bool, default `true`                   | single value                                                 |
@@ -741,6 +927,13 @@ during the build and its `test.build` block in the test graph. `test.build`
 applies to a crate in both roles; it has no `buildPlatform` block of its
 own.
 
+Planned: a layer's
+[`targetPlatform`](#settings-for-the-crates-of-the-target) block in the place of
+its `buildPlatform` block, for all other crates. A crate gets one of the two
+blocks, so they never conflict with each other. `test.build` gets no
+`targetPlatform` block either, so settings only for the target's test builds
+(e.g. `-C instrument-coverage`) stay impossible.
+
 They merge like the definitions of a NixOS option, there is no implicit
 "most specific wins":
 
@@ -833,7 +1026,9 @@ platform already get their own derivations, and `buildPlatform` settings
 cost nothing extra. With resolver "1", the first `buildPlatform` setting
 splits the build-time crates off into derivations of their own; the
 derivations of crates the setting doesn't touch stay the same (same store
-paths), only their evaluation is repeated.
+paths), only their evaluation is repeated. The planned
+[`targetPlatform`](#settings-for-the-crates-of-the-target) settings split them
+off in the same way.
 
 Cargo's profiles decide between a package setting and `build-override`
 by a fixed order (`[profile.*.package.<name>]` wins). Here, a setting for
@@ -898,6 +1093,8 @@ Errors stop the evaluation with all problems at once:
 
 * `-C target-cpu` or `-C target-feature` in `allCrates.extraRustcOpts` when
   cross-compiling: they reach the crates built for the build platform, too.
+  The planned [`targetPlatform`](#settings-for-the-crates-of-the-target) is the
+  place for them, and the warning will say so.
 * Planned: `test.run` settings for a target that `tests.json` doesn't list
   (only known after the test build, so a warning in the test log), `checks`
   on a crate that isn't a workspace member.
@@ -944,7 +1141,8 @@ with the same library, as similarly as feasible:
   settings are wrapped in `lib.mkIf`, so that the names don't depend on the
   config.)
 * `buildPlatform` applies to the crates of its build-platform graph, which
-  JSON mode already builds separately.
+  JSON mode already builds separately, and the planned `targetPlatform` to all
+  other crates.
 * `test.build` applies only to the tested workspace member: JSON mode takes
   every dependency of a test build from its one shared graph (in `Cargo.nix`,
   it applies to every crate of the test graph).
@@ -1068,6 +1266,15 @@ of the users. `buildOverride`, after cargo's `[profile.*.build-override]`:
 familiar to cargo users, but reads like "override the build". `buildPlatform`
 uses nixpkgs' term for where these crates run. `buildTime` or
 `forBuildScripts` are other candidates.
+
+**No `targetPlatform`, only `lib.mkForce [ ]` in `buildPlatform`.** Works
+[today](#without-targetplatform), but every setting is written twice, and the
+reset also drops settings meant for both roles.
+
+**An `isHost` argument for `buildRustCrateForPkgs`**
+([#481](https://github.com/nix-community/crate2nix/pull/481), for JSON mode).
+The settings would have to be written as a wrapper of `buildRustCrate`, which
+can't be merged, validated or set per layer.
 
 **Test kind `integration` vs cargo's `tests`.** cargo's `--tests` selects
 every target with `test = true`, unit tests included, and `test.run.tests`
@@ -1282,6 +1489,29 @@ Implemented (the checks and `test.run` are experimental):
   `doctest` output when the `doctests` check is enabled). See [Running
   selected tests](/crate2nix/30_building/40_tests/#running-selected-tests-runtests).
 
+Planned: [`targetPlatform`](#settings-for-the-crates-of-the-target) in every
+layer. In a prototype, the logic needed changes only in `config.nix`: the option,
+its block in the merging and the validation, and splitting the roles when it is
+set. With `Cargo.nix`, it gives the same derivations as the `lib.mkForce`
+workaround. The prototype doesn't change the cross-compilation warning yet.
+
+Planned as a change of its own, as it affects existing builds: the
+`buildPlatform` role for [proc-macro workspace
+members](#proc-macro-workspace-members). It takes:
+
+* Building such a root crate in the graph for the build platform, in `default.nix`,
+  `cargo-nix.nix` and JSON mode. Its features are resolved for both platforms:
+  with `featureUnification = "workspace"`, they also count for the crates of the
+  target, as with cargo.
+* Running its tests when cross-compiling: with the build platform's package set,
+  also for the runner and the `inputs` of `test.run`.
+* The warning about binaries when cross-compiling.
+* A fix in `buildRustCrate`, so that integration tests and binaries find the
+  proc-macro of their own package: it looks for an `.rlib`.
+
+If `targetPlatform` comes first, it also applies to proc-macro members that are
+built directly, until this change.
+
 Next: the open questions (a kind level in `checks`, `rustcWrapper`,
 nextest), then 0.16.
 
@@ -1318,6 +1548,10 @@ nextest), then 0.16.
 * `lints = "cargo"` uses the `[lints]` that the generator writes into
   `Cargo.nix`; off by default, on for local crates in `"0.16"`.
 * The `tests`, `doctests` and `clippy` checks are part of 0.16; `fmt` follows.
+* Proc-macros always have the `buildPlatform` role, as with cargo, also if they
+  are built directly ([planned](#proc-macro-workspace-members)).
+* The counterpart of `buildPlatform` is named `targetPlatform` (planned), see
+  [the reasons](#settings-for-the-crates-of-the-target).
 
 ## Open questions
 
