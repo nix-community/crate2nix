@@ -1245,6 +1245,13 @@ in
         name = "expected-sources.json";
         text = ''
           {
+            "in-subdirectory": {
+              "type": "Git",
+              "url": "https://github.com/kolloch/nix-base32.git",
+              "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
+              "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw",
+              "subdirectory": "some/dir"
+            },
             "nix-base32": {
               "type": "Git",
               "url": "https://github.com/kolloch/nix-base32.git",
@@ -1256,13 +1263,6 @@ in
               "url": "https://github.com/kolloch/nix-base32.git",
               "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
               "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw"
-            },
-            "in-subdirectory": {
-              "type": "Git",
-              "url": "https://github.com/kolloch/nix-base32.git",
-              "rev": "42f5544e51187f0c7535d453fcffb4b524c99eb2",
-              "sha256": "011f945b48xkilkqbvbsxazspz5z23ka0s90ms4jiqjbhiwll1nw",
-              "subdirectory": "some/dir"
             }
           }
         '';
