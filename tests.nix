@@ -2647,6 +2647,7 @@ in
         for log in ${native.checks.macros-tests} ${crossed.checks.macros-tests} \
           ${crossed.workspaceMembers.macros.runTests { }}; do
           grep 'test tests::expands_to_a_literal ... ok' $log
+          grep 'test expands_in_an_integration_test ... ok' $log
           grep 'Hello, world!' $log
         done
         grep 'test tests::expands_to_a_literal ... ok' \
