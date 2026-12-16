@@ -104,63 +104,62 @@
           );
         };
       };
-    };
 
-    options.lib = lib.mkOption {
-      description = ''
-        nix libraries exported by crate2nix.
-      '';
+      options.lib = lib.mkOption {
+        description = ''
+          nix libraries exported by crate2nix.
+        '';
 
-      type = lib.types.submoduleWith {
-        modules = [
-          {
-            options.tools = lib.mkOption {
-              description = ''
-                Prefer the perSystem "tools" option which has the libary
-                already applied for the correct system.
+        type = lib.types.submoduleWith {
+          modules = [
+            {
+              options.tools = lib.mkOption {
+                description = ''
+                  Prefer the perSystem "tools" option which has the libary
+                  already applied for the correct system.
 
-                Export the crate2nix/tools.nix function as property.
+                  Export the crate2nix/tools.nix function as property.
 
-                To use it, call it with pkgs.callPackage.
-              '';
+                  To use it, call it with pkgs.callPackage.
+                '';
 
-              type = lib.types.functionTo lib.types.attrs;
-            };
-            options.cargoNixLib = lib.mkOption {
-              description = ''
-                crate2nix's Nix library, which `Cargo.nix` embeds by
-                default. A `Cargo.nix` generated with `crate2nix generate
-                --no-embed-lib` takes it as `crate2nixLib.cargoNixLib`:
-                pass `crate2nixLib = crate2nix.lib;`.
-              '';
-              type = lib.types.raw;
-            };
-            options.crate2nixConfigLib = lib.mkOption {
-              description = ''
-                The `crate2nixConfig` library (`{ lib }: { ... }`), also
-                part of `cargoNixLib`.
-              '';
-              type = lib.types.raw;
-            };
-            options.buildRustCrateForPkgs = lib.mkOption {
-              description = ''
-                crate2nix's variant of nixpkgs' `buildRustCrate`:
-                `buildRustCrateForPkgs pkgs` is a drop-in replacement for
-                `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs`
-                to a `Cargo.nix`. Same as the perSystem
-                `tools.buildRustCrateForPkgs`.
-              '';
-              type = lib.types.functionTo lib.types.raw;
-            };
-          }
-        ];
+                type = lib.types.functionTo lib.types.attrs;
+              };
+              options.cargoNixLib = lib.mkOption {
+                description = ''
+                  crate2nix's Nix library, which `Cargo.nix` embeds by
+                  default. A `Cargo.nix` generated with `crate2nix generate
+                  --no-embed-lib` takes it as `crate2nixLib.cargoNixLib`:
+                  pass `crate2nixLib = crate2nix.lib;`.
+                '';
+                type = lib.types.raw;
+              };
+              options.crate2nixConfigLib = lib.mkOption {
+                description = ''
+                  The `crate2nixConfig` library (`{ lib }: { ... }`), also
+                  part of `cargoNixLib`.
+                '';
+                type = lib.types.raw;
+              };
+              options.buildRustCrateForPkgs = lib.mkOption {
+                description = ''
+                  crate2nix's variant of nixpkgs' `buildRustCrate`:
+                  `buildRustCrateForPkgs pkgs` is a drop-in replacement for
+                  `pkgs.buildRustCrate`. Pass it as `buildRustCrateForPkgs`
+                  to a `Cargo.nix`. Same as the perSystem
+                  `tools.buildRustCrateForPkgs`.
+                '';
+                type = lib.types.functionTo lib.types.raw;
+              };
+            }
+          ];
+        };
       };
     };
-  };
 
-  perSystem = { config, pkgs, ... }: {
-    formatter = pkgs.nixpkgs-fmt;
-    checks = config.packages;
+    perSystem = { config, pkgs, ... }: {
+      formatter = pkgs.nixpkgs-fmt;
+      checks = config.packages;
+    };
   };
-};
 }
