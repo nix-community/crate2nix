@@ -12,6 +12,9 @@
 , libsecret ? pkgs.libsecret
 , nix-prefetch-git ? pkgs.nix-prefetch-git
 , release ? true
+  # The published commit that this is built from: `{ rev, narHash }`, e.g. the
+  # flake's `self`. The wrapper passes it on, see `set_source`.
+, sourceInfo ? null
   # The raw rootCrate.build derivation to wrap.
 , rootCrate
 }:
@@ -22,6 +25,11 @@ let
     '';
   });
   set_templates = if release then "" else "--set TEMPLATES_DIR ${./templates}";
+  # A Cargo.nix that doesn't embed crate2nix's library (`--no-embed-lib`)
+  # fetches it from this commit by default. In the wrapper, so that a new
+  # commit doesn't compile crate2nix again.
+  set_source = lib.optionalString (sourceInfo != null)
+    " --set CRATE2NIX_SOURCE_REV ${sourceInfo.rev} --set CRATE2NIX_SOURCE_NAR_HASH ${sourceInfo.narHash} ";
 in
 symlinkJoin {
   name = crate2nix.name;
@@ -49,7 +57,7 @@ symlinkJoin {
   };
   postBuild = ''
     # Fallback to built dependencies for cargo and nix-prefetch-url
-    wrapProgram $out/bin/crate2nix ${set_templates}\
+    wrapProgram $out/bin/crate2nix ${set_templates}${set_source}\
       --suffix PATH ":" ${lib.makeBinPath [ cargo nix nix-prefetch-git ]}
     rm -rf $out/lib $out/bin/crate2nix.d
     mkdir -p \

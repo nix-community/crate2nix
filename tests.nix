@@ -1670,6 +1670,39 @@ in
       assert (lib.functionArgs (import generated)) ? crate2nixLib;
       generated;
 
+    # The crate2nix of the flake knows its commit: a Cargo.nix that doesn't
+    # embed the library fetches it from there if it isn't in the store (here
+    # it is; checks can't fetch), unless the default is left out.
+    generatedCargoNixFetchesLib =
+      let
+        sourceInfo = {
+          rev = "0123456789abcdef0123456789abcdef01234567";
+          narHash = lib.fakeHash;
+        };
+        generate = additionalCargoNixArgs: (tools.generatedCargoNix {
+          name = "crate2nix_config";
+          src = ./sample_projects/crate2nix_config;
+          embedLib = false;
+          inherit additionalCargoNixArgs;
+        }).overrideAttrs (old: {
+          # Before the crate2nix of tools.nix in PATH.
+          buildInputs = [ (pkgs.callPackage ./default.nix { inherit sourceInfo; }) ]
+            ++ old.buildInputs;
+        });
+        generated = generate [ ];
+        withoutDefault = generate [ "--no-crate2nix-lib-default" ];
+        build = args: (pkgs.callPackage generated args).rootCrate.build.drvPath;
+      in
+      assert build { } == build { crate2nixLib = tools; };
+      pkgs.runCommand "generated-cargo-nix-fetches-lib" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+        file=${generated}/crate/Cargo-generated.nix
+        grep -F 'url = "https://github.com/nix-community/crate2nix/archive/${sourceInfo.rev}.tar.gz";' $file
+        grep -F 'sha256 = "${sourceInfo.narHash}";' $file
+        nixfmt --check $file
+        ! grep fetchTarball ${withoutDefault}/crate/Cargo-generated.nix
+        touch $out
+      '';
+
     appliedCargoNixArgs =
       let
         cargoNixArgNames = builtins.attrNames (builtins.functionArgs (import ./crate2nix/Cargo.nix));
