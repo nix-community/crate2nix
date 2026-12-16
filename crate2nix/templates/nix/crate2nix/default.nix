@@ -3872,12 +3872,22 @@ rec {
           packageId = rootPackageId;
           features = if rootPackageId == packageId then features else rootFeatures;
         };
+      mergeRoots = featuresByPackageId: lib.foldl' mergeRoot featuresByPackageId rootPackageIds;
+      # The dev-dependencies of a root are only resolved with the root itself,
+      # so features that later roots enable for it, e.g. `dev_dependency/x`,
+      # need another pass. Ends, since features are only added.
+      mergeRootsUntilStable =
+        featuresByPackageId:
+        let
+          merged = mergeRoots featuresByPackageId;
+        in
+        if merged == featuresByPackageId then merged else mergeRootsUntilStable merged;
     in
     featuresByKind splitHost (
-      lib.foldl' mergeRoot {
+      (if runTests then mergeRootsUntilStable else mergeRoots) {
         target = { };
         host = { };
-      } rootPackageIds
+      }
     );
 
   # mergeWorkspaceFeaturesByKind for the workspace members with rootFeatures
@@ -3983,37 +3993,45 @@ rec {
       builtins.filter (feature: feature != "default") features;
 
   /*
-    `mergePackageFeaturesImpl` for a root crate. With `splitHost`, a root crate
-    that is a proc-macro is resolved into both `target` and `host`: it is built
-    for the build platform (see `rootGraphOf`), but like with cargo, the
-    features that it enables also count for the crates of the target, e.g. with
-    featureUnification = "workspace".
+    `mergePackageFeaturesImpl` for a root crate. It is resolved with `features`
+    and with those that the roots resolved before it (in `featuresByPackageId`)
+    enable for it: together, they can enable more than each on its own, e.g.
+    `dep?/feature` if only another root enables `dep`.
+
+    With `splitHost`, a root crate that is a proc-macro is resolved into both
+    `target` and `host`: it is built for the build platform (see
+    `rootGraphOf`), but like with cargo, the features that it enables also count
+    for the crates of the target, e.g. with featureUnification = "workspace".
   */
   mergeRootFeatures =
     {
       crateConfigs ? crates,
       packageId,
+      features ? rootFeatures,
+      featuresByPackageId ? {
+        target = { };
+        host = { };
+      },
       splitHost ? false,
       ...
     }@args:
     let
-      featuresByPackageId = mergePackageFeaturesImpl args;
+      resolveInto =
+        kind: cache:
+        mergePackageFeaturesImpl (
+          args
+          // {
+            featuresByPackageId = cache;
+            forHost = kind == "host";
+            features = builtins.attrNames ((cache.${kind}.${packageId} or { }) // listToSet features);
+          }
+        );
+      resolved = resolveInto "target" featuresByPackageId;
     in
     if splitHost && crateConfigs.${packageId}.procMacro or false then
-      mergePackageFeaturesImpl (
-        args
-        // {
-          inherit featuresByPackageId;
-          forHost = true;
-          # With the features that the crates resolved so far enable: those of
-          # its dependencies can depend on both (`dep?/feature`).
-          features = builtins.attrNames (
-            (featuresByPackageId.host.${packageId} or { }) // listToSet (args.features or rootFeatures)
-          );
-        }
-      )
+      resolveInto "host" resolved
     else
-      featuresByPackageId;
+      resolved;
 
   /*
     Core of the feature-resolution fixpoint. The cache (`featuresByPackageId`)

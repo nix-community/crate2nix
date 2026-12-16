@@ -196,6 +196,111 @@ in
     };
   };
 
+  # A member's own features and those that another member enables for it can
+  # enable a feature of a dependency only together (`dep?/std`). The order of
+  # the members makes no difference, also not for a proc-macro, whose
+  # dependencies are resolved for the build platform, and in test builds.
+  testWorkspaceWeakDependencyFeature =
+    let
+      configs = procMacro: {
+        app = {
+          crateName = "app";
+          dependencies = [
+            {
+              name = "library";
+              packageId = "library";
+              usesDefaultFeatures = false;
+              features = [ "extra" ];
+            }
+          ];
+        };
+        library = {
+          crateName = "library";
+          inherit procMacro;
+          dependencies = [
+            {
+              name = "dep";
+              packageId = "dep";
+              optional = true;
+            }
+          ];
+          features = {
+            "default" = [ "std" ];
+            "std" = [ "dep?/std" ];
+            "extra" = [ "dep:dep" ];
+          };
+        };
+        dep = {
+          crateName = "dep";
+          features = { "std" = [ ]; };
+        };
+      };
+      resolve = { procMacro, splitHost, runTests, memberIds }:
+        let
+          features = (crate2nixFor "workspace").mergeWorkspaceFeaturesByKind {
+            crateConfigs = configs procMacro;
+            target = target runTests;
+            inherit memberIds splitHost runTests;
+          };
+          ofKind = features.${if procMacro && splitHost then "host" else "target"};
+        in
+        {
+          library = lib.intersectLists [ "default" "extra" "std" ] ofKind.library;
+          inherit (ofKind) dep;
+        };
+    in
+    {
+      expr = lib.unique (map resolve (lib.cartesianProduct {
+        procMacro = [ false true ];
+        splitHost = [ false true ];
+        runTests = [ false true ];
+        memberIds = [ [ "app" "library" ] [ "library" "app" ] ];
+      }));
+      expected = [{ library = [ "default" "extra" "std" ]; dep = [ "std" ]; }];
+    };
+
+  # A feature that another member enables can also be one of a
+  # dev-dependency, for the test builds, in any order of the members.
+  testWorkspaceDevDependencyFeature =
+    let
+      crateConfigs = {
+        app = {
+          crateName = "app";
+          dependencies = [
+            {
+              name = "library";
+              packageId = "library";
+              features = [ "extra" ];
+            }
+          ];
+        };
+        library = {
+          crateName = "library";
+          devDependencies = [
+            {
+              name = "testing";
+              packageId = "testing";
+            }
+          ];
+          features = { "extra" = [ "testing/x" ]; };
+        };
+        testing = {
+          crateName = "testing";
+          features = { "x" = [ ]; };
+        };
+      };
+      resolve = runTests: memberIds:
+        ((crate2nixFor "workspace").mergeWorkspaceFeatures {
+          target = target runTests;
+          inherit crateConfigs memberIds runTests;
+        }).testing or null;
+      orders = [ [ "app" "library" ] [ "library" "app" ] ];
+    in
+    {
+      expr = map (resolve true) orders ++ map (resolve false) orders;
+      expected = [ [ "x" ] [ "x" ] null null ];
+    };
+
   testBuiltPackageDiffers = {
     expr = map featuresOf [
       (builtCrates "package" "member_a" false).shared

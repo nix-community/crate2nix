@@ -597,6 +597,14 @@ description: A list of all major changes per version.
   [`buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/); nixpkgs'
   still has the bug. See
   [#651](https://github.com/nix-community/crate2nix/issues/651).
+* `featureUnification = "workspace"`: a workspace member's own features and
+  those that other members enable for it now count together, as with cargo.
+  Before, a feature such as `std = ["dep?/std"]` could miss `dep`'s `std` if
+  only another member enabled the optional `dep`, and the build failed with
+  errors like `the item is gated behind the … feature`. The same goes for
+  features of dev-dependencies (`testing/x`) in test builds. It depended on
+  the order of the members. Only workspaces with such features get other
+  derivations.
 * [#637](https://github.com/nix-community/crate2nix/pull/637): Generating for
   several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
   or out-of-tree `sources` in `crate2nix-generate.json`) where one depends on
