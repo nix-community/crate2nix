@@ -263,6 +263,18 @@ proc-macro) gets the build platform's `openssl`. crate2nix evaluates the
 modules once for the target's package set and, when cross-compiling, once
 more for `pkgs.buildPackages`; see [Semantics](#evaluation).
 
+A layer can also be a module with arguments, inline or in a file of its own:
+
+```nix
+{
+  localCrates = { pkgs, ... }: { buildInputs = [ pkgs.openssl ]; };
+  crates.openssl-sys = ./openssl-sys.nix;
+}
+```
+
+Layers get `pkgs`, `lib`, and `config` and `options` (those of the layer).
+Other module arguments only reach the surrounding module.
+
 ### Settings for the crates that run during the build
 
 Build scripts, proc-macros and their dependencies run on the build platform

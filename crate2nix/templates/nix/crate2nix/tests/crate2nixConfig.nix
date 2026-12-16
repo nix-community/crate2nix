@@ -125,6 +125,35 @@ in
     };
   };
 
+  # Layers can be modules with arguments, too, also next to plain ones.
+  testLayerFunctions = {
+    expr = lib.mapAttrs (_: c: map (p: p.name) (c.buildInputs or [ ])) (withModules [
+      {
+        allCrates = { pkgs, ... }: { buildInputs = [ pkgs.hello ]; };
+        localCrates = { pkgs, lib, ... }: { buildInputs = lib.optional true pkgs.jq; };
+        dependencyCrates = { pkgs, ... }: { buildInputs = [ pkgs.ripgrep ]; };
+        crates.root = { pkgs, ... }: { buildInputs = [ pkgs.fd ]; };
+      }
+      { crates.root.buildInputs = [ pkgs.tree ]; }
+    ]);
+    expected = {
+      root = [ pkgs.hello.name pkgs.jq.name pkgs.fd.name pkgs.tree.name ];
+      dep = [ pkgs.hello.name pkgs.ripgrep.name ];
+      pm = [ pkgs.hello.name pkgs.jq.name ];
+      dep2 = [ pkgs.hello.name pkgs.ripgrep.name ];
+      build_dep = [ pkgs.hello.name pkgs.ripgrep.name ];
+    };
+  };
+
+  # A module that sets the argument `pkgs` sets it for the layers as well.
+  testLayerFunctionsWithOtherPkgs = {
+    expr = (withModules [
+      { _module.args.pkgs = { name = "other"; }; }
+      { crates.root = { pkgs, ... }: { extraRustcOpts = [ pkgs.name ]; }; }
+    ]).root.extraRustcOpts;
+    expected = [ "other" ];
+  };
+
   # Several modules merge: lists concatenate in module order, and
   # `mkForce` beats the more specific layer's value for single values only
   # within the same option.
@@ -795,6 +824,38 @@ in
     {
       expr = [ (apply "pkg_dep" false) (apply "pkg_dep" true) (apply "pkg_build_dep" true) (apply "pkg_build_dep" false) ];
       expected = [ "deny" null "warn" null ];
+    };
+
+  # The same for layers that are modules with arguments.
+  testCrossLayerFunctions =
+    let
+      evaluate = platform: configLib.evaluate {
+        modules = [{
+          allCrates = { pkgs, ... }: { capLints = pkgs.capLints; };
+          crates.build_dep = { pkgs, ... }: { extraRustcOpts = [ pkgs.capLints ]; };
+        }];
+        pkgs = { capLints = platform; };
+      };
+      resolved = configLib.resolve {
+        evaluations = { target = evaluate "deny"; build = evaluate "warn"; };
+        inherit crates;
+        isCross = true;
+      };
+      apply = packageId: usesBuildPackages:
+        let
+          applied = resolved.apply
+            {
+              inherit packageId usesBuildPackages;
+              forBuildPlatform = usesBuildPackages;
+              forTests = false;
+            }
+            { };
+        in
+        [ applied.capLints (applied.extraRustcOpts or [ ]) ];
+    in
+    {
+      expr = [ (apply "pkg_dep" false) (apply "pkg_dep" true) (apply "pkg_build_dep" true) ];
+      expected = [ [ "deny" [ ] ] [ "warn" [ ] ] [ "warn" [ "warn" ] ] ];
     };
 
   # CPU-specific flags that reach the crates built for the build platform
