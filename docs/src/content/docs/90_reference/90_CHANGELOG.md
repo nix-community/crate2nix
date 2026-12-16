@@ -281,6 +281,16 @@ description: A list of all major changes per version.
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
   `doc`) or a target (`test.run.<kind>.<target>`), in the `tests` and `doc`
   checks; the more specific setting wins.
+* crate2nixConfig reports `checks` and `test.run` settings that can't apply,
+  which it ignored silently before. Errors: those in `crates.<key>` if the key
+  matches no workspace member (when evaluating), and those in
+  `crates.<member>.test.run` for a target that the member doesn't have (when
+  its tests run). A warning: those in `allCrates`, `localCrates` and
+  `dependencyCrates` that apply to no member, e.g.
+  `dependencyCrates.checks.tests`, and those for a target of `Cargo.toml` that
+  isn't in the test build, e.g. without its `required-features`. Settings with
+  `enable = false` are fine anywhere. See [Validation and
+  warnings](/crate2nix/30_building/36_crate2nix_config/#validation-and-warnings).
 * Setup hooks in the `inputs` of `test.run` and
   `workspaceMembers.<m>.runTests` that run in `preCheck` and `postCheck` see
   the variables of `env`, so e.g. `env.PGDATABASE = "api_test"` makes nixpkgs'
@@ -602,6 +612,14 @@ description: A list of all major changes per version.
   [`buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/); nixpkgs'
   still has the bug. See
   [#651](https://github.com/nix-community/crate2nix/issues/651).
+* `featureUnification = "workspace"`: a workspace member's own features and
+  those that other members enable for it now count together, as with cargo.
+  Before, a feature such as `std = ["dep?/std"]` could miss `dep`'s `std` if
+  only another member enabled the optional `dep`, and the build failed with
+  errors like `the item is gated behind the … feature`. The same goes for
+  features of dev-dependencies (`testing/x`) in test builds. It depended on
+  the order of the members. Only workspaces with such features get other
+  derivations.
 * [#637](https://github.com/nix-community/crate2nix/pull/637): Generating for
   several manifests (`crate2nix generate -f ws/Cargo.toml -f ext/Cargo.toml`,
   or out-of-tree `sources` in `crate2nix-generate.json`) where one depends on

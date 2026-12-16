@@ -21,10 +21,9 @@ nixpkgs](/crate2nix/30_building/50_build_rust_crate/).
 * A crate will only have access to its own source directory during build time
   and not e.g. to other directories in the same workspace. See
   [#346](https://github.com/nix-community/crate2nix/issues/346). As a workaround,
-  override the crate's `src` with a wider directory and set `workspace_member`
-  to the crate's path inside it (see [Crate Overrides](/crate2nix/30_building/30_crateoverrides/)),
-  e.g. `my-crate = attrs: { src = ./.; workspace_member = "crates/my-crate"; };`.
-  The crate is then rebuilt whenever anything in that wider directory changes.
+  give the crate a wider `src` with [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/),
+  see [this recipe](/crate2nix/30_building/32_source_filtering/#recipe-crates-that-read-files-outside-of-their-directory).
+  The crate is then rebuilt whenever any file in that source changes.
 * Target-specific dependencies (`[target.'cfg(...)'.dependencies]`) are translated
   to Nix expressions. This should cover the common `cfg` values, but probably not
   all. Please let us know if you hit problems.

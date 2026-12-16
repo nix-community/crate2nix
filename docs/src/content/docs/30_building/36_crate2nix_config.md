@@ -1009,6 +1009,31 @@ settings at once; conflicts and errors of the module system come separately:
 
   (Wrapped here; each problem is one line.)
 
+* **`checks` and `test.run` of crates that have neither**: only workspace
+  members have checks and test runs. A key of `crates` that matches no member,
+  but sets either, is an error:
+
+  ```text
+  error: crate2nix: invalid crate2nixConfig:
+    * `crates."dep".checks.tests` (in `/…/crate2nix-config.nix`): only workspace members
+      have checks and test runs, but the key matches only `dep@1.2.3`.
+  ```
+
+* **`test.run` settings for a target that a member doesn't have**, e.g.
+  `crates.my_server.test.run.integration.apii`: an error when the tests run,
+  before the first one. Which targets there are is only known after the test
+  build, from its [`tests.json`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them):
+
+  ```text
+  crate2nix: error: `crates."my_server".test.run.integration.apii` in crate2nixConfig:
+  the test build of my_server has no such target. Its targets of this kind: api, fixture.
+  ```
+
+  The checks and `runTests` look for the targets of the kinds that they run;
+  `runTests` with `targets` only checks those. If `Cargo.toml` has the target,
+  but not this test build, e.g. a binary whose `required-features` aren't
+  enabled, it is only a warning in the log.
+
 * **Names in `env`** that are arguments of `buildRustCrate` (e.g. `src`) or
   attributes of the derivation (e.g. `name`), as they aren't environment
   variables.
@@ -1023,9 +1048,30 @@ settings at once; conflicts and errors of the module system come separately:
   crates built for the build platform, when cross-compiling.
   [`targetPlatform`](#settings-for-the-crates-of-the-target) leaves these crates
   out.
-* Planned: `test.run` settings for a target that `tests.json` doesn't list
-  (only known after the test build, so a warning in the test log), `checks`
-  on a crate that isn't a workspace member.
+* `checks` and `test.run` settings in the layers for several crates
+  (`allCrates`, `localCrates`, `dependencyCrates`) that apply to no workspace
+  member: all of those in `dependencyCrates` (unless a member comes from
+  out-of-tree sources), and those for a test target that no member has:
+
+  ```text
+  evaluation warning: crate2nix: these settings of crate2nixConfig have no effect:
+    * `dependencyCrates.checks.tests` (in `/…/crate2nix-config.nix`): only workspace
+      members have checks and test runs, and none of them is in `dependencyCrates`.
+    * `localCrates.test.run.integration.apii` (in `/…/crate2nix-config.nix`): neither Cargo.nix
+      nor the sources have this test target for a workspace member in `localCrates`. Did you
+      mean `api`?
+  ```
+
+  There is no warning for a target if a member's build may add tests to its
+  source: if the member has a crate override, or settings for `src`,
+  `patches`, `preConfigure`, `postConfigure`, `preBuild` or
+  `overrideBuildRustCrateArgs`, or if `localCratesSrc` returns a derivation.
+  (crate2nix doesn't see crate overrides that `buildRustCrateForPkgs` sets
+  itself.)
+
+Neither errors nor warnings: settings with `enable = false`, which ask for
+nothing, and those that apply to some members only, e.g. a target in
+`localCrates` that one member has.
 
 ## Compatibility and migration
 
@@ -1035,8 +1081,13 @@ These ways to configure builds in 0.15 keep working unchanged:
   testCrateFlags; testInputs; testPreRun; testPostRun; }`;
 * the `defaultCrateOverrides` argument of `Cargo.nix`.
 
-They are not deprecated. `runTests = true` with `testInputs` etc. stays the way
-to get "build and test in one derivation".
+They are not deprecated, but prefer `crate2nixConfig` for the settings of a project.
+`build.override` stays the way to
+
+* build one workspace member with its own features (`rootFeatures` applies to all
+  members), or a second time with another profile,
+* get "build and test in one derivation", with `runTests = true` and `testInputs`
+  etc.
 
 ### JSON mode
 

@@ -14,38 +14,59 @@ tests in the future but the interface might slightly change.
 
 ## Running rust tests
 
-There is some experimental support for running tests of your rust crates. All of
-the crates in the workspace will have their tests executed. When enabling test
-execution (`runTests = true;`), failing tests will make the whole build fail
-unless you explicitly disable this via test hooks: see the section below. To
-run only some kinds of tests, e.g. only the unit tests, pass a list instead, see
-[Choosing which tests run](#choosing-which-tests-run).
+Enable the `tests` check for your crates in `crate2nix-config.nix`, next to
+`Cargo.nix` (the [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+`"0.16"` does that for you), and set what the tests need:
 
 ```nix
-      let cargo_nix = callPackage ./Cargo.nix {};
-          crate2nix = cargo_nix.rootCrate.build.override {
-     runTests = true;
-     testInputs = [ pkgs.cowsay ];
-   };
-      in ...
+# crate2nix-config.nix
+{ pkgs, ... }:
+{
+  localCrates.checks.tests.enable = true;
+
+  crates.my_server.test.run."*" = {
+    inputs = [ pkgs.cowsay ];
+    env.RUST_LOG = "debug";
+    flags = [ "--skip" "slow" ];
+    preRun = "mkdir -p tests/output";
+  };
+}
 ```
 
-`testInputs` is optional and allows passing inputs to the test execution that
-should be in scope. Defaults to an empty list and is ignored when `runTests`
-equals `false`.
+```bash
+nix build -f Cargo.nix workspaceMembers.my_server.checks.tests
+nix build -f Cargo.nix allWorkspaceMembersChecks  # of all members
+```
 
-## Custom pre/post test hooks
+In a flake, use `checks = cargoNix.checks;`. The tests are derivations of their own:
+a failing test doesn't keep you from building the crate. See
+[Checks](/crate2nix/30_building/50_checks/) for running them, also doctests and
+clippy, and [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database)
+for settings of single tests.
 
-Want to customize your test execution? Use the `testPreRun` and `testPostRun`
-crate attributes(next to `runTests` in the example above). `crate2nix` executes
-the bash snippets in `testPreRun` and `testPostRun` directly before and after
-the actual test command, and in the same shell. Some example use-cases include:
+## Tests as part of the build
 
-* Setting some environment variable that is needed for the test.
+If the build itself should fail when a test fails, override it with `runTests`:
 
-* Setting (and then unsetting) the bash `set +e` option to not fail the
-  derivation build even if a test fails. This is quite useful if your tests are
-  not flaky and you want to cache failures.
+```nix
+cargoNix.rootCrate.build.override {
+  runTests = true;
+  testInputs = [ pkgs.cowsay ];
+  testCrateFlags = [ "--skip" "slow" ];
+  testPreRun = "export RUST_LOG=debug";
+}
+```
+
+To run only some kinds of tests, e.g. only the unit tests, pass a list instead, see
+[Choosing which tests run](#choosing-which-tests-run). The settings under `test.run`
+of crate2nixConfig don't apply here; use these arguments:
+
+* `testInputs`: packages that the tests need.
+* `testCrateFlags`: arguments for the test executables.
+* `testPreRun`, `testPostRun`: bash snippets that run directly before and after the
+  test command, in the same shell. For example, `set +e` in `testPreRun` (and
+  `set -e` in `testPostRun`) lets the build succeed, and be cached, even if a test
+  fails.
 
 ## Building the test binaries without running them
 
@@ -85,14 +106,16 @@ The JSON output (`lib/build-from-json.nix`) also has a `testBuildOnly` attribute
 but without `tests.json`, and its executables keep the names that
 `buildRustCrate` gives them.
 
-`testBuildOnly` is overridable like `build`, with the same arguments:
+Settings only for compiling the tests go into `test.build` of
+[crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/), e.g.
+`crates.my_server.test.build.buildInputs = [ pkgs.openssl ];`.
+
+`testBuildOnly` is also overridable like `build`, with the same arguments, e.g. to
+build the tests with other features:
 
 ```nix
 cargoNix.workspaceMembers.my_server.testBuildOnly.override {
   features = [ "default" "postgres" ];
-  crateOverrides = pkgs.defaultCrateOverrides // {
-    my_server = attrs: { buildInputs = [ pkgs.openssl ]; };
-  };
 }
 ```
 
@@ -169,7 +192,11 @@ kinds and targets, and `targets = [ ]`, are errors, and so is a selected target
 that isn't among the test executables when the tests run (buildRustCrate names
 integration tests after their file, e.g. `tests/api_test.rs` for a `[[test]]`
 called `api`), so that `runTests` never succeeds without running what was
-selected. So is `runTests` when the build platform can't run the tests
+selected. Without `targets`, so are settings in the config's
+`crates.<member>.test.run` for a target that the member doesn't have, see
+[Validation and
+warnings](/crate2nix/30_building/36_crate2nix_config/#validation-and-warnings).
+So is `runTests` when the build platform can't run the tests
 (cross-compiling). The targets known up front: the targets of `integration` are the integration
 tests that `crate2nix generate` writes into `Cargo.nix` (`testTargets`), those
 of `bins` the binaries, those of `lib` and `doc` the library. `runTests` runs
@@ -329,8 +356,20 @@ Then review the new snapshots as with cargo, e.g. with `cargo insta review`
 
 ## Choosing which tests run
 
-`runTests` also takes a list of the kinds of tests to run. The kinds are named
-after cargo's target selection flags:
+The `tests` check runs the kinds and targets that `test.run` of
+[crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/) doesn't disable. For example, if
+the integration tests need a database and run elsewhere:
+
+```nix
+# crate2nix-config.nix
+{
+  crates.my_server.test.run.integration."*".enable = false;
+}
+```
+
+For [tests as part of the build](#tests-as-part-of-the-build), `runTests` also takes
+a list of the kinds of tests to run. The kinds are named after cargo's target
+selection flags:
 
 | Kind      | Like cargo's | Runs                                                   |
 | :-------- | :----------- | :----------------------------------------------------- |
@@ -340,7 +379,7 @@ after cargo's target selection flags:
 | `"doc"`   | `--doc`      | the doctests of the library, see [Doctests](#doctests) |
 
 ```nix
-# As before: unit and integration tests, i.e. [ "lib" "bins" "tests" ].
+# Unit and integration tests, i.e. [ "lib" "bins" "tests" ].
 cargoNix.rootCrate.build.override { runTests = true; }
 
 # Only the unit tests, e.g. when the integration tests need a database and
@@ -433,21 +472,28 @@ the integration test to fix that.
 
 ## Doctests
 
-With `"doc"` in `runTests`, crate2nix runs the code examples in the
+With the `doctests` check, or `"doc"` in `runTests`, crate2nix runs the code examples in the
 documentation comments of the library, like `cargo test --doc`. Failing
 doctests fail the build, and the output of `rustdoc --test` is appended to the
 log in the `test` derivation. Doctests are compiled by `rustdoc` when they run,
 as with cargo, so there are no doctest executables in `tests/` or `tests.json`.
 
-Doctests need crate2nix's own `buildRustCrate` (see below):
+Doctests need crate2nix's own `buildRustCrate` (see below). As a check:
 
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
     buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
+    # Or in crate2nix-config.nix.
+    crate2nixConfig.localCrates.checks.doctests.enable = true;
   };
 in
-# Unit tests and doctests.
+cargoNix.rootCrate.checks.doctests
+```
+
+As part of the build, with the unit tests:
+
+```nix
 cargoNix.rootCrate.build.override { runTests = [ "lib" "doc" ]; }
 ```
 
