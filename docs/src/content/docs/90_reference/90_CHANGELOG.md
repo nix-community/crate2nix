@@ -219,6 +219,14 @@ description: A list of all major changes per version.
   repository. The base config is chosen in a `crate2nixConfig` module
   only: `"baseConfig"` in `crate2nix-generate.json` (of earlier
   development versions) is an error that explains the migration.
+* `crate2nix generate --no-embed-lib --crate2nix-lib-path <dir>` makes the
+  library in `<dir>`, a Nix path relative to `Cargo.nix`, the default of
+  `crate2nixLib`, for repositories that contain crate2nix.
+* A `Cargo.nix` generated with `--no-embed-lib` by the crate2nix of its
+  flake fetches crate2nix's library from GitHub by default, from the commit
+  that generated it and pinned by its hash, if the library isn't in the
+  store. So it works without passing `crate2nixLib`, also in pure
+  evaluation. `--no-crate2nix-lib-default` leaves this out, too.
 * [#593](https://github.com/nix-community/crate2nix/pull/593):
   a flake-parts module, `crate2nix.flakeModules.default`:
   `perSystem.crate2nix.cargoNix` and `perSystem.crate2nix.config` call a
@@ -279,6 +287,10 @@ description: A list of all major changes per version.
   `postgresqlTestHook` create that database. Each test only gets the `env` of
   its target. `preRun` runs after these hooks, e.g. to load a schema. See
   [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database).
+* `env` and `preRun` of `test.run` and `workspaceMembers.<m>.runTests` can set
+  the shell variables `f` and `out`, e.g. with `for f in fixtures/*`. Before,
+  crate2nix executed the value of `f` instead of the test. `testPreRun` still
+  can wrap the test by setting `f`.
 * [#603](https://github.com/nix-community/crate2nix/pull/603): crate2nixConfig's
   `buildInputs`, `nativeBuildInputs`, `extraRustcOpts` and
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`,
@@ -562,6 +574,15 @@ description: A list of all major changes per version.
 
 ### Fixes
 
+* [#411](https://github.com/nix-community/crate2nix/issues/411): The
+  `flake-binary` template no longer replaces `rustc` and `cargo` of nixpkgs in
+  an overlay, which was an infinite recursion on Linux with newer versions of
+  `rust-overlay`. It now passes the toolchain of `rust-toolchain.toml` to
+  crate2nix; before, the crates were built with the `rustc` of crate2nix's
+  nixpkgs instead. To fix an existing project, run `nix flake update` and copy
+  the changes of `flake.nix` and `nix/rust-overlay/flake-module.nix`. The
+  template's `flake.lock` is updated, and `x86_64-darwin` is gone from its
+  `systems`, as in crate2nix.
 * [#595](https://github.com/nix-community/crate2nix/issues/595): Doctests
   (`"doc"` in `runTests`, the `doctests` check) of crates that link a native
   library, with `cargo:rustc-link-lib` or `cargo:rustc-flags=-l …` in their
@@ -887,6 +908,9 @@ description: A list of all major changes per version.
 
 ### Internal
 
+* The `Cargo.nix` files checked into crate2nix's repository (its own and
+  those of the sample projects) import crate2nix's Nix library from the
+  checkout instead of embedding it.
 * The generated `Cargo.nix` is smaller (by 32,000 lines, 13%, for a
   workspace of 2175 crates and 599 members) and builds the same
   derivations:

@@ -10,7 +10,8 @@ sidebar:
 * ✅ Auto-generates nix from your `Cargo.lock` file.
 * ⚠️ Uses the [import from derivation](https://nixos.org/manual/nix/stable/language/import-from-derivation)
   feature from Nix which may lead to disabling build parallelism.
-* ✅ Uses an overlay to use the rust version specified in `rust-toolchain.toml`.
+* ✅ Builds your crates with the rust version specified in `rust-toolchain.toml`,
+  without replacing the `rustc` of nixpkgs.
 
 Call this in your project directory:
 

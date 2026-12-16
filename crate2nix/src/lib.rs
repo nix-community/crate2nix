@@ -423,6 +423,59 @@ pub struct GenerateInfo {
     /// default.
     #[serde(default)]
     pub crate2nix_lib: Option<String>,
+    /// The published source of this crate2nix, if known. A `Cargo.nix` that
+    /// doesn't embed the library fetches it from there by default, if it
+    /// isn't in the store.
+    #[serde(default)]
+    pub crate2nix_source: Option<Crate2nixSource>,
+}
+
+/// A commit of <https://github.com/nix-community/crate2nix>.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+pub struct Crate2nixSource {
+    /// The full commit hash.
+    pub rev: String,
+    /// The NAR hash of the source tree (`sha256-...`).
+    pub nar_hash: String,
+}
+
+impl Crate2nixSource {
+    /// From `CRATE2NIX_SOURCE_REV` and `CRATE2NIX_SOURCE_NAR_HASH` in the
+    /// environment, which the wrapper of a crate2nix built by its flake sets.
+    /// Not at compile time, so that a new commit doesn't compile crate2nix
+    /// again.
+    fn from_env() -> Option<Self> {
+        Self::new(
+            env::var("CRATE2NIX_SOURCE_REV").ok()?,
+            env::var("CRATE2NIX_SOURCE_NAR_HASH").ok()?,
+        )
+    }
+
+    /// `None` if `rev` isn't a full commit hash or `nar_hash` isn't an SRI
+    /// hash with SHA-256.
+    pub fn new(rev: String, nar_hash: String) -> Option<Self> {
+        let valid_rev = rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit());
+        let valid_hash = nar_hash.strip_prefix("sha256-").map_or(false, |hash| {
+            hash.len() == 44
+                && hash
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+        });
+        if valid_rev && valid_hash {
+            Some(Crate2nixSource { rev, nar_hash })
+        } else {
+            None
+        }
+    }
+}
+
+#[test]
+fn crate2nix_source_is_validated() {
+    let rev = "0123456789abcdef0123456789abcdef01234567".to_string();
+    let hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string();
+    assert!(Crate2nixSource::new(rev.clone(), hash.clone()).is_some());
+    assert_eq!(Crate2nixSource::new("master".to_string(), hash), None);
+    assert_eq!(Crate2nixSource::new(rev, "sha256-\"".to_string()), None);
 }
 
 impl Default for GenerateInfo {
@@ -431,6 +484,7 @@ impl Default for GenerateInfo {
             crate2nix_version: env!("CARGO_PKG_VERSION").to_string(),
             crate2nix_arguments: env::args().skip(1).collect(),
             crate2nix_lib: option_env!("CRATE2NIX_LIB").map(str::to_string),
+            crate2nix_source: Crate2nixSource::from_env(),
         }
     }
 }
@@ -476,6 +530,12 @@ pub struct GenerateConfig {
     /// that they don't depend on the crate2nix build.
     #[serde(default = "default_true")]
     pub crate2nix_lib_default: bool,
+    /// The directory of crate2nix's Nix library (with `lib.nix`) as a Nix
+    /// path relative to `output` (see [`render::check_nix_path`]). If set, a
+    /// `Cargo.nix` that doesn't embed the library uses it as the default of
+    /// `crate2nixLib`, instead of the store path.
+    #[serde(default)]
+    pub crate2nix_lib_path: Option<String>,
 }
 
 fn default_true() -> bool {

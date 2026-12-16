@@ -151,6 +151,17 @@ pub enum Opt {
         no_crate2nix_lib_default: bool,
 
         #[arg(
+            long = "crate2nix-lib-path",
+            value_name = "NIX_PATH",
+            conflicts_with = "no_crate2nix_lib_default",
+            help = "With --no-embed-lib: the directory of crate2nix's Nix library (with lib.nix), \
+                    as a Nix path relative to the output file, for the default of the \
+                    crate2nixLib argument, e.g. for a Cargo.nix in a repository that also \
+                    contains crate2nix: ../crate2nix/crate2nix/templates/nix/crate2nix"
+        )]
+        crate2nix_lib_path: Option<String>,
+
+        #[arg(
             long = "format",
             help = "Output format: 'nix' (default, generates Cargo.nix) or 'json' \
                     (pre-resolved JSON with platform conditions preserved as strings).",
@@ -450,6 +461,7 @@ fn main() -> anyhow::Result<()> {
             crate_metadata,
             no_embed_lib,
             no_crate2nix_lib_default,
+            crate2nix_lib_path,
             format,
             help: _,
         } => {
@@ -554,6 +566,16 @@ fn main() -> anyhow::Result<()> {
                 );
             }
 
+            if embed_lib && crate2nix_lib_path.is_some() {
+                eprintln!(
+                    "warning: --crate2nix-lib-path has no effect without --no-embed-lib \
+                     (or \"embedLib\": false in crate2nix-generate.json)."
+                );
+            }
+            let crate2nix_lib_path = crate2nix_lib_path
+                .map(|path| crate2nix::render::check_nix_path(&path))
+                .transpose()?;
+
             let generate_config = crate2nix::GenerateConfig {
                 cargo_toml,
                 output: output.clone(),
@@ -568,6 +590,7 @@ fn main() -> anyhow::Result<()> {
                 embed_lib,
                 crate2nix_lib_default: !no_crate2nix_lib_default
                     && config.crate2nix_lib_default.unwrap_or(true),
+                crate2nix_lib_path,
             };
             let build_info = crate2nix::BuildInfo::for_config(&generate_info, &generate_config)?;
 

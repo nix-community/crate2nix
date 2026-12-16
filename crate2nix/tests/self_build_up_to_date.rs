@@ -8,6 +8,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::str::FromStr;
 
+/// The library for the checked-in `Cargo.nix` files, relative to them: as in
+/// `regenerate_cargo_nix.sh`, they don't embed it.
+const SELF_LIB_PATH: &str = "./templates/nix/crate2nix";
+const SAMPLE_LIB_PATH: &str = "../../crate2nix/templates/nix/crate2nix";
+
+fn no_embed_lib_args(lib_path: &str) -> Vec<String> {
+    ["--no-embed-lib", "--crate2nix-lib-path", lib_path]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
 #[test]
 fn self_up_to_date() {
     let metadata = BuildInfo::for_config(
@@ -23,6 +35,7 @@ fn self_up_to_date() {
             ]
             .iter()
             .map(|s| s.to_string())
+            .chain(no_embed_lib_args(SELF_LIB_PATH))
             .collect(),
             ..GenerateInfo::default()
         },
@@ -37,8 +50,9 @@ fn self_up_to_date() {
             registry_hashes_json: PathBuf::from("./registry-hashes.json"),
             crate_metadata: false,
             generate_json: None,
-            embed_lib: true,
+            embed_lib: false,
             crate2nix_lib_default: true,
+            crate2nix_lib_path: Some(SELF_LIB_PATH.to_string()),
         },
     )
     .unwrap();
@@ -117,8 +131,9 @@ fn assert_up_to_date(project_dir: &Path) {
             .join("./registry-hashes.json"),
         crate_metadata: project_config.crate_metadata,
         generate_json: None,
-        embed_lib: project_config.embed_lib.unwrap_or(true),
-        crate2nix_lib_default: project_config.crate2nix_lib_default.unwrap_or(true),
+        embed_lib: false,
+        crate2nix_lib_default: true,
+        crate2nix_lib_path: Some(SAMPLE_LIB_PATH.to_string()),
     };
     let metadata = BuildInfo::for_config(
         &GenerateInfo {
@@ -132,6 +147,7 @@ fn assert_up_to_date(project_dir: &Path) {
             .iter()
             .map(|s| s.to_string())
             .chain(crate2nix_json_args)
+            .chain(no_embed_lib_args(SAMPLE_LIB_PATH))
             .collect(),
             ..GenerateInfo::default()
         },
@@ -214,6 +230,7 @@ fn no_embed_lib_parses_with_all_sources() {
         generate_json: None,
         embed_lib: false,
         crate2nix_lib_default: false,
+        crate2nix_lib_path: None,
     };
     let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
 
