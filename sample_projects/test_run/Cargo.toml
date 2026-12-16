@@ -9,3 +9,11 @@ edition = "2021"
 [[test]]
 name = "renamed"
 path = "tests/renamed_file.rs"
+
+# Not built without its feature, see "test_run_unknown_targets".
+[[bin]]
+name = "gated"
+required-features = ["extra"]
+
+[features]
+extra = []

@@ -33,8 +33,10 @@ yet](#not-implemented-yet).
 * Checks only check the selected member, not its dependencies, which are built
   normally and shared with the regular build (`clippy`) or the test build (the
   other checks).
-* Checks exist for workspace members only. Enabling one for another crate, e.g.
-  in `dependencyCrates`, has no effect.
+* Checks exist for workspace members only. Enabling one for another crate by its
+  name (`crates.<name>`) is an error, and enabling one in `dependencyCrates` has
+  no effect, with a warning, see [Validation and
+  warnings](/crate2nix/30_building/36_crate2nix_config/#validation-and-warnings).
 * They are built with the settings of the `Cargo.nix`: its `rootFeatures`,
   profiles and `crate2nixConfig`. Unlike `build`, they have no
   `.override { features = …; }`.
@@ -124,6 +126,10 @@ disables single test targets:
   };
 }
 ```
+
+The check fails if the member has no test target of that name, e.g. because of a
+typo, and lists the ones it has. It only warns in the log if `Cargo.toml` has the
+target but the test build doesn't, e.g. a binary without its `required-features`.
 
 See [A test that needs a
 database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database)
