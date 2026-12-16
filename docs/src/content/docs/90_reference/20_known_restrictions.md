@@ -4,7 +4,7 @@ title: Known Restrictions
 
 `crate2nix` makes heavy use of `buildRustCrate` in `nixpkgs`. So we potentially
 depend on features in a recent version of `nixpkgs`. Check
-[nix/sources.json](https://github.com/nix-community/crate2nix/blob/master/nix/sources.json)
+[flake.lock](https://github.com/nix-community/crate2nix/blob/0.15.0/flake.lock)
 for the version of nixpkgs that `crate2nix` is tested against.
 
 If you feel limited by these restrictions, please do not hesitate to file an issue! That
@@ -13,12 +13,9 @@ gives me a feeling of what is worth working on.
 * There is only experimental support for running tests ~~Before 0.7.x: No
   support for building and running tests, see [nixpkgs, issue
   59177](https://github.com/NixOS/nixpkgs/issues/59177).~~
-* Target-specific features do not work automatically, see
-  [#129](https://github.com/nix-community/crate2nix/issues/129). You should be able to
-  enable the required features manually, however.
 * All crates are built with `buildRustCrate` from your `nixpkgs`, whose
-  limitations apply. 0.16 can also use crate2nix's own variant, with bug fixes and
-  more features, see [buildRustCrate fork &
+  limitations apply. Starting with 0.16 (not released yet), crate2nix can also use
+  its own variant, with bug fixes and more features, see [buildRustCrate fork &
   nixpkgs](https://nix-community.github.io/crate2nix/0.16/30_building/50_build_rust_crate/)
   in the 0.16 docs.
 * A crate will only have access to its own source directory during build time
@@ -35,6 +32,8 @@ gives me a feeling of what is worth working on.
 
 Former restrictions, now supported:
 
+* Since 0.11, binaries whose `required-features` are not enabled are skipped, as with
+  cargo, see [#129](https://github.com/nix-community/crate2nix/issues/129).
 * ~~Before 0.8.x: Since cargo exposes local paths in package IDs, the generated
   build file also contain them as part of an "opaque" ID. They are not
   interpreted as paths but maybe you do not want to expose local paths in

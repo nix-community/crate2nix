@@ -3,6 +3,11 @@ title: Nix/Rust/Tera Code
 description: Some pointers for contributing code successfully.
 ---
 
+:::note
+This page describes 0.15. To work on master, see [the page for
+0.16](https://nix-community.github.io/crate2nix/0.16/50_contributing/05_code/).
+:::
+
 Read [Project Overview & Terminology](/crate2nix/70_design/10_structure_and_phases/)
 for a first overview, and our [contribution policy](/crate2nix/50_contributing/00_intro/),
 which also covers [AI-assisted

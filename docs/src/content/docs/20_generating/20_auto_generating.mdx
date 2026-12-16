@@ -18,6 +18,7 @@ There are two commands in the `tools.nix` file:
   * `cargoToml`: optional. The name and path relative to the `src` root of the
     `Cargo.toml` to use. Default to `Cargo.toml`.
   * `additionalCargoNixArgs`: optional, additional argument for `crate2nix`, in a list
+  * `cargo`: optional. The `cargo` that generates the file. Defaults to `pkgs.cargo`.
 * `appliedCargoNix` take the same argument that `generatedCargoNix`, but also call the
   generated file with the `pkgs` provided when calling `tools.nix`
 
@@ -33,7 +34,8 @@ In a flake with flake-parts:
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
-    crate2nix.url = "github:nix-community/crate2nix";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    crate2nix.url = "github:nix-community/crate2nix/0.15.0";
     # ...
   };
 
@@ -41,14 +43,12 @@ In a flake with flake-parts:
     inputs @ { self
     , nixpkgs
     , flake-parts
-    , rust-overlay
     , crate2nix
     , ...
     }: flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-linux"
         "aarch64-darwin"
       ];
 

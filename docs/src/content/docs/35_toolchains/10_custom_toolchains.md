@@ -70,6 +70,8 @@ Notes:
   shared libraries, e.g. `libssl.so.3: cannot open shared object file`: `rustc`
   links with its own `lld` there, which fenix has only wrapped for Nix since
   [November 2026](https://github.com/nix-community/fenix/pull/258).
+* `appliedCargoNix` of 0.15 doesn't accept `buildRustCrateForPkgs`, hence
+  `generatedCargoNix` and `callPackage`.
 * **Your `pkgs` count.** `crate2nix.tools.${system}.appliedCargoNix` builds with the
   nixpkgs that crate2nix pins, and doesn't see your overlays. `tools.nix` called
   with your `pkgs`, as above, uses yours.
