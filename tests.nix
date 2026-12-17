@@ -3652,16 +3652,18 @@ in
         empty_list_runs_nothing = !((build.override { runTests = [ ]; }) ? test);
         false_runs_nothing = !((build.override { runTests = false; }) ? test);
         unknown_kind_fails = fails (build.override { runTests = [ "lib" "unit" ]; }).drvPath;
+        # The kind of the integration tests is "integration", as in `test.run`.
+        tests_kind_fails = fails (build.override { runTests = [ "tests" ]; }).drvPath;
         non_string_kind_fails = fails (build.override { runTests = [ 1 ]; }).drvPath;
         # With pkgs.buildRustCrate; see the doctests_* tests.
         doc_needs_crate2nix_build_rust_crate = fails (build.override { runTests = [ "doc" ]; }).drvPath;
         wrong_type_fails = fails (build.override { runTests = "lib"; }).drvPath;
         true_is_lib_bins_tests =
           (build.override { runTests = true; }).drvPath
-            == (build.override { runTests = [ "lib" "bins" "tests" ]; }).drvPath;
+            == (build.override { runTests = [ "lib" "bins" "integration" ]; }).drvPath;
         order_does_not_matter =
-          (build.override { runTests = [ "tests" "lib" "tests" ]; }).drvPath
-            == (build.override { runTests = [ "lib" "tests" ]; }).drvPath;
+          (build.override { runTests = [ "integration" "lib" "integration" ]; }).drvPath
+            == (build.override { runTests = [ "lib" "integration" ]; }).drvPath;
         # testBuildOnly is the test build that runTests runs, with the same
         # arguments.
         build_tests_is_tested_test_crate =
@@ -3693,7 +3695,7 @@ in
         "other_bin_unit_test"
         "my_tool_unit_test"
       ];
-      test_kinds_integration = checkLog "integration" [ "tests" ] "test" [
+      test_kinds_integration = checkLog "integration" [ "integration" ] "test" [
         "integration_test"
         "nested_integration_test"
         "needs_feature_integration_test"
@@ -3819,7 +3821,7 @@ in
               "other_bin_unit_test"
               "my_tool_unit_test"
             ]
-              + check [ "tests" ] "test" [ "test" ] true [
+              + check [ "integration" ] "test" [ "test" ] true [
               "integration_test"
               "nested_integration_test"
               "needs_feature_integration_test"
@@ -3903,10 +3905,10 @@ in
         nixpkgs_builder_fails = fails (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "doc" ]; }).drvPath;
         nixpkgs_builder_fails_with_others = fails (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "lib" "doc" ]; }).drvPath;
         nixpkgs_builder_lib_works = !fails (cargoNixWithNixpkgsBuilder.workspaceMembers.doctests.build.override { runTests = [ "lib" ]; }).drvPath;
-        # `true` stays `[ "lib" "bins" "tests" ]`, also with crate2nix's
+        # `true` stays `[ "lib" "bins" "integration" ]`, also with crate2nix's
         # builder.
         true_has_no_doc = (build.override { runTests = true; }).drvPath
-          == (build.override { runTests = [ "lib" "bins" "tests" ]; }).drvPath;
+          == (build.override { runTests = [ "lib" "bins" "integration" ]; }).drvPath;
         # Only test builds for `"doc"` have the `doctest` output.
         doc_test_build_has_doctest_output =
           lib.elem "doctest" (build.override { runTests = [ "doc" ]; }).test.testCrate.outputs;

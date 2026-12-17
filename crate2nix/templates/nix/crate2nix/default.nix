@@ -446,9 +446,10 @@ rec {
     The kinds of tests that `runTests` selects, as the kinds in `tests.json`
     ("lib", "bin", "test"), and "doc" for the documentation tests.
 
-    `runTests` is `true` (the same as `[ "lib" "bins" "tests" ]`), `false`
-    or a list of the kinds "lib", "bins", "tests" and "doc", named after
-    cargo's `--lib`, `--bins`, `--test '*'` and `--doc`.
+    `runTests` is `true` (the same as `[ "lib" "bins" "integration" ]`),
+    `false` or a list of the kinds "lib", "bins", "integration" and "doc",
+    like cargo's `--lib`, `--bins`, `--test '*'` and `--doc`, and named as
+    the kinds of crate2nixConfig's `test.run`.
   */
   selectedTestKinds =
     runTests:
@@ -456,15 +457,17 @@ rec {
       kinds = {
         lib = "lib";
         bins = "bin";
-        tests = "test";
+        integration = "test";
         doc = "doc";
       };
-      expected = ''"lib", "bins", "tests" or "doc"'';
+      expected = ''"lib", "bins", "integration" or "doc"'';
       describe = kind: if builtins.isString kind then ''"${kind}"'' else "a ${builtins.typeOf kind}";
       kindOf =
         kind:
         if builtins.isString kind && kinds ? ${kind} then
           kinds.${kind}
+        else if kind == "tests" then
+          throw ''crate2nix: runTests: the kind of the integration tests is "integration" (as in crate2nixConfig's `test.run`), not "tests"''
         else
           throw "crate2nix: runTests: unknown kind of tests ${describe kind}, expected ${expected}";
     in
@@ -747,7 +750,7 @@ rec {
     With crate2nix's buildRustCrate, the binaries are those of the test
     build, built for CARGO_BIN_EXE_<name>, so that running the tests doesn't
     need `crate`, the normal build. Like cargo, a test build of only some
-    kinds has them only for integration tests (`"tests"`): `[ "lib" ]` runs
+    kinds has them only for integration tests (`"integration"`): `[ "lib" ]` runs
     without binaries, as `cargo test --lib`. With another buildRustCrate,
     they are those of `crate`.
 
