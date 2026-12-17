@@ -4,6 +4,9 @@
 # The generated Cargo.nix includes this file as `internal.crate2nixConfigLib`.
 # Documentation:
 # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+#
+# The option reference of the docs is generated from the options here: after
+# changing them, run docs/regenerate_options.sh.
 {
   lib,
   # crate2nix's `buildRustCrateForPkgs` for the base configs, or null if it

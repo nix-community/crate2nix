@@ -19,6 +19,9 @@
 #
 # Experimental, see
 # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+#
+# The option reference of the docs is generated from the options here: after
+# changing them, run docs/regenerate_options.sh.
 { self ? null, ... }:
 {
   perSystem = { config, options, pkgs, lib, ... }:

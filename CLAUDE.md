@@ -52,6 +52,10 @@ nix flake check                      # Nix integration tests
 
 ```bash
 ./regenerate_cargo_nix.sh            # Regenerate all Cargo.nix files
+./docs/regenerate_options.sh         # Regenerate the docs' option reference
+                                     # (after changing options or their
+                                     # descriptions in config.nix or
+                                     # nix/flake-module.nix)
 ```
 
 ### Docs (Astro/Starlight site in `docs/`)
