@@ -272,6 +272,9 @@ let
         {%- endfor %}
         ];
         {%- endif -%}
+        {%- if crate.is_root_or_workspace_member %}
+        {{ crate.source_roots | nix_binding(name="sourceRoots", indent=8) | safe }}
+        {%- endif -%}
 
         {%- if crate.source.CratesIo?.sha256 is string %}
         sha256 = {{crate.source.CratesIo.sha256}};

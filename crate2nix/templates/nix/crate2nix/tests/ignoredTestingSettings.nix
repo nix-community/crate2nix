@@ -68,6 +68,7 @@ in
       { crates.dep.checks.tests.enable = true; }
       { crates."dep@1".checks.clippy = { enable = true; tests = true; }; crates."dep@1".checks.doctests.enable = lib.mkDefault true; }
       { crates.path_dep.checks.clippy.args = [ "-Dwarnings" "-Wclippy::pedantic" ]; }
+      { crates.dep.checks.fmt.enable = true; }
       { crates."files@0.9".test.run."*".flags = [ "a" ]; }
       { crates.dep.test.run.integration.api.env.A = "1"; }
     ];
@@ -75,6 +76,7 @@ in
       [ "`crates.\"dep\".checks.tests` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
       [ "`crates.\"dep@1\".checks.clippy`, `crates.\"dep@1\".checks.doctests` ${from}: ${onlyMembers} `dep@1.2.3`." ]
       [ "`crates.\"path_dep\".checks.clippy` ${from}: ${onlyMembers} `path_dep@1.0.0`." ]
+      [ "`crates.\"dep\".checks.fmt` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
       [ "`crates.\"files@0.9\".test.run` ${from}: ${onlyMembers} `files@0.9.0`." ]
       [ "`crates.\"dep\".test.run` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
     ];

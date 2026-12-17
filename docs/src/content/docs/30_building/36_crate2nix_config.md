@@ -1254,8 +1254,8 @@ These parts of the design don't exist yet. Setting their options is an error.
   e.g. to run them in parallel or to retry one. Until then, call
   [`runTests`](/crate2nix/30_building/40_tests/#running-selected-tests-runtests)
   for each target.
-* **A rustfmt check and your own checks** (`checks.fmt`,
-  `checks.<name>.check`), see [Checks](/crate2nix/30_building/50_checks/#not-implemented-yet).
+* **Your own checks** (`checks.<name>.check`), see
+  [Checks](/crate2nix/30_building/50_checks/#not-implemented-yet).
 * **Named variants** (`variants.<name>`) of the members with other features or
   another profile. Until then, use `build.override { features = …;
   cargoProfile = …; }`.

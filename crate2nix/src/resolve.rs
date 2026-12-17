@@ -68,6 +68,11 @@ pub struct CrateDerivation {
     /// The integration tests (`tests/`, `[[test]]`) of a workspace member, as
     /// `cargo metadata` lists them; empty for other crates.
     pub test_targets: Vec<BuildTarget>,
+    /// The root source files of all targets of a workspace member (library,
+    /// binaries, build script, tests, examples, benchmarks), as `cargo
+    /// metadata` lists them and `cargo fmt` formats them, relative to the
+    /// crate's directory, for the `fmt` check; empty for other crates.
+    pub source_roots: Vec<PathBuf>,
     pub proc_macro: bool,
     /// This derivation builds the root crate or a workspace member.
     pub is_root_or_workspace_member: bool,
@@ -241,27 +246,37 @@ impl CrateDerivation {
 
         // Only for the crates whose tests run: Cargo.nix stays small, and
         // crate2nix knows the test targets without building.
-        let test_targets = if is_root_or_workspace_member {
+        let member_targets = |what: &str, attr: &str, select: &dyn Fn(&Target) -> bool| {
+            if !is_root_or_workspace_member {
+                return vec![];
+            }
             package
                 .targets
                 .iter()
-                // `test = false`: `cargo test` doesn't run it either.
-                .filter(|t| t.kind.contains(&TargetKind::Test) && t.test)
+                .filter(|t| select(t))
                 .filter_map(|t| match BuildTarget::new(t, &package_path) {
                     Ok(target) => Some(target),
                     Err(e) => {
                         eprintln!(
-                            "warning: leaving the test target `{}` of `{}` out of `testTargets`: {}",
-                            t.name, package.name, e
+                            "warning: leaving the {}target `{}` of `{}` out of `{}`: {}",
+                            what, t.name, package.name, attr, e
                         );
                         None
                     }
                 })
                 .sorted_by(|a, b| a.name.cmp(&b.name))
-                .collect()
-        } else {
-            vec![]
+                .collect::<Vec<_>>()
         };
+        // `test = false`: `cargo test` doesn't run it either.
+        let test_targets = member_targets("test ", "testTargets", &|t| {
+            t.kind.contains(&TargetKind::Test) && t.test
+        });
+        let source_roots = member_targets("", "sourceRoots", &|_| true)
+            .into_iter()
+            .map(|t| t.src_path)
+            .sorted()
+            .dedup()
+            .collect();
 
         Ok(CrateDerivation {
             crate_name: package.name.to_string(),
@@ -308,6 +323,7 @@ impl CrateDerivation {
             proc_macro,
             binaries,
             test_targets,
+            source_roots,
             is_root_or_workspace_member,
             lints,
         })

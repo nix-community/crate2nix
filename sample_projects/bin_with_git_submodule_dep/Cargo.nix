@@ -206,6 +206,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         authors = [ "Phillip Cloud <cloud@standard.ai>" ];
         dependencies = [

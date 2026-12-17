@@ -273,11 +273,11 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none = { tests = false; doctests = false; clippy = false; };
-        local = { tests = true; doctests = false; clippy = false; };
-        dependency = { tests = false; doctests = false; clippy = false; };
-        byKey = { tests = false; doctests = false; clippy = false; };
-        otherLocal = { tests = true; doctests = false; clippy = false; };
+        none = { tests = false; doctests = false; clippy = false; fmt = false; };
+        local = { tests = true; doctests = false; clippy = false; fmt = false; };
+        dependency = { tests = false; doctests = false; clippy = false; fmt = false; };
+        byKey = { tests = false; doctests = false; clippy = false; fmt = false; };
+        otherLocal = { tests = true; doctests = false; clippy = false; fmt = false; };
       };
     };
 

@@ -344,6 +344,10 @@ let
             requiredFeatures = [ ];
           }
         ];
+        sourceRoots = [
+          "build.rs"
+          "src/main.rs"
+        ];
         localCrate = "";
         authors = [ "Peter Kolloch <info@eigenvalue.net>" ];
         dependencies = [

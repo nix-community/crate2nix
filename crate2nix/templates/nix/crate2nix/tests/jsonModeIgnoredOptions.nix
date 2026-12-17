@@ -31,6 +31,7 @@ in
     expr = warningsOf {
       allCrates.checks.doctests.enable = true;
       localCrates.checks.clippy = { enable = true; tests = true; };
+      localCrates.checks.fmt.enable = true;
       dependencyCrates.checks.tests.enable = true;
       crates.nested_crates.checks.tests.enable = lib.mkDefault true;
       crates."inner@0.1".checks.clippy.args = [ "-Dwarnings" "-Wclippy::pedantic" ];
@@ -38,6 +39,7 @@ in
     expected = warning (lib.concatStringsSep ", " [
       "allCrates.checks.doctests"
       "localCrates.checks.clippy"
+      "localCrates.checks.fmt"
       "dependencyCrates.checks.tests"
       "crates.\"inner@0.1\".checks.clippy"
       "crates.\"nested_crates\".checks.tests"
