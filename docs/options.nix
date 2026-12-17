@@ -204,7 +204,7 @@ in
   This page lists the options of `crate2nixConfig`, the modules in `crate2nix-config.nix`
   and in the `crate2nixConfig` argument of `Cargo.nix`, and of the
   [flake-parts module](#flake-parts-module), generated from their definitions.
-  [Configuring crates](/crate2nix/30_building/36_crate2nix_config/) explains how to use
+  [Configuring crates](/crate2nix/30_building/20_crate2nix_config/) explains how to use
   them, and how the settings of several layers and modules merge.
 
   The options of `crate2nixConfig` that are also arguments of `Cargo.nix`
@@ -227,7 +227,7 @@ in
   ## Layers
 
   The layers configure crates. A crate gets the settings of all layers that apply to it,
-  see [Merging](/crate2nix/30_building/36_crate2nix_config/#merging).
+  see [Merging](/crate2nix/90_reference/40_crate2nix_config_semantics/#merging).
 
   ${lib.concatMapStringsSep "\n" (option: optionSection {
     name = showName option;
@@ -256,7 +256,7 @@ in
   ## Tests
 
   Options of a layer, for the tests of its crates, see
-  [Tests](/crate2nix/30_building/40_tests/).
+  [Tests](/crate2nix/37_testing/20_tests/).
 
   ### `test.build`
 
@@ -280,13 +280,13 @@ in
   ## Checks
 
   Options of a layer, for the checks of the workspace members among its crates, see
-  [Checks](/crate2nix/30_building/50_checks/).
+  [Checks](/crate2nix/37_testing/10_checks/).
 
   ${layerSections checkDocs}
   ## flake-parts module
 
   The options of `crate2nix.flakeModules.default`, under `perSystem`, see
-  [With flake-parts](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts).
+  [With flake-parts](/crate2nix/30_building/30_flakes/#with-flake-parts).
 
   ${lib.concatMapStringsSep "\n" (option: optionSection {
     name = showName option;

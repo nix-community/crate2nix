@@ -3,11 +3,11 @@ title: Feature unification in workspaces
 ---
 
 :::note
-With the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) `baseConfig = "0.16"`,
+With the recommended [base config](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig) `baseConfig = "0.16"`,
 `featureUnification = "workspace"` is the default: you don't need to set it.
 :::
 
-Without the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
+Without the recommended [base config](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig),
 `crate2nix` resolves the features of dependencies separately for each workspace member:
 `workspaceMembers.<name>.build` gets exactly the features that this member needs, as
 with `cargo build -p <name>`.
@@ -48,7 +48,7 @@ conflict (see [Trade-offs](#trade-offs)).
 `baseConfig = "0.16"` already enables it. To set it without that base config, or
 to change what the base config sets, use the
 [`featureUnification`](/crate2nix/90_reference/30_options/#featureunification) option of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/). Set it in
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/). Set it in
 `crate2nix-config.nix` next to `Cargo.nix`, for every import:
 
 ```nix
@@ -75,7 +75,7 @@ From the command line:
 nix build -f ./Cargo.nix --arg crate2nixConfig '{ featureUnification = "workspace"; }' workspaceMembers.my_member.build
 ```
 
-With [`tools.nix`](/crate2nix/70_design/50_tools_nix/) or the flake's `tools`, pass it
+With [`tools.nix`](/crate2nix/20_generating/20_auto_generating/) or the flake's `tools`, pass it
 when calling the generated file:
 
 ```nix
@@ -95,7 +95,7 @@ The possible values are:
 
 | Value | Behaviour |
 | :---- | :-------- |
-| `"package"` ([default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) without a base config) | Each member's build resolves features on its own, like `cargo build -p <member>`. |
+| `"package"` ([default](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig) without a base config) | Each member's build resolves features on its own, like `cargo build -p <member>`. |
 | `"workspace"` (default with `baseConfig = "0.16"`) | All members are resolved together, like `cargo build` for the whole workspace. |
 | `"metadata"` | Nothing is resolved at evaluation time: every crate gets the features `cargo metadata` resolved when `Cargo.nix` was generated, see [below](#features-from-cargo-metadata). |
 
@@ -127,7 +127,7 @@ before.
 * **Platform-specific dependencies** are resolved for the platform that is built
   for, as without unification.
 * **Build dependencies and proc-macros**: with cargo's [feature
-  resolver](/crate2nix/30_building/20_choosing_features/#feature-resolver) "2"
+  resolver](/crate2nix/32_configuring/10_choosing_features/#feature-resolver) "2"
   (edition 2021 or later), the crates built for the build platform get
   features of their own, as with cargo; with `"workspace"`, those are unified
   over all members, too. With resolver "1", every crate has one feature set
@@ -222,3 +222,30 @@ documentation](https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#f
   packages are built. `crate2nix`'s `"workspace"` does the same.
 * `"package"` resolves each selected package on its own. `crate2nix`'s
   `"package"` does the same for each member's build.
+
+## Workspace-hack crates
+
+[cargo-hakari](https://docs.rs/cargo-hakari) adds a "workspace-hack" crate to
+a workspace. It has no code of its own, only dependencies on many crates of
+the workspace's dependency graph, with the features that any member enables,
+and all members depend on it. For cargo, that makes every member build its
+dependencies with the same features.
+
+crate2nix has already resolved the features of every crate when it calls
+`buildRustCrate`, taking the workspace-hack's dependencies into account. The
+workspace-hack's own dependencies add nothing to that, but through them every
+member depends on all crates that the workspace-hack depends on, also those
+that the member does not use, so building one member builds all of them.
+Drop them with `dropDependencies`:
+
+```nix
+# crate2nix-config.nix
+{
+  crates.workspace-hack.dropDependencies = true;
+}
+```
+
+Use the name of your workspace-hack crate. The features of the other crates
+stay the ones resolved with the workspace-hack's dependencies. To build each
+dependency only once for all members, also consider
+[`featureUnification = "workspace"`](/crate2nix/32_configuring/20_feature_unification/).

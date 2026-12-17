@@ -4,7 +4,7 @@ title: Using a Rust overlay
 
 :::tip
 The [`toolchain` options of
-`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain) do this
+`crate2nixConfig`](/crate2nix/35_toolchains/10_choosing_a_toolchain/) do this
 for you. This page shows how to do it yourself.
 :::
 

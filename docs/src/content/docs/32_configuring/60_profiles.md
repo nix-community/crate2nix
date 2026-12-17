@@ -8,13 +8,13 @@ optimization level, debug info, LTO, codegen units, panic strategy,
 per-package overrides and custom profiles, as set in the `[profile.*]`
 sections of your `Cargo.toml`.
 
-[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
+[By default](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig),
 profiles are off. They apply when you choose a profile or change one from Nix, or with
 `applyCargoProfiles = true` (see [`applyCargoProfiles`](#applycargoprofiles)). Otherwise
 crates are built as by crate2nix versions without profile support, and the `[profile.*]`
 sections of `Cargo.toml` are ignored.
 
-[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), only
+[By default](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig), only
 the settings that a profile sets become `rustc` flags; the others keep
 `buildRustCrate`'s defaults. To also get cargo's defaults for them, e.g. 16 codegen
 units, set `cargoProfileDefaults = true` (see
@@ -32,7 +32,7 @@ The recommended `baseConfig = "0.16"` sets both `applyCargoProfiles` and
 ## Choosing a profile
 
 The `cargoProfile` option of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) chooses the
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) chooses the
 profile by its name, like `cargo build --profile`:
 
 ```nix
@@ -92,11 +92,11 @@ Which profile is used for which kind of build follows cargo:
 The option `applyCargoProfiles` turns profiles on and off,
 i.e. decides whether crates are built with the settings of the profile:
 
-| `applyCargoProfiles`                                | Profiles apply                                                                                                                                                                                                                            |
-| :-------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default; `true` with `baseConfig = "0.16"`) | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }` |
-| `true`                                              | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                          |
-| `false`                                             | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                |
+| `applyCargoProfiles`                                | Profiles apply                                                                                                                                                                                                                               |
+| :-------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default; `true` with `baseConfig = "0.16"`) | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }` |
+| `true`                                              | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                             |
+| `false`                                             | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                   |
 
 When profiles don't apply, crates are built as by crate2nix versions without
 profile support: crate2nix passes only `release` (from `release`, or from
@@ -167,7 +167,7 @@ Turn it on to build like cargo, e.g. to get the same binaries as
 
 Leave it off if you add `rustc` flags yourself that need other settings, in
 particular `-C lto` in `extraRustcOpts` (crate overrides,
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) or a
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) or a
 `buildRustCrate` wrapper): LTO needs the LLVM bitcode of the dependencies,
 and rustc rejects `-C lto` together with `-C embed-bitcode=no`. Better, set
 `lto` in the profile, which works in both modes (see
@@ -181,7 +181,7 @@ and rustc rejects `-C lto` together with `-C embed-bitcode=no`. Better, set
 [`cargoProfileDefaults`](/crate2nix/90_reference/30_options/#cargoprofiledefaults),
 [`cargoProfile`](/crate2nix/90_reference/30_options/#cargoprofile) and
 [`cargoProfiles`](/crate2nix/90_reference/30_options/#cargoprofiles) are options of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build),
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/#settings-of-the-whole-build),
 not arguments of `Cargo.nix`. Set them for every import of `Cargo.nix` in
 `crate2nix-config.nix`, next to it:
 
@@ -402,8 +402,8 @@ the settings of the profile they inherit from, including your changes to it.
 
 ## Interactions
 
-* [`crateOverrides`](/crate2nix/30_building/30_crateoverrides/) and
-  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/): the
+* [`crateOverrides`](/crate2nix/32_configuring/30_native_dependencies/) and
+  [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/): the
   profile's flags are passed in `extraRustcOpts` (and
   `extraRustcOptsForBuildRs` for build scripts). Flags that `crate2nixConfig`
   or a crate override appends come after the profile's flags and win, so you
@@ -421,7 +421,7 @@ the settings of the profile they inherit from, including your changes to it.
   modes, set `dontStrip = true` for it.
 * `targetFeatures` and `extraTargetFlags` are independent of the profile and
   apply to all profiles.
-* [Feature unification](/crate2nix/30_building/25_feature_unification/): the
+* [Feature unification](/crate2nix/32_configuring/20_feature_unification/): the
   profile doesn't affect features; with different profiles, the dependency
   derivations differ and aren't shared.
 * Cross-compilation: `build-override` applies to everything built for the
@@ -445,7 +445,7 @@ the settings of the profile they inherit from, including your changes to it.
   `trim-paths`, `profile-rustflags`) aren't supported.
 * `CARGO_PROFILE_*` environment variables aren't read; use `cargoProfiles`
   instead. Profiles from `.cargo/config.toml` are merged in with
-  [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/), before
+  [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/), before
   `cargoProfiles`.
 * `build-from-json.nix`, which builds from the JSON output, ignores the
   profiles in it.

@@ -5,7 +5,7 @@ description: How to build the crates with another Rust toolchain than nixpkgs', 
 
 :::tip
 The [`toolchain` options of
-`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain) do this
+`crate2nixConfig`](/crate2nix/35_toolchains/10_choosing_a_toolchain/) do this
 for you. This page shows how to do it yourself.
 :::
 
@@ -14,7 +14,7 @@ another toolchain, override them in the `buildRustCrate` function that builds th
 crates, and leave the rest of nixpkgs alone.
 
 Here is an example flake using [fenix]. For [rust-overlay], or if you
-cross-compile, see [Using a Rust overlay](/crate2nix/35_toolchains/20_using_a_rust_overlay/).
+cross-compile, see [Using a Rust overlay](/crate2nix/35_toolchains/30_using_a_rust_overlay/).
 
 ```nix
 {
@@ -77,10 +77,10 @@ Notes:
 * **Your `pkgs` count.** `crate2nix.tools.${system}.appliedCargoNix` builds with the
   nixpkgs that crate2nix pins (unless you make it follow yours), and never sees your
   overlays. `tools.nix` called with your `pkgs`, as above, uses yours.
-* **To use [crate2nix's `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/)**
+* **To use [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/)**
   with the toolchain, replace `pkgs.buildRustCrate` with
   `(crate2nix.lib.buildRustCrateForPkgs pkgs)`. For the [clippy
-  checks](/crate2nix/30_building/50_checks/#clippy), also override `clippy` with the
+  checks](/crate2nix/37_testing/10_checks/#clippy), also override `clippy` with the
   toolchain.
 
 ## Don't replace `rustc` in an overlay

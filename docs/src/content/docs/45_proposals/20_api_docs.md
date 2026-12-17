@@ -70,9 +70,9 @@ result/share/doc/
   index covers all of them. Proc-macro crates are included.
 * `[package.metadata.docs.rs]` is ignored.
 * `extraRustdocOpts` (a crate attribute, so it can also be set in
-  [crate overrides](/crate2nix/30_building/30_crateoverrides/)) is appended to
+  [crate overrides](/crate2nix/32_configuring/30_native_dependencies/)) is appended to
   the `rustdoc` command line. `RUSTDOCFLAGS` from
-  [`.cargo/config.toml`](/crate2nix/30_building/65_cargo_config/)
+  [`.cargo/config.toml`](/crate2nix/32_configuring/70_cargo_config/)
   (`build.rustdocflags`) are applied, too.
 * `rustdoc` must come from the same toolchain as `rustc`. It does for nixpkgs'
   `rustc`, rust-overlay and fenix toolchains.

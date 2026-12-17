@@ -5,7 +5,7 @@ description: Why crate2nix has its own variant of nixpkgs' buildRustCrate, what 
 
 A `Cargo.nix` builds each crate either with nixpkgs' `buildRustCrate` or with
 crate2nix's copy of it. Which one is used, and how to choose, is described in
-[buildRustCrate fork & nixpkgs](/crate2nix/30_building/50_build_rust_crate/).
+[buildRustCrate fork & nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
 
 ## Why a fork?
 
@@ -57,16 +57,16 @@ New arguments, all off by default. crate2nix sets most of them for you.
 | Argument | Meaning | Used for | crate2nix | nixpkgs |
 | :-- | :-- | :-- | :-- | :-- |
 | `buildDoctests` | With `buildTests`, adds an output `doctest` with a `run-doctests` program. | `runTests = [ "doc" ]`, `checks.doctests` | [#569](https://github.com/nix-community/crate2nix/pull/569) | – |
-| `testKinds` | With `buildTests`, builds only the tests of these kinds (`"lib"`, `"bin"`, `"test"`) and what they need. | `runTests` with [some kinds of tests](/crate2nix/30_building/40_tests/#only-some-kinds-of-tests) | [#608](https://github.com/nix-community/crate2nix/pull/608) | related: [#221440](https://github.com/NixOS/nixpkgs/pull/221440) (open, by others), build kinds |
+| `testKinds` | With `buildTests`, builds only the tests of these kinds (`"lib"`, `"bin"`, `"test"`) and what they need. | `runTests` with [some kinds of tests](/crate2nix/37_testing/20_tests/#only-some-kinds-of-tests) | [#608](https://github.com/nix-community/crate2nix/pull/608) | related: [#221440](https://github.com/NixOS/nixpkgs/pull/221440) (open, by others), build kinds |
 | `checkOnly` | Only checks the crate's targets (`--emit=metadata`), like `cargo check`. The output can't be depended on or run. | `checks.clippy` | [#617](https://github.com/nix-community/crate2nix/pull/617) | – |
-| `targetCfgFromRustc`, and `defaultTargetCfgFromRustc` in `.override` | [Target atomics and features](/crate2nix/30_building/50_build_rust_crate/#build-scripts-target-atomics-and-features) for build scripts. | you set it | [#572](https://github.com/nix-community/crate2nix/pull/572) | – |
+| `targetCfgFromRustc`, and `defaultTargetCfgFromRustc` in `.override` | [Target atomics and features](/crate2nix/30_building/90_build_rust_crate/#build-scripts-target-atomics-and-features) for build scripts. | you set it | [#572](https://github.com/nix-community/crate2nix/pull/572) | – |
 
 The arguments are documented in
 [`vendored/default.nix`](https://github.com/nix-community/crate2nix/blob/master/nix/build-rust-crate/vendored/default.nix).
 The function and its derivations also carry a [marker](#detecting-crate2nixs-buildrustcrate).
 
 What you can notice of these when you switch builders is listed in [What changes
-when you switch](/crate2nix/30_building/50_build_rust_crate/#what-changes-when-you-switch).
+when you switch](/crate2nix/30_building/90_build_rust_crate/#what-changes-when-you-switch).
 
 ## Detecting crate2nix's buildRustCrate
 

@@ -13,7 +13,7 @@ questions were decided in the review, see [Decisions](#decisions).
 Crates with native dependencies need the same libraries and tools in your
 development shell (for `cargo build`, rust-analyzer, ...) as in the Nix build.
 Usually you list them twice: in
-[crate overrides](/crate2nix/30_building/30_crateoverrides/) for crate2nix and
+[crate overrides](/crate2nix/32_configuring/30_native_dependencies/) for crate2nix and
 in `mkShell` for cargo. `devInputs` collects them from the crate graph
 instead.
 
@@ -63,7 +63,7 @@ with the features from `rootFeatures` and the overrides from
   Build steps of the overrides, like `preBuild` or `patches`, are ignored.
 * no other tools: rust-analyzer, clippy, rustfmt and friends are up to you.
 
-With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
+With [`featureUnification = "workspace"`](/crate2nix/32_configuring/20_feature_unification/),
 crates are collected with the unified features, so the shell matches what
 `cargo build --workspace` needs.
 

@@ -5,11 +5,11 @@ title: .cargo/config.toml
 Cargo reads configuration from `.cargo/config.toml` files, e.g. `rustflags` for a target
 or environment variables for the build. crate2nix can apply the settings that affect how
 crates are built. It doesn't do so [by
-default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), since
+default](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig), since
 that would change the builds of existing projects, e.g. with `rustflags` meant only for
 local development such as `-C target-cpu=native`. Turn it on with the
 [`dotCargoConfig`](/crate2nix/90_reference/30_options/#dotcargoconfig)
-option of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
+option of [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/), e.g. in
 `crate2nix-config.nix` next to `Cargo.nix`:
 
 ```toml
@@ -60,7 +60,7 @@ with a version of `crate2nix` that supports it first.
 
 ## With `tools.nix`
 
-With [`tools.nix`](/crate2nix/70_design/50_tools_nix/) or the flake's `tools`,
+With [`tools.nix`](/crate2nix/20_generating/20_auto_generating/) or the flake's `tools`,
 `appliedCargoNix` passes `crate2nixConfig` on to the generated `Cargo.nix`:
 
 ```nix
@@ -127,13 +127,13 @@ Not read, because the build must not depend on the machine that builds it:
 
 ## Supported settings
 
-| Setting                     | Effect                                                                            |
-| :-------------------------- | :-------------------------------------------------------------------------------- |
-| `build.rustflags`           | appended to the `rustc` flags of every crate built for the host platform          |
-| `target.<triple>.rustflags` | as above, only for crates built for that target                                   |
-| `target.'cfg(…)'.rustflags` | as above, only for targets matching the `cfg` expression                          |
-| `[env]`                     | environment variables for all crate builds (including build scripts)              |
-| `[profile.*]`               | merged into the [profiles](/crate2nix/30_building/60_profiles/) from `Cargo.toml` |
+| Setting                     | Effect                                                                               |
+| :-------------------------- | :----------------------------------------------------------------------------------- |
+| `build.rustflags`           | appended to the `rustc` flags of every crate built for the host platform             |
+| `target.<triple>.rustflags` | as above, only for crates built for that target                                      |
+| `target.'cfg(…)'.rustflags` | as above, only for targets matching the `cfg` expression                             |
+| `[env]`                     | environment variables for all crate builds (including build scripts)                 |
+| `[profile.*]`               | merged into the [profiles](/crate2nix/32_configuring/60_profiles/) from `Cargo.toml` |
 
 Settings that cargo already uses while `crate2nix generate` runs
 `cargo metadata` work as before: `[source]` replacements and vendoring,
@@ -185,7 +185,7 @@ These settings have no effect on crate2nix builds; with `dotCargoConfig = true`
 * `target.<triple>.linker`, `target.<triple>.runner`: the linker comes from
   the stdenv.
 * `target.<triple>.<links>` overrides of build scripts: use
-  [crate overrides](/crate2nix/30_building/30_crateoverrides/).
+  [crate overrides](/crate2nix/32_configuring/30_native_dependencies/).
 * `alias`, `build.jobs`, `build.target-dir`, `build.incremental`, `[term]`,
   `[http]`, `[install]`.
 * `build.rustdocflags` and `target.<triple>.rustdocflags`: crate2nix doesn't
@@ -223,8 +223,8 @@ pkgs.callPackage ./Cargo.nix {
 
 ## Interactions
 
-* [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) and
-  [`crateOverrides`](/crate2nix/30_building/30_crateoverrides/): the rustflags
+* [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) and
+  [`crateOverrides`](/crate2nix/32_configuring/30_native_dependencies/): the rustflags
   come before their `extraRustcOpts`, so these win. `crate2nixConfig` appends
   its `extraRustcOpts`; a crate override replaces them unless it appends to
   `attrs.extraRustcOpts`, and so drops the rustflags.
@@ -232,16 +232,16 @@ pkgs.callPackage ./Cargo.nix {
   configured, so variables that the derivation already sets (e.g. through
   `env` of `crate2nixConfig` or a crate override) win unless `force = true`.
 * `targetFeatures` and `extraTargetFlags` are added in addition.
-* [Doctests](/crate2nix/30_building/40_tests/#doctests): like cargo, rustdoc
+* [Doctests](/crate2nix/37_testing/20_tests/#doctests): like cargo, rustdoc
   gets the `[env]` variables, but not the rustflags.
 * `-C prefer-dynamic` and other flags that change how crates link work as
   long as `buildRustCrate` can handle the result; crate2nix doesn't check
   that.
-* [Profiles](/crate2nix/30_building/60_profiles/): `[profile.*]` is merged
+* [Profiles](/crate2nix/32_configuring/60_profiles/): `[profile.*]` is merged
   over the profiles from `Cargo.toml` one setting at a time, and
   `cargoProfiles` over that. Like `cargoProfiles`, `[profile.*]` settings
   turn profiles on unless
-  [`applyCargoProfiles`](/crate2nix/30_building/60_profiles/#applycargoprofiles)
+  [`applyCargoProfiles`](/crate2nix/32_configuring/60_profiles/#applycargoprofiles)
   is `false`. The rustflags come after the profile's flags.
   Unlike with cargo, changes to a profile don't reach the profiles of
   `Cargo.toml` that inherit from it, since `crate2nix generate` already

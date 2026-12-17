@@ -27,11 +27,15 @@ class Page(HTMLParser):
         self.banner = False
         self.in_banner = False
         self.banner_links = []
+        # A redirect of a page that moved, see moved_pages.py.
+        self.moved = False
         self.feed(text)
 
     def handle_starttag(self, tag, attributes):
         attributes = dict(attributes)
         self.ids.add(attributes.get("id"))
+        if tag == "meta" and attributes.get("name") == "crate2nix-moved":
+            self.moved = True
         if "sl-banner" in (attributes.get("class") or "").split():
             self.banner = self.in_banner = True
         link = attributes.get("href") or attributes.get("src")
@@ -116,6 +120,8 @@ def main():
                     errors.append(message)
                 else:
                     print(f"warning: {message}")
+            if page.moved:
+                continue
             if page.options != names or page.selected != [version]:
                 errors.append(f"{file}: wrong version select: {page.options}, selected {page.selected}")
             # Pages can have their own banner instead, but not the home page.

@@ -15,12 +15,12 @@ This setup is a good default for a project or workspace in a flake:
   flake checks,
 * a flake check that `Cargo.nix` is up to date,
 * a toolchain that also works [for
-  cross-compilation](/crate2nix/35_toolchains/20_using_a_rust_overlay/#cross-compilation).
+  cross-compilation](/crate2nix/35_toolchains/30_using_a_rust_overlay/#cross-compilation).
 
 ## Files
 
 For a new or existing project, the [flake
-template](/crate2nix/10_getting_started/10_flake_template_new/) creates these files, with
+template](/crate2nix/10_getting_started/20_flake_template_new/) creates these files, with
 rust-overlay.
 
 The toolchain comes from [rust-overlay](https://github.com/oxalica/rust-overlay) or
@@ -170,7 +170,7 @@ shows the new hash.
 }
 ```
 
-This is the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig):
+This is the recommended [base config](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig):
 it builds like cargo and adds the tests to the checks. The
 [option reference](/crate2nix/90_reference/30_options/#baseconfig) lists what it sets.
 
@@ -204,12 +204,12 @@ line for clippy.
 ## Why this way
 
 * **nixpkgs' `rustc` stays as it is.** Replacing it in an overlay [rebuilds or
-  breaks](/crate2nix/35_toolchains/10_custom_toolchains/#dont-replace-rustc-in-an-overlay)
+  breaks](/crate2nix/35_toolchains/20_custom_toolchains/#dont-replace-rustc-in-an-overlay)
   other packages. Only the crates use your toolchain.
-* **[`toolchain`](/crate2nix/30_building/36_crate2nix_config/#rust-toolchain)** gives
+* **[`toolchain`](/crate2nix/35_toolchains/10_choosing_a_toolchain/)** gives
   crate2nix the right compiler for cross-compilation, too.
 * **crate2nix's `buildRustCrate`**, [its variant of
-  nixpkgs'](/crate2nix/30_building/50_build_rust_crate/), is needed for clippy and
+  nixpkgs'](/crate2nix/30_building/90_build_rust_crate/), is needed for clippy and
   doctests. The crates are rebuilt for your toolchain anyway.
 * **`Cargo.nix` is checked in.** Nix then evaluates it without [import from
   derivation](/crate2nix/20_generating/20_auto_generating/), which is faster and

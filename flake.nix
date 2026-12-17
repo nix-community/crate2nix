@@ -98,7 +98,7 @@
 
             Generate `Cargo.nix` again whenever `Cargo.lock` or a `Cargo.toml`
             changes. See
-            <https://nix-community.github.io/crate2nix/10_getting_started/40_recommended_setup/>.
+            <https://nix-community.github.io/crate2nix/10_getting_started/10_recommended_setup/>.
           '';
         };
       };

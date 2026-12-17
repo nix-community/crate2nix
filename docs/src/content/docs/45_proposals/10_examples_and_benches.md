@@ -14,7 +14,7 @@ The open questions at the end are still open.
 By default, crate2nix builds the library and the binaries of a crate, like
 `cargo build`. Cargo knows more kinds of targets: examples (`examples/`,
 `[[example]]`) and benchmarks (`benches/`, `[[bench]]`). Like
-[`runTests`](/crate2nix/30_building/40_tests/#only-some-kinds-of-tests) selects
+[`runTests`](/crate2nix/37_testing/20_tests/#only-some-kinds-of-tests) selects
 the tests to run, `buildTargets` selects the targets to build, with the names
 of cargo's target selection flags:
 
@@ -27,7 +27,7 @@ of cargo's target selection flags:
 
 The default is `[ "lib" "bins" ]`, i.e. `cargo build`, so `build` doesn't
 change. Test executables are built by
-[`testBuildOnly`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them),
+[`testBuildOnly`](/crate2nix/37_testing/30_test_binaries/),
 as with `cargo test --no-run`.
 
 ## Building examples
@@ -113,7 +113,7 @@ pkgs.runCommand "benches-smoke-test" { } ''
 * Like tests, examples and benchmarks can use the crate's `dev-dependencies`,
   and they link against the crate's own library. They are built with the same
   feature set as the test build, so with
-  [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/)
+  [`featureUnification = "workspace"`](/crate2nix/32_configuring/20_feature_unification/)
   they share the dependency builds of all members' tests.
 * The library that examples and benchmarks link against is built without
   `--test` and without the dev-dependencies, as with cargo, and shared with the
@@ -122,7 +122,7 @@ pkgs.runCommand "benches-smoke-test" { } ''
   `examples/` as libraries.
 * Only the examples and benchmarks of the selected crate are built, not those of
   its dependencies, whose `buildTargets` stay `[ "lib" ]`.
-* With [profiles](/crate2nix/30_building/60_profiles/), `"benches"` uses the
+* With [profiles](/crate2nix/32_configuring/60_profiles/), `"benches"` uses the
   `bench` profile, the other kinds the selected profile, as cargo does.
 * Cross-compilation: the executables are built for the host platform.
 * JSON mode: `lib/build-from-json.nix` gets the same argument.

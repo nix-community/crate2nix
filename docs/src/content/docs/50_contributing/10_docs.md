@@ -54,7 +54,7 @@ are in the docs folder of the source repo.
 All commands are run from the docs folder of the project, from a terminal:
 
 | Command                   | Action                                                                 |
-| :------------------------ | :-----------------------------------------------                       |
+| :------------------------ | :--------------------------------------------------------------------- |
 | `nix develop`             | Enter a dev shell if you haven't enabled [direnv](https://direnv.net/) |
 | `npm install`             | Installs dependencies                                                  |
 | `npm run dev`             | Starts local dev server at `localhost:4321`                     `      |
@@ -65,12 +65,12 @@ All commands are run from the docs folder of the project, from a terminal:
 
 ### 🧞 Linting, checking, building
 
-| Command                   | Action                                                                 |
-| :------------------------ | :-----------------------------------------------                       |
-| `nix develop`             | Enter a dev shell if you haven't enabled [direnv](https://direnv.net/) |
-| `nix build .#docs`        | Building docs with nix                                                 |
-| `nix flake check`         | Running build AND lints                                                |
-| `pre-commit`              | Running pre-commit lints without committing.                           |
+| Command            | Action                                                                 |
+| :----------------- | :--------------------------------------------------------------------- |
+| `nix develop`      | Enter a dev shell if you haven't enabled [direnv](https://direnv.net/) |
+| `nix build .#docs` | Building docs with nix                                                 |
+| `nix flake check`  | Running build AND lints                                                |
+| `pre-commit`       | Running pre-commit lints without committing.                           |
 
 ### 🛠️ The option reference
 
@@ -98,6 +98,32 @@ The docs are published per minor version, e.g. at `/crate2nix/0.15/`:
 Write links to other pages without a version, e.g. `/crate2nix/50_contributing/05_code/`.
 `nix build .#docs` adds it, and fails for links to pages or anchors that don't exist. URLs
 without a version redirect to the latest release, or to the newest version that has the page.
+
+## 🗂️ Where a page goes
+
+Each directory of `src/content/docs` is a section of the sidebar, listed in
+`astro.config.mjs`. The number prefixes of directories and files order them, and are
+part of the URLs:
+
+| Section             | Directory             | For                                                                             |
+| :------------------ | :-------------------- | :------------------------------------------------------------------------------ |
+| Getting Started     | `10_getting_started`  | setting up a project, starting with the recommended setup                       |
+| Generating          | `20_generating`       | how to get a `Cargo.nix`                                                        |
+| Building            | `30_building`         | building the crates, the overview of `crate2nixConfig`, flakes, buildRustCrate  |
+| Configuring Crates  | `32_configuring`      | what gets compiled, one topic per page: features, native dependencies, profiles |
+| Toolchains          | `35_toolchains`       | other Rust toolchains                                                           |
+| Testing & Checks    | `37_testing`          | checks, tests, test binaries                                                    |
+| External Sources    | `40_external_sources` | crates that aren't in the repository                                            |
+| Proposals           | `45_proposals`        | approved designs that aren't implemented yet; they move when they are           |
+| Contributing        | `50_contributing`     | working on crate2nix                                                            |
+| Design & Background | `70_design`           | why crate2nix works the way it does                                             |
+| Reference           | `90_reference`        | complete lists: options, semantics, restrictions, the changelog                 |
+
+A how-to page shows how to do one thing and links to the reference for the details,
+rather than repeating them. Moving or renaming a page changes its URL: update the links,
+also those in the code (`nix build .#docs` finds them), and add the old URL to
+`docs/moved-pages.json`, so that it redirects to the new one. Generated `Cargo.nix`
+files, the 0.15 docs and other sites link to the old URLs.
 
 ## 🚀 Docs Project Structure
 

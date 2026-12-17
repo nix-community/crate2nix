@@ -132,6 +132,9 @@ runCommand "crate2nix-docs"
   # GitHub Pages only uses the 404 page at the root.
   cp $out/${latest}/404.html $out/404.html
 
+  # The old URLs of pages that moved.
+  python3 ${./moved_pages.py} $out ${./moved-pages.json} ${toString (map (v: v.version) versions)}
+
   for version in ${toString redirectOrder}; do
     (cd $out/$version && find . -name index.html -printf '%P\n') | while read -r page; do
       test ! -e "$out/$page" || continue

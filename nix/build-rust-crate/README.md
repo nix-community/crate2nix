@@ -8,7 +8,7 @@ own copy lets us add them without waiting for a nixpkgs release, while keeping
 the changes small enough to propose them back to nixpkgs.
 
 * How to use it:
-  <https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/>
+  <https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/>
 * Design, with the list of changes and their nixpkgs pull requests:
   <https://nix-community.github.io/crate2nix/70_design/30_build_rust_crate/>
 * Compatibility rules for changes:
