@@ -797,6 +797,9 @@ evaluated: pass them your `cargo` as an argument if nixpkgs' is too old.
 
 ## Option reference
 
+The [option reference](/crate2nix/90_reference/30_options/) describes each option.
+This overview shows how the settings of several layers combine.
+
 Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
 build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 

@@ -833,7 +833,12 @@ rec {
   argumentOptions = {
     rootFeatures = mkOption {
       type = types.listOf types.str;
-      description = "The features to enable for the root crate or the workspace members.";
+      defaultText = lib.literalExpression ''[ "default" ]'';
+      description = ''
+        The features to enable for the root crate or the workspace members,
+        like `cargo build --features`. "default" enables their default
+        features.
+      '';
     };
     featureUnification = mkOption {
       type = types.enum [
@@ -841,6 +846,7 @@ rec {
         "workspace"
         "metadata"
       ];
+      defaultText = lib.literalExpression "\"package\"";
       description = ''
         How the features of dependencies are unified between workspace
         members: "package" (the default) separately for each workspace
@@ -859,6 +865,7 @@ rec {
         "2"
         "3"
       ];
+      defaultText = lib.literalMD "from `Cargo.toml`: `resolver`, else implied by the edition";
       description = ''
         Cargo's feature resolver version; the default is read from
         Cargo.toml (`resolver`, else implied by the edition). "2" and "3"
@@ -869,6 +876,7 @@ rec {
     };
     cargoProfile = mkOption {
       type = types.nullOr types.str;
+      defaultText = lib.literalExpression "null";
       description = ''
         The cargo profile to build with, like `cargo build --profile`, e.g.
         "release", "dev" or a custom profile from Cargo.toml. If null (the
@@ -879,6 +887,7 @@ rec {
     };
     cargoProfiles = mkOption {
       type = types.attrsOf types.anything;
+      defaultText = lib.literalExpression "{ }";
       description = ''
         Changes to the profiles of Cargo.toml, with the structure of its
         `[profile]` table, e.g. `{ release.debug = 1; }`. Merged over the
@@ -888,6 +897,7 @@ rec {
     };
     applyCargoProfiles = mkOption {
       type = types.nullOr types.bool;
+      defaultText = lib.literalExpression "null";
       description = ''
         Whether to build with the settings of the cargo profile: `null` (the
         default) applies the profile if `cargoProfile`, `cargoProfiles`, the
@@ -901,6 +911,7 @@ rec {
     };
     cargoProfileDefaults = mkOption {
       type = types.bool;
+      defaultText = lib.literalExpression "false";
       description = ''
         Whether profiles start with cargo's built-in defaults (16 codegen
         units, `-C embed-bitcode=no` without LTO, `-C strip=debuginfo`
@@ -914,14 +925,17 @@ rec {
     };
     targetFeatures = mkOption {
       type = types.listOf types.str;
+      defaultText = lib.literalExpression "[ ]";
       description = "Elements for the `-C target-feature=` argument of `rustc` (prefixed with `+`).";
     };
     extraTargetFlags = mkOption {
       type = types.attrsOf types.anything;
+      defaultText = lib.literalExpression "{ }";
       description = "Additional target attributes for conditional dependencies, e.g. `{ tracing_unstable = true; }`.";
     };
     dotCargoConfig = mkOption {
       type = types.nullOr (types.either types.bool (types.attrsOf types.anything));
+      defaultText = lib.literalExpression "null";
       description = ''
         Whether to apply the settings of `.cargo/config.toml` that affect
         how crates are built (rustflags, [env], [profile.*]): `true` reads
@@ -934,6 +948,7 @@ rec {
     };
     localCratesSrc = mkOption {
       type = types.raw;
+      defaultText = lib.literalMD "the directories next to `Cargo.nix`";
       description = ''
         Where the sources of local crates (workspace members and path
         dependencies) come from: a function from the crate's directory
@@ -945,6 +960,7 @@ rec {
     };
     localCratesFileset = mkOption {
       type = types.nullOr types.raw;
+      defaultText = lib.literalExpression "null";
       description = ''
         Which files of a local crate are part of its source: a function from
         an attribute set with information about the crate (`src`, the result
@@ -957,6 +973,7 @@ rec {
     };
     skipNestedCrates = mkOption {
       type = types.bool;
+      defaultText = lib.literalExpression "true";
       description = ''
         Whether the directories of other local crates inside the directory
         of a local crate are left out of its source (the default), like
@@ -970,10 +987,18 @@ rec {
     };
     buildRustCrateForPkgs = mkOption {
       type = types.raw;
-      description = "A function from a package set to the `buildRustCrate` to build crates with.";
+      defaultText = lib.literalExpression "pkgs: pkgs.buildRustCrate";
+      description = ''
+        A function from a package set to the `buildRustCrate` to build
+        crates with. The base config "0.16" chooses crate2nix's
+        `buildRustCrate`, unless `Cargo.nix` embeds crate2nix's library,
+        which doesn't include it. The `toolchain` options change the Rust
+        toolchain of the `buildRustCrate` chosen here.
+      '';
     };
     defaultCrateOverrides = mkOption {
       type = types.raw;
+      defaultText = lib.literalExpression "pkgs.defaultCrateOverrides";
       description = ''
         The crate overrides of `buildRustCrate`. Setting it replaces
         nixpkgs' `pkgs.defaultCrateOverrides`; extend them with

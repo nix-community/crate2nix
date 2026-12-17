@@ -68,8 +68,9 @@
             crate2nix's library, passed as `crate2nixLib` to a `Cargo.nix`
             that doesn't embed it (`crate2nix generate --no-embed-lib`): by
             default the one of this flake input, which must have the
-            interface of the `Cargo.nix`. `null` leaves the file's own default, the library of
-            the crate2nix that generated it, if that is in the store.
+            interface of the `Cargo.nix`. `null` leaves the file's own
+            default, the library of the crate2nix that generated it, if that
+            is in the store.
           '';
         };
         packages.enable = lib.mkEnableOption ''
