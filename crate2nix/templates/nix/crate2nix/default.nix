@@ -454,12 +454,7 @@ rec {
   selectedTestKinds =
     runTests:
     let
-      kinds = {
-        lib = "lib";
-        bins = "bin";
-        integration = "test";
-        doc = "doc";
-      };
+      kinds = testRunKinds;
       expected = ''"lib", "bins", "integration" or "doc"'';
       describe = kind: if builtins.isString kind then ''"${kind}"'' else "a ${builtins.typeOf kind}";
       kindOf =

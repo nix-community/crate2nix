@@ -608,7 +608,7 @@ description: A list of all major changes per version.
   already does for the binaries.
 * [#610](https://github.com/nix-community/crate2nix/pull/610): With
   crate2nix's `buildRustCrate`, running tests from a test build of all kinds
-  of tests (`runTests = true` or with `"lib"`, `"bins"` and `"tests"`, the
+  of tests (`runTests = true` or with `"lib"`, `"bins"` and `"integration"`, the
   `tests` and `doctests` checks, `workspaceMembers.<m>.runTests { … }`) no
   longer needs the normal build of the crate: the binaries next to the test
   executables come from the test build, which builds them for
@@ -619,7 +619,7 @@ description: A list of all major changes per version.
   binaries from its test build, which has them only for integration tests.
   The test run (`.test`) of `runTests = [ "lib" ]` then waits for neither the
   library as an rlib nor the binaries, as `cargo test --lib`; the binaries
-  are next to the test executables only with `"tests"`.
+  are next to the test executables only with `"integration"`.
 
 ### Fixes
 
