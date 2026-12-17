@@ -439,7 +439,7 @@ rec {
         Use crate2nix's, e.g. by passing
           buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
         to your Cargo.nix. See
-        https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/
+        https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
       '';
 
   /*

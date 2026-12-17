@@ -63,12 +63,24 @@ export default defineConfig({
 					items: [{ autogenerate: { directory: '30_building' } }],
 				},
 				{
+					label: 'Configuring Crates',
+					items: [{ autogenerate: { directory: '32_configuring' } }],
+				},
+				{
 					label: 'Toolchains',
 					items: [{ autogenerate: { directory: '35_toolchains' } }],
 				},
 				{
+					label: 'Testing & Checks',
+					items: [{ autogenerate: { directory: '37_testing' } }],
+				},
+				{
 					label: 'External Sources',
 					items: [{ autogenerate: { directory: '40_external_sources' } }],
+				},
+				{
+					label: 'Proposals',
+					items: [{ autogenerate: { directory: '45_proposals' } }],
 				},
 				{
 					label: 'Contributing',

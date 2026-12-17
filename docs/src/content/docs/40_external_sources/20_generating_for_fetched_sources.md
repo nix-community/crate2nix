@@ -189,7 +189,7 @@ though, features in rust are meant to be additive, in reality they are often
 not.
 
 With [`featureUnification =
-"metadata"`](/crate2nix/30_building/25_feature_unification/#features-from-cargo-metadata)
+"metadata"`](/crate2nix/32_configuring/20_feature_unification/#features-from-cargo-metadata)
 (and in JSON output), the features are those that `cargo metadata` resolved
 instead. A crate that several sources depend on gets the features that all of
 them enable together.

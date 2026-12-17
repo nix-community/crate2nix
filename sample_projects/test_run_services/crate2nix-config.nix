@@ -1,5 +1,5 @@
 # The example of "A test that needs a database" in
-# docs/src/content/docs/30_building/36_crate2nix_config.md. Keep them in sync.
+# docs/src/content/docs/37_testing/20_tests.md. Keep them in sync.
 { pkgs, lib, ... }:
 {
   # The check that runs the tests.

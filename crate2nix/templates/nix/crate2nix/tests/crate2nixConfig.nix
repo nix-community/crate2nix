@@ -938,7 +938,7 @@ in
       expected = {
         together = [
           "`allCrates.foo` (in `<unknown-file>`) is not an option. Did you mean `allCrates.env`, `allCrates.src`?"
-          "`allCrates.extraRustcOpts` sets `opt-level`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.opt-level`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
+          "`allCrates.extraRustcOpts` sets `opt-level`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.opt-level`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/"
         ];
         colon = [ "`crates.\"dep:1.2.3\"`: use `@` between name and version, e.g. `crates.\"dep@1.2.3\"`." ];
         url = true;

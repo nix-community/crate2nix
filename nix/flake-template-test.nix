@@ -14,7 +14,7 @@
 { lib, system, crate2nix, nixpkgs, flake-parts }:
 let
   template = ../templates/flake-binary;
-  page = ../docs/src/content/docs/10_getting_started/40_recommended_setup.mdx;
+  page = ../docs/src/content/docs/10_getting_started/10_recommended_setup.mdx;
   pkgs = nixpkgs.legacyPackages.${system};
 
   lock = builtins.fromJSON (builtins.readFile (template + "/flake.lock"));

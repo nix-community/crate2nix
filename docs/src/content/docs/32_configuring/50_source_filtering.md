@@ -54,7 +54,7 @@ member directories (and pass with none).
 
 Give one crate its whole directory again with the setting
 [`crates.<name>.skipNestedCrates`](/crate2nix/90_reference/30_options/#crateskeyskipnestedcrates) of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/), e.g. in
 `crate2nix-config.nix`:
 
 ```nix
@@ -92,7 +92,7 @@ scope: their source is the whole checkout.
 ## Choosing the files: `localCratesFileset`
 
 The [`localCratesFileset`](/crate2nix/90_reference/30_options/#localcratesfileset) option of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build)
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/#settings-of-the-whole-build)
 is a function that returns the files of a local crate as a
 [`lib.fileset`](https://nixos.org/manual/nixpkgs/stable/#sec-functions-library-fileset).
 It is called with an attribute set describing the crate:
@@ -171,9 +171,9 @@ also live in `crate2nix-config.nix`, for every import of `Cargo.nix`.
 * Without `localCratesFileset`, crate2nix doesn't use `lib.fileset` at all but
   the equivalent `lib.cleanSourceWith` filter, which also works for sources in
   the store and keeps empty directories.
-* A `src` set by a [`crateOverrides`](/crate2nix/30_building/30_crateoverrides/)
+* A `src` set by a [`crateOverrides`](/crate2nix/32_configuring/30_native_dependencies/)
   entry or by the `src` setting of
-  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) wins over
+  [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) wins over
   `localCratesFileset`.
 
 ## Choosing the source directory: `localCratesSrc`

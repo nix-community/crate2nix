@@ -14,7 +14,7 @@ feature from nix which might disable build parallelism.
 
 Here is a simple example which uses all the defaults and will generate a `Cargo.nix` file.
 
-If you [installed crate2nix locally](/crate2nix/10_getting_started/20_installing_crate2nix/):
+If you [installed crate2nix locally](/crate2nix/10_getting_started/30_installing_crate2nix/):
 
 ```bash
 # From the project directory with the Cargo.toml.
@@ -53,7 +53,7 @@ Add a `crate2nix-config.nix` next to `Cargo.nix`, and to git if you use flakes:
 
 `Cargo.nix` reads it when Nix evaluates it, so you don't need to generate again after
 changing it. It is not part of `crate2nix-generate.json`, the settings of
-`crate2nix generate`. See [Base configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+`crate2nix generate`. See [Base configs](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig)
 for what it changes.
 
 `baseConfig` needs crate2nix 0.16, which is not released yet: generate `Cargo.nix` with
@@ -120,7 +120,7 @@ checks.cargo-nix-up-to-date = crate2nix.tools.${system}.cargoNixUpToDate {
 };
 ```
 
-With [crate2nix's flake-parts module](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts),
+With [crate2nix's flake-parts module](/crate2nix/30_building/30_flakes/#with-flake-parts),
 `crate2nix.upToDateCheck.enable = true;` is enough.
 
 The check runs the `crate2nix generate` command in the header of `Cargo.nix` again, in the

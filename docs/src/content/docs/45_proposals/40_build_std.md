@@ -59,7 +59,7 @@ build-std-features = ["compiler-builtins-mem"]
 ```
 
 `crate2nix generate` picks it up without `--build-std`, see
-[.cargo/config.toml](/crate2nix/30_building/65_cargo_config/).
+[.cargo/config.toml](/crate2nix/32_configuring/70_cargo_config/).
 
 ## Arguments
 
@@ -88,7 +88,7 @@ prefetch their crates.io dependencies.
 * The `rust-src` must belong to the same compiler version. crate2nix compares
   the version in `rustSrc` with `rustc --version` and fails early if they
   differ.
-* [Profiles](/crate2nix/30_building/60_profiles/) apply to the standard
+* [Profiles](/crate2nix/32_configuring/60_profiles/) apply to the standard
   library crates, too (as dependencies, so `package."*"` settings apply).
 * `panic = "abort"` builds the standard library with `panic_abort`.
 

@@ -10,7 +10,7 @@ editUrl: false
 This page lists the options of `crate2nixConfig`, the modules in `crate2nix-config.nix`
 and in the `crate2nixConfig` argument of `Cargo.nix`, and of the
 [flake-parts module](#flake-parts-module), generated from their definitions.
-[Configuring crates](/crate2nix/30_building/36_crate2nix_config/) explains how to use
+[Configuring crates](/crate2nix/30_building/20_crate2nix_config/) explains how to use
 them, and how the settings of several layers and modules merge.
 
 The options of `crate2nixConfig` that are also arguments of `Cargo.nix`
@@ -28,7 +28,7 @@ default) applies the profile if `cargoProfile`, `cargoProfiles`, the
 otherwise builds like crate2nix without profile support (only the
 `release` argument of Cargo.nix matters). `true` and `false` turn it
 on and off. See
-[profiles](/crate2nix/30_building/60_profiles/#applycargoprofiles)
+[profiles](/crate2nix/32_configuring/60_profiles/#applycargoprofiles)
 
 - Type: `null or boolean`
 - Default: `null`
@@ -74,7 +74,7 @@ The cargo profile to build with, like `cargo build --profile`, e.g.
 "release", "dev" or a custom profile from Cargo.toml. If null (the
 default), "release" or "dev" depending on the deprecated `release`
 argument of Cargo.nix. See
-[profiles](/crate2nix/30_building/60_profiles/)
+[profiles](/crate2nix/32_configuring/60_profiles/)
 
 - Type: `null or string`
 - Default: `null`
@@ -88,7 +88,7 @@ without debug info, explicit `debug-assertions` and
 only the settings that the profile sets (and the `debug-assertions`
 and `overflow-checks` of `dev` or `release`) turn into flags and
 `buildRustCrate`'s defaults apply to the others. See
-[profiles](/crate2nix/30_building/60_profiles/#cargoprofiledefaults)
+[profiles](/crate2nix/32_configuring/60_profiles/#cargoprofiledefaults)
 
 - Type: `boolean`
 - Default: `false`
@@ -121,7 +121,7 @@ the files in the workspace root and its parent directories when
 evaluating, an attribute set gives the settings instead, `false`
 does not apply them. `null` (the default) does not apply them
 either, but warns if they exist. See
-[cargo config](/crate2nix/30_building/65_cargo_config/)
+[cargo config](/crate2nix/32_configuring/70_cargo_config/)
 
 - Type: `null or boolean or attribute set of anything`
 - Default: `null`
@@ -170,7 +170,7 @@ dependencies) come from: a function from the crate's directory
 relative to the directory of Cargo.nix, e.g. "/crates/foo" ("" for
 that directory), to its source. By default, the directories next to
 Cargo.nix. See
-[source filtering](/crate2nix/30_building/32_source_filtering/)
+[source filtering](/crate2nix/32_configuring/50_source_filtering/)
 
 - Type: `raw value`
 - Default: the directories next to `Cargo.nix`
@@ -204,7 +204,7 @@ are built from their own sources. Only crates that crate2nix builds
 count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
 reads files of a crate nested in it, e.g. with `include_str!` or in
 its build script. See
-[source filtering](/crate2nix/30_building/32_source_filtering/#nested-crates)
+[source filtering](/crate2nix/32_configuring/50_source_filtering/#nested-crates)
 
 - Type: `boolean`
 - Default: `true`
@@ -280,7 +280,7 @@ The hash of the toolchain of `file`, which fenix needs
 ## Layers
 
 The layers configure crates. A crate gets the settings of all layers that apply to it,
-see [Merging](/crate2nix/30_building/36_crate2nix_config/#merging).
+see [Merging](/crate2nix/90_reference/40_crate2nix_config_semantics/#merging).
 
 ### `allCrates`
 
@@ -538,7 +538,7 @@ is built for the target, i.e. not to run during the build: the counterpart of
 ## Tests
 
 Options of a layer, for the tests of its crates, see
-[Tests](/crate2nix/30_building/40_tests/).
+[Tests](/crate2nix/37_testing/20_tests/).
 
 ### `test.build`
 
@@ -699,7 +699,7 @@ decides.
 ## Checks
 
 Options of a layer, for the checks of the workspace members among its crates, see
-[Checks](/crate2nix/30_building/50_checks/).
+[Checks](/crate2nix/37_testing/10_checks/).
 
 ### `checks.clippy.args`
 
@@ -820,7 +820,7 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 ## flake-parts module
 
 The options of `crate2nix.flakeModules.default`, under `perSystem`, see
-[With flake-parts](/crate2nix/30_building/36_crate2nix_config/#with-flake-parts).
+[With flake-parts](/crate2nix/30_building/30_flakes/#with-flake-parts).
 
 ### `crate2nix.args`
 

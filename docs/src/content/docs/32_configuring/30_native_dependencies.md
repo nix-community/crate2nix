@@ -31,14 +31,14 @@ Set what a crate needs in `crate2nix-config.nix`, next to `Cargo.nix`:
   nixpkgs' crate overrides. If nixpkgs' override of the crate also sets another
   attribute, e.g. `extraLinkFlags` or the same environment variable, nixpkgs' value
   wins without a warning: use a [crate override](#with-crate-overrides) then. See
-  [Merging](/crate2nix/30_building/36_crate2nix_config/#merging).
+  [Merging](/crate2nix/90_reference/40_crate2nix_config_semantics/#merging).
 * `pkgs` is the package set that the crate is built with, also when
   cross-compiling: build dependencies and proc-macros get the inputs of the build
   platform.
 * `allCrates`, `localCrates` and `dependencyCrates` set the same options for many
   crates, e.g. extra options for `rustc`.
 
-See [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/) for all options.
+See [crate2nixConfig](/crate2nix/30_building/20_crate2nix_config/) for all options.
 
 ## With crate overrides
 

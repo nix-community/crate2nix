@@ -3,7 +3,7 @@
 #
 # The generated Cargo.nix includes this file as `internal.dotCargoConfigLib`,
 # lib/build-from-json.nix imports it. See
-# https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
+# https://nix-community.github.io/crate2nix/32_configuring/70_cargo_config/
 { lib }:
 rec {
   /*

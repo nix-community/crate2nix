@@ -1,4 +1,4 @@
-# See https://nix-community.github.io/crate2nix/10_getting_started/40_recommended_setup/,
+# See https://nix-community.github.io/crate2nix/10_getting_started/10_recommended_setup/,
 # also for fenix instead of rust-overlay.
 {
   description = "A Rust project built with crate2nix";

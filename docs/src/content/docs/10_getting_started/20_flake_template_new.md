@@ -13,7 +13,7 @@ sidebar:
 * ✅ Doesn't need [import from derivation](https://nixos.org/manual/nix/stable/language/import-from-derivation):
   you check in the generated `Cargo.nix`, and a flake check fails if it is out of date.
 
-The template is the [recommended setup](/crate2nix/10_getting_started/40_recommended_setup/)
+The template is the [recommended setup](/crate2nix/10_getting_started/10_recommended_setup/)
 with rust-overlay. That page explains it, and shows the `flake.nix` for fenix.
 
 Call this in your project directory:
@@ -46,7 +46,7 @@ The template includes a `crate2nix-config.nix` with the recommended settings:
 }
 ```
 
-See [Base configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) for what
+See [Base configs](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig) for what
 they change. If your project already has a `crate2nix-config.nix`, `nix flake init` keeps
 it: add `baseConfig` to it yourself.
 

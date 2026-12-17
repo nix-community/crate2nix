@@ -87,7 +87,7 @@ in
 Or the shorthand `appliedCargoNix` which combines generation and import.
 
 Without a `baseConfig`, crate2nix keeps the defaults of 0.15. See
-[`crate2nixConfig`](https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/)
+[`crate2nixConfig`](https://nix-community.github.io/crate2nix/30_building/20_crate2nix_config/)
 for all settings; they can also go into a `crate2nix-config.nix` next to
 `Cargo.nix`.
 
@@ -96,11 +96,11 @@ for all settings; they can also go into a `crate2nix-config.nix` next to
 Full documentation is at
 **<https://nix-community.github.io/crate2nix/>**, covering:
 
-- [Installation options](https://nix-community.github.io/crate2nix/10_getting_started/20_installing_crate2nix/)
+- [Installation options](https://nix-community.github.io/crate2nix/10_getting_started/30_installing_crate2nix/)
 - [Generation strategies](https://nix-community.github.io/crate2nix/20_generating/10_generating/)
 - [Building binaries](https://nix-community.github.io/crate2nix/30_building/10_building_binaries/)
-- [Feature selection](https://nix-community.github.io/crate2nix/30_building/20_choosing_features/)
-- [Native dependencies and crate overrides](https://nix-community.github.io/crate2nix/30_building/30_crateoverrides/)
+- [Feature selection](https://nix-community.github.io/crate2nix/32_configuring/10_choosing_features/)
+- [Native dependencies and crate overrides](https://nix-community.github.io/crate2nix/32_configuring/30_native_dependencies/)
 - [Known restrictions](https://nix-community.github.io/crate2nix/90_reference/20_known_restrictions/)
 - [Changelog](https://nix-community.github.io/crate2nix/90_reference/90_changelog/)
 

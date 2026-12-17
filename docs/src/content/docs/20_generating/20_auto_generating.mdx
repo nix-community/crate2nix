@@ -1,7 +1,6 @@
 ---
 title: Generating Cargo.nix via IFD
 ---
-import { LinkCard } from '@astrojs/starlight/components';
 
 * ✅ No need to install `crate2nix`.
 * ✅ Auto-generates nix from your `Cargo.lock` file.
@@ -25,20 +24,20 @@ There are two commands in the `tools.nix` file:
     [Faster IFD](#faster-ifd-manifestsonly) below.
   * `embedLib`: optional, experimental, `true` by default. With `false`
     (`crate2nix generate --no-embed-lib`), `Cargo.nix` doesn't
-    [embed crate2nix's library](/crate2nix/30_building/36_crate2nix_config/#shipped-with-crate2nix-or-embedded)
+    [embed crate2nix's library](/crate2nix/30_building/20_crate2nix_config/#shipped-with-crate2nix-or-embedded)
     but takes it as its `crate2nixLib` argument, which `appliedCargoNix`
     passes. `"embedLib": false` in the project's `crate2nix-generate.json`
     wins over the default.
 * `appliedCargoNix` takes the same arguments as `generatedCargoNix`, but also calls the
   generated file with the `pkgs` provided when calling `tools.nix`. It passes
   all other arguments on to `Cargo.nix`, e.g. `rootFeatures` or
-  [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/); arguments
+  [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/); arguments
   that are `null` are left out, so `Cargo.nix` uses its defaults. Settings
   of the whole build that aren't arguments of `Cargo.nix`, e.g.
   `cargoProfile`, `dotCargoConfig` or `localCratesFileset`, go into
-  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. [By default](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used), it builds
+  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. [By default](/crate2nix/30_building/90_build_rust_crate/#when-is-it-used), it builds
   with `pkgs.buildRustCrate`, see how to use [crate2nix's
-  `buildRustCrate` instead](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
+  `buildRustCrate` instead](/crate2nix/30_building/90_build_rust_crate/#when-is-it-used).
 
 In a flake with flake-parts:
 
@@ -93,10 +92,10 @@ In a flake with flake-parts:
 ```
 
 This builds with the nixpkgs that crate2nix pins. To use your own `pkgs` or
-toolchain, see [Custom Toolchains](/crate2nix/35_toolchains/10_custom_toolchains/).
+toolchain, see [Custom Toolchains](/crate2nix/35_toolchains/20_custom_toolchains/).
 
 We recommend `baseConfig = "0.16"`, see [Base
-configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig). Put it into
+configs](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig). Put it into
 `crate2nix-config.nix` at the root of `src`, or pass it as above.
 
 Without flakes, `crate2nix` needs to point to the root of the `crate2nix` sources
@@ -161,7 +160,7 @@ is copied into the output of that derivation.
 Two things make this faster:
 
 1. `generatedCargoNix` cleans `src` with the same
-   [default filter](/crate2nix/30_building/32_source_filtering/) that is used
+   [default filter](/crate2nix/32_configuring/50_source_filtering/) that is used
    for local crates (removing `.git`, `target`, editor files, ...), if `src` is
    a path or a filtered source (`lib.cleanSourceWith`,
    `lib.fileset.toSource`). A `localCratesFileset` of `crate2nixConfig` is
@@ -189,7 +188,7 @@ With `manifestsOnly = true`, the input contains:
 * `crate2nix-generate.json` (or its deprecated name `crate2nix.json`),
   `crate-hashes.json`, `registry-hashes.json` and the
   `crate2nix-sources` directory,
-* [`crate2nix-config.nix`](/crate2nix/30_building/36_crate2nix_config/) and
+* [`crate2nix-config.nix`](/crate2nix/30_building/20_crate2nix_config/) and
   the files of `Nix` sources in `crate2nix-generate.json` at the root of
   `src` (but not files that they import or refer to: if `crate2nix-config.nix` uses
   e.g. a patch or a source path, pass these settings as the `crate2nixConfig` argument
@@ -210,7 +209,7 @@ file then doesn't rerun `crate2nix generate`; only the crate derivations that
 changed are rebuilt.
 
 The generated `Cargo.nix` then refers to the local crates via
-[`localCratesSrc`](/crate2nix/30_building/32_source_filtering/#choosing-the-source-directory-localcratessrc),
+[`localCratesSrc`](/crate2nix/32_configuring/50_source_filtering/#choosing-the-source-directory-localcratessrc),
 pointing to the original `src`, not to the copy in the output.
 `appliedCargoNix` does that for you; with `generatedCargoNix`, set it
 yourself in a `crate2nixConfig` module:
@@ -247,7 +246,10 @@ so.
 * Build scripts aren't run by `crate2nix generate`, so they don't need their
   inputs here.
 
-<LinkCard
-    title="Learn" icon="rocket" 
-    description="How it works."
-    href="/crate2nix/70_design/50_tools_nix/"/>
+## How it works
+
+`tools.nix` reads `Cargo.lock` with Nix and fetches the locked dependencies with the
+versions and hashes in it, without introducing impurities. From them, it builds a
+vendored directory and a cargo configuration that points to it. Then it runs
+`crate2nix generate` offline in a derivation, and the result is imported with
+[import from derivation](https://nix.dev/manual/nix/stable/language/import-from-derivation).

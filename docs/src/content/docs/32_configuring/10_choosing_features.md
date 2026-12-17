@@ -6,7 +6,7 @@ The features are resolved when Nix evaluates the build, so you can change them
 without generating `Cargo.nix` again:
 
 1. For the project, with `rootFeatures` in `crate2nix-config.nix` next to
-   `Cargo.nix` (see [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build)):
+   `Cargo.nix` (see [crate2nixConfig](/crate2nix/30_building/20_crate2nix_config/#settings-of-the-whole-build)):
 
       ```nix
       {
@@ -76,7 +76,7 @@ edition of the root package (2021 implies "2", 2024 "3", earlier editions
 "1"). A virtual workspace without `resolver` uses "1", so set
 `resolver = "2"` (or "3") there, as cargo recommends. The generated
 `Cargo.nix` has the result as the default of the `resolverVersion` option of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), which you
+[`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/), which you
 can override:
 
 ```nix
@@ -94,7 +94,7 @@ features as with resolver "1".
 ## Workspaces
 
 In a workspace, the features of dependencies are resolved separately for each
-member [by default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
+member [by default](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig).
 The recommended `baseConfig = "0.16"` resolves them for all members together, so
 that the members share their dependencies' builds, see
-[Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
+[Feature unification in workspaces](/crate2nix/32_configuring/20_feature_unification/).

@@ -97,7 +97,7 @@ rec {
         Update nixpkgs, or use its own: set
           buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;
         in crate2nix-config.nix, or pass it to your Cargo.nix. See
-        https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/
+        https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
       ''
     else
       withMarker (pkgs.callPackage vendored (
@@ -148,7 +148,7 @@ rec {
         Use crate2nix's, e.g. by passing
           buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
         to your Cargo.nix. See
-        https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/
+        https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
       '';
 
   inherit marker;

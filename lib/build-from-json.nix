@@ -33,7 +33,7 @@
   # The other options for the whole build (features, profiles,
   # `targetFeatures`, `localCratesSrc`, ...) and the `checks` and `test.run`
   # of crates don't apply in JSON mode and warn. See
-  # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+  # https://nix-community.github.io/crate2nix/30_building/20_crate2nix_config/
   crate2nixConfig ? [ ]
 , # Optional: a file with a crate2nixConfig module, used if it exists; `null`
   # for none. A file that is passed must exist.

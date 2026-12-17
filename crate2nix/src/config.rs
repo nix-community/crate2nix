@@ -130,7 +130,7 @@ impl Config {
                  crate2nix-config.nix instead, e.g. {{ baseConfig = {}; }}, and set \
                  \"embedLib\": false in {} to keep crate2nix's library out of Cargo.nix, \
                  as \"baseConfig\" did. See \
-                 https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/#shipped-with-crate2nix-or-embedded",
+                 https://nix-community.github.io/crate2nix/30_building/20_crate2nix_config/#shipped-with-crate2nix-or-embedded",
                 GENERATE_JSON,
                 base_config,
                 GENERATE_JSON

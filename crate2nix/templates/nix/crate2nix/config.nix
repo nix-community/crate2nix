@@ -3,7 +3,7 @@
 #
 # The generated Cargo.nix includes this file as `internal.crate2nixConfigLib`.
 # Documentation:
-# https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+# https://nix-community.github.io/crate2nix/30_building/20_crate2nix_config/
 #
 # The option reference of the docs is generated from the options here: after
 # changing them, run docs/regenerate_options.sh.
@@ -33,10 +33,10 @@ let
     crateBin = "the targets come from Cargo.toml. Use `overrideBuildRustCrateArgs` if you really need to change them.";
     procMacro = "the targets come from Cargo.toml.";
     type = "the crate types come from Cargo.toml.";
-    release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
-    codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/";
+    release = "use cargo profiles: the `cargoProfile` and `cargoProfiles` options (or arguments), see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/";
+    codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/";
     buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
-    useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/30_building/50_checks/";
+    useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/37_testing/10_checks/";
   };
 
   # The arguments of `buildRustCrate` (nixpkgs' and crate2nix's), which
@@ -933,7 +933,7 @@ rec {
         "release", "dev" or a custom profile from Cargo.toml. If null (the
         default), "release" or "dev" depending on the deprecated `release`
         argument of Cargo.nix. See
-        https://nix-community.github.io/crate2nix/30_building/60_profiles/
+        https://nix-community.github.io/crate2nix/32_configuring/60_profiles/
       '';
     };
     cargoProfiles = mkOption {
@@ -957,7 +957,7 @@ rec {
         otherwise builds like crate2nix without profile support (only the
         `release` argument of Cargo.nix matters). `true` and `false` turn it
         on and off. See
-        https://nix-community.github.io/crate2nix/30_building/60_profiles/#applycargoprofiles
+        https://nix-community.github.io/crate2nix/32_configuring/60_profiles/#applycargoprofiles
       '';
     };
     cargoProfileDefaults = mkOption {
@@ -971,7 +971,7 @@ rec {
         only the settings that the profile sets (and the `debug-assertions`
         and `overflow-checks` of `dev` or `release`) turn into flags and
         `buildRustCrate`'s defaults apply to the others. See
-        https://nix-community.github.io/crate2nix/30_building/60_profiles/#cargoprofiledefaults
+        https://nix-community.github.io/crate2nix/32_configuring/60_profiles/#cargoprofiledefaults
       '';
     };
     targetFeatures = mkOption {
@@ -994,7 +994,7 @@ rec {
         evaluating, an attribute set gives the settings instead, `false`
         does not apply them. `null` (the default) does not apply them
         either, but warns if they exist. See
-        https://nix-community.github.io/crate2nix/30_building/65_cargo_config/
+        https://nix-community.github.io/crate2nix/32_configuring/70_cargo_config/
       '';
     };
     localCratesSrc = mkOption {
@@ -1006,7 +1006,7 @@ rec {
         relative to the directory of Cargo.nix, e.g. "/crates/foo" ("" for
         that directory), to its source. By default, the directories next to
         Cargo.nix. See
-        https://nix-community.github.io/crate2nix/30_building/32_source_filtering/
+        https://nix-community.github.io/crate2nix/32_configuring/50_source_filtering/
       '';
     };
     localCratesFileset = mkOption {
@@ -1033,7 +1033,7 @@ rec {
         count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
         reads files of a crate nested in it, e.g. with `include_str!` or in
         its build script. See
-        https://nix-community.github.io/crate2nix/30_building/32_source_filtering/#nested-crates
+        https://nix-community.github.io/crate2nix/32_configuring/50_source_filtering/#nested-crates
       '';
     };
     buildRustCrateForPkgs = mkOption {
@@ -2066,7 +2066,7 @@ rec {
           { label, settings }:
           map (
             flag:
-            "`${label}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/30_building/60_profiles/"
+            "`${label}.extraRustcOpts` sets `${flag}`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.${flag}`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/"
           ) (profileFlags settings.extraRustcOpts)
           ++
             map
