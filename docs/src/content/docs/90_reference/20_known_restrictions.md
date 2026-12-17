@@ -27,8 +27,8 @@ nixpkgs](/crate2nix/30_building/50_build_rust_crate/).
 * Target-specific dependencies (`[target.'cfg(...)'.dependencies]`) are translated
   to Nix expressions. This should cover the common `cfg` values, but probably not
   all. Please let us know if you hit problems.
-* Running [tests](/crate2nix/30_building/40_tests/) works, but its interface is
-  still experimental and may change.
+* Running selected [tests](/crate2nix/30_building/40_tests/) with
+  `workspaceMembers.<m>.runTests` is still experimental.
 * Examples and benchmarks are [not built](/crate2nix/30_building/45_examples_and_benches/).
 * Building the standard library (`-Z build-std`) is [not
   supported](/crate2nix/35_toolchains/30_build_std/).

@@ -2,13 +2,6 @@
 title: "crate2nixConfig: crates, tests and checks as a module"
 ---
 
-:::caution[Experimental: checks and test runs]
-The options for checks (`checks.<name>`: `tests`, `doctests`, `clippy`,
-`clippy.tests`) and for running tests (`test.run`, and `runTests` and
-`testRunner` of the workspace members) are experimental: their names and
-details may still change. The rest of `crate2nixConfig` is not.
-:::
-
 `crate2nixConfig` is one place to configure how the crates of a `Cargo.nix`
 are compiled, how their tests run and which checks exist, as a module of the
 nixpkgs module system:
@@ -478,8 +471,6 @@ dependency only once for all members, also consider
 
 ### A test that needs a database
 
-Experimental, like all of `test.run`.
-
 Test settings are in two subtrees, so it is visible what recompiles:
 
 * `test.build`: how the crate is compiled in the **test graph**, never for
@@ -569,8 +560,6 @@ in a derivation of your own. A `runner` option for this is
 [not implemented yet](#not-implemented-yet).
 
 ### Checks in a flake
-
-Experimental, like all of `checks`.
 
 Checks are separate attributes, never part of the release build:
 
@@ -1098,7 +1087,7 @@ settings at once; conflicts and errors of the module system come separately:
 * **`test.run` settings for a target that a member doesn't have**, e.g.
   `crates.my_server.test.run.integration.apii`: an error when the tests run,
   before the first one. Which targets there are is only known after the test
-  build, from its [`tests.json`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them):
+  build, from its [`tests.json`](/crate2nix/30_building/40_tests/#the-test-targets-file-testsjson):
 
   ```text
   crate2nix: error: `crates."my_server".test.run.integration.apii` in crate2nixConfig:

@@ -14,7 +14,7 @@ The open questions at the end are still open.
 By default, crate2nix builds the library and the binaries of a crate, like
 `cargo build`. Cargo knows more kinds of targets: examples (`examples/`,
 `[[example]]`) and benchmarks (`benches/`, `[[bench]]`). Like
-[`runTests`](/crate2nix/30_building/40_tests/#choosing-which-tests-run) selects
+[`runTests`](/crate2nix/30_building/40_tests/#only-some-kinds-of-tests) selects
 the tests to run, `buildTargets` selects the targets to build, with the names
 of cargo's target selection flags:
 
