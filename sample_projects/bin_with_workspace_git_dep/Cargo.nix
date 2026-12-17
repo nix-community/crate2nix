@@ -74,7 +74,8 @@ let
   #
   # * "public" attributes that we attempt to keep stable with new versions of
   #   crate2nix: `rootCrate` (if there is a root crate), `workspaceMembers`,
-  #   `checks`, `allWorkspaceMembersChecks`, `allWorkspaceMembers`,
+  #   `checks`, `allWorkspaceMembersChecks`,
+  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembers`,
   #   `crateGraph`, `crateGraphJson`,
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
@@ -2239,7 +2240,12 @@ in
 # file whose library is missing).
 {
   inherit (cargoNix) rootCrate;
-  inherit (cargoNix) workspaceMembers checks allWorkspaceMembersChecks;
+  inherit (cargoNix)
+    workspaceMembers
+    checks
+    allWorkspaceMembersChecks
+    allWorkspaceMembersTestBuildOnly
+    ;
   inherit (cargoNix)
     allWorkspaceMembers
     crateGraph
