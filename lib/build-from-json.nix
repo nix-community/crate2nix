@@ -799,6 +799,14 @@ in
       passthru = { inherit members; };
     };
 
+  # As in the generated Cargo.nix: the test builds of all members, linked by
+  # name. They share the graph `builtCrates` anyway.
+  allWorkspaceMembersTestBuildOnly =
+    let
+      members = lib.mapAttrs (_name: testBuildOnlyFor) resolved.workspaceMembers;
+    in
+    pkgs.linkFarm "all-workspace-members-test-build-only" members // { inherit members; };
+
   inherit resolved;
 
   # As in the generated Cargo.nix: the evaluated crate2nixConfig, the merged

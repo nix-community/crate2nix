@@ -94,7 +94,7 @@ in
       ids = [ "app" "other 0.1.0" ];
       members = lib.genAttrs [ "app" "other" ] (_: [ "build" "checks" "debug" "packageId" "runTests" "testBuildOnly" "testRunner" ]);
       packageIds = { app = "app"; other = "other 0.1.0"; };
-      top = [ "allWorkspaceMembers" "allWorkspaceMembersChecks" "checks" "crate2nixConfig" "crate2nixConfigCrates" "crate2nixConfigLayers" "crateGraph" "crateGraphJson" "defaultLocalCratesFileset" "internal" "workspaceMembers" ];
+      top = [ "allWorkspaceMembers" "allWorkspaceMembersChecks" "allWorkspaceMembersTestBuildOnly" "checks" "crate2nixConfig" "crate2nixConfigCrates" "crate2nixConfigLayers" "crateGraph" "crateGraphJson" "defaultLocalCratesFileset" "internal" "workspaceMembers" ];
     };
   };
 

@@ -336,6 +336,21 @@ let
       in
       pkgs.linkFarm "all-workspace-members-checks" checks // { inherit checks; };
 
+    # The test executables of all workspace members, not run, in one
+    # derivation that links them by member name, e.g.
+    # `nix build -f Cargo.nix allWorkspaceMembersTestBuildOnly`.
+    #
+    # `allWorkspaceMembersTestBuildOnly.members.<name>` is the same derivation
+    # as `workspaceMembers.<name>.testBuildOnly`, but all members share the
+    # derivations of the crates they have in common
+    # (`internal.sharedMemberTestBuilds`), as with `allWorkspaceMembers`.
+    # Members use `rootFeatures`; there is no per-member `.override`.
+    allWorkspaceMembersTestBuildOnly =
+      let
+        members = internal.sharedMemberTestBuilds (builtins.mapAttrs (_: m: m.packageId) workspaceMembers);
+      in
+      pkgs.linkFarm "all-workspace-members-test-build-only" members // { inherit members; };
+
     # The `config.json` of the alternative registries, by URL.
     registries = builtins.mapAttrs (
       url: sha256:
@@ -397,7 +412,12 @@ lib.optionalAttrs (rootPackageId != null) {
   rootCrate = memberAttrs rootPackageId;
 }
 // lib.optionalAttrs (members != { }) {
-  inherit (public) workspaceMembers checks allWorkspaceMembersChecks;
+  inherit (public)
+    workspaceMembers
+    checks
+    allWorkspaceMembersChecks
+    allWorkspaceMembersTestBuildOnly
+    ;
 }
 // lib.optionalAttrs (registryHashes != null) {
   inherit (public) registries;
