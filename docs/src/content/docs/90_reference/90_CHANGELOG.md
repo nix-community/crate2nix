@@ -158,6 +158,11 @@ description: A list of all major changes per version.
   the Rust library: `config::Source::Git` and `Source::Nix` have the new
   field, and `sources::git_io_source_in_subdirectory` takes it.
 
+* `Cargo.nix` exposes `crateGraph`, a function that exports the resolved
+  crate graph of the current configuration as JSON-compatible data, and
+  `crateGraphJson`, a derivation writing it as JSON for all workspace
+  members. See [Exporting the resolved crate graph](/crate2nix/30_building/10_building_binaries/#exporting-the-resolved-crate-graph).
+
 * [#645](https://github.com/nix-community/crate2nix/pull/645):
   `targetPlatform` in every layer of `crate2nixConfig`
   (e.g. `allCrates.targetPlatform.extraRustcOpts`), the counterpart of

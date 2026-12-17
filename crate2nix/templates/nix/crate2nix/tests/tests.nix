@@ -9,6 +9,7 @@ let
     "cargoProfiles"
     "clippyChecks"
     "crate2nixConfig"
+    "crateGraph"
     "defaultCrateOverrides"
     "dependencyDerivations"
     "dependencyFeatures"

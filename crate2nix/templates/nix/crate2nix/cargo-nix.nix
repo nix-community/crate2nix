@@ -296,6 +296,21 @@ let
     debug = internal.debugCrate { inherit packageId; };
   };
 
+  crateGraph =
+    {
+      roots ? {
+        build = lib.unique (lib.optional (rootPackageId != null) rootPackageId ++ workspaceMemberIds);
+        test = [ ];
+      },
+      features ? rootFeatures,
+    }:
+    internal.sharedRootGraphs {
+      inherit roots features;
+      # No crate builder is invoked when exporting the graph.
+      buildRustCrateForPkgsFunc = _: throw "crateGraph must not instantiate crate builds";
+      exportGraph = true;
+    };
+
   # The public attributes, which depend on the members.
   public = rec {
     workspaceMembers = builtins.mapAttrs (_: memberAttrs) members;
@@ -389,6 +404,12 @@ lib.optionalAttrs (rootPackageId != null) {
 }
 // {
   inherit (public) allWorkspaceMembers;
+
+  # The resolved crate graph for the selected roots and this configuration.
+  inherit crateGraph;
+
+  # The graph of all workspace members (and the root crate) as a JSON file.
+  crateGraphJson = pkgs.writeText "crate-graph.json" (builtins.toJSON (crateGraph { }));
 
   # The files of a local crate that are part of its source by default, as a
   # `lib.fileset`. Takes the same argument as `localCratesFileset`, e.g. to

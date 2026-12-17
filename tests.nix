@@ -1533,6 +1533,26 @@ in
         cp $actual $out
       '';
 
+    crate_graph_json =
+      let
+        cargoNix = pkgs.callPackage ./sample_projects/sub_dir_crates/Cargo.nix {
+          buildRustCrateForPkgs = _: throw "the export must not instantiate a crate";
+        };
+      in
+      pkgs.runCommand "crate_graph_json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+        jq -e '
+          . as $graph |
+          .schemaVersion == 1 and
+          (.roots.build | length > 0) and
+          all(.roots.build[]; . as $id | $graph.nodes | has($id)) and
+          all(.nodes[];
+            .packageId as $package |
+            ($graph.packages | has($package)) and
+            all((.dependencies + .buildDependencies)[]; .node as $id | $graph.nodes | has($id)))
+        ' ${cargoNix.crateGraphJson}
+        cp ${cargoNix.crateGraphJson} "$out"
+      '';
+
     # generatedCargoNix with manifestsOnly = true (#347):
     # * the input of crate2nix generate doesn't depend on the .rs files: the
     #   derivation is the same without a .rs module, and the input contains
