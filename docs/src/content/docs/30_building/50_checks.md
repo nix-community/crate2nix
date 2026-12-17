@@ -77,6 +77,9 @@ in
 | `checks.clippy.tests`    | bool            | `false`            | with `clippy.enable`, whether the member also has the `clippyTests` check      |
 | `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]` | arguments for `clippy-driver`; definitions replace the default and concatenate |
 
+The recommended [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+enables `checks.tests` for the workspace members.
+
 The enabled checks are available as
 
 * `workspaceMembers.<member>.checks.<check>` and, if there is a `rootCrate`,

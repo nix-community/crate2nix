@@ -64,6 +64,9 @@ Compared to `.override` on a build and to crate overrides, a
 # crate2nix-config.nix, next to Cargo.nix: picked up automatically.
 { pkgs, lib, ... }:
 {
+  # Recommended: crate2nix's defaults of 0.16, see "Base configs" below.
+  baseConfig = "0.16";
+
   # Every crate, dependencies included.
   allCrates.extraRustcOpts = [ "-C" "debuginfo=1" ];
 
@@ -124,6 +127,11 @@ crate2nix doesn't set any of these by itself. Without a
 [base config](#base-configs-baseconfig), they are off, as in crate2nix 0.15.
 
 ### Base configs: `baseConfig`
+
+**We recommend `baseConfig = "0.16"` for every project**, in `crate2nix-config.nix` next
+to `Cargo.nix`. It builds more like cargo and checks your tests. In an existing project,
+adding it changes the derivations, so expect crates to be rebuilt, and check the settings
+in the table below.
 
 Building more like cargo (profiles, `.cargo/config.toml`, `[lints]`, checks)
 changes the derivations of a project, so it is off by default, as in crate2nix

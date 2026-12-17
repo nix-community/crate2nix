@@ -74,8 +74,9 @@ In a flake with flake-parts:
           cargoNix = inputs.crate2nix.tools.${system}.appliedCargoNix {
             name = "rustnix";
             src = ./.;
+            # Recommended, also enables the tests.
             # Or in crate2nix-config.nix, next to Cargo.toml.
-            crate2nixConfig.localCrates.checks.tests.enable = true;
+            crate2nixConfig.baseConfig = "0.16";
           };
         in
         rec {
@@ -88,6 +89,18 @@ In a flake with flake-parts:
           };
         };
     };
+}
+```
+
+We recommend `baseConfig = "0.16"`, see [Base
+configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig). Put it into
+`crate2nix-config.nix` next to `Cargo.toml`, or pass it as above:
+
+```nix
+# crate2nix-config.nix, next to Cargo.toml
+{
+  # crate2nix's defaults of 0.16, which also enable the tests.
+  baseConfig = "0.16";
 }
 ```
 
@@ -105,7 +118,10 @@ let
     name = "test-rust-project";
     src = ./.;
   };
-  called = pkgs.callPackage "${generated}/default.nix" {};
+  called = pkgs.callPackage "${generated}/default.nix" {
+    # Recommended, or in crate2nix-config.nix, next to Cargo.toml.
+    crate2nixConfig.baseConfig = "0.16";
+  };
 in
   called.rootCrate.build
 ```

@@ -20,3 +20,22 @@ nix run nixpkgs#crate2nix -- help
 ```bash title="Running latest development version without installation"
 nix run github:nix-community/crate2nix -- help
 ```
+
+## Recommended settings
+
+Before you [generate `Cargo.nix`](/crate2nix/20_generating/10_generating/), add this file
+to your project:
+
+```nix
+# crate2nix-config.nix, next to Cargo.nix
+{
+  # crate2nix's defaults of 0.16, which also enable the tests.
+  baseConfig = "0.16";
+}
+```
+
+It opts into crate2nix's newer defaults, see [Base configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
+
+`baseConfig` needs crate2nix 0.16, which is not released yet: generate `Cargo.nix` with
+the development version. A `Cargo.nix` of crate2nix 0.15, e.g. from nixpkgs, ignores
+`crate2nix-config.nix`.

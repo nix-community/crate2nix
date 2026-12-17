@@ -34,6 +34,23 @@ In an existing project:
   `git add .` below, since the one from the template is for the stub.
 * Add `/result*` to your `.gitignore`, the links that `nix build` creates.
 
+## Recommended settings
+
+The template includes a `crate2nix-config.nix` with the recommended settings:
+
+```nix
+# crate2nix-config.nix, next to Cargo.nix
+{
+  # crate2nix's defaults of 0.16, which also enable the tests.
+  baseConfig = "0.16";
+}
+```
+
+See [Base configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) for what
+they change. Keep this file in an existing project, too.
+
+## Generating and building
+
 Then generate `Cargo.nix`. Flakes only see files that git knows:
 
 ```bash title="Generating Cargo.nix"

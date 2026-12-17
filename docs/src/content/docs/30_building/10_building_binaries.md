@@ -2,6 +2,18 @@
 title: Building binaries
 ---
 
+## Recommended settings
+
+Before you build, add the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig):
+
+```nix
+# crate2nix-config.nix, next to Cargo.nix
+{
+  # crate2nix's defaults of 0.16, which also enable the tests.
+  baseConfig = "0.16";
+}
+```
+
 ## Single binary crates
 
 If your `Cargo.nix` was generated for a single binary crate (i.e. workspace)

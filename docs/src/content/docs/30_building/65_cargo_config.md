@@ -30,6 +30,9 @@ OPENSSL_NO_VENDOR = "1"
 }
 ```
 
+The recommended [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) sets
+it, too.
+
 | `dotCargoConfig` | Effect                                                                                   |
 | :--------------- | :--------------------------------------------------------------------------------------- |
 | `null` (default) | not applied; if a `.cargo/config.toml` with supported settings exists, a warning says so |
