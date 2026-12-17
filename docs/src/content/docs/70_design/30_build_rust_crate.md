@@ -57,7 +57,7 @@ New arguments, all off by default. crate2nix sets most of them for you.
 | Argument | Meaning | Used for | crate2nix | nixpkgs |
 | :-- | :-- | :-- | :-- | :-- |
 | `buildDoctests` | With `buildTests`, adds an output `doctest` with a `run-doctests` program. | `runTests = [ "doc" ]`, `checks.doctests` | [#569](https://github.com/nix-community/crate2nix/pull/569) | – |
-| `testKinds` | With `buildTests`, builds only the tests of these kinds (`"lib"`, `"bin"`, `"test"`) and what they need. | `runTests` with [some kinds of tests](/crate2nix/30_building/40_tests/#choosing-which-tests-run) | [#608](https://github.com/nix-community/crate2nix/pull/608) | related: [#221440](https://github.com/NixOS/nixpkgs/pull/221440) (open, by others), build kinds |
+| `testKinds` | With `buildTests`, builds only the tests of these kinds (`"lib"`, `"bin"`, `"test"`) and what they need. | `runTests` with [some kinds of tests](/crate2nix/30_building/40_tests/#only-some-kinds-of-tests) | [#608](https://github.com/nix-community/crate2nix/pull/608) | related: [#221440](https://github.com/NixOS/nixpkgs/pull/221440) (open, by others), build kinds |
 | `checkOnly` | Only checks the crate's targets (`--emit=metadata`), like `cargo check`. The output can't be depended on or run. | `checks.clippy` | [#617](https://github.com/nix-community/crate2nix/pull/617) | – |
 | `targetCfgFromRustc`, and `defaultTargetCfgFromRustc` in `.override` | [Target atomics and features](/crate2nix/30_building/50_build_rust_crate/#build-scripts-target-atomics-and-features) for build scripts. | you set it | [#572](https://github.com/nix-community/crate2nix/pull/572) | – |
 

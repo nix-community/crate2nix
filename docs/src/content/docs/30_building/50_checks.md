@@ -1,7 +1,5 @@
 ---
 title: Checks (tests, doctests and clippy)
-sidebar:
-  badge: { text: 'Experimental', variant: 'caution' }
 ---
 
 A check is a derivation that looks at one workspace member and either succeeds
@@ -19,11 +17,8 @@ You enable them in a
 check is enabled [by default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
 The recommended `baseConfig = "0.16"` enables `tests` for all workspace members.
 
-:::caution[Experimental]
-The names and the details of the options may still change. A rustfmt check and
-checks that you define in `crate2nixConfig` are [not implemented
-yet](#not-implemented-yet).
-:::
+A rustfmt check and checks that you define in `crate2nixConfig` are [not
+implemented yet](#not-implemented-yet).
 
 ## What checks have in common
 
@@ -48,9 +43,11 @@ one in `crates.<name>`:
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
-    # Needed for `doctests`, `clippy` and `clippyTests`.
-    buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
     crate2nixConfig = { lib, ... }: {
+      # crate2nix's `buildRustCrate`, needed for `doctests`, `clippy` and
+      # `clippyTests`. The base config "0.16" sets it for a Cargo.nix
+      # generated with `--no-embed-lib`.
+      buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
       localCrates.checks = {
         tests.enable = true;
         doctests.enable = true;

@@ -17,7 +17,7 @@
 #     # crate2nix.checks.enable = true;
 #   };
 #
-# Experimental, see
+# See
 # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
 #
 # The option reference of the docs is generated from the options here: after

@@ -37,9 +37,9 @@ config, set it in `crate2nix-config.nix`:
 
 You need it for:
 
-* [doctests](/crate2nix/30_building/40_tests/#doctests) (`"doc"` in `runTests`, and
-  the `doctests` check of
-  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake)),
+* [doctests](/crate2nix/30_building/40_tests/#doctests): the `doctests` check of
+  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake)
+  (and `"doc"` in `runTests`),
 * the [`clippy` and `clippyTests` checks](/crate2nix/30_building/50_checks/#clippy),
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` in build
   scripts](#build-scripts-target-atomics-and-features).
@@ -56,7 +56,7 @@ You should also use it if
 * a proc-macro package has binaries or integration tests that use its macro,
 * you hit another of the [bugs that it fixes](/crate2nix/70_design/30_build_rust_crate/#bug-fixes).
 
-`runTests` with a [list of kinds](/crate2nix/30_building/40_tests/#choosing-which-tests-run)
+`runTests` with a [list of kinds](/crate2nix/30_building/40_tests/#only-some-kinds-of-tests)
 works with both, but only crate2nix's then builds just the selected tests.
 Everything else works with both.
 

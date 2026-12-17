@@ -146,6 +146,12 @@ description: A list of all major changes per version.
 
 ### New features
 
+* The new ways to run tests and checks of this release are stable, not
+  experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`),
+  crate2nixConfig's `test.run` and `test.build`, `testBuildOnly` and its
+  `tests.json`, `runTests` and `testRunner` of the workspace members, and the
+  list of kinds in `runTests` of `build.override`. See [Rust
+  tests](/crate2nix/30_building/40_tests/).
 * [#332](https://github.com/nix-community/crate2nix/issues/332): Out-of-tree
   `Git` and `Nix` sources take a `subdirectory` in `crate2nix-generate.json`
   (`crate2nix source add git|nix --subdirectory <dir>`), for a repository
@@ -183,7 +189,7 @@ description: A list of all major changes per version.
   `Cargo.nix` records the feature options it was generated with as
   `internal.cargoMetadataFeatureOptions`. See "Features from cargo metadata"
   in the feature unification docs.
-* Experimental: `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
+* `workspaceMembers.<m>.testRunner` (and `rootCrate.testRunner`): a program
   for `nix run` that runs the test executables of `testBuildOnly` outside of
   Nix, in the crate's directory in the checkout, with `CARGO_MANIFEST_DIR`
   and `INSTA_WORKSPACE_ROOT` set to it, e.g. to write new snapshots of insta
@@ -261,8 +267,8 @@ description: A list of all major changes per version.
   does; `lints` also takes a table of its own. The base config `"0.16"`
   sets `localCrates.lints = "cargo"`. Without it,
   `[lints]` are ignored as before.
-* [#599](https://github.com/nix-community/crate2nix/pull/599): Experimental:
-  checks. `crate2nixConfig` decides which checks a workspace member has
+* [#599](https://github.com/nix-community/crate2nix/pull/599): Checks.
+  `crate2nixConfig` decides which checks a workspace member has
   (`checks.<name>.enable`, merged per crate like the other settings);
   `workspaceMembers.<member>.checks.<check>` and the flat `cargoNix.checks`
   (`"<member>-<check>"`, for a flake's `checks`) are derivations of their
@@ -272,19 +278,19 @@ description: A list of all major changes per version.
   work. The base config `"0.16"` enables it for the
   local crates; the flake-parts module adds the checks with
   `crate2nix.checks.enable = true`. Without a config, there are no checks.
-* [#600](https://github.com/nix-community/crate2nix/pull/600): Experimental:
-  the `doctests` check (`checks.doctests.enable`; named `doc` until
+* [#600](https://github.com/nix-community/crate2nix/pull/600): The
+  `doctests` check (`checks.doctests.enable`; named `doc` until
   [#604](https://github.com/nix-community/crate2nix/pull/604)): the
   documentation tests of a workspace member's library in a derivation of
   its own, like `"doc"` in `runTests`. It needs crate2nix's
   `buildRustCrate`; with `tests`, both checks share one test build.
-* [#601](https://github.com/nix-community/crate2nix/pull/601): Experimental:
-  the `clippy` check (`checks.clippy.enable`): the workspace member compiled
+* [#601](https://github.com/nix-community/crate2nix/pull/601): The
+  `clippy` check (`checks.clippy.enable`): the workspace member compiled
   once more with `clippy-driver`, against the dependencies of `build`, with
   its lints uncapped and `checks.clippy.args` (default `[ "-Dwarnings" ]`).
   A lint fails the check, never the build. It needs crate2nix's
   `buildRustCrate`, which gets the feature marker `"clippy"`.
-* Experimental: the `clippy` check no longer generates code: like
+* The `clippy` check no longer generates code: like
   `cargo clippy`, it compiles the workspace member's library and binaries
   with `--emit=metadata` only (the build script and the dependencies are
   built as usual), which is faster. Its output has only the `.rmeta` files. crate2nix's
@@ -295,7 +301,7 @@ description: A list of all major changes per version.
   `postInstall` that wraps `$out/bin/<name>`); those before compilation
   stay. With a `buildRustCrate` without `checkOnly`, the check still builds
   the member, with all its hooks.
-* [#602](https://github.com/nix-community/crate2nix/pull/602): Experimental:
+* [#602](https://github.com/nix-community/crate2nix/pull/602):
   `test.run` in crate2nixConfig: `enable`, `inputs`, `env`, `flags`,
   `preRun` and `postRun` for all tests of a crate (`test.run."*"`), a kind
   (`test.run.<kind>."*"`, with the kinds `lib`, `bins`, `integration` and
@@ -334,12 +340,12 @@ description: A list of all major changes per version.
   generate` writes the integration tests of workspace members (from `cargo
   metadata`) into `Cargo.nix` (`testTargets`) and the JSON output, so that
   they are known without building. The derivations stay the same.
-* [#606](https://github.com/nix-community/crate2nix/pull/606): Experimental:
+* [#606](https://github.com/nix-community/crate2nix/pull/606):
   `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags; … }`
   (and `rootCrate.runTests`) runs selected tests of `testBuildOnly` with the
   default runner, e.g. an integration test that needs a service, in a
   derivation of its own; with crate2nixConfig's `test.run` settings.
-* Experimental: `checks.clippy.tests = true` (off by default) adds the
+* `checks.clippy.tests = true` (off by default) adds the
   `clippyTests` check next to `clippy`, like `cargo clippy --tests`: the
   unit tests of the library and of the binaries and the integration tests
   compiled with `clippy-driver`, in the test graph (with the
@@ -395,7 +401,7 @@ description: A list of all major changes per version.
   ([#530](https://github.com/nix-community/crate2nix/pull/530)) moved from the
   test runner to the test build. The test builds of tested crates change, so
   expect them to be rebuilt once. See
-  [Choosing which tests run](/crate2nix/30_building/40_tests/#choosing-which-tests-run).
+  [Only some kinds of tests](/crate2nix/30_building/40_tests/#only-some-kinds-of-tests).
 * [#144](https://github.com/nix-community/crate2nix/issues/144): Doctests:
   with `"doc"` in `runTests` (like cargo's `--doc`), the test runner also runs
   the doctests of the library with `rustdoc --test`, with the dependencies
