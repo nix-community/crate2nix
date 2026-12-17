@@ -165,6 +165,7 @@ let
         crateName = "a";
         version = "0.1.0";
         edition = "2021";
+        hasLib = true;
         sourceRoots = [ "src/lib.rs" ];
         src = import ./upstream.nix;
         workspace_member = "rust/a";
@@ -174,6 +175,7 @@ let
         crateName = "b";
         version = "0.1.0";
         edition = "2021";
+        hasLib = true;
         sourceRoots = [ "src/lib.rs" ];
         src = import ./upstream.nix;
         workspace_member = "rust/b";
@@ -201,6 +203,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        hasLib = false;
         sourceRoots = [ "src/main.rs" ];
         src = import ./upstream.nix;
         workspace_member = "rust";

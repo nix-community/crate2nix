@@ -569,6 +569,11 @@ let
             requiredFeatures = [ ];
           }
         ];
+        hasLib = true;
+        integrationTestNames = [
+          "merged_manifests"
+          "self_build_up_to_date"
+        ];
         testTargets = [
           {
             name = "merged_manifests";

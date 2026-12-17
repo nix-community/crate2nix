@@ -1250,10 +1250,6 @@ These parts of the design don't exist yet. Setting their options is an error.
 * **Runners for tests** (`test.run.<kind>.<target>.runner`): a function that
   builds the derivation that runs a test target, e.g. a NixOS VM test. Until then,
   see [A test that needs a database](#a-test-that-needs-a-database).
-* **One derivation per test target** (`workspaceMembers.<m>.checks.testTargets`),
-  e.g. to run them in parallel or to retry one. Until then, call
-  [`runTests`](/crate2nix/30_building/40_tests/#running-selected-tests-runtests)
-  for each target.
 * **Your own checks** (`checks.<name>.check`), see
   [Checks](/crate2nix/30_building/50_checks/#not-implemented-yet).
 * **Named variants** (`variants.<name>`) of the members with other features or

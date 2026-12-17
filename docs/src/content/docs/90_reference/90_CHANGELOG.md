@@ -147,7 +147,8 @@ description: A list of all major changes per version.
 ### New features
 
 * The new ways to run tests and checks of this release are stable, not
-  experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`, `fmt`),
+  experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`, `fmt`,
+  `testTargets`),
   crate2nixConfig's `test.run` and `test.build`, `testBuildOnly` and its
   `tests.json`, `runTests` and `testRunner` of the workspace members, and the
   list of kinds in `runTests` of `build.override`. See [Rust
@@ -159,6 +160,17 @@ description: A list of all major changes per version.
   crate2nixConfig's `toolchain`. For it, `Cargo.nix` records the root files of
   the targets of the workspace members (`sourceRoots`). See
   [Rustfmt](/crate2nix/30_building/50_checks/#rustfmt).
+* The `testTargets` checks (`checks.testTargets.enable` of crate2nixConfig):
+  each test target of a workspace member (the library's unit tests, each
+  binary's, each integration test) runs in a derivation of its own,
+  `workspaceMembers.<member>.checks.testTargets.<kind>.<target>` and
+  `cargoNix.checks."<member>-test-<kind>-<target>"`, with the test build and
+  the `test.run` settings of the `tests` check. For it, `Cargo.nix` records
+  whether a workspace member has a library (`hasLib`) and the integration tests
+  that buildRustCrate builds (`integrationTestNames`). The `checks` of a
+  member hold them as an attribute set, `testTargets`; `cargoNix.checks` has
+  only derivations. See [One derivation per test
+  target](/crate2nix/30_building/50_checks/#one-derivation-per-test-target).
 * [#332](https://github.com/nix-community/crate2nix/issues/332): Out-of-tree
   `Git` and `Nix` sources take a `subdirectory` in `crate2nix-generate.json`
   (`crate2nix source add git|nix --subdirectory <dir>`), for a repository

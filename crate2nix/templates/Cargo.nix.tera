@@ -261,6 +261,12 @@ let
         {%- endfor %}
         ];
         {%- endif -%}
+        {%- if crate.is_root_or_workspace_member %}
+        hasLib = {% if crate.has_lib %}true{% else %}false{% endif %};
+        {%- endif -%}
+        {%- if crate.integration_test_names|length > 0 %}
+        {{ crate.integration_test_names | nix_binding(name="integrationTestNames", indent=8) | safe }}
+        {%- endif -%}
         {%- if crate.test_targets|length > 0 %}
         testTargets = [
         {%- for test in crate.test_targets %}

@@ -344,6 +344,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        hasLib = false;
         sourceRoots = [
           "build.rs"
           "src/main.rs"

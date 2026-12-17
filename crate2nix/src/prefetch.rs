@@ -583,6 +583,8 @@ mod tests {
             binaries: vec![],
             test_targets: vec![],
             source_roots: vec![],
+            has_lib: None,
+            integration_test_names: vec![],
             proc_macro: false,
             is_root_or_workspace_member: false,
             lints: None,
