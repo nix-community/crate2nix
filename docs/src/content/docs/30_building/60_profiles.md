@@ -25,6 +25,9 @@ Set `applyCargoProfiles` and `cargoProfileDefaults` explicitly, e.g. in
 `crate2nix-config.nix`, to keep your builds as they are.
 :::
 
+The recommended [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) sets
+both.
+
 ## Choosing a profile
 
 The `cargoProfile` option of

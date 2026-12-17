@@ -39,6 +39,31 @@ crate2nix generate \
     -o /some/project/dir/Cargo.nix
 ```
 
+## Recommended settings
+
+Add a `crate2nix-config.nix` next to `Cargo.nix`, and to git if you use flakes:
+
+```nix
+# crate2nix-config.nix, next to Cargo.nix
+{
+  # crate2nix's defaults of 0.16, which also enable the tests.
+  baseConfig = "0.16";
+}
+```
+
+`Cargo.nix` reads it when Nix evaluates it, so you don't need to generate again after
+changing it. It is not part of `crate2nix-generate.json`, the settings of
+`crate2nix generate`. See [Base configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+for what it changes.
+
+`baseConfig` needs crate2nix 0.16, which is not released yet: generate `Cargo.nix` with
+the development version. A `Cargo.nix` of crate2nix 0.15, e.g. from nixpkgs, ignores
+`crate2nix-config.nix`. To generate with the development version:
+
+```bash
+nix run github:nix-community/crate2nix -- generate
+```
+
 ## Including license and repository information
 
 By default, `Cargo.nix` contains only what is needed to build. If you want to
