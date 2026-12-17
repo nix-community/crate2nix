@@ -912,6 +912,16 @@ let
       ];
     }
 
+    # A cdylib for wasm32-unknown-unknown with wasm-bindgen, made into
+    # JavaScript bindings by the wasm-bindgen command line and run with node,
+    # in place of wasm-pack (#25).
+    {
+      name = "wasm_bindgen";
+      src = ./sample_projects/wasm_bindgen;
+      customBuild = "sample_projects/wasm_bindgen/default.nix";
+      expectedOutput = "Hello, crate2nix, from Rust compiled to wasm!";
+    }
+
     {
       name = "cross_compile_build_dependencies";
       src = ./sample_projects/cross_compile_build_dependencies;
