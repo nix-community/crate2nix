@@ -320,6 +320,62 @@ in
     };
   };
 
+  # `rustflags` (cargo's unstable `profile-rustflags`) go where cargo puts
+  # them, after `opt-level` and `debuginfo`. Lists of `package.<name>`,
+  # `package."*"` and `build-override` replace the profile's, as in cargo,
+  # with cargo's precedence: `package.<name>`, `package."*"`,
+  # `build-override`, the profile.
+  testRustflags = {
+    expr = lib.mapAttrs (_: c: { inherit (c) extraRustcOpts extraRustcOptsForBuildRs; }) (builtWith {
+      cargoProfileDefaults = false;
+      profiles.release = {
+        opt-level = 2;
+        rustflags = [ "--cfg" "profile" ];
+        package."*".rustflags = [ "--cfg" "star" ];
+        package.member_lib.rustflags = [ ];
+        build-override.rustflags = [ "--cfg" "build" ];
+      };
+    });
+    expected =
+      let
+        withFlags = flags: [ "-C opt-level=2" ] ++ flags ++ releaseChecks;
+        star = withFlags [ "--cfg" "star" ];
+        none = withFlags [ ];
+      in
+      {
+        root = { extraRustcOpts = withFlags [ "--cfg" "profile" ]; extraRustcOptsForBuildRs = withFlags [ "--cfg" "build" ]; };
+        member_lib = { extraRustcOpts = none; extraRustcOptsForBuildRs = none; };
+        dep = { extraRustcOpts = star; extraRustcOptsForBuildRs = star; };
+        pm = { extraRustcOpts = star; extraRustcOptsForBuildRs = star; };
+        build_dep = { extraRustcOpts = star; extraRustcOptsForBuildRs = star; };
+      };
+  };
+
+  # The profile `rustflags` of `.cargo/config.toml` replace those of
+  # Cargo.toml; `build.rustflags` come after the profile's flags, as with
+  # cargo.
+  testRustflagsFromDotCargoConfig = {
+    expr = (builtWith {
+      cargoProfileDefaults = false;
+      profiles.release.rustflags = [ "--cfg" "cargo_toml" ];
+      dotCargoConfig = {
+        profile.release.rustflags = [ "--cfg" "config_profile" ];
+        build.rustflags = [ "--cfg" "config_build" ];
+      };
+    }).root.extraRustcOpts;
+    expected = [ "--cfg" "config_profile" ] ++ releaseChecks ++ [ "--cfg" "config_build" ];
+  };
+
+  # Like cargo, profile `rustflags` must be a list of strings.
+  testRustflagsInvalid = {
+    expr = map (rustflags: (builtins.tryEval (builtWith { profiles.release = { inherit rustflags; }; }).root.extraRustcOpts).success) [
+      "--cfg x"
+      [ 1 ]
+      [ "--cfg" "x" ]
+    ];
+    expected = [ false false true ];
+  };
+
   # `codegen-units` sets `codegenUnits`, which crate overrides can change.
   testPackageCodegenUnits = {
     expr = lib.mapAttrs (_: c: c.codegenUnits) (builtWith {
