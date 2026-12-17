@@ -40,6 +40,10 @@
 
       packages.docs = pkgs.callPackage ./site.nix { inherit nodejs; };
 
+      # The option reference, generated from the option definitions, see
+      # options.nix. Checked in, so that the docs of each release have it.
+      packages.docs-options = pkgs.writeText "30_options.md" (import ./options.nix { inherit lib; });
+
       # The docs in the states that RELEASE.md goes through next, so that
       # problems don't only show up with the release.
       checks =
@@ -48,6 +52,13 @@
           nextMinor = "${lib.versions.major minor}.${toString (lib.toInt (lib.versions.minor minor) + 1)}";
         in
         {
+          docs-options-up-to-date = pkgs.runCommand "docs-options-up-to-date" { } ''
+            if ! diff -u ${./src/content/docs/90_reference/30_options.md} ${config.packages.docs-options}; then
+              echo "docs/src/content/docs/90_reference/30_options.md is out of date: run docs/regenerate_options.sh" >&2
+              exit 1
+            fi
+            touch $out
+          '';
           docs-release = config.packages.docs.override { crateVersion = "${minor}.0"; };
           docs-after-release = config.packages.docs.override {
             crateVersion = "${nextMinor}.0-alpha.1";

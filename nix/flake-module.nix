@@ -19,6 +19,9 @@
 #
 # Experimental, see
 # https://nix-community.github.io/crate2nix/30_building/36_crate2nix_config/
+#
+# The option reference of the docs is generated from the options here: after
+# changing them, run docs/regenerate_options.sh.
 { self ? null, ... }:
 {
   perSystem = { config, options, pkgs, lib, ... }:
@@ -68,8 +71,9 @@
             crate2nix's library, passed as `crate2nixLib` to a `Cargo.nix`
             that doesn't embed it (`crate2nix generate --no-embed-lib`): by
             default the one of this flake input, which must have the
-            interface of the `Cargo.nix`. `null` leaves the file's own default, the library of
-            the crate2nix that generated it, if that is in the store.
+            interface of the `Cargo.nix`. `null` leaves the file's own
+            default, the library of the crate2nix that generated it, if that
+            is in the store.
           '';
         };
         packages.enable = lib.mkEnableOption ''

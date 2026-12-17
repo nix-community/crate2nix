@@ -692,7 +692,8 @@ The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
 `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
 `skipNestedCrates`, `buildRustCrateForPkgs` and `defaultCrateOverrides`, see
 the
-[option reference](#option-reference). By default, the resolver version is that of
+[option reference](/crate2nix/90_reference/30_options/#settings-of-the-whole-build).
+By default, the resolver version is that of
 `Cargo.toml`, and the sources of the local crates are the directories next to
 `Cargo.nix`.
 
@@ -795,7 +796,10 @@ the `clippy` component.
 `generatedCargoNix` and `appliedCargoNix` run `cargo metadata` before this config is
 evaluated: pass them your `cargo` as an argument if nixpkgs' is too old.
 
-## Option reference
+## Options overview
+
+The [option reference](/crate2nix/90_reference/30_options/) describes each option.
+This overview shows how the settings of several layers combine.
 
 Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
 build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
