@@ -28,7 +28,7 @@ in
 }
 ```
 
-The [`crate2nixConfig` option reference](/crate2nix/90_reference/30_options/) describes every option.
+The [`crate2nixConfig` option reference](/crate2nix/90_reference/30_options/) describes each option in detail.
 
 ## Why
 
@@ -711,7 +711,8 @@ workspace with several members).
 `crate2nix.checks.enable = true` fills the flake's `checks` with
 `cargoNix.checks`, the [checks](#checks-in-a-flake) that `config` enables
 (e.g. the tests with `baseConfig = "0.16"`), also off by default.
-`crate2nix.upToDateCheck.enable = true` adds the check that [`Cargo.nix` is up to
+Setting [`crate2nix.upToDateCheck.enable`](/crate2nix/90_reference/30_options/#crate2nixuptodatecheckenable)
+to `true` adds the check that [`Cargo.nix` is up to
 date](/crate2nix/20_generating/10_generating/#checking-that-cargonix-is-up-to-date).
 
 ### Settings of the whole build
@@ -845,8 +846,8 @@ evaluated: pass them your `cargo` as an argument if nixpkgs' is too old.
 
 ## Options overview
 
-The [option reference](/crate2nix/90_reference/30_options/) describes each option.
-This overview shows how the settings of several layers combine.
+This overview shows how the settings of several layers combine; the
+[option reference](/crate2nix/90_reference/30_options/) has the details of each option.
 
 Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
 build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:

@@ -40,8 +40,7 @@ yet](#not-implemented-yet).
 ## Selecting checks
 
 `checks.<name>.enable` enables a check, for all members in `localCrates` or for
-one in `crates.<name>`. The [option reference](/crate2nix/90_reference/30_options/#checks) lists the checks and
-their options:
+one in `crates.<name>`:
 
 ```nix
 let
@@ -67,6 +66,8 @@ in
   checks = cargoNix.checks;
 }
 ```
+
+The [option reference](/crate2nix/90_reference/30_options/#checks) describes these options in detail.
 
 | Option                      | Type            | Default                                                               | Meaning                                                                        |
 | :-------------------------- | :-------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
@@ -186,7 +187,8 @@ which uses the `dev` profile, it thus doesn't see code under
 `#[cfg(debug_assertions)]` in a `release` build. It only checks the crate, without
 generating code.
 
-* **Arguments**: `checks.clippy.args` come after the crate's other flags, so they
+* **Arguments**: [`checks.clippy.args`](/crate2nix/90_reference/30_options/#checksclippyargs)
+  come after the crate's other flags, so they
   override them. With the default, `-Dwarnings`, every warning fails the check.
   To keep it when you add arguments, repeat it:
 
