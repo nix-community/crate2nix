@@ -7,8 +7,7 @@ With the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#b
 `featureUnification = "workspace"` is the default: you don't need to set it.
 :::
 
-[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
-without a base config
+Without the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
 `crate2nix` resolves the features of dependencies separately for each workspace member:
 `workspaceMembers.<name>.build` gets exactly the features that this member needs, as
 with `cargo build -p <name>`.
