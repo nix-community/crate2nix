@@ -141,6 +141,20 @@ pub enum Opt {
         no_embed_lib: bool,
 
         #[arg(
+            long = "locked",
+            overrides_with = "no_locked",
+            help = "Pass --locked to cargo metadata so Cargo.lock is required to be up to date (default)."
+        )]
+        locked: bool,
+
+        #[arg(
+            long = "no-locked",
+            overrides_with = "locked",
+            help = "Do not pass --locked to cargo metadata, which may then create or update Cargo.lock."
+        )]
+        no_locked: bool,
+
+        #[arg(
             long = "no-crate2nix-lib-default",
             help = "With --no-embed-lib: don't write the store path of this crate2nix's \
                     Nix library (if it was built with Nix) as the default of \
@@ -489,6 +503,8 @@ fn main() -> anyhow::Result<()> {
             dont_read_crate_hashes,
             crate_metadata,
             no_embed_lib,
+            locked: _,
+            no_locked,
             no_crate2nix_lib_default,
             crate2nix_lib_path,
             format,
@@ -620,6 +636,7 @@ fn main() -> anyhow::Result<()> {
                 crate2nix_lib_default: !no_crate2nix_lib_default
                     && config.crate2nix_lib_default.unwrap_or(true),
                 crate2nix_lib_path,
+                locked: !no_locked,
             };
             let build_info = crate2nix::BuildInfo::for_config(&generate_info, &generate_config)?;
 
@@ -665,6 +682,24 @@ mod tests {
     #[test]
     fn verify_cli() {
         Opt::command().debug_assert();
+    }
+
+    #[test]
+    fn generate_locked_and_no_locked_last_wins() {
+        let parse_locked = |extra: &[&str]| -> bool {
+            let mut args = vec!["crate2nix", "generate"];
+            args.extend_from_slice(extra);
+            match Opt::try_parse_from(args).unwrap() {
+                Opt::Generate { no_locked, .. } => !no_locked,
+                other => panic!("expected Generate, got {other:?}"),
+            }
+        };
+
+        assert!(parse_locked(&[]));
+        assert!(parse_locked(&["--locked"]));
+        assert!(!parse_locked(&["--no-locked"]));
+        assert!(parse_locked(&["--no-locked", "--locked"]));
+        assert!(!parse_locked(&["--locked", "--no-locked"]));
     }
 
     #[test]

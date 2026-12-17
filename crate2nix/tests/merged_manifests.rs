@@ -27,6 +27,7 @@ fn build_info(dir: &str, manifests: &[&str], metadata_options: &[&str]) -> Build
         embed_lib: true,
         crate2nix_lib_default: true,
         crate2nix_lib_path: None,
+        locked: true,
     };
     let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
     hashes.close().unwrap();
