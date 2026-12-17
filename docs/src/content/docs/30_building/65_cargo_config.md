@@ -7,7 +7,8 @@ or environment variables for the build. crate2nix can apply the settings that af
 crates are built. It doesn't do so [by
 default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), since
 that would change the builds of existing projects, e.g. with `rustflags` meant only for
-local development such as `-C target-cpu=native`. Turn it on with the `dotCargoConfig`
+local development such as `-C target-cpu=native`. Turn it on with the
+[`dotCargoConfig`](/crate2nix/90_reference/30_options/#dotcargoconfig)
 option of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
 `crate2nix-config.nix` next to `Cargo.nix`:
 

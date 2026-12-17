@@ -40,7 +40,8 @@ yet](#not-implemented-yet).
 ## Selecting checks
 
 `checks.<name>.enable` enables a check, for all members in `localCrates` or for
-one in `crates.<name>`:
+one in `crates.<name>`. The [option reference](/crate2nix/90_reference/30_options/#checks) lists the checks and
+their options:
 
 ```nix
 let

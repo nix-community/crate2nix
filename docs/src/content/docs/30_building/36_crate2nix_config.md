@@ -28,6 +28,8 @@ in
 }
 ```
 
+The [`crate2nixConfig` option reference](/crate2nix/90_reference/30_options/) describes every option.
+
 ## Why
 
 Compared to `.override` on a build and to crate overrides, a
@@ -125,7 +127,8 @@ crate2nix doesn't set any of these by itself. Without a
 **We recommend `baseConfig = "0.16"` for every project**, in `crate2nix-config.nix` next
 to `Cargo.nix`. It builds more like cargo and checks your tests. In an existing project,
 adding it changes the derivations, so expect crates to be rebuilt, and check the settings
-in the table below.
+in the table below. The [option reference](/crate2nix/90_reference/30_options/#baseconfig) shows them, too, at
+each option they change.
 
 Building more like cargo (profiles, `.cargo/config.toml`, `[lints]`, checks)
 changes the derivations of a project, so it is off by default, as in crate2nix
@@ -471,7 +474,8 @@ dependency only once for all members, also consider
 
 ### A test that needs a database
 
-Test settings are in two subtrees, so it is visible what recompiles:
+Test settings are in two subtrees, so it is visible what recompiles (see the
+[option reference](/crate2nix/90_reference/30_options/#tests)):
 
 * `test.build`: how the crate is compiled in the **test graph**, never for
   `build`;
@@ -661,7 +665,8 @@ Checks are separate attributes, never part of the release build:
 
 ### With flake-parts
 
-crate2nix's flake exports a flake-parts module, `perSystem.crate2nix`:
+crate2nix's flake exports a flake-parts module, `perSystem.crate2nix` (its options are
+in the [option reference](/crate2nix/90_reference/30_options/#flake-parts-module)):
 
 ```nix
 {
@@ -802,7 +807,8 @@ is part of the build's inputs like `Cargo.toml`.
 ### Rust toolchain
 
 By default, the crates are built with the `rustc` of `buildRustCrateForPkgs`, i.e.
-that of your nixpkgs. `toolchain` chooses another one. Set it where you have your
+that of your nixpkgs. [`toolchain`](/crate2nix/90_reference/30_options/#toolchain)
+chooses another one. Set it where you have your
 flake inputs, e.g. with the [flake-parts module](#with-flake-parts) or in the
 `crate2nixConfig` argument:
 

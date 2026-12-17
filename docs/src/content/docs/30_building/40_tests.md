@@ -43,7 +43,8 @@ and of the binaries and the integration tests, like `cargo test --lib --bins
 
 ## Choosing which tests run
 
-`test.run` applies to all tests of a crate (`test.run."*"`), to the tests of a
+[`test.run`](/crate2nix/90_reference/30_options/#testrun)
+applies to all tests of a crate (`test.run."*"`), to the tests of a
 kind (`test.run.<kind>."*"`) or to one target (`test.run.<kind>.<target>`).
 The kinds:
 
