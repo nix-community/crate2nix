@@ -149,7 +149,7 @@ description: A list of all major changes per version.
 * The new ways to run tests and checks of this release are stable, not
   experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`, `fmt`,
   `testTargets`),
-  crate2nixConfig's `test.run` and `test.build`, `testBuildOnly` and its
+  crate2nixConfig's `test.run` (with runners) and `test.build`, `testBuildOnly` and its
   `tests.json`, `runTests` and `testRunner` of the workspace members, and the
   list of kinds in `runTests` of `build.override`. See [Rust
   tests](/crate2nix/30_building/40_tests/).
@@ -160,6 +160,12 @@ description: A list of all major changes per version.
   crate2nixConfig's `toolchain`. For it, `Cargo.nix` records the root files of
   the targets of the workspace members (`sourceRoots`). See
   [Rustfmt](/crate2nix/30_building/50_checks/#rustfmt).
+* Runners for tests (`test.run.<kind>.<target>.runner` of crate2nixConfig): a
+  function that builds the derivation that runs a test target, e.g. a NixOS VM
+  test, with a `runScript` that runs the test as the `tests` check does. The
+  target is then a check of its own, `"<member>-test-<kind>-<target>"`, and not
+  part of `tests`. See [A
+  runner](/crate2nix/30_building/36_crate2nix_config/#a-runner-a-test-in-a-nixos-vm).
 * The `testTargets` checks (`checks.testTargets.enable` of crate2nixConfig):
   each test target of a workspace member (the library's unit tests, each
   binary's, each integration test) runs in a derivation of its own,

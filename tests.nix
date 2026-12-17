@@ -3830,6 +3830,84 @@ in
           touch $out
         '';
 
+      # crate2nixConfig's `test.run.<kind>.<target>.runner`: the targets with
+      # a runner run in its derivation, not in `tests`.
+      test_kinds_runners =
+        let
+          withRunners = tests: withConfig {
+            checks.tests.enable = tests;
+            test.run."*".env.TEST_KINDS_ALLOWED = "lib bin test";
+            # runScript, in a derivation without stdenv: it brings what
+            # it needs.
+            test.run.integration.integration.runner = { runScript, name, ... }: derivation {
+              inherit name;
+              inherit (pkgs.stdenv.hostPlatform) system;
+              builder = "${pkgs.bash}/bin/bash";
+              args = [ "-c" "${runScript} > $out" ];
+            };
+            # A runner that wraps the default one.
+            test.run.integration.nested.runner = { defaultRunner, ... }:
+              defaultRunner.overrideAttrs (old: { name = "${old.name}-wrapped"; });
+            # Its `inputs` are in runScript's PATH, not in `tests`.
+            test.run.bins.other = {
+              inputs = [ pkgs.hello ];
+              preRun = "hello";
+              runner = { runScript, name, pkgs, ... }: pkgs.runCommand name { } ''
+                ${runScript} > $out
+                grep -q 'Hello, world' $out
+              '';
+            };
+          };
+          withConfig = config: pkgs.callPackage
+            (tools.generatedCargoNix {
+              name = "test_kinds";
+              src = ./sample_projects/test_kinds;
+            })
+            { crate2nixConfig.crates.test_kinds = config; };
+          cargoNix = withRunners true;
+          member = cargoNix.workspaceMembers.test_kinds;
+          ran = drv: tests: ''
+            grep -o 'test [a-z_:]* \.\.\. ok' ${drv} | sed 's/tests:://' | sort > ran
+            printf 'test %s ... ok\n' ${lib.escapeShellArgs tests} | sort > expected
+            diff -u expected ran
+          '';
+        in
+        assert builtins.attrNames cargoNix.checks == [
+          "test_kinds-test-bins-other"
+          "test_kinds-test-integration-integration"
+          "test_kinds-test-integration-nested"
+          "test_kinds-tests"
+        ];
+        assert lib.hasSuffix "-wrapped" member.checks.testTargets.integration.nested.name;
+        assert !(lib.elem pkgs.hello member.checks.tests.nativeBuildInputs);
+        # Without `tests` (or `testTargets`), no checks.
+        assert (withRunners false).checks == { };
+        # A runner for a target that doesn't exist is an error.
+        assert !(builtins.tryEval (builtins.attrNames (withConfig {
+          checks.tests.enable = true;
+          test.run.integration.typo.runner = { runScript, ... }: runScript;
+        }).checks)).success;
+        pkgs.runCommand "test_kinds_runners" { } ''
+          ${ran member.checks.tests [ "lib_unit_test" "bin_unit_test" "my_tool_unit_test" "needs_feature_integration_test" ]}
+          grep -q 'Skipping the test test nested: it runs with its runner' ${member.checks.tests}
+          ${ran member.checks.testTargets.integration.integration [ "integration_test" ]}
+          ${ran member.checks.testTargets.integration.nested [ "nested_integration_test" ]}
+          ${ran member.checks.testTargets.bins.other [ "other_bin_unit_test" ]}
+          # runScript fails if the test fails.
+          echo ${(withConfig {
+            checks.tests.enable = true;
+            test.run."*".env.TEST_KINDS_ALLOWED = "lib bin";
+            test.run.integration.integration.runner = { runScript, name, pkgs, ... }: pkgs.runCommand name { } ''
+              if ${runScript}; then
+                echo "runScript succeeded with a failing test" >&2
+                exit 1
+              fi
+              touch $out
+            '';
+          }).workspaceMembers.test_kinds.checks.testTargets.integration.integration}
+          touch $out
+        '';
+
       test_kinds_eval =
         assert lib.assertMsg (failedEvalChecks == [ ]) "runTests checks failed: ${toString failedEvalChecks}";
         pkgs.runCommand "test_kinds_eval" { } "touch $out";

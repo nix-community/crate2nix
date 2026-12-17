@@ -784,6 +784,12 @@ rec {
       target, and those that aren't enabled are skipped.
     only: with `run`, the names of the targets to run, whatever `run`
       enables, or `null`.
+    withRunner: with `run`, the targets (`{ <kind of test.run> = [ <name> ];
+      }`) that run with a runner of their own (`test.run.<kind>.<target>.runner`),
+      not here; their `inputs` and `env` don't apply here either.
+    asScript: instead of the derivation, a program that runs the tests in
+      a writable copy of the source in a temporary directory, without the
+      setup hooks of the inputs, for `runScript` of a runner.
     extraRun: with `run`, settings (as `run."*"`) after all of `run`'s.
     namedTargets: the single targets that crate2nixConfig configures for this
       crate, see `testTargetsFor`. With `inCheckPhase`, one that should run
@@ -821,6 +827,8 @@ rec {
       run ? null,
       only ? null,
       extraRun ? null,
+      withRunner ? { },
+      asScript ? false,
       namedTargets ? { },
       manifestDirInStore ? false,
       testPkgs ? pkgs,
@@ -901,8 +909,11 @@ rec {
           enables = builtins.filter (e: e != null) (map (l: l.enable) levels);
         in
         {
+          ownRunner = only == null && lib.elem name (withRunner.${configKinds.${jsonKind}} or [ ]);
           enable =
-            if only != null then
+            if only == null && lib.elem name (withRunner.${configKinds.${jsonKind}} or [ ]) then
+              false
+            else if only != null then
               lib.elem jsonKind testKinds && lib.elem name only
             else if enables == [ ] then
               lib.elem jsonKind testKinds
@@ -923,7 +934,12 @@ rec {
         in
         if !s.enable then
           ''echo "Skipping the $kind test $name: ${
-            if only != null then "not selected" else "not enabled in test.run"
+            if s.ownRunner then
+              "it runs with its runner (test.run.${configKinds.${jsonKind}}.${name}.runner)"
+            else if only != null then
+              "not selected"
+            else
+              "not enabled in test.run"
           }" | tee -a $out''
         else
           ''
@@ -976,8 +992,13 @@ rec {
         && lib.any (s: envForHooks s.env != { }) (
           [ run."*" ]
           ++ lib.optional (extraRun != null) extraRun
-          ++ lib.concatMap (jsonKind: builtins.attrValues (run.${configKinds.${jsonKind}} or { })) testKinds
+          ++ lib.concatMap (jsonKind: builtins.attrValues (ownSettings jsonKind)) testKinds
         );
+      # The settings of `run` for the targets of the kind `jsonKind`, without
+      # those of the targets with a runner of their own.
+      ownSettings =
+        jsonKind:
+        removeAttrs (run.${configKinds.${jsonKind}} or { }) (withRunner.${configKinds.${jsonKind}} or [ ]);
       checkPhaseWithHooks =
         if !hooksNeedEnv then
           "runHook preCheck\n" + script + "\nrunHook postCheck\n"
@@ -1133,7 +1154,7 @@ rec {
         run."*".inputs
         ++ lib.optionals (extraRun != null) extraRun.inputs
         ++ lib.concatMap (
-          jsonKind: lib.concatMap (s: s.inputs) (builtins.attrValues (run.${configKinds.${jsonKind}} or { }))
+          jsonKind: lib.concatMap (s: s.inputs) (builtins.attrValues (ownSettings jsonKind))
         ) testKinds
       );
       script = ''
@@ -1254,51 +1275,80 @@ rec {
           esac
         done
       '';
+      # See `asScript`. On the platform of the tests.
+      runScript = testPkgs.writeShellScript name ''
+        # As stdenv: a failing test in `cmd | tee` fails the script.
+        set -eo pipefail
+        export PATH=${
+          lib.makeBinPath (
+            [
+              testPkgs.coreutils
+              testPkgs.jq
+              testPkgs.gnugrep
+              testPkgs.gnused
+            ]
+            ++ runInputs
+            ++ testInputs
+          )
+        }''${PATH:+:$PATH}
+        crate2nixWork=$(mktemp -d)
+        trap 'chmod -R u+w "$crate2nixWork"; rm -rf "$crate2nixWork"' EXIT
+        cp -r ${testCrate.src or crate.src} "$crate2nixWork/source"
+        chmod -R u+w "$crate2nixWork/source"
+        cd "$crate2nixWork/source"
+        # The log, as in the derivation.
+        out=$crate2nixWork/log
+        testCrateFlags=${lib.escapeShellArg (lib.concatStringsSep " " testCrateFlags)}
+        ${script}
+      '';
     in
-    testPkgs.stdenvNoCC.mkDerivation (
-      {
-        inherit name;
+    if asScript then
+      runScript
+    else
+      testPkgs.stdenvNoCC.mkDerivation (
+        {
+          inherit name;
 
-        # The tests run in the source that they are compiled from: that of
-        # the test graph, e.g. with crate2nixConfig's `test.build.src` (with
-        # fixtures only for the tests). Without it, the same as `crate`'s.
-        src = testCrate.src or crate.src;
+          # The tests run in the source that they are compiled from: that of
+          # the test graph, e.g. with crate2nixConfig's `test.build.src` (with
+          # fixtures only for the tests). Without it, the same as `crate`'s.
+          src = testCrate.src or crate.src;
 
-        inherit testCrateFlags;
+          inherit testCrateFlags;
 
-        dontInstall = true;
+          dontInstall = true;
 
-        nativeBuildInputs = [ testPkgs.buildPackages.jq ] ++ runInputs;
+          nativeBuildInputs = [ testPkgs.buildPackages.jq ] ++ runInputs;
 
-        buildInputs = testInputs;
+          buildInputs = testInputs;
 
-        passthru = {
-          # The test executables, as `testBuildOnly` builds them (with
-          # `"doc"`, plus the `doctest` output).
-          testCrate = drv;
-        };
+          passthru = {
+            # The test executables, as `testBuildOnly` builds them (with
+            # `"doc"`, plus the `doctest` output).
+            testCrate = drv;
+          };
 
-      }
-      // (
-        if inCheckPhase then
-          {
-            dontConfigure = true;
-            dontBuild = true;
-            doCheck = true;
-            checkPhase = checkNamedTargets + checkPhaseWithHooks;
-          }
-        else
-          { buildPhase = script; }
-      )
-      // lib.optionalAttrs runDoctests {
-        # Like cargo, the flags for the test executables also go to the
-        # documentation tests.
-        doctestFlags = lib.concatMap (flag: [
-          "--test-args"
-          flag
-        ]) testCrateFlags;
-      }
-    );
+        }
+        // (
+          if inCheckPhase then
+            {
+              dontConfigure = true;
+              dontBuild = true;
+              doCheck = true;
+              checkPhase = checkNamedTargets + checkPhaseWithHooks;
+            }
+          else
+            { buildPhase = script; }
+        )
+        // lib.optionalAttrs runDoctests {
+          # Like cargo, the flags for the test executables also go to the
+          # documentation tests.
+          doctestFlags = lib.concatMap (flag: [
+            "--test-args"
+            flag
+          ]) testCrateFlags;
+        }
+      );
 
   /*
     Returns a crate which depends on successful test execution
@@ -2155,7 +2205,7 @@ rec {
           name = "${crate.name}-${name}";
           inCheckPhase = true;
           run = configRun;
-          inherit namedTargets;
+          inherit namedTargets withRunner;
         };
       configRun =
         if usesCrate2nixConfig then crate2nixConfigResolved.testRunFor packageId else emptyTestRun;
@@ -2164,7 +2214,8 @@ rec {
       knownTargets = recordedTestTargets crateConfig;
       # crate2nixConfig's `checks.testTargets`: one `tests` check per test
       # target, by the kinds of `test.run` and the names of tests.json.
-      testTargetChecks =
+      testTargetChecksWith =
+        all:
         let
           features = testCrate.crateFeatures or [ ];
           # As buildRustCrate: binaries whose required features aren't
@@ -2186,24 +2237,80 @@ rec {
           };
           checkFor =
             kind: target:
-            testRun {
-              inherit
-                crate
-                testCrate
-                crateConfig
-                testPkgs
-                ;
-              testKinds = [ testRunKinds.${kind} ];
-              testBuild = testBuilds.tests;
+            let
               name = "${crate.name}-test-${kind}-${target}";
-              inCheckPhase = true;
-              run = configRun;
-              only = [ target ];
-            };
+              runWith =
+                args:
+                testRun (
+                  {
+                    inherit
+                      crate
+                      testCrate
+                      crateConfig
+                      testPkgs
+                      name
+                      ;
+                    testKinds = [ testRunKinds.${kind} ];
+                    testBuild = testBuilds.tests;
+                    run = configRun;
+                    only = [ target ];
+                    # Only the `inputs` and `env` of this target and of
+                    # `"*"`, not of the other targets of the kind.
+                    withRunner.${kind} = builtins.filter (n: n != "*" && n != target) (
+                      builtins.attrNames (configRun.${kind} or { })
+                    );
+                  }
+                  // args
+                );
+              defaultRunner = runWith { inCheckPhase = true; };
+              runner = targetRunner kind target;
+            in
+            if runner == null then
+              defaultRunner
+            else
+              runner {
+                inherit name kind defaultRunner;
+                runScript = runWith { asScript = true; };
+                testName = target;
+                src = testCrate.src or crate.src;
+                build = crate;
+                testBinaries = testBuilds.tests;
+                pkgs = testPkgs;
+              };
+          # A runner for a target that the test build doesn't have would
+          # never run.
+          missing = lib.concatLists (
+            lib.mapAttrsToList (
+              kind: names:
+              map (n: "test.run.${kind}.${n}.runner") (builtins.filter (n: !(lib.elem n targets.${kind})) names)
+            ) withRunner
+          );
         in
-        lib.mapAttrs (
-          kind: names: lib.genAttrs (builtins.filter (testRunEnabled configRun kind) names) (checkFor kind)
-        ) targets;
+        if missing != [ ] then
+          throw "crate2nix: ${lib.concatStringsSep ", " missing} of ${crate.crateName} in crate2nixConfig: the test build has no such target (it has: ${
+            lib.concatStringsSep ", " (
+              lib.concatLists (lib.mapAttrsToList (kind: map (n: "${kind}.${n}")) targets)
+            )
+          }), e.g. because of a typo, or a binary whose required-features aren't enabled"
+        else
+          lib.mapAttrs (
+            kind: names:
+            lib.genAttrs (builtins.filter (
+              target: testRunEnabled configRun kind target && (all || targetRunner kind target != null)
+            ) names) (checkFor kind)
+          ) targets;
+      # crate2nixConfig's `test.run.<kind>.<target>.runner` of a target, or
+      # null.
+      targetRunner = kind: target: (configRun.${kind}.${target} or { }).runner or null;
+      # The targets with a runner of their own, which the `tests` check
+      # leaves to it, by the kinds of `test.run`.
+      withRunner = lib.genAttrs [ "lib" "bins" "integration" ] (
+        kind:
+        builtins.filter (
+          target: target != "*" && targetRunner kind target != null && testRunEnabled configRun kind target
+        ) (builtins.attrNames (configRun.${kind} or { }))
+      );
+      hasRunners = lib.any (names: names != [ ]) (builtins.attrValues withRunner);
       runTests =
         {
           kinds ? [
@@ -2496,7 +2603,17 @@ rec {
             tests = check "tests" (selectedTestKinds true);
           }
           // lib.optionalAttrs doc { doctests = check "doctests" [ "doc" ]; }
-          // lib.optionalAttrs (enabled.testTargets.enable or false) { testTargets = testTargetChecks; }
+          # With `testTargets`, all targets; otherwise, with `tests`, those
+          # with a runner of their own.
+          // lib.optionalAttrs (enabled.testTargets.enable or false) {
+            testTargets = testTargetChecksWith true;
+          }
+          //
+            lib.optionalAttrs
+              (!(enabled.testTargets.enable or false) && (enabled.tests.enable or false) && hasRunners)
+              {
+                testTargets = testTargetChecksWith false;
+              }
         )
         // lib.optionalAttrs clippyEnabled { inherit clippy; }
         // lib.optionalAttrs (enabled.fmt.enable or false) {

@@ -314,14 +314,34 @@ in
         }])."*".env;
         # ... a priority on a block applies to the whole block, as for
         # submodules: a definition with a higher priority replaces it.
+        # A runner: one definition, unless a priority decides; only for a
+        # single target, not for the doctests.
+        runner = builtins.isFunction (runFor [{ crates.root.test.run.integration.api.runner = { runScript, ... }: runScript; }]).integration.api.runner;
+        runnerConflict = (builtins.tryEval (runFor [{
+          localCrates.test.run.integration.api.runner = { runScript, ... }: runScript;
+          crates.root.test.run.integration.api.runner = { defaultRunner, ... }: defaultRunner;
+        }]).integration.api.runner).success;
+        runnerPriority = builtins.isFunction (runFor [{
+          localCrates.test.run.integration.api.runner = lib.mkDefault ({ runScript, ... }: runScript);
+          crates.root.test.run.integration.api.runner = { defaultRunner, ... }: defaultRunner;
+        }]).integration.api.runner;
+        runnerMisplaced = map (m: (builtins.tryEval (builtins.seq (runFor [ m ]) null)).success) [
+          { localCrates.test.run."*".runner = _: null; }
+          { localCrates.test.run.bins."*".runner = _: null; }
+          { localCrates.test.run.doc.root.runner = _: null; }
+        ];
         blockPriority = (runFor [{
           allCrates.test.run = lib.mkDefault { "*".flags = [ "--a" ]; };
           crates.root.test.run."*".flags = [ "--b" ];
         }])."*".flags;
       };
       expected = {
+        runner = true;
+        runnerConflict = false;
+        runnerPriority = true;
+        runnerMisplaced = [ false false false ];
         none = {
-          "*" = { enable = null; inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; };
+          "*" = { enable = null; inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; runner = null; };
           lib = { };
           bins = { };
           integration = { };
