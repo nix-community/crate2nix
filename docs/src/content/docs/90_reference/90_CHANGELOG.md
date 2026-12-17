@@ -141,12 +141,15 @@ description: A list of all major changes per version.
 
 * [#443](https://github.com/nix-community/crate2nix/pull/443): JSON mode.
   `crate2nix generate --format json` writes `Cargo.json` (or the file given
-  with `-o`): the crate graph with features, optional dependencies and
-  `cfg(…)` conditions already resolved by crate2nix, instead of resolving
-  them when Nix evaluates `Cargo.nix`, which makes evaluating large
-  workspaces cheaper. `lib/build-from-json.nix` builds it with
-  `buildRustCrate` and offers `rootCrate`, `workspaceMembers` (with `build`
-  and `testBuildOnly`) and `allWorkspaceMembers`. It handles `dep:` features
+  with `-o`): the crate graph with features and optional dependencies
+  already resolved by crate2nix, instead of resolving them when Nix
+  evaluates `Cargo.nix`, which makes evaluating large workspaces cheaper.
+  Only the `cfg(…)` conditions of dependencies stay strings, which
+  `lib/build-from-json.nix` evaluates for the target platform. It builds the
+  JSON with `buildRustCrate` and offers `rootCrate`, `workspaceMembers`
+  (with `build` and `testBuildOnly`), `allWorkspaceMembers` and
+  `allWorkspaceMembersTestBuildOnly`, and applies `dotCargoConfig`. It
+  handles `dep:` features
   ([#544](https://github.com/nix-community/crate2nix/pull/544)), `cfg(…)`
   conditions on `target_env`, `target_arch` and `target_has_atomic` like
   `Cargo.nix` (see the fixes below), and git dependencies in a subdirectory
@@ -348,7 +351,8 @@ description: A list of all major changes per version.
   `doctests` checks; the more specific setting wins. Setup hooks in
   `inputs` that run in `preCheck` and `postCheck` see the variables of
   `env`, so e.g. `env.PGDATABASE = "api_test"` makes nixpkgs'
-  `postgresqlTestHook` create that database; each test only gets the `env`
+  `postgresqlTestHook` create that database (also for the `inputs` and
+  `env` of `workspaceMembers.<m>.runTests`); each test only gets the `env`
   of its target. `preRun` runs after these hooks, e.g. to load a schema. See
   [A test that needs a database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database).
 * crate2nixConfig reports `checks` and `test.run` settings that can't apply.
@@ -527,7 +531,8 @@ description: A list of all major changes per version.
   default nothing changes, but evaluating prints a warning if a
   `.cargo/config.toml` has settings that `dotCargoConfig = true` would apply:
   a future release may apply them by default, as cargo does. Set
-  `dotCargoConfig = false` to silence it. See
+  `dotCargoConfig = false` to silence it. The `.cargo/config.toml` of
+  out-of-tree sources isn't read. See
   [.cargo/config.toml](/crate2nix/30_building/65_cargo_config/).
 * [#513](https://github.com/nix-community/crate2nix/pull/513): Opt-in
   workspace feature unification: with the new `crate2nixConfig` option
@@ -660,10 +665,9 @@ description: A list of all major changes per version.
   `crate2nix generate` ran: the `crate2nix-sources` directory need not be
   checked in. Regenerate `Cargo.nix` to get this. `crate2nix generate` no
   longer warns that it could not find a configured source for these crates.
-  The `Cargo.nix` of sources with a single crate doesn't change.
-  `dotCargoConfig = true` doesn't read the `.cargo/config.toml` of
-  out-of-tree sources. In the JSON output (`--format json`), the members of a workspace in a `Git` source get its
-  `Git` source with their `path` in it; those of a `Nix` source get no
+  The `Cargo.nix` of sources with a single crate doesn't change. In the
+  JSON output (`--format json`), the members of a workspace in a `Git`
+  source get its `Git` source with their `path` in it; those of a `Nix` source get no
   source, like the root crate of a `Nix` source. `crate2nix generate`
   only warns about a workspace member without a configured source if it is
   in `crate2nix-sources`, not about those of `-f ./Cargo.toml`.
@@ -775,7 +779,8 @@ description: A list of all major changes per version.
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are compiled with `clippy-driver`
   like the library, not with `rustc` as with nixpkgs', so clippy's lints
-  apply to them, too (patch
+  apply to them, too, and their findings can fail the build, e.g. with
+  `-D warnings` (patch
   `nix/build-rust-crate/patches/0002-export-rustc-driver.patch`).
 * crate2nix's `buildRustCrate`: like cargo, a build script's metadata
   (`cargo::metadata=KEY=VALUE`, `cargo:KEY=VALUE`) reaches the build scripts
@@ -870,8 +875,8 @@ description: A list of all major changes per version.
     library's name for all targets of a package, see
     [buildRustCrate fork & nixpkgs](/crate2nix/30_building/50_build_rust_crate/#known-limitations).
   * `CARGO_PKG_DESCRIPTION`, with `--crate-metadata` (fixes
-    [#356](https://github.com/nix-community/crate2nix/issues/356)), which now
-    also forwards the `description` from `Cargo.toml`.
+    [#356](https://github.com/nix-community/crate2nix/issues/356)), which
+    forwards the `description` from `Cargo.toml`, too.
 
   JSON mode sets them, too, and with `--crate-metadata` also
   `CARGO_PKG_LICENSE`, `CARGO_PKG_REPOSITORY` and `CARGO_PKG_HOMEPAGE`.
@@ -888,7 +893,7 @@ description: A list of all major changes per version.
   not know these, so they are derived from the CPU (or, like rustc, from
   `max-atomic-width`, `target-pointer-width` and `atomic-cas` of a custom
   target spec); pass `extraTargetFlags.has_atomic` if they differ from
-  `rustc --print cfg --target <target>` for your target. The JSON output
+  `rustc --print cfg --target <target>` for your target. JSON mode
   (`lib/build-from-json.nix`) evaluates `target_has_atomic` the same way,
   but has no override.
 * [#555](https://github.com/nix-community/crate2nix/pull/555): Dependencies
@@ -981,7 +986,7 @@ description: A list of all major changes per version.
   with `--no-embed-lib` gets no or the wrong library. `internal.crates` has
   the dependencies and local sources in their full form, as before; only
   the data written in `Cargo.nix` is compact. A `Cargo.nix` generated with
-  `--no-embed-lib` needs a library with `cargoNix`, `interfaceVersion` 2.
+  `--no-embed-lib` needs a library with `cargoNix`.
 * [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
   lists `devDependencies` only for the root crate and the workspace members,
   like the JSON output. Cargo resolves dev-dependencies only for
