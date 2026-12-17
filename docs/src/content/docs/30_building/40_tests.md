@@ -256,7 +256,9 @@ too.
   `cargo test --lib`. The checks and `workspaceMembers.<m>.runTests { … }`
   share one test build of all kinds, so they always have the binaries. With
   nixpkgs' `buildRustCrate`, they are those of the normal build.
-* There is no counterpart for `allWorkspaceMembers`.
+* `allWorkspaceMembersTestBuildOnly` builds the test executables of all
+  members, sharing the crates they have in common, see [Checking all
+  workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 
 ### Fixtures and `CARGO_MANIFEST_DIR`
 
