@@ -1198,4 +1198,20 @@ in
     expr = configLib.interfaceVersion;
     expected = 1;
   };
+
+  # Every option that isn't an argument of Cargo.nix (those get their
+  # value from `argumentsModule`) has a default. Newer releases of nixpkgs'
+  # `lib` give a `types.nullOr` option without `default` the value null;
+  # older ones (e.g. 25.11pre) fail when it is read ("was accessed but has
+  # no value defined"), e.g. `toolchain.package` with only `toolchain.file`.
+  testOptionsHaveDefaults = {
+    expr =
+      let
+        inherit (configLib.evaluate { modules = [ ]; inherit pkgs; }) options;
+        all = lib.collect lib.isOption (builtins.removeAttrs options [ "_module" ]);
+      in
+      map (o: lib.showOption o.loc)
+        (builtins.filter (o: !(o ? default) && !(configLib.argumentOptions ? ${lib.head o.loc})) all);
+    expected = [ ];
+  };
 }
