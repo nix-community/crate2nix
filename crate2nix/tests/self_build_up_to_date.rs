@@ -83,7 +83,23 @@ fn pregenerated_up_to_date() {
             Some(pregenerated_build) => {
                 let cargo_nix = PathBuf::from_str(&pregenerated_build)
                     .expect("pregeneratedBuild must be valid path");
-                assert_up_to_date(cargo_nix.parent().expect("Cargo.nix must be in directory"));
+                let project_dir = cargo_nix.parent().expect("Cargo.nix must be in directory");
+                // Without a Cargo.toml, the Cargo.nix is generated from the
+                // out-of-tree sources of its crate2nix-generate.json, which
+                // need to be fetched first. regenerate_cargo_nix.sh (and the
+                // check for uncommitted changes in run_tests.sh) covers them.
+                if !PathBuf::from("../")
+                    .join(project_dir)
+                    .join("Cargo.toml")
+                    .exists()
+                {
+                    println!(
+                        "Skipping {} without Cargo.toml (out-of-tree sources)",
+                        test_config.name
+                    );
+                    continue;
+                }
+                assert_up_to_date(project_dir);
             }
             None => println!("Skipping not pregenerated {}", test_config.name),
         }
