@@ -332,7 +332,7 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 - Type: `null or one of "allow", "warn", "deny", "forbid"`
 - Default: `null`
 
-### `dropDependencies`
+### `crates.<key>.dropDependencies`
 
 Build the crate without its dependencies and build dependencies,
 e.g. a workspace-hack crate of cargo-hakari: the features of the
@@ -479,7 +479,7 @@ Inputs that crates depending on this one get, too. Appended.
 - Type: `list of package`
 - Default: `[ ]`
 
-### `skipNestedCrates`
+### `crates.<key>.skipNestedCrates`
 
 Whether the directories of the local crates nested in the
 directory of this local crate are left out of its source, see

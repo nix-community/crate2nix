@@ -4,7 +4,7 @@
 # and of the flake-parts module (nix/flake-module.nix).
 #
 # The page is checked in, so that the docs of each release have the options
-# of that release. The check `docs-options` fails if it is out of date;
+# of that release. The check `docs-options-up-to-date` fails if it is out of date;
 # regenerate it with docs/regenerate_options.sh. To change what an option
 # says, change its description in the module, not the page.
 { lib }:
@@ -132,7 +132,7 @@ let
   # `crates.<key>` has.
   layerSections = options: lib.concatMapStringsSep "\n"
     (option: optionSection {
-      name = showName option;
+      name = lib.optionalString (!lib.elem option.loc unkeyedLayerNames) "crates.<key>." + showName option;
       inherit option;
       note = lib.optionalString (!lib.elem option.loc unkeyedLayerNames)
         "Only in `crates.<key>`, not in `allCrates`, `localCrates` and `dependencyCrates`.";

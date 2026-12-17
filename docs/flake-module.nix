@@ -52,7 +52,7 @@
           nextMinor = "${lib.versions.major minor}.${toString (lib.toInt (lib.versions.minor minor) + 1)}";
         in
         {
-          docs-options = pkgs.runCommand "docs-options-up-to-date" { } ''
+          docs-options-up-to-date = pkgs.runCommand "docs-options-up-to-date" { } ''
             if ! diff -u ${./src/content/docs/90_reference/30_options.md} ${config.packages.docs-options}; then
               echo "docs/src/content/docs/90_reference/30_options.md is out of date: run docs/regenerate_options.sh" >&2
               exit 1

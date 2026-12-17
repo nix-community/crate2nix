@@ -79,8 +79,8 @@ option definitions in `crate2nix/templates/nix/crate2nix/config.nix` (`crate2nix
 and `nix/flake-module.nix` (the flake-parts module) by `docs/options.nix`. To change
 it, change the `description` of the option (Markdown, like in NixOS modules) and run
 `docs/regenerate_options.sh` from the repository root. The page is checked in, so that
-the docs of a release show the options of that release; the check `docs-options` of
-`nix flake check` fails if it is out of date.
+the docs of a release show the options of that release; the check
+`docs-options-up-to-date` of `nix flake check` fails if it is out of date.
 
 ## 🏷️ Versions
 
