@@ -330,6 +330,16 @@ ordinary libraries and programs that run during the build:
 Proc-macros, build dependencies and everything they depend on keep the plain
 `rustc`, without the flag, and their derivations stay the same.
 
+The [Kani sample project](https://github.com/nix-community/crate2nix/tree/master/sample_projects/kani_target_platform)
+contains a complete configuration with a pinned upstream Kani release and its
+matching nightly Rust compiler. It verifies a crate2nix-built library with
+Kani's standalone driver, including a dependency compiled for both roles.
+Run it on x86_64 Linux from a crate2nix checkout:
+
+```sh
+nix-build --extra-experimental-features flakes sample_projects/kani_target_platform
+```
+
 `targetPlatform` works in every layer, e.g. for CPU-specific flags that reach
 neither your proc-macros nor the dependencies of your build scripts:
 
