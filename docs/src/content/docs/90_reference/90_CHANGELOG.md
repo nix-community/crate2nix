@@ -167,6 +167,9 @@ description: A list of all major changes per version.
   See [settings for the crates of the
   target](/crate2nix/30_building/36_crate2nix_config/#settings-for-the-crates-of-the-target).
   Thank you, @lovesegfault, for the use case in [#481](https://github.com/nix-community/crate2nix/pull/481).
+  An opt-in [Kani sample](https://github.com/nix-community/crate2nix/tree/master/sample_projects/kani_target_platform)
+  verifies a crate2nix-built library with Kani's standalone driver, while
+  its build script and proc-macro use the matching ordinary Rust compiler.
 * `featureUnification = "metadata"`: every crate gets the features that
   `cargo metadata` resolved when `Cargo.nix` was generated, as in JSON mode,
   instead of resolving features at evaluation time. All builds, test builds
