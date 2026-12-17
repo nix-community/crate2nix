@@ -1,0 +1,62 @@
+{
+  "pages": {
+    "10_getting_started/10_flake_template_new/": "10_getting_started/20_flake_template_new/",
+    "10_getting_started/20_installing_crate2nix/": "10_getting_started/30_installing_crate2nix/",
+    "10_getting_started/30_running_crate2nix_without_install/": "10_getting_started/40_running_crate2nix_without_install/",
+    "10_getting_started/40_recommended_setup/": "10_getting_started/10_recommended_setup/",
+    "30_building/36_crate2nix_config/": "30_building/20_crate2nix_config/",
+    "30_building/50_build_rust_crate/": "30_building/90_build_rust_crate/",
+    "30_building/20_choosing_features/": "32_configuring/10_choosing_features/",
+    "30_building/25_feature_unification/": "32_configuring/20_feature_unification/",
+    "30_building/30_crateoverrides/": "32_configuring/30_native_dependencies/",
+    "30_building/32_source_filtering/": "32_configuring/50_source_filtering/",
+    "30_building/60_profiles/": "32_configuring/60_profiles/",
+    "30_building/65_cargo_config/": "32_configuring/70_cargo_config/",
+    "30_building/50_checks/": "37_testing/10_checks/",
+    "30_building/40_tests/": "37_testing/20_tests/",
+    "30_building/45_examples_and_benches/": "45_proposals/10_examples_and_benches/",
+    "30_building/55_api_docs/": "45_proposals/20_api_docs/",
+    "30_building/70_dev_shell/": "45_proposals/30_dev_shell/",
+    "35_toolchains/30_build_std/": "45_proposals/40_build_std/",
+    "35_toolchains/10_custom_toolchains/": "35_toolchains/20_custom_toolchains/",
+    "35_toolchains/20_using_a_rust_overlay/": "35_toolchains/30_using_a_rust_overlay/",
+    "70_design/50_tools_nix/": "20_generating/20_auto_generating/#how-it-works"
+  },
+  "anchors": {
+    "30_building/36_crate2nix_config/": {
+      "native-dependencies": "32_configuring/30_native_dependencies/",
+      "settings-for-the-crates-that-run-during-the-build": "32_configuring/40_build_platform_crates/",
+      "settings-for-the-crates-of-the-target": "32_configuring/40_build_platform_crates/#settings-for-the-crates-of-the-target",
+      "proc-macro-workspace-members": "32_configuring/40_build_platform_crates/#proc-macro-workspace-members",
+      "build-platform-crates": "32_configuring/40_build_platform_crates/#crates-in-both-roles",
+      "workspace-hack-crates": "32_configuring/20_feature_unification/#workspace-hack-crates",
+      "a-test-that-needs-a-database": "37_testing/20_tests/#a-test-that-needs-a-database",
+      "a-runner-a-test-in-a-nixos-vm": "37_testing/30_test_binaries/#a-runner-a-test-in-a-nixos-vm",
+      "checks-in-a-flake": "30_building/30_flakes/#checks-in-a-flake",
+      "with-flake-parts": "30_building/30_flakes/#with-flake-parts",
+      "rust-toolchain": "35_toolchains/10_choosing_a_toolchain/",
+      "options-overview": "90_reference/40_crate2nix_config_semantics/#options-overview",
+      "semantics": "90_reference/40_crate2nix_config_semantics/",
+      "evaluation": "90_reference/40_crate2nix_config_semantics/#evaluation",
+      "merging": "90_reference/40_crate2nix_config_semantics/#merging",
+      "keys": "90_reference/40_crate2nix_config_semantics/#keys",
+      "validation-and-warnings": "90_reference/40_crate2nix_config_semantics/#validation-and-warnings",
+      "evaluation-cost": "90_reference/40_crate2nix_config_semantics/#evaluation-cost",
+      "not-implemented-yet": "90_reference/40_crate2nix_config_semantics/#not-implemented-yet",
+      "compatibility-and-migration": "90_reference/50_compatibility/",
+      "json-mode": "90_reference/50_compatibility/#json-mode",
+      "crateconfig-and-crate-confignix": "90_reference/50_compatibility/#crateconfig-and-crate-confignix",
+      "defaultcrateoverrides": "90_reference/50_compatibility/#defaultcrateoverrides",
+      "migrating": "90_reference/50_compatibility/#migrating"
+    },
+    "30_building/40_tests/": {
+      "building-the-test-binaries-without-running-them": "37_testing/30_test_binaries/",
+      "testbuildonly-on-workspace-members-and-the-root-crate": "37_testing/30_test_binaries/#testbuildonly-on-workspace-members-and-the-root-crate",
+      "example-running-integration-tests-in-a-nixos-vm-test": "37_testing/30_test_binaries/#example-running-integration-tests-in-a-nixos-vm-test",
+      "running-selected-tests-runtests": "37_testing/30_test_binaries/#running-selected-tests-runtests",
+      "semantics": "37_testing/30_test_binaries/#semantics",
+      "updating-snapshot-tests-insta": "37_testing/30_test_binaries/#updating-snapshot-tests-insta",
+      "the-test-targets-file-testsjson": "37_testing/30_test_binaries/#the-test-targets-file-testsjson"
+    }
+  }
+}

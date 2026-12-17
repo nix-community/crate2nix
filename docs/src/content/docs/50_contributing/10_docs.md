@@ -121,7 +121,9 @@ part of the URLs:
 
 A how-to page shows how to do one thing and links to the reference for the details,
 rather than repeating them. Moving or renaming a page changes its URL: update the links,
-also those in the code (`nix build .#docs` finds them).
+also those in the code (`nix build .#docs` finds them), and add the old URL to
+`docs/moved-pages.json`, so that it redirects to the new one. Generated `Cargo.nix`
+files, the 0.15 docs and other sites link to the old URLs.
 
 ## 🚀 Docs Project Structure
 

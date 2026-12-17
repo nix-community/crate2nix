@@ -10,7 +10,7 @@ nixpkgs module system:
 ```nix
 let
   cargoNix = pkgs.callPackage ./Cargo.nix {
-    # For the `clippy` check, see "Checks in a flake".
+    # For the `clippy` check, see "Flakes and flake-parts".
     buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
     crate2nixConfig = { pkgs, ... }: {
       crates.openssl-sys = {
@@ -132,7 +132,7 @@ use `lib.mkDefault`:
     lints = lib.mkDefault "cargo";
     capLints = lib.mkDefault "warn";
     # Doctests for every library of the workspace (with crate2nix's
-    # `buildRustCrate`, see "Checks in a flake").
+    # `buildRustCrate`, see "Flakes and flake-parts").
     checks.doctests.enable = lib.mkDefault true;
   };
   # Except for generated code.
