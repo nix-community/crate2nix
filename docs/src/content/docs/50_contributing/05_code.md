@@ -70,10 +70,8 @@ the generated Cargo.nix will be overwritten by `./regenerate_cargo_nix.sh`.
 ## Hacking on `buildRustCrate` in nixpkgs
 
 Since `crate2nix` heavily depends on `buildRustCrate` in `nixpkgs`, it makes
-sense to hack on them together. For changes to crate2nix's [own
-variant](/crate2nix/30_building/50_build_rust_crate/) of it, see
-[`nix/build-rust-crate/README.md`](https://github.com/nix-community/crate2nix/blob/master/nix/build-rust-crate/README.md)
-instead.
+sense to hack on them together. For changes to crate2nix's own
+variant of it, see [Contributing: buildRustCrate](/crate2nix/50_contributing/07_build_rust_crate/) instead.
 
 To be able to provide pull requests, you probably want to fork
 [nixpkgs](https://github.com/NixOS/nixpkgs) first. Once you have done that,

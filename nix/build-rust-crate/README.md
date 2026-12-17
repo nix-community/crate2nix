@@ -7,8 +7,12 @@ crate2nix is closely coupled to `buildRustCrate`, and new crate2nix features
 own copy lets us add them without waiting for a nixpkgs release, while keeping
 the changes small enough to propose them back to nixpkgs.
 
-User documentation, with the list of changes and their nixpkgs pull requests:
-<https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/>.
+* How to use it:
+  <https://nix-community.github.io/crate2nix/30_building/50_build_rust_crate/>
+* Design, with the list of changes and their nixpkgs pull requests:
+  <https://nix-community.github.io/crate2nix/70_design/30_build_rust_crate/>
+* Compatibility rules for changes:
+  <https://nix-community.github.io/crate2nix/50_contributing/07_build_rust_crate/>
 
 ## Upstream revision
 
@@ -33,30 +37,9 @@ plus the patches in `patches/`.
 
 ## Policy
 
-* **Drop-in.** crate2nix's `buildRustCrate` accepts exactly the arguments of
-  nixpkgs' `buildRustCrate` (at the vendored revision) with the same behaviour,
-  except for the bug fixes in `patches/`, so `buildRustCrateForPkgs pkgs` can
-  replace `pkgs.buildRustCrate`. Patches may only add things and fix bugs.
-* **Opt-in.** The generated `Cargo.nix` and `appliedCargoNix` default to
-  `pkgs.buildRustCrate`. Users opt in with the base config `"0.16"`, if the
-  `Cargo.nix` doesn't embed crate2nix's library (an embedded one doesn't contain
-  this directory), or by passing `buildRustCrateForPkgs`.
-* **Both builders work.** Everything works with both builders, except features
-  that need crate2nix's `buildRustCrate`: those fail with a clear error under
-  `pkgs.buildRustCrate`. Such a feature adds its name to `marker.features` in
-  `default.nix` and checks for it with `requireFeature` (or `supportsFeature`
-  to fall back gracefully). The sample-project tests in `../../tests.nix` keep
-  running with `pkgs.buildRustCrate`; a selection of them also runs with
-  crate2nix's (`*_crate2nixBuildRustCrate`).
-* **Upstreamable.** Keep `vendored/` as close to upstream as possible: one
-  patch per feature, each with a description and its upstream status (e.g. a
-  link to the nixpkgs PR). List it in the tables of the user documentation,
-  too, with the same status. Keep the nixpkgs code style (`nixfmt`), and don't
-  run crate2nix's formatter (`nixpkgs-fmt`) on `vendored/`. The formatting
-  command in `run_tests.sh` and CLAUDE.md skips it, but a bare `nix fmt`
-  would not (the `buildRustCrate_vendoredIsUpstreamPlusPatches` check catches
-  that).
-* **Only crate2nix-specific glue goes into `default.nix`**, not into patches.
+Changes must keep the [compatibility
+rules](https://nix-community.github.io/crate2nix/50_contributing/07_build_rust_crate/#compatibility):
+drop-in, opt-in, both builders work, upstreamable.
 
 ## Changing the vendored code
 
