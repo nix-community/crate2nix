@@ -46,7 +46,8 @@ conflict (see [Trade-offs](#trade-offs)).
 ## Enabling it
 
 `baseConfig = "0.16"` already enables it. To set it without that base config, or
-to change what the base config sets, use the `featureUnification` option of
+to change what the base config sets, use the
+[`featureUnification`](/crate2nix/90_reference/30_options/#featureunification) option of
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/). Set it in
 `crate2nix-config.nix` next to `Cargo.nix`, for every import:
 

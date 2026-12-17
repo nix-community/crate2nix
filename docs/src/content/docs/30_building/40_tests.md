@@ -43,7 +43,8 @@ and of the binaries and the integration tests, like `cargo test --lib --bins
 
 ## Choosing which tests run
 
-`test.run` applies to all tests of a crate (`test.run."*"`), to the tests of a
+[`test.run`](/crate2nix/90_reference/30_options/#testrun)
+applies to all tests of a crate (`test.run."*"`), to the tests of a
 kind (`test.run.<kind>."*"`) or to one target (`test.run.<kind>.<target>`).
 The kinds:
 
@@ -307,8 +308,9 @@ let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/input.txt"
   not in that directory. Before, `env!("CARGO_MANIFEST_DIR")` was the
   temporary build directory of the test build, which the tests found only if
   their run happened to have a copy of the source at the same path.
-  [crate2nixConfig's](/crate2nix/30_building/36_crate2nix_config/)
-  `test.manifestDirInStore = false` keeps the build directory, e.g. for a
+  Setting [crate2nixConfig's](/crate2nix/30_building/36_crate2nix_config/)
+  [`test.manifestDirInStore`](/crate2nix/90_reference/30_options/#testmanifestdirinstore)
+  to `false` keeps the build directory, e.g. for a
   macro that reads files the build created there. Dependencies, their tests
   and the normal and release builds of a crate are not affected.
 * When the tests run (the checks, `runTests`), `CARGO_MANIFEST_DIR` is set to

@@ -1,5 +1,5 @@
 ---
-title: Option reference
+title: crate2nixConfig option reference
 description: All options of crate2nixConfig and of the flake-parts module, generated from their definitions.
 editUrl: false
 ---

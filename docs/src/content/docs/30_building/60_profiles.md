@@ -177,8 +177,10 @@ and rustc rejects `-C lto` together with `-C embed-bitcode=no`. Better, set
 
 ## Setting the options
 
-`applyCargoProfiles`, `cargoProfileDefaults`, `cargoProfile` and
-`cargoProfiles` are options of
+[`applyCargoProfiles`](/crate2nix/90_reference/30_options/#applycargoprofiles),
+[`cargoProfileDefaults`](/crate2nix/90_reference/30_options/#cargoprofiledefaults),
+[`cargoProfile`](/crate2nix/90_reference/30_options/#cargoprofile) and
+[`cargoProfiles`](/crate2nix/90_reference/30_options/#cargoprofiles) are options of
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build),
 not arguments of `Cargo.nix`. Set them for every import of `Cargo.nix` in
 `crate2nix-config.nix`, next to it:

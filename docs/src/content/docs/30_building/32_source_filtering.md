@@ -53,7 +53,7 @@ contains a crate, `Path::exists` checks, or tests that iterate over the
 member directories (and pass with none).
 
 Give one crate its whole directory again with the setting
-`crates.<name>.skipNestedCrates` of
+[`crates.<name>.skipNestedCrates`](/crate2nix/90_reference/30_options/#crateskeyskipnestedcrates) of
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
 `crate2nix-config.nix`:
 
@@ -91,7 +91,7 @@ scope: their source is the whole checkout.
 
 ## Choosing the files: `localCratesFileset`
 
-The `localCratesFileset` option of
+The [`localCratesFileset`](/crate2nix/90_reference/30_options/#localcratesfileset) option of
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/#settings-of-the-whole-build)
 is a function that returns the files of a local crate as a
 [`lib.fileset`](https://nixos.org/manual/nixpkgs/stable/#sec-functions-library-fileset).
@@ -179,7 +179,8 @@ also live in `crate2nix-config.nix`, for every import of `Cargo.nix`.
 ## Choosing the source directory: `localCratesSrc`
 
 `Cargo.nix` refers to local crates relative to its own location (`./.`).
-With the `localCratesSrc` option of `crate2nixConfig`, you can choose the
+With the [`localCratesSrc`](/crate2nix/90_reference/30_options/#localcratessrc)
+option of `crate2nixConfig`, you can choose the
 directory that contains them instead, e.g. a fetched or patched copy of the
 repository:
 
