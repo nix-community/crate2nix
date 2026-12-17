@@ -83,27 +83,26 @@ semantics](/crate2nix/30_building/50_checks/#semantics).
 ## Doctests
 
 The `doctests` check runs the code examples in the documentation comments of
-the library, like `cargo test --doc`:
-
-```nix
-# crate2nix-config.nix
-{
-  baseConfig = "0.16";
-  localCrates.checks.doctests.enable = true;
-}
-```
-
-```bash
-nix build -f Cargo.nix workspaceMembers.my_server.checks.doctests
-```
-
-Doctests need [crate2nix's
+the library, like `cargo test --doc`. Doctests need [crate2nix's
 `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/). The base
 config `"0.16"` uses it for a `Cargo.nix` generated with
 [`--no-embed-lib`](/crate2nix/30_building/36_crate2nix_config/#shipped-with-crate2nix-or-embedded);
-otherwise set `buildRustCrateForPkgs` to it, see [Using
-it](/crate2nix/30_building/50_build_rust_crate/#using-it). With nixpkgs' `buildRustCrate`, evaluating the check is an
-error that explains how to switch. With the `tests` check, both share one test
+otherwise set `buildRustCrateForPkgs` to it, e.g. in a flake:
+
+```nix
+cargoNix = pkgs.callPackage ./Cargo.nix {
+  crate2nixConfig = {
+    baseConfig = "0.16";
+    # Not needed for a Cargo.nix generated with `--no-embed-lib`.
+    buildRustCrateForPkgs = crate2nix.tools.${system}.buildRustCrateForPkgs;
+    localCrates.checks.doctests.enable = true;
+  };
+};
+# cargoNix.workspaceMembers.my_server.checks.doctests
+```
+
+With nixpkgs' `buildRustCrate`, evaluating the check is an error that explains
+how to switch. With the `tests` check, both share one test
 build, so nothing compiles twice. Failing doctests fail the check, and the
 output of `rustdoc --test` is its log.
 
@@ -265,9 +264,13 @@ crate2nix's `buildRustCrate`. Not yet in JSON mode.
   linked in.
 * Only the tests of the selected crate itself are built, not those of its
   dependencies, as with `cargo test -p <name>`.
-* `testBuildOnly` is the test build that the checks run, e.g. with the [cargo
-  profile](/crate2nix/30_building/60_profiles/) `test` instead of `dev`, and
-  tests always unwind.
+* `testBuildOnly` has the settings of the test build that the checks run, e.g.
+  the [cargo profile](/crate2nix/30_building/60_profiles/) `test` instead of
+  `dev`, and tests always unwind. It is the same derivation, unless the
+  `doctests` check is enabled, whose test build also has the doctests.
+* Like `build`, `testBuildOnly` takes overrides, e.g.
+  `testBuildOnly.override { features = [ "postgres" ]; }` for the tests with
+  other features.
 * With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
   `testBuildOnly` shares the test feature set and the dependency builds of all
   members, exactly like the checks.
@@ -322,14 +325,14 @@ let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/input.txt"
   directory, too, since insta would otherwise run `cargo metadata`, which
   isn't there, and `INSTA_UPDATE` to `no`, as on CI: a snapshot that doesn't
   match fails the test with its diff, and no `.snap.new` files are written.
-  Both can be overridden with `env` in `test.run`.
+  Both can be overridden with `env` in `test.run` or `runTests`.
 
 ### Updating snapshot tests (insta)
 
 Snapshot tests, e.g. with [insta](https://insta.rs), write new snapshots
 into the source, which a build in Nix can't. `testRunner` of a workspace
-member (or of the root crate) is a program that runs the test executables of
-`testBuildOnly` outside of Nix, in the crate's directory in your checkout:
+member (or of the root crate) is a program that runs the test executables
+(those of `testBuildOnly`) outside of Nix, in the crate's directory in your checkout:
 
 ```bash
 # In the checkout, e.g. with `packages.my-server-tests = cargoNix.workspaceMembers.my-server.testRunner;`
@@ -466,7 +469,8 @@ When cross-compiling, the tests are skipped, without an error, if the build
 platform can't execute them. The derivation that runs them is the `test`
 attribute of the result, and its test build `test.testCrate`
 ([#482](https://github.com/nix-community/crate2nix/pull/482)); with
-`runTests = true`, that is the same derivation as `testBuildOnly`.
+`runTests = true`, that is the same derivation as `testBuildOnly` when both are
+called with the same arguments.
 `runTests = true` runs the unit and integration tests, not the doctests.
 
 ### Only some kinds of tests

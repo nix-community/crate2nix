@@ -569,8 +569,11 @@ Checks are separate attributes, never part of the release build:
     let
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
       cargoNix = pkgs.callPackage ./Cargo.nix {
-        buildRustCrateForPkgs = crate2nix.tools.x86_64-linux.buildRustCrateForPkgs;
         crate2nixConfig = { lib, ... }: {
+          # crate2nix's buildRustCrate, for doctests and clippy; not needed
+          # with baseConfig "0.16" and a Cargo.nix generated with
+          # --no-embed-lib.
+          buildRustCrateForPkgs = crate2nix.tools.x86_64-linux.buildRustCrateForPkgs;
           localCrates.checks = {
             tests.enable = lib.mkDefault true;
             doctests.enable = lib.mkDefault true;
