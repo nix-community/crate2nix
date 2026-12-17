@@ -352,6 +352,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        hasLib = false;
         sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         dependencies = [

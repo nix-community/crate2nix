@@ -73,6 +73,15 @@ pub struct CrateDerivation {
     /// metadata` lists them and `cargo fmt` formats them, relative to the
     /// crate's directory, for the `fmt` check; empty for other crates.
     pub source_roots: Vec<PathBuf>,
+    /// Whether buildRustCrate builds the unit tests of a library for this
+    /// workspace member: whether it has a library target (as `lib`) or
+    /// `src/lib.rs`; `None` for other crates.
+    pub has_lib: Option<bool>,
+    /// The names of the integration test executables that buildRustCrate
+    /// builds for this workspace member, from the files in `tests/`
+    /// (`tests/<name>.rs`, `tests/<name>/main.rs`), whatever Cargo.toml
+    /// says; empty for other crates.
+    pub integration_test_names: Vec<String>,
     pub proc_macro: bool,
     /// This derivation builds the root crate or a workspace member.
     pub is_root_or_workspace_member: bool,
@@ -278,6 +287,16 @@ impl CrateDerivation {
             .dedup()
             .collect();
 
+        // As buildRustCrate: the library's file (`libPath`, see the
+        // template) or `src/lib.rs`.
+        let has_lib = is_root_or_workspace_member
+            .then(|| lib.is_some() || package_path.join("src/lib.rs").exists());
+        let integration_test_names = if is_root_or_workspace_member {
+            integration_test_names(&package_path.join("tests"))
+        } else {
+            vec![]
+        };
+
         Ok(CrateDerivation {
             crate_name: package.name.to_string(),
             edition: package.edition.to_string(),
@@ -324,6 +343,8 @@ impl CrateDerivation {
             binaries,
             test_targets,
             source_roots,
+            has_lib,
+            integration_test_names,
             is_root_or_workspace_member,
             lints,
         })
@@ -916,6 +937,35 @@ pub struct BuildTarget {
 
 fn default_true() -> bool {
     true
+}
+
+/// The names of the integration test executables that buildRustCrate builds
+/// from the files in `tests_dir`: `<name>.rs` and `<name>/main.rs` (with
+/// `main.rs` itself named `main`), sorted.
+fn integration_test_names(tests_dir: &Path) -> Vec<String> {
+    // Not a symlink to a directory either, as `find tests -maxdepth 1`.
+    if !std::fs::symlink_metadata(tests_dir).is_ok_and(|m| m.is_dir()) {
+        return vec![];
+    }
+    let Ok(entries) = std::fs::read_dir(tests_dir) else {
+        return vec![];
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            // As `find` without `-L`: not into symlinks to directories.
+            let file_type = e.file_type().ok()?;
+            if file_type.is_dir() {
+                path.join("main.rs").is_file().then_some(name)
+            } else {
+                name.strip_suffix(".rs").map(str::to_string)
+            }
+        })
+        .sorted()
+        .dedup()
+        .collect()
 }
 
 impl BuildTarget {
@@ -1788,4 +1838,24 @@ pub fn nested_crates() {
     .into_iter()
     .collect();
     assert_eq!(nested, expected);
+}
+
+#[test]
+pub fn integration_test_names_as_build_rust_crate() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let tests = dir.path().join("tests");
+    assert!(integration_test_names(&tests).is_empty());
+    for file in [
+        "a.rs",
+        "main.rs",
+        "b/main.rs",
+        "c/other.rs",
+        "deep/er/main.rs",
+        "notes.txt",
+    ] {
+        let path = tests.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    }
+    assert_eq!(integration_test_names(&tests), vec!["a", "b", "main"]);
 }

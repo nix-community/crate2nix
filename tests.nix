@@ -3772,6 +3772,64 @@ in
         "my_tool_unit_test"
       ];
 
+      # crate2nixConfig's `checks.testTargets`: one derivation per test
+      # target, named as in tests.json; not for the binary needs-feature
+      # (`required-features`), nor for what `test.run` disables.
+      test_kinds_test_targets =
+        let
+          withTargets = pkgs.callPackage
+            (tools.generatedCargoNix {
+              name = "test_kinds";
+              src = ./sample_projects/test_kinds;
+            })
+            {
+              crate2nixConfig.crates.test_kinds = {
+                checks.testTargets.enable = true;
+                test.run."*".env.TEST_KINDS_ALLOWED = "lib bin test";
+                test.run.integration.nested.enable = false;
+              };
+            };
+          targets = withTargets.workspaceMembers.test_kinds.checks.testTargets;
+          names = lib.mapAttrs (_: builtins.attrNames) targets;
+          # The derivations that run one target, with the test that it ran.
+          ran = {
+            lib.test_kinds = [ "lib_unit_test" ];
+            bins.test_kinds = [ "bin_unit_test" ];
+            bins.other = [ "other_bin_unit_test" ];
+            bins.my-tool = [ "my_tool_unit_test" ];
+            integration.integration = [ "integration_test" ];
+            integration.needs-feature = [ "needs_feature_integration_test" ];
+          };
+        in
+        assert names == lib.mapAttrs (_: builtins.attrNames) ran;
+        # All files in tests/, as buildRustCrate builds them: also with
+        # `test = false` and without their `required-features`.
+        assert builtins.attrNames
+          (pkgs.callPackage
+            (tools.generatedCargoNix { name = "test_targets"; src = ./sample_projects/test_targets; })
+            { crate2nixConfig.localCrates.checks.testTargets.enable = true; }).workspaceMembers.test_targets.checks.testTargets.integration
+        == [ "auto" "gated" "manual" ];
+        # Without a library, no `lib` target.
+        assert lib.mapAttrs (_: builtins.attrNames)
+          (pkgs.callPackage
+            (tools.generatedCargoNix { name = "bin"; src = ./sample_projects/bin; })
+            { crate2nixConfig.localCrates.checks.testTargets.enable = true; }).workspaceMembers.hello_world_bin.checks.testTargets
+        == { lib = [ ]; bins = [ "hello_world_bin" ]; integration = [ ]; };
+        assert builtins.attrNames withTargets.checks == lib.sort lib.lessThan
+          (lib.concatLists (lib.mapAttrsToList (kind: ts: map (t: "test_kinds-test-${kind}-${t}") (builtins.attrNames ts)) ran));
+        # The same test build as `testBuildOnly`.
+        assert lib.all (drv: drvPath drv.testCrate == drvPath withTargets.workspaceMembers.test_kinds.testBuildOnly)
+          (lib.concatMap builtins.attrValues (builtins.attrValues targets));
+        pkgs.runCommand "test_kinds_test_targets" { } ''
+          ${lib.concatStrings (lib.concatLists (lib.mapAttrsToList (kind: lib.mapAttrsToList (target: tests: ''
+            echo ${kind}/${target}
+            grep -o 'test [a-z_:]* \.\.\. ok' ${targets.${kind}.${target}} | sed 's/tests:://' | sort > ran
+            printf 'test %s ... ok\n' ${lib.escapeShellArgs tests} | sort > expected
+            diff -u expected ran
+          '')) ran))}
+          touch $out
+        '';
+
       test_kinds_eval =
         assert lib.assertMsg (failedEvalChecks == [ ]) "runTests checks failed: ${toString failedEvalChecks}";
         pkgs.runCommand "test_kinds_eval" { } "touch $out";

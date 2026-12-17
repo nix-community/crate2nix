@@ -82,7 +82,8 @@
           one, all members
         '';
         checks.enable = lib.mkEnableOption ''
-          the checks of `Cargo.nix` (`cargoNix.checks`, `"<member>-<check>"`)
+          the checks of `Cargo.nix` (`cargoNix.checks`, `"<member>-<check>"`,
+          `"<member>-test-<kind>-<target>"` for `checks.testTargets`)
           as the flake's `checks`. Which checks exist is decided by
           `config` (`checks.<name>.enable`, e.g. by the base config "0.16")
         '';

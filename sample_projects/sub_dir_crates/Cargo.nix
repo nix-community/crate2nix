@@ -202,6 +202,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        hasLib = false;
         sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         authors = [ "Peter Kolloch <info@eigenvalue.net>" ];

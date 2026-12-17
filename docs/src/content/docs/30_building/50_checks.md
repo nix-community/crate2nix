@@ -3,11 +3,12 @@ title: Checks (tests, doctests, clippy and rustfmt)
 ---
 
 A check is a derivation that looks at one workspace member and either succeeds
-or fails the build. crate2nix has five built-in checks:
+or fails the build. crate2nix has six built-in checks:
 
 | Check         | Like cargo's                         | Does                                                                                             |
 | :------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------- |
 | `tests`       | `cargo test --lib --bins --test '*'` | runs the unit tests of the library and of the binaries, and the integration tests                |
+| `testTargets` | `cargo test --test <target>`, …      | the same as `tests`, with a derivation for each test target                                      |
 | `doctests`    | `cargo test --doc`                   | runs the documentation tests of the library                                                      |
 | `clippy`      | `cargo clippy`                       | lints the library and the binaries                                                               |
 | `clippyTests` | `cargo clippy --tests`               | lints the library and the binaries compiled as tests (`#[cfg(test)]`), and the integration tests |
@@ -66,14 +67,15 @@ in
 }
 ```
 
-| Option                   | Type            | Default                                                               | Meaning                                                                        |
-| :----------------------- | :-------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
-| `checks.tests.enable`    | `null` or bool  | `null` (disabled; `true` for local crates with `baseConfig = "0.16"`) | whether the member has the `tests` check                                       |
-| `checks.doctests.enable` | `null` or bool  | `null` (disabled)                                                     | whether the member has the `doctests` check                                    |
-| `checks.clippy.enable`   | `null` or bool  | `null` (disabled)                                                     | whether the member has the `clippy` check                                      |
-| `checks.clippy.tests`    | bool            | `false`                                                               | with `clippy.enable`, whether the member also has the `clippyTests` check      |
-| `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]`                                                    | arguments for `clippy-driver`; definitions replace the default and concatenate |
-| `checks.fmt.enable`      | `null` or bool  | `null` (disabled)                                                     | whether the member has the `fmt` check                                         |
+| Option                      | Type            | Default                                                               | Meaning                                                                        |
+| :-------------------------- | :-------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| `checks.tests.enable`       | `null` or bool  | `null` (disabled; `true` for local crates with `baseConfig = "0.16"`) | whether the member has the `tests` check                                       |
+| `checks.testTargets.enable` | `null` or bool  | `null` (disabled)                                                     | whether the member has the `testTargets` checks                                |
+| `checks.doctests.enable`    | `null` or bool  | `null` (disabled)                                                     | whether the member has the `doctests` check                                    |
+| `checks.clippy.enable`      | `null` or bool  | `null` (disabled)                                                     | whether the member has the `clippy` check                                      |
+| `checks.clippy.tests`       | bool            | `false`                                                               | with `clippy.enable`, whether the member also has the `clippyTests` check      |
+| `checks.clippy.args`        | list of strings | `[ "-Dwarnings" ]`                                                    | arguments for `clippy-driver`; definitions replace the default and concatenate |
+| `checks.fmt.enable`         | `null` or bool  | `null` (disabled)                                                     | whether the member has the `fmt` check                                         |
 
 The enabled checks are available as
 
@@ -128,6 +130,45 @@ disables single test targets:
 The check fails if the member has no test target of that name, e.g. because of a
 typo, and lists the ones it has. It only warns in the log if `Cargo.toml` has the
 target but the test build doesn't, e.g. a binary without its `required-features`.
+
+### One derivation per test target
+
+With `checks.testTargets.enable`, each test target of the member runs in a
+derivation of its own, e.g. so that the targets run in parallel, or one that
+failed runs again without the others:
+
+```nix
+{
+  localCrates.checks = {
+    tests.enable = false;
+    testTargets.enable = true;
+  };
+}
+```
+
+They are `workspaceMembers.<member>.checks.testTargets.<kind>.<target>`, with
+the kinds of `test.run` (`lib`, `bins`, `integration`) and the names of
+[`tests.json`](/crate2nix/30_building/40_tests/#the-test-targets-file-testsjson),
+which `test.run.<kind>.<target>` uses, too: the library's name with `_` for `-`,
+the binaries' names, and the integration tests named after their files
+(`tests/api.rs` and `tests/api/main.rs` are `api`): like `tests`, crate2nix
+builds all of these files, whatever `Cargo.toml` says about them. In `cargoNix.checks`, they
+are `"<member>-test-<kind>-<target>"`, e.g. `my_server-test-integration-api`.
+
+* They are the test targets that `tests` runs: those that the test build has
+  and `test.run` doesn't disable. Binaries whose `required-features` aren't
+  enabled have none. A source filter that leaves out files of the test targets
+  that `Cargo.nix` records makes their derivations fail.
+* They run with the same test build as `tests` and the same settings of
+  `test.run`, so enabling both compiles the tests once but runs them twice;
+  usually you disable `tests`.
+* The doctests are a check of their own, `doctests`, already.
+* The names are those of crate2nix's `buildRustCrate` and of a recent nixpkgs;
+  an older one names `tests/api/main.rs` `api_main`, so that its derivation
+  fails.
+* They need a `Cargo.nix` generated by crate2nix 0.16.0 or later, which
+  records whether a member has a library and the files in its `tests/`. Like `tests`, they don't exist if the build
+  platform can't run the member's test executables.
 
 See [A test that needs a
 database](/crate2nix/30_building/36_crate2nix_config/#a-test-that-needs-a-database)
@@ -288,5 +329,3 @@ These parts of the design don't exist yet. Setting their options is an error.
   build and toolchain. This would also be the way to run the tests with
   cargo-nextest
   ([#462](https://github.com/nix-community/crate2nix/pull/462)).
-* **One derivation per test target** (`checks.testTargets`), see
-  [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/#not-implemented-yet).
