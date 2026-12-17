@@ -8,15 +8,16 @@ optimization level, debug info, LTO, codegen units, panic strategy,
 per-package overrides and custom profiles, as set in the `[profile.*]`
 sections of your `Cargo.toml`.
 
-Profiles are opt-in: they apply when you choose a profile or change one from
-Nix, or with `applyCargoProfiles = true` (see
-[`applyCargoProfiles`](#applycargoprofiles)). Otherwise crates are
-built as by crate2nix versions without profile support, and the `[profile.*]`
+[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
+profiles are off. They apply when you choose a profile or change one from Nix, or with
+`applyCargoProfiles = true` (see [`applyCargoProfiles`](#applycargoprofiles)). Otherwise
+crates are built as by crate2nix versions without profile support, and the `[profile.*]`
 sections of `Cargo.toml` are ignored.
 
-By default, only the settings that a profile sets become `rustc` flags; the
-others keep `buildRustCrate`'s defaults. To also get cargo's defaults for
-them, e.g. 16 codegen units, set `cargoProfileDefaults = true` (see
+[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), only
+the settings that a profile sets become `rustc` flags; the others keep
+`buildRustCrate`'s defaults. To also get cargo's defaults for them, e.g. 16 codegen
+units, set `cargoProfileDefaults = true` (see
 [`cargoProfileDefaults`](#cargoprofiledefaults)).
 
 :::note
@@ -25,8 +26,8 @@ Set `applyCargoProfiles` and `cargoProfileDefaults` explicitly, e.g. in
 `crate2nix-config.nix`, to keep your builds as they are.
 :::
 
-The recommended [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) sets
-both.
+The recommended `baseConfig = "0.16"` sets both `applyCargoProfiles` and
+`cargoProfileDefaults`.
 
 ## Choosing a profile
 

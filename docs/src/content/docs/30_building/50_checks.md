@@ -16,9 +16,8 @@ or fails the build. crate2nix has four built-in checks:
 
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) module. No
-check is enabled by default, but the [base
-config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
-`"0.16"` enables `tests` for all workspace members.
+check is enabled [by default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
+The recommended `baseConfig = "0.16"` enables `tests` for all workspace members.
 
 :::caution[Experimental]
 The names and the details of the options may still change. A rustfmt check and

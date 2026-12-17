@@ -2,13 +2,13 @@
 title: .cargo/config.toml
 ---
 
-Cargo reads configuration from `.cargo/config.toml` files, e.g. `rustflags`
-for a target or environment variables for the build. crate2nix can apply the
-settings that affect how crates are built. It doesn't do so by default, since
-that would change the builds of existing projects, e.g. with `rustflags` meant
-only for local development such as `-C target-cpu=native`. Turn it on with
-the `dotCargoConfig` option of
-[`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
+Cargo reads configuration from `.cargo/config.toml` files, e.g. `rustflags` for a target
+or environment variables for the build. crate2nix can apply the settings that affect how
+crates are built. It doesn't do so [by
+default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), since
+that would change the builds of existing projects, e.g. with `rustflags` meant only for
+local development such as `-C target-cpu=native`. Turn it on with the `dotCargoConfig`
+option of [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/), e.g. in
 `crate2nix-config.nix` next to `Cargo.nix`:
 
 ```toml
@@ -30,8 +30,7 @@ OPENSSL_NO_VENDOR = "1"
 }
 ```
 
-The recommended [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) sets
-it, too.
+The recommended `baseConfig = "0.16"` sets it, too.
 
 | `dotCargoConfig` | Effect                                                                                   |
 | :--------------- | :--------------------------------------------------------------------------------------- |

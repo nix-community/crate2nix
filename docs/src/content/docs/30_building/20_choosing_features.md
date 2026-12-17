@@ -94,6 +94,7 @@ features as with resolver "1".
 ## Workspaces
 
 In a workspace, the features of dependencies are resolved separately for each
-member by default. To resolve them for all members together, so that the members
-share their dependencies' builds, see
+member [by default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
+The recommended `baseConfig = "0.16"` resolves them for all members together, so
+that the members share their dependencies' builds, see
 [Feature unification in workspaces](/crate2nix/30_building/25_feature_unification/).
