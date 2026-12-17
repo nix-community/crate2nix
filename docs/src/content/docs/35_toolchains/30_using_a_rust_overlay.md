@@ -126,3 +126,6 @@ cargoNixAarch64 = import generatedCargoNix {
   inherit buildRustCrateForPkgs;
 };
 ```
+
+For statically linked binaries with musl, see [Static binaries with
+musl](/crate2nix/30_building/40_static_binaries/).
