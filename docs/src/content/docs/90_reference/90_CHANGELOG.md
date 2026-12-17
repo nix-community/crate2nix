@@ -981,6 +981,13 @@ description: A list of all major changes per version.
   evaluation time with crate2nix's `buildRustCrate`, and a sixth with
   `pkgs.buildRustCrate`. The derivations are unchanged.
 
+### Documentation
+
+* [Private registries](/crate2nix/32_configuring/80_private_registries/):
+  how to build crates from alternative and private registries, also ones
+  that need a login, and what doesn't work yet
+  ([#208](https://github.com/nix-community/crate2nix/issues/208)).
+
 ### Internal
 
 * The `Cargo.nix` files checked into crate2nix's repository (its own and

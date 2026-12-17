@@ -28,6 +28,9 @@ nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
   to Nix expressions. This should cover the common `cfg` values, but probably not
   all. Please let us know if you hit problems.
 * Examples and benchmarks are [not built](/crate2nix/45_proposals/10_examples_and_benches/).
+* Crates from [alternative registries](/crate2nix/32_configuring/80_private_registries/)
+  only work with a sparse index and a `Cargo.nix` generated with `crate2nix
+  generate`, not with `generatedCargoNix`.
 * Building the standard library (`-Z build-std`) is [not
   supported](/crate2nix/45_proposals/40_build_std/).
 
@@ -40,6 +43,9 @@ nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
   used both as a build dependency (or by a proc-macro) and as a normal
   dependency no longer gets the union of the features of both uses. See
   [Feature resolver](/crate2nix/32_configuring/10_choosing_features/#feature-resolver).
+* Since 0.15: Crates from [alternative and private
+  registries](/crate2nix/32_configuring/80_private_registries/) with a sparse
+  index.
 * Since 0.11: Binaries whose `required-features` are not enabled are skipped, as
   with cargo, see [#129](https://github.com/nix-community/crate2nix/issues/129).
 * Since 0.8: Local paths are no longer part of the generated build file through

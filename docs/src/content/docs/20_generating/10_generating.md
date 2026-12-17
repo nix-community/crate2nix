@@ -142,8 +142,9 @@ files of crate2nix, so editing a source file doesn't run it again. Some things t
   your crates with the checked-in `Cargo.nix` still doesn't.
 * Run `crate2nix generate` with relative paths below the current directory, e.g. in the root
   of the repository.
-* It doesn't work with alternative registries, vendored dependencies (`cargo vendor`),
-  `sources` in `crate2nix-generate.json` whose `crate2nix-sources` isn't checked in, or if a
-  formatter changes `Cargo.nix`.
+* It doesn't work with [alternative
+  registries](/crate2nix/32_configuring/80_private_registries/), vendored dependencies
+  (`cargo vendor`), `sources` in `crate2nix-generate.json` whose `crate2nix-sources` isn't
+  checked in, or if a formatter changes `Cargo.nix`.
 * It reads every `Cargo.toml` in `src`, also those that cargo wouldn't read, e.g. test
   fixtures. Exclude invalid ones with `lib.fileset.toSource`.
