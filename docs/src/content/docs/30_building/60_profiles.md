@@ -8,15 +8,16 @@ optimization level, debug info, LTO, codegen units, panic strategy,
 per-package overrides and custom profiles, as set in the `[profile.*]`
 sections of your `Cargo.toml`.
 
-Profiles are opt-in: they apply when you choose a profile or change one from
-Nix, or with `applyCargoProfiles = true` (see
-[`applyCargoProfiles`](#applycargoprofiles)). Otherwise crates are
-built as by crate2nix versions without profile support, and the `[profile.*]`
+[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig),
+profiles are off. They apply when you choose a profile or change one from Nix, or with
+`applyCargoProfiles = true` (see [`applyCargoProfiles`](#applycargoprofiles)). Otherwise
+crates are built as by crate2nix versions without profile support, and the `[profile.*]`
 sections of `Cargo.toml` are ignored.
 
-By default, only the settings that a profile sets become `rustc` flags; the
-others keep `buildRustCrate`'s defaults. To also get cargo's defaults for
-them, e.g. 16 codegen units, set `cargoProfileDefaults = true` (see
+[By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), only
+the settings that a profile sets become `rustc` flags; the others keep
+`buildRustCrate`'s defaults. To also get cargo's defaults for them, e.g. 16 codegen
+units, set `cargoProfileDefaults = true` (see
 [`cargoProfileDefaults`](#cargoprofiledefaults)).
 
 :::note
@@ -25,8 +26,8 @@ Set `applyCargoProfiles` and `cargoProfileDefaults` explicitly, e.g. in
 `crate2nix-config.nix`, to keep your builds as they are.
 :::
 
-The recommended [`baseConfig = "0.16"`](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) sets
-both.
+The recommended `baseConfig = "0.16"` sets both `applyCargoProfiles` and
+`cargoProfileDefaults`.
 
 ## Choosing a profile
 
@@ -91,11 +92,11 @@ Which profile is used for which kind of build follows cargo:
 The option `applyCargoProfiles` turns profiles on and off,
 i.e. decides whether crates are built with the settings of the profile:
 
-| `applyCargoProfiles` | Profiles apply                                                                                                                                                                                                                             |
-| :------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default)     | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }`  |
-| `true`               | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                           |
-| `false`              | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                 |
+| `applyCargoProfiles`                                | Profiles apply                                                                                                                                                                                                                            |
+| :-------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default; `true` with `baseConfig = "0.16"`) | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }` |
+| `true`                                              | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                          |
+| `false`                                             | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                |
 
 When profiles don't apply, crates are built as by crate2nix versions without
 profile support: crate2nix passes only `release` (from `release`, or from
@@ -124,12 +125,12 @@ codegen units, and some of them differ from `buildRustCrate`'s. The
 option `cargoProfileDefaults` decides which ones apply when
 profiles apply:
 
-* `false` (the default): only the settings of the profile become flags,
-  from `Cargo.toml` (including `inherits`, `package` and `build-override`),
-  `cargoProfiles` and `.cargo/config.toml`. For settings that the profile
-  leaves out, `buildRustCrate`'s defaults apply. The exception are
-  `debug-assertions` and `overflow-checks`, which always follow the profile
-  (see below).
+* `false` (the default without a base config; `baseConfig = "0.16"` sets `true`): only
+  the settings of the profile become flags, from `Cargo.toml` (including `inherits`,
+  `package` and `build-override`), `cargoProfiles` and `.cargo/config.toml`. For
+  settings that the profile leaves out, `buildRustCrate`'s defaults apply. The exception
+  are `debug-assertions` and `overflow-checks`, which always follow the profile (see
+  below).
 * `true`: the profile starts with cargo's built-in settings of `dev` or
   `release` (the root profile that it is derived from), and the defaults that
   cargo computes apply, too. The flags are those that cargo passes.

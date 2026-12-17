@@ -4,18 +4,9 @@ title: Building binaries
 
 ## Recommended settings
 
-Before you build, add the recommended [base config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig):
-
-```nix
-# crate2nix-config.nix, next to Cargo.nix
-{
-  # crate2nix's defaults of 0.16, which also enable the tests.
-  baseConfig = "0.16";
-}
-```
-
-It also adds the tests as [checks](#checking-all-workspace-members); building doesn't run
-them. A `Cargo.nix` of crate2nix 0.15 [ignores the file](/crate2nix/20_generating/10_generating/#recommended-settings).
+We recommend [`baseConfig = "0.16"`](/crate2nix/20_generating/10_generating/#recommended-settings) in
+`crate2nix-config.nix`. It also adds the tests as
+[checks](#checking-all-workspace-members); building doesn't run them.
 
 ## Single binary crates
 
@@ -83,10 +74,12 @@ in cargo_nix.allWorkspaceMembers.members."${your_crate_name}"
 Each `allWorkspaceMembers.members.<name>` is the same derivation as
 `workspaceMembers.<name>.build`. The difference is in evaluation:
 
-* Each `workspaceMembers.<name>.build` evaluates the dependency graph of its
-  member on its own. If you evaluate many members this way, the dependencies
-  they share are evaluated again for every member. In a workspace with hundreds
-  of members, that can take minutes and gigabytes of memory.
+* With `featureUnification = "package"`, the
+  [default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) without
+  a base config, each `workspaceMembers.<name>.build` evaluates the dependency graph of
+  its member on its own. If you evaluate many members this way, the dependencies they
+  share are evaluated again for every member. In a workspace with hundreds of members,
+  that can take minutes and gigabytes of memory.
 * `allWorkspaceMembers` and `allWorkspaceMembers.members` evaluate all members
   together and share the crates they have in common. That's much cheaper when
   you need many members, but evaluating any single one of them resolves the
@@ -94,7 +87,8 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
   derivations are instantiated). An evaluation error in one member's
   dependency graph, such as a missing package, therefore also breaks the
   others.
-* With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/), all
+* With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/), which
+  `baseConfig = "0.16"` sets, all
   members get the same features, so `workspaceMembers.<name>.build` shares
   the crates the members have in common, too, and only instantiates the
   crates of the members you evaluate. `allWorkspaceMembers` then uses the same shared crates.
@@ -116,7 +110,8 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
 ### Checking all workspace members
 
 The [checks that crate2nixConfig enables](/crate2nix/30_building/36_crate2nix_config/#checks-in-a-flake)
-have the same trade-off. `cargoNix.checks` evaluates the checks of each member
+have the same trade-off. With `featureUnification = "package"` (the [default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
+without a base config), `cargoNix.checks` evaluates the checks of each member
 on its own: the crates of a member's build and those of its tests (with its
 dev-dependencies) are instantiated separately, and again for every member.
 `allWorkspaceMembersChecks.checks` holds the same derivations by the same
@@ -140,5 +135,5 @@ Evaluating any one of them evaluates the crate graphs of all members, so
 `nix build .#checks.x86_64-linux.my_server-tests` is faster with
 `cargoNix.checks`, and an evaluation error in one member breaks all of them.
 With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
-`cargoNix.checks` already shares the crates and `allWorkspaceMembersChecks`
+as with `baseConfig = "0.16"`, `cargoNix.checks` already shares the crates and `allWorkspaceMembersChecks`
 gains nothing.

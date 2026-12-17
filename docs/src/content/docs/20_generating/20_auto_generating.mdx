@@ -36,9 +36,9 @@ There are two commands in the `tools.nix` file:
   that are `null` are left out, so `Cargo.nix` uses its defaults. Settings
   of the whole build that aren't arguments of `Cargo.nix`, e.g.
   `cargoProfile`, `dotCargoConfig` or `localCratesFileset`, go into
-  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. It builds
-  with `pkgs.buildRustCrate` unless you choose [crate2nix's
-  `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
+  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. [By default](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used), it builds
+  with `pkgs.buildRustCrate`, see how to use [crate2nix's
+  `buildRustCrate` instead](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
 
 In a flake with flake-parts:
 
@@ -97,15 +97,7 @@ toolchain, see [Custom Toolchains](/crate2nix/35_toolchains/10_custom_toolchains
 
 We recommend `baseConfig = "0.16"`, see [Base
 configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig). Put it into
-`crate2nix-config.nix` at the root of `src`, or pass it as above:
-
-```nix
-# crate2nix-config.nix, at the root of src
-{
-  # crate2nix's defaults of 0.16, which also enable the tests.
-  baseConfig = "0.16";
-}
-```
+`crate2nix-config.nix` at the root of `src`, or pass it as above.
 
 Without flakes, `crate2nix` needs to point to the root of the `crate2nix` sources
 (of 0.16 or the development version for `baseConfig`, which 0.15 doesn't have):

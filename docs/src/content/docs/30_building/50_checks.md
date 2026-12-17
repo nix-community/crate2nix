@@ -16,9 +16,8 @@ or fails the build. crate2nix has four built-in checks:
 
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/36_crate2nix_config/) module. No
-check is enabled by default, but the [base
-config](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig)
-`"0.16"` enables `tests` for all workspace members.
+check is enabled [by default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
+The recommended `baseConfig = "0.16"` enables `tests` for all workspace members.
 
 :::caution[Experimental]
 The names and the details of the options may still change. A rustfmt check and
@@ -69,13 +68,13 @@ in
 }
 ```
 
-| Option                   | Type            | Default            | Meaning                                                                        |
-| :----------------------- | :-------------- | :----------------- | :----------------------------------------------------------------------------- |
-| `checks.tests.enable`    | `null` or bool  | `null` (disabled)  | whether the member has the `tests` check                                       |
-| `checks.doctests.enable` | `null` or bool  | `null` (disabled)  | whether the member has the `doctests` check                                    |
-| `checks.clippy.enable`   | `null` or bool  | `null` (disabled)  | whether the member has the `clippy` check                                      |
-| `checks.clippy.tests`    | bool            | `false`            | with `clippy.enable`, whether the member also has the `clippyTests` check      |
-| `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]` | arguments for `clippy-driver`; definitions replace the default and concatenate |
+| Option                   | Type            | Default                                                               | Meaning                                                                        |
+| :----------------------- | :-------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| `checks.tests.enable`    | `null` or bool  | `null` (disabled; `true` for local crates with `baseConfig = "0.16"`) | whether the member has the `tests` check                                       |
+| `checks.doctests.enable` | `null` or bool  | `null` (disabled)                                                     | whether the member has the `doctests` check                                    |
+| `checks.clippy.enable`   | `null` or bool  | `null` (disabled)                                                     | whether the member has the `clippy` check                                      |
+| `checks.clippy.tests`    | bool            | `false`                                                               | with `clippy.enable`, whether the member also has the `clippyTests` check      |
+| `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]`                                                    | arguments for `clippy-driver`; definitions replace the default and concatenate |
 
 The enabled checks are available as
 
