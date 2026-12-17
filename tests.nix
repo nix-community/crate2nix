@@ -602,9 +602,9 @@ let
       name = "cargo_profiles_test_profile";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-test-profile.nix";
-      expectedOutput = "main: debug_assertions=false panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=false shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedOutput = "main: debug_assertions=false panic=unwind rustflags=false; shared: debug_assertions=false panic=unwind rustflags=false; build script: debug_assertions=false rustflags=false shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
       expectedTestOutputs = [
-        "tests: debug_assertions=true; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug"
+        "tests: debug_assertions=true; shared: debug_assertions=true panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=true panic=unwind rustflags=false\\] PROFILE=debug"
       ];
     }
 
