@@ -675,6 +675,27 @@ Shell commands before each test executable runs, after the
 - Type: `strings concatenated with "\n"`
 - Default: `""`
 
+#### `test.run.<…>.runner`
+
+Only for a single target of the kinds `lib`, `bins` or `integration`
+(`test.run.<kind>.<target>.runner`): a function that returns the
+derivation that runs the target, e.g. a NixOS VM test, instead of the
+`tests` check. Its argument has `runScript` (a program that runs the
+test as the `tests` check does: in a writable copy of `src`, with the
+target's `env`, `flags`, `preRun`, `postRun` and `inputs`, but without
+the setup hooks of `inputs`), `name` (for the derivation), `testName`
+and `kind` (as in `test.run`), `src`, `build` (the crate's build),
+`testBinaries` (the test build), `pkgs` and `defaultRunner` (the
+derivation that runs the target as the `tests` check does). Take it as
+`{ runScript, ... }:`, it may get more attributes. The target then
+isn't part of `tests`; it is the check `testTargets.<kind>.<target>`
+(`<member>-test-<kind>-<target>` in `checks` of Cargo.nix), if `tests`
+or `testTargets` is enabled. Only one definition, unless a priority
+decides.
+
+- Type: `null or (function that returns a derivation)`
+- Default: `null`
+
 ## Checks
 
 Options of a layer, for the checks of the workspace members among its crates, see

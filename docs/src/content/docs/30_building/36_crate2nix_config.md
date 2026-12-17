@@ -553,11 +553,60 @@ check fails; disabling the target isn't enough, as its `inputs` stay. Make both
 conditional there, e.g. with `lib.optionals pkgs.stdenv.hostPlatform.isLinux [
 … ]` for `inputs` and `enable = pkgs.stdenv.hostPlatform.isLinux`.
 
-When the sandbox isn't enough, e.g. for a NixOS VM test, disable the target in
-the check with `test.run.integration.<target>.enable = false` and run it with
-[`testBuildOnly`](/crate2nix/30_building/40_tests/#example-running-integration-tests-in-a-nixos-vm-test)
-in a derivation of your own. A `runner` option for this is
-[not implemented yet](#not-implemented-yet).
+#### A runner: a test in a NixOS VM
+
+When the sandbox isn't enough, a **runner** builds the derivation that runs a
+test target, e.g. a NixOS VM test with a database server:
+
+```nix
+{ pkgs, ... }:
+{
+  crates.my_server.test.run.integration.e2e.runner =
+    { runScript, name, ... }:
+    pkgs.testers.runNixOSTest {
+      inherit name;
+      nodes.machine = {
+        services.postgresql.enable = true;
+        services.postgresql.ensureDatabases = [ "e2e" ];
+      };
+      testScript = ''
+        machine.wait_for_unit("postgresql.service")
+        machine.succeed("${runScript}")
+      '';
+    };
+}
+```
+
+* The target then isn't part of the `tests` check. Its runner's derivation is
+  the check `workspaceMembers.<member>.checks.testTargets.<kind>.<target>`,
+  `"<member>-test-<kind>-<target>"` in `cargoNix.checks`, if the member has the
+  `tests` or [`testTargets`](/crate2nix/30_building/50_checks/#one-derivation-per-test-target)
+  checks. Like these, it doesn't exist if the build platform can't run the
+  tests.
+* `runScript` is a program that runs the test as the `tests` check does: in a
+  writable copy of the source in a temporary directory, with the target's
+  `env`, `flags`, `preRun` and `postRun`, and the `inputs` in its `PATH`, but
+  without their setup hooks (`postgresqlTestHook` etc.): set up what the test
+  needs in the runner. It prints the test's output and fails if the test
+  fails. It is built for the platform of the tests, with the `inputs` of that
+  platform.
+* A runner for a target that the test build doesn't have, e.g. because of a
+  typo, is an error.
+* The argument also has `name` (for the derivation), `testName` and `kind` (the
+  target, as in `test.run`), `src` (the source the tests run in), `build` (the
+  crate's build), `testBinaries` (its test build, as `testBuildOnly`), `pkgs`
+  (those of the crate) and `defaultRunner` (the derivation that runs the target
+  as the `tests` check does, e.g. to wrap it). Take it as
+  `{ runScript, ... }:`, as it may get more attributes.
+* A runner is only for a single target of the kinds `lib`, `bins` and
+  `integration`, not in `test.run."*"` or `test.run.<kind>."*"`, and not for the
+  doctests: that is an error. Only one layer may set it, unless a priority
+  (`lib.mkDefault`, `lib.mkForce`) decides.
+* `runTests` and `testRunner` don't use runners: they run the target as
+  before. [JSON mode](#json-mode) ignores them, with a warning.
+
+The VM test needs Linux with KVM; make the runner conditional on other
+platforms, e.g. `runner = lib.mkIf pkgs.stdenv.hostPlatform.isLinux …`.
 
 ### Checks in a flake
 
@@ -846,7 +895,9 @@ With `false`, it is the build directory, as in crate2nix 0.15. It changes only
 the test build of the crate, and doesn't apply in JSON mode.
 
 Run options: `enable` (`null` or bool), `inputs` (appended), `env` (merged by
-name), `flags` (appended), `preRun`/`postRun` (concatenated). Across the
+name), `flags` (appended), `preRun`/`postRun` (concatenated), `runner` (one
+value, only for a single target, see [A
+runner](#a-runner-a-test-in-a-nixos-vm)). Across the
 layers that apply to a crate, they merge like the settings. For a target,
 `test.run."*"`, `test.run.<kind>."*"` and `test.run.<kind>.<target>` combine
 from the general to the specific: the most specific `enable` that isn't `null`
@@ -1247,9 +1298,6 @@ and check options, it was 18% and 5%.
 
 These parts of the design don't exist yet. Setting their options is an error.
 
-* **Runners for tests** (`test.run.<kind>.<target>.runner`): a function that
-  builds the derivation that runs a test target, e.g. a NixOS VM test. Until then,
-  see [A test that needs a database](#a-test-that-needs-a-database).
 * **Your own checks** (`checks.<name>.check`), see
   [Checks](/crate2nix/30_building/50_checks/#not-implemented-yet).
 * **Named variants** (`variants.<name>`) of the members with other features or

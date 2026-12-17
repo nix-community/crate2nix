@@ -54,11 +54,13 @@ in
       { localCrates.test.run.integration."*".inputs = [ pkgs.hello ]; }
       { dependencyCrates.test.run.doc."*".preRun = "true"; }
       { crates.nested_crates.test.run.lib.nested_crates.env.A = "1"; }
+      { crates.nested_crates.test.run.integration.it.runner = { runScript, ... }: runScript; }
     ];
     expected = map warning [
       "allCrates.test.run"
       "localCrates.test.run"
       "dependencyCrates.test.run"
+      "crates.\"nested_crates\".test.run"
       "crates.\"nested_crates\".test.run"
     ];
   };

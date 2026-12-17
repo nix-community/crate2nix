@@ -456,6 +456,34 @@ let
       default = "";
       description = "Shell commands after each test executable ran. Concatenated.";
     };
+    runner = mkOption {
+      type = types.nullOr (
+        lib.mkOptionType {
+          name = "runner";
+          description = "function that returns a derivation";
+          check = builtins.isFunction;
+          merge = lib.mergeOneOption;
+        }
+      );
+      default = null;
+      description = ''
+        Only for a single target of the kinds `lib`, `bins` or `integration`
+        (`test.run.<kind>.<target>.runner`): a function that returns the
+        derivation that runs the target, e.g. a NixOS VM test, instead of the
+        `tests` check. Its argument has `runScript` (a program that runs the
+        test as the `tests` check does: in a writable copy of `src`, with the
+        target's `env`, `flags`, `preRun`, `postRun` and `inputs`, but without
+        the setup hooks of `inputs`), `name` (for the derivation), `testName`
+        and `kind` (as in `test.run`), `src`, `build` (the crate's build),
+        `testBinaries` (the test build), `pkgs` and `defaultRunner` (the
+        derivation that runs the target as the `tests` check does). Take it as
+        `{ runScript, ... }:`, it may get more attributes. The target then
+        isn't part of `tests`; it is the check `testTargets.<kind>.<target>`
+        (`<member>-test-<kind>-<target>` in `checks` of Cargo.nix), if `tests`
+        or `testTargets` is enabled. Only one definition, unless a priority
+        decides.
+      '';
+    };
   };
 
   runOptionsType = types.submodule { options = runOptions; };
@@ -1622,6 +1650,8 @@ rec {
           options:
           builtins.deepSeq [
             options.enable
+            # A function: only to weak head normal form, for its conflicts.
+            (builtins.seq (options.runner or null) null)
             options.flags
             options.preRun
             options.postRun
@@ -1884,9 +1914,26 @@ rec {
             table.crates.${packageId}
               or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
         in
+        let
+          run =
+            entry.testRun.run
+              or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds);
+          # Where `runner` isn't allowed: for several targets, and for the
+          # doctests.
+          misplaced =
+            lib.optional (run."*".runner or null != null) "test.run.\"*\".runner"
+            ++ lib.concatMap (
+              kind: lib.optional (run.${kind}."*".runner or null != null) "test.run.${kind}.\"*\".runner"
+            ) (builtins.attrNames runKinds)
+            ++ lib.mapAttrsToList (target: _: "test.run.doc.${target}.runner") (
+              lib.filterAttrs (_: s: s.runner or null != null) (removeAttrs run.doc [ "*" ])
+            );
+        in
         builtins.seq checked (
-          entry.testRun.run
-            or ({ "*" = lib.mapAttrs (_: o: o.default) runOptions; } // lib.mapAttrs (_: _: { }) runKinds)
+          if misplaced != [ ] then
+            throw "crate2nix: ${lib.concatStringsSep ", " misplaced} of ${packageId} in crate2nixConfig: a runner is only for a single target of the kinds lib, bins or integration, e.g. test.run.integration.<target>.runner"
+          else
+            run
         );
 
       # The single test targets of the crate `packageId` that its
