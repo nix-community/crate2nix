@@ -129,6 +129,23 @@ let
       expr = drvPaths shared;
       expected = drvPaths unshared;
     };
+  # The same for the test builds of `allWorkspaceMembersTestBuildOnly`:
+  # those of `testBuildOnly`.
+  compareTestBuilds = args: modules:
+    let
+      c = crate2nixWith args modules;
+      shared = drvPaths (c.sharedMemberTestBuilds members);
+      unshared = lib.mapAttrs
+        (_: packageId: (c.buildRustCrateWithFeatures {
+          inherit packageId;
+          buildTests = true;
+        }).drvPath)
+        members;
+    in
+    {
+      expr = shared;
+      expected = unshared;
+    };
 
   cross = pkgs.pkgsCross.aarch64-multiplatform;
 in
@@ -225,6 +242,21 @@ in
     } [{
     allCrates.buildPlatform.extraRustcOpts = [ "--cfg=build_platform" ];
   }];
+
+  testSharedTestBuilds = compareTestBuilds { } [ ];
+  testSharedTestBuildsTestBuild = compareTestBuilds { } [{
+    allCrates.test.build.extraRustcOpts = [ "--cfg=test_build" ];
+    crates.common.test.build.env.CRATE2NIX_TEST = "1";
+  }];
+  testSharedTestBuildsManifestDirInStore = compareTestBuilds { } [{
+    crates.a.test.manifestDirInStore = false;
+  }];
+  testSharedTestBuildsWorkspace = compareTestBuilds { featureUnification = "workspace"; } [ ];
+  testSharedTestBuildsCross = compareTestBuilds
+    {
+      pkgs = cross;
+      inherit (cross) stdenv fetchurl;
+    } [ ];
 
   testSharedRootsBuild = compareRoots { } [ ] false;
   testSharedRootsTests = compareRoots { } [ ] true;

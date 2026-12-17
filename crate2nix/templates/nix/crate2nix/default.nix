@@ -2548,6 +2548,58 @@ rec {
     flatChecks (lib.mapAttrs (_: packageId: { inherit (testingOf packageId) checks; }) members);
 
   /*
+    The test build of the workspace member `packageId`, as `testBuildOnly`
+    of `cargoNix` builds it, with its test graph `testGraph` (see
+    `memberTestingIn`).
+  */
+  memberTestBuildOnlyIn =
+    { packageId, testGraph }:
+    crateTestBuild {
+      testCrate = testGraph.crates.${packageId};
+      crateConfig = crates.${packageId} or { };
+      manifestDirInStore = testManifestDirInStore packageId;
+    };
+
+  /*
+    The test builds of the workspace members `members` (`{ <name> =
+    packageId; }`), by name: the same derivations as `testBuildOnly` of each
+    member, but with featureUnification = "package" built from one crate
+    table for all members (see `sharedRootGraphs`), as `sharedMemberChecks`
+    builds the checks. Evaluating any one of them evaluates the test graphs of
+    all members. With featureUnification = "workspace", the members share
+    `workspaceBuiltRustCrates` anyway.
+  */
+  sharedMemberTestBuilds =
+    members:
+    let
+      shared = sharedRootGraphs {
+        roots = {
+          build = [ ];
+          test = builtins.attrValues members;
+        };
+        features = rootFeatures;
+        buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+      };
+      testGraphOf =
+        packageId:
+        if featureUnification != "package" then
+          builtRustCratesWithFeatures {
+            inherit packageId;
+            runTests = true;
+            features = rootFeatures;
+          }
+        else
+          shared.test.${packageId};
+    in
+    lib.mapAttrs (
+      _: packageId:
+      memberTestBuildOnlyIn {
+        inherit packageId;
+        testGraph = testGraphOf packageId;
+      }
+    ) members;
+
+  /*
     The resolved features of the crates in the closure of the root crate
     `packageId`, as `builtRustCratesWithFeatures` builds them: resolved for
     this root alone with featureUnification = "package", together with all

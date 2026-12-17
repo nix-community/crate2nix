@@ -533,6 +533,12 @@ description: A list of all major changes per version.
   Evaluating one of them evaluates all members, so `cargoNix.checks` and
   `workspaceMembers.<name>.checks` stay as lazy as before. See
   [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
+* The new `allWorkspaceMembersTestBuildOnly` builds the test executables of
+  all workspace members (`testBuildOnly`), linked by member name, also in JSON
+  mode. `allWorkspaceMembersTestBuildOnly.members.<name>` is the same
+  derivation as `workspaceMembers.<name>.testBuildOnly`, evaluated over one
+  shared table of crate derivations, like `allWorkspaceMembers`. See
+  [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 * [#540](https://github.com/nix-community/crate2nix/pull/540): With
   `featureUnification = "workspace"`, the builds of all workspace members share
   their crate derivations, lazily: evaluating every

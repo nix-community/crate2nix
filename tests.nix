@@ -3186,7 +3186,10 @@ in
             && rightRoles cargoNix
             # The checks with and without shared crate table.
             && lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.checks)
-            == lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.allWorkspaceMembersChecks.checks))
+            == lib.mapAttrs (_: c: c.drvPath) (lib.filterAttrs (n: _: lib.hasPrefix "macros-" n) cargoNix.allWorkspaceMembersChecks.checks)
+            # The test builds with and without shared crate table.
+            && lib.mapAttrs (_: m: m.testBuildOnly.drvPath) cargoNix.workspaceMembers
+            == lib.mapAttrs (_: d: d.drvPath) cargoNix.allWorkspaceMembersTestBuildOnly.members)
         combinations;
       assert lib.all (testPkgs: sameBuild testPkgs (jsonWith testPkgs { })) [ pkgs cross ];
       assert lib.all (testPkgs: rightRoles (jsonWith testPkgs (removeAttrs roles [ "localCrates" "crates" ]))) [ pkgs cross ];
@@ -3194,6 +3197,10 @@ in
       assert hasAbort aborting.program.build && !hasAbort aborting.macros.build;
       pkgs.runCommand "proc_macro_member" { } ''
         ${native.workspaceMembers.program.build}/bin/program | tee $out
+        # The test builds of all members, linked by name.
+        for member in helper macros program; do
+          test -e ${native.allWorkspaceMembersTestBuildOnly}/$member/tests.json
+        done
         grep 'Hello, proc-macro member!' $out
         grep 'helper for the target: macro support false' $out
         ${unified.program.build}/bin/program | grep 'helper for the target: macro support true'
@@ -3452,10 +3459,11 @@ in
         testDrv = cargoNix.rootCrate.testBuildOnly;
         # allWorkspaceMembers.members is the same as in the generated Cargo.nix.
         membersMatch = lib.mapAttrsToList
-          (name: m: m.build.drvPath == cargoNix.allWorkspaceMembers.members.${name}.drvPath)
+          (name: m: m.build.drvPath == cargoNix.allWorkspaceMembers.members.${name}.drvPath
+            && m.testBuildOnly.drvPath == cargoNix.allWorkspaceMembersTestBuildOnly.members.${name}.drvPath)
           cargoNix.workspaceMembers;
       in
-      assert lib.assertMsg (membersMatch != [ ] && lib.all lib.id membersMatch) "JSON allWorkspaceMembers.members differ from workspaceMembers";
+      assert lib.assertMsg (membersMatch != [ ] && lib.all lib.id membersMatch) "JSON allWorkspaceMembers(TestBuildOnly).members differ from workspaceMembers";
       pkgs.stdenv.mkDerivation {
         name = "json_build_tests";
         phases = [ "buildPhase" ];
@@ -3464,6 +3472,7 @@ in
 
           echo === VERIFYING test binary exists
           test -x ${testDrv}/tests/cli
+          test -x ${cargoNix.allWorkspaceMembersTestBuildOnly}/integration_test/tests/cli
           echo "test binary compiled successfully with dev-dependencies"
 
           echo === VERIFYING test binary lists expected tests
