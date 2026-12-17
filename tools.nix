@@ -908,7 +908,31 @@ rec {
             let
               subdirsTypes = builtins.readDir (crateDir + "/crate2nix-sources");
               subdirs = builtins.attrNames subdirsTypes;
-              toLockFile = subdir: (crateDir + "/crate2nix-sources/${subdir}/Cargo.lock");
+              # The sources of crate2nix-generate.json (or of crate2nix.json,
+              # its deprecated name), for their `subdirectory`.
+              generateJson = lib.findFirst builtins.pathExists null [
+                (crateDir + "/crate2nix-generate.json")
+                (crateDir + "/crate2nix.json")
+              ];
+              sources =
+                if generateJson == null then { }
+                else (builtins.fromJSON (builtins.readFile generateJson)).sources or { };
+              # The Cargo.lock of the workspace of a source's crate in its
+              # `subdirectory`: in that directory or above it in the source.
+              toLockFile = subdir:
+                let
+                  sourceDir = crateDir + "/crate2nix-sources/${subdir}";
+                  subdirectory = lib.removeSuffix "/" (
+                    let value = sources.${subdir}.subdirectory or null; in
+                    if value == null then "" else value
+                  );
+                  segments = lib.filter (s: s != "" && s != ".") (lib.splitString "/" subdirectory);
+                  candidates = builtins.genList
+                    (n: lib.concatMapStrings (s: "/${s}") (lib.take (builtins.length segments - n) segments))
+                    (builtins.length segments);
+                in
+                lib.findFirst builtins.pathExists (sourceDir + "/Cargo.lock")
+                  (map (dir: sourceDir + "${dir}/Cargo.lock") candidates);
             in
             builtins.map toLockFile subdirs
           else [ ];

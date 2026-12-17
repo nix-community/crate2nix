@@ -19,11 +19,18 @@ use crate::GenerateConfig;
 /// up to the root of the git repository that contains the workspace, or
 /// without one, up to the directory of `Cargo.nix` if it contains the
 /// workspace. `$CARGO_HOME` is left out, since builds must not depend on
-/// the machine that builds them.
+/// the machine that builds them, and so are the directories of out-of-tree
+/// sources (in `crate2nix-sources`).
 pub(crate) fn nix_config_dirs(
     config: &GenerateConfig,
     workspace_root: &Path,
 ) -> Result<Vec<String>, Error> {
+    // A workspace in an out-of-tree source: its directory is in the Nix store,
+    // which `Cargo.nix` can't refer to relatively, so that the generated file
+    // depends on where it was generated.
+    if crate::resolve::fetched_sources_dir(config, workspace_root).is_some() {
+        return Ok(Vec::new());
+    }
     let Ok(workspace_root) = workspace_root.canonicalize() else {
         return Ok(Vec::new());
     };

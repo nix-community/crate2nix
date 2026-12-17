@@ -60,6 +60,19 @@ pub fn registry_source(
 
 /// Returns the completed Source::Git definition by prefetching the hash.
 pub fn git_io_source(url: Url, rev: String) -> Result<config::Source, Error> {
+    git_io_source_in_subdirectory(url, rev, None)
+}
+
+/// Like `git_io_source`, with the directory of the crate (or workspace) to
+/// build in the repository, if it is not at its root.
+pub fn git_io_source_in_subdirectory(
+    url: Url,
+    rev: String,
+    subdirectory: Option<String>,
+) -> Result<config::Source, Error> {
+    if let Some(subdirectory) = &subdirectory {
+        config::check_subdirectory(subdirectory)?;
+    }
     let prefetchable = GitSource {
         url: url.clone(),
         rev: rev.clone(),
@@ -71,7 +84,12 @@ pub fn git_io_source(url: Url, rev: String) -> Result<config::Source, Error> {
     let sha256 = prefetchable.prefetch()?;
     eprintln!("done.");
 
-    Ok(config::Source::Git { url, rev, sha256 })
+    Ok(config::Source::Git {
+        url,
+        rev,
+        sha256,
+        subdirectory,
+    })
 }
 
 /// Operations on assmebling out-of-tree sources via nix.
@@ -79,7 +97,9 @@ pub struct FetchedSources<'a> {
     crate2nix_json_path: Cow<'a, Path>,
 }
 
-const FETCHED_SOURCES: &str = "crate2nix-sources";
+/// The directory in which crate2nix links the out-of-tree sources by their
+/// names, next to `crate2nix-generate.json`.
+pub const FETCHED_SOURCES: &str = "crate2nix-sources";
 
 impl<'a> FetchedSources<'a> {
     /// Returns a new CrateConfig for the given path.
@@ -153,13 +173,18 @@ impl<'a> FetchedSources<'a> {
                 .and_then(|m| m.modified().ok())
         };
 
-        let has_nix_sources = {
-            let config = crate::config::Config::read_from_or_default(&self.crate2nix_json_path)?;
-            config
-                .sources
-                .values()
-                .any(|s| matches!(s, config::Source::Nix { .. }))
-        };
+        let config = crate::config::Config::read_from_or_default(&self.crate2nix_json_path)?;
+        for (name, source) in &config.sources {
+            source.check_subdirectory().context(format!(
+                "in source '{}' of {}",
+                name,
+                self.crate2nix_json_path.to_string_lossy()
+            ))?;
+        }
+        let has_nix_sources = config
+            .sources
+            .values()
+            .any(|s| matches!(s, config::Source::Nix { .. }));
         let outdated = || {
             let symlink_generated =
                 last_modified(&fetched_sources_symlink).unwrap_or(SystemTime::UNIX_EPOCH);
@@ -197,8 +222,19 @@ impl<'a> FetchedSources<'a> {
                     e
                 )
             })?;
-            let path: PathBuf = entry.path();
-            if path.is_dir() {
+            let source_path: PathBuf = entry.path();
+            if source_path.is_dir() {
+                // The directory of the crate (or workspace) to build in the
+                // source, by default its root.
+                let subdirectory = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| config.sources.get(name))
+                    .and_then(|source| source.subdirectory());
+                let path = match subdirectory {
+                    Some(subdirectory) => source_path.join(subdirectory),
+                    None => source_path.clone(),
+                };
                 let cargo_toml = path.join("Cargo.toml");
                 if !cargo_toml.exists() {
                     eprintln!(
@@ -207,8 +243,13 @@ impl<'a> FetchedSources<'a> {
                         path.to_string_lossy()
                     );
                 }
-                let cargo_lock = path.join("Cargo.lock");
-                if !cargo_lock.exists() {
+                // In the crate's directory or in that of its workspace, above
+                // it in the source.
+                let has_cargo_lock = path
+                    .ancestors()
+                    .take_while(|dir| dir.starts_with(&source_path))
+                    .any(|dir| dir.join("Cargo.lock").exists());
+                if !has_cargo_lock {
                     eprintln!(
                         "WARNING: No Cargo.lock found in {}.\n\
                                This will lead to later failures.",
@@ -231,9 +272,18 @@ fn download_and_link_out_of_tree_sources(
     generated_sources_symlink: impl AsRef<Path>,
     nix_attr: &str,
 ) -> Result<(), Error> {
-    let project_dir = project_dir.as_ref().to_string_lossy().to_string();
-    let sources_nix = sources_nix.as_ref().to_string_lossy().to_string();
-    let caption = format!("Fetching sources via {} {}", sources_nix, nix_attr);
+    let caption = format!(
+        "Fetching sources via {} {}",
+        sources_nix.as_ref().to_string_lossy(),
+        nix_attr
+    );
+    // Absolute, as nix runs in the project directory: a relative path like
+    // `dir/crate2nix-sources.nix` (from `-c dir/crate2nix-generate.json`) is
+    // relative to the current directory.
+    let cwd = std::env::current_dir().context("while getting the current directory")?;
+    let project_dir = cwd.join(project_dir.as_ref());
+    let sources_nix = cwd.join(sources_nix.as_ref()).to_string_lossy().to_string();
+    let generated_sources_symlink = cwd.join(generated_sources_symlink.as_ref());
     crate::command::run(
         &caption,
         Command::new("nix").current_dir(&project_dir).args([
@@ -243,12 +293,30 @@ fn download_and_link_out_of_tree_sources(
             &sources_nix,
             nix_attr,
             "-o",
-            generated_sources_symlink
-                .as_ref()
-                .to_string_lossy()
-                .as_ref(),
+            generated_sources_symlink.to_string_lossy().as_ref(),
         ]),
     )?;
 
     Ok(())
+}
+
+#[test]
+fn subdirectory_outside_of_the_source_is_refused_when_generating() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(config::GENERATE_JSON);
+    std::fs::write(
+        &path,
+        r#"{ "sources": { "s": { "type": "Nix", "import": "./s.nix", "subdirectory": "../x" } } }"#,
+    )
+    .unwrap();
+    // `crate2nix source list` and `remove` still read it.
+    assert!(config::Config::read_from_or_default(&path).is_ok());
+    let error = FetchedSources::new(path.as_path())
+        .get_cargo_tomls()
+        .unwrap_err();
+    assert!(
+        format!("{:#}", error).contains("in source 's'"),
+        "{:#}",
+        error
+    );
 }

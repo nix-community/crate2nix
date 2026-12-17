@@ -89,7 +89,13 @@ nix-instantiate --extra-experimental-features flakes tests.nix --eval --strict -
      config_args=(-c "$dir/crate2nix.json")
    fi
 
-   noisily "$crate2nix" generate -f "$dir/Cargo.toml" -o "$cargo_nix" "${config_args[@]}" "${SAMPLE_LIB_ARGS[@]}" ||\
+   # Without a Cargo.toml, only the out-of-tree sources of the config.
+   cargo_toml_args=()
+   if [ -r "$dir/Cargo.toml" ]; then
+     cargo_toml_args=(-f "$dir/Cargo.toml")
+   fi
+
+   noisily "$crate2nix" generate "${cargo_toml_args[@]}" -o "$cargo_nix" "${config_args[@]}" "${SAMPLE_LIB_ARGS[@]}" ||\
      { echo "Regeneration of ${cargo_nix} failed." >&2 ; exit 1; }
  done
 
