@@ -284,7 +284,9 @@ crate2nix's `buildRustCrate`. Not yet in JSON mode.
   The crate's binaries go next to them: with crate2nix's `buildRustCrate`,
   those of the test build, so running the tests doesn't need the normal build
   of the crate; with nixpkgs' `buildRustCrate`, those of the normal build.
-* There is no counterpart for `allWorkspaceMembers`.
+* `allWorkspaceMembersTestBuildOnly` builds the test executables of all
+  members, sharing the crates they have in common, see [Checking all
+  workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 
 ### Fixtures and `CARGO_MANIFEST_DIR`
 
@@ -469,9 +471,9 @@ attribute of the result, and its test build `test.testCrate`
 
 ### Only some kinds of tests
 
-`runTests` also takes a list of kinds, named after cargo's target selection
-flags: `"lib"`, `"bins"`, `"tests"` (the integration tests, `integration` in
-`test.run`) and `"doc"` (the doctests, with crate2nix's `buildRustCrate`):
+`runTests` also takes a list of kinds, like cargo's target selection flags and
+named as the kinds of `test.run`: `"lib"`, `"bins"`, `"integration"` and
+`"doc"` (the doctests, with crate2nix's `buildRustCrate`):
 
 ```nix
 # Only the unit tests, e.g. when the integration tests need a database and
@@ -479,7 +481,7 @@ flags: `"lib"`, `"bins"`, `"tests"` (the integration tests, `integration` in
 cargoNix.rootCrate.build.override { runTests = [ "lib" "bins" ]; }
 ```
 
-`runTests = true` is `[ "lib" "bins" "tests" ]`; `false` and `[ ]` run no
+`runTests = true` is `[ "lib" "bins" "integration" ]`; `false` and `[ ]` run no
 tests, and any other kind is an evaluation error. A kind without targets is
 not an error. `testCrateFlags` go to every test executable that runs, and to
 the doctests via `rustdoc --test-args`. With
