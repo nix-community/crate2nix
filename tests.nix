@@ -595,6 +595,19 @@ let
       expectedTestOutputs = [ "test tests::unwinds - should panic ... ok" ];
     }
 
+    # `testCargoProfile`: the tests are built with the `test` profile, like
+    # `cargo test`. It turns profiles on only for the tests: the binary is
+    # built as without profiles.
+    {
+      name = "cargo_profiles_test_profile";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-test-profile.nix";
+      expectedOutput = "main: debug_assertions=false panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=false shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedTestOutputs = [
+        "tests: debug_assertions=true; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug"
+      ];
+    }
+
     {
       name = "cargo_profiles_dev";
       src = ./sample_projects/cargo_profiles;

@@ -90,6 +90,7 @@ let
     featureUnification = "package";
     inherit resolverVersion;
     cargoProfile = null;
+    testCargoProfile = null;
     cargoProfiles = { };
     applyCargoProfiles = null;
     cargoProfileDefaults = false;
@@ -228,6 +229,7 @@ let
         targetFeatures
         extraTargetFlags
         cargoProfile
+        testCargoProfile
         cargoProfiles
         applyCargoProfiles
         cargoProfileDefaults

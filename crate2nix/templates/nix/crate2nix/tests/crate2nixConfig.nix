@@ -982,6 +982,7 @@ in
                 featureUnification = "package";
                 applyCargoProfiles = null;
                 cargoProfileDefaults = false;
+                testCargoProfile = null;
                 dotCargoConfig = null;
               };
               inherit passed;
@@ -989,7 +990,7 @@ in
           ];
         }).config;
         select = c: {
-          inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults dotCargoConfig;
+          inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults testCargoProfile dotCargoConfig;
           # The layers are unmerged modules: evaluate `localCrates` on its own.
           capLints = (configLib.evaluateLayer pkgs c.localCrates).config.capLints;
         };
@@ -1002,6 +1003,7 @@ in
             ({ lib, ... }: {
               baseConfig = "0.16";
               featureUnification = lib.mkDefault "package";
+              testCargoProfile = lib.mkDefault null;
               localCrates.capLints = "deny";
             })
           ];
@@ -1016,6 +1018,7 @@ in
         featureUnification = "package";
         applyCargoProfiles = null;
         cargoProfileDefaults = false;
+        testCargoProfile = null;
         dotCargoConfig = null;
         capLints = null;
       }
@@ -1023,6 +1026,7 @@ in
         featureUnification = "workspace";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
+        testCargoProfile = "test";
         dotCargoConfig = true;
         capLints = "warn";
       }
@@ -1030,6 +1034,7 @@ in
         featureUnification = "package";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
+        testCargoProfile = null;
         dotCargoConfig = true;
         capLints = "deny";
       }
@@ -1039,6 +1044,7 @@ in
         featureUnification = "workspace";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
+        testCargoProfile = "test";
         dotCargoConfig = null;
         capLints = "warn";
       }
@@ -1084,6 +1090,7 @@ in
         summary = e:
           let localCrates = (configLib.evaluateLayer pkgs e.config.localCrates).config; in {
             profiles = e.options.applyCargoProfiles.isDefined;
+            testCargoProfile = e.options.testCargoProfile.isDefined;
             featureUnification = e.options.featureUnification.isDefined;
             dotCargoConfig = e.config.dotCargoConfig;
             inherit (localCrates) capLints;
@@ -1095,8 +1102,8 @@ in
         { baseConfig = "0.16"; format = "json"; }
       ];
     expected = [
-      { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; testsCheck = true; }
-      { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; testsCheck = null; }
+      { profiles = true; testCargoProfile = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; testsCheck = true; }
+      { profiles = false; testCargoProfile = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; testsCheck = null; }
     ];
   };
 

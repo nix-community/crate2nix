@@ -24,7 +24,8 @@ The options of `crate2nixConfig` that are also arguments of `Cargo.nix`
 Whether to build with the settings of the cargo profile: `null` (the
 default) applies the profile if `cargoProfile`, `cargoProfiles`, the
 `[profile.*]` settings of `dotCargoConfig` or
-`.override { cargoProfile = ...; }` of a build ask for it, and
+`.override { cargoProfile = ...; }` of a build ask for it (to the test
+builds also if `testCargoProfile` does), and
 otherwise builds like crate2nix without profile support (only the
 `release` argument of Cargo.nix matters). `true` and `false` turn it
 on and off. See
@@ -52,6 +53,7 @@ The settings of `"0.16"`, which modules can change:
 - `localCrates.capLints`: `"warn"`
 - `localCrates.checks.tests.enable`: `true`
 - `localCrates.lints`: `"cargo"`
+- `testCargoProfile`: `"test"`
 
 - Type: `null or (value "0.16" (singular enum))`
 - Default: `null`
@@ -215,6 +217,22 @@ Elements for the `-C target-feature=` argument of `rustc` (prefixed with `+`).
 
 - Type: `list of string`
 - Default: `[ ]`
+
+### `testCargoProfile`
+
+The cargo profile to build the tests with (`runTests`,
+`testBuildOnly` and the test checks), like `cargo test --profile`:
+"test" (or "dev", which tests use as "test") for unoptimized tests
+with debug assertions, like `cargo test`, "release" like
+`cargo test --release`, or a custom profile from Cargo.toml. If null
+(the default), the profile of `cargoProfile`. Choosing one applies
+the profiles to the test builds like `cargoProfile` (see
+`applyCargoProfiles`). See
+[profiles](/crate2nix/32_configuring/60_profiles/#the-profile-of-the-tests)
+
+- Type: `null or string`
+- Default: `null`
+- With `baseConfig = "0.16"`: `"test"`
 
 ### `warnings`
 

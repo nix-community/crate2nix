@@ -80,6 +80,7 @@ let
     featureUnification = "package";
     resolverVersion = "2";
     cargoProfile = null;
+    testCargoProfile = null;
     cargoProfiles = { };
     applyCargoProfiles = null;
     cargoProfileDefaults = false;

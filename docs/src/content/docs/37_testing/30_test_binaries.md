@@ -234,8 +234,9 @@ the integration test to fix that.
 * Only the tests of the selected crate itself are built, not those of its
   dependencies, as with `cargo test -p <name>`.
 * `testBuildOnly` has the settings of the test build that the checks run, e.g.
-  the [cargo profile](/crate2nix/32_configuring/60_profiles/) `test` instead of
-  `dev`, and tests always unwind. It is the same derivation, unless the
+  the [profile of the tests](/crate2nix/32_configuring/60_profiles/#the-profile-of-the-tests)
+  (`testCargoProfile`, `test` instead of `dev`), and tests always unwind. It is
+  the same derivation, unless the
   `doctests` check is enabled, whose test build also has the doctests.
 * Like `build`, `testBuildOnly` takes overrides, e.g.
   `testBuildOnly.override { features = [ "postgres" ]; }` for the tests with
