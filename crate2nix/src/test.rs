@@ -22,6 +22,7 @@ pub fn generate_config() -> crate::GenerateConfig {
         embed_lib: true,
         crate2nix_lib_default: true,
         crate2nix_lib_path: None,
+        locked: true,
     }
 }
 

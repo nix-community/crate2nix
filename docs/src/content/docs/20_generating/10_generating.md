@@ -106,6 +106,13 @@ Look at the
 file of this project for a non-trivial example. (How meta!) It is generated
 with `--no-embed-lib`, so it doesn't contain crate2nix's Nix library.
 
+## Controlling `Cargo.lock` updates (`--locked` / `--no-locked`)
+
+By default, `crate2nix generate` passes `--locked` to `cargo metadata`, so it
+fails if `Cargo.lock` is missing or out of date. With `--no-locked`, `cargo
+metadata` may create or update `Cargo.lock` in your project instead. If both
+are given, the last one wins.
+
 ## Checking that Cargo.nix is up to date
 
 If you check in `Cargo.nix`, a check in your flake can fail when somebody forgets to

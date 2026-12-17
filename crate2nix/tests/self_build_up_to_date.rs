@@ -53,6 +53,7 @@ fn self_up_to_date() {
             embed_lib: false,
             crate2nix_lib_default: true,
             crate2nix_lib_path: Some(SELF_LIB_PATH.to_string()),
+            locked: true,
         },
     )
     .unwrap();
@@ -160,6 +161,7 @@ fn assert_up_to_date(project_dir: &Path) {
         embed_lib: false,
         crate2nix_lib_default: true,
         crate2nix_lib_path: Some(SAMPLE_LIB_PATH.to_string()),
+        locked: true,
     };
     let metadata = BuildInfo::for_config(
         &GenerateInfo {
@@ -257,6 +259,7 @@ fn no_embed_lib_parses_with_all_sources() {
         embed_lib: false,
         crate2nix_lib_default: false,
         crate2nix_lib_path: None,
+        locked: true,
     };
     let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
 

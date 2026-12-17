@@ -293,7 +293,9 @@ fn resolver_version_from_manifest() {
 fn cargo_metadata(config: &GenerateConfig, cargo_toml: &Path) -> Result<Metadata, Error> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
     let mut other_options = config.other_metadata_options.clone();
-    other_options.push("--locked".into());
+    if config.locked {
+        other_options.push("--locked".into());
+    }
     cmd.manifest_path(cargo_toml).other_options(&*other_options);
     cmd.exec().map_err(|e| {
         format_err!(
@@ -536,6 +538,9 @@ pub struct GenerateConfig {
     /// `crate2nixLib`, instead of the store path.
     #[serde(default)]
     pub crate2nix_lib_path: Option<String>,
+    /// Whether to pass `--locked` to `cargo metadata` (the default).
+    #[serde(default = "default_true")]
+    pub locked: bool,
 }
 
 fn default_true() -> bool {

@@ -139,6 +139,11 @@ description: A list of all major changes per version.
 
 ### New features
 
+* [#640](https://github.com/nix-community/crate2nix/pull/640): `crate2nix
+  generate --no-locked` doesn't pass `--locked` to `cargo metadata`, which may
+  then create or update `Cargo.lock`. `--locked` stays the default; if both are
+  given, the last one wins. Library users set `GenerateConfig::locked`.
+
 * [#443](https://github.com/nix-community/crate2nix/pull/443): JSON mode.
   `crate2nix generate --format json` writes `Cargo.json` (or the file given
   with `-o`): the crate graph with features and optional dependencies

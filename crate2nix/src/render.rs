@@ -393,6 +393,7 @@ mod tests {
             embed_lib: false,
             crate2nix_lib_default: false,
             crate2nix_lib_path: None,
+            locked: true,
         };
         let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
 
