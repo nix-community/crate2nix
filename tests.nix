@@ -918,6 +918,15 @@ let
       customBuild = "sample_projects/cross_compile_build_dependencies/default.nix";
     }
 
+    # #404: crate2nix-config.nix sets environment variables of crates built
+    # for the target and for the build platform, cross-compiled, with the
+    # toolchain of `toolchain.file`.
+    {
+      name = "cross_crate_config";
+      src = ./sample_projects/cross_crate_config;
+      customBuild = "sample_projects/cross_crate_config/default.nix";
+    }
+
     # Each dependency compiles only for its `target_env` (#402), so this
     # checks crate2nix's selection against rustc's on the build machine.
     # cfg_target_env_dependencies checks other platforms.
