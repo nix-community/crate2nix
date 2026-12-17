@@ -464,6 +464,8 @@ description: A list of all major changes per version.
 * The flake template is now the [recommended
   setup](/crate2nix/10_getting_started/10_recommended_setup/): with a checked-in
   `Cargo.nix` instead of import from derivation, and with tests and clippy as checks.
+  It is no longer marked experimental, and crate2nix's checks now also test it in a
+  workspace.
 * `tools.cargoNixUpToDate { src = ./.; }` is a check that a checked-in `Cargo.nix` is up to
   date. In crate2nix's flake-parts module, enable it with `upToDateCheck.enable = true;`.
 * The `toolchain` options of
