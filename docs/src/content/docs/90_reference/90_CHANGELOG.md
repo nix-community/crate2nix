@@ -143,11 +143,10 @@ description: A list of all major changes per version.
   `crate2nix generate --format json` writes `Cargo.json` (or the file given
   with `-o`): the crate graph with features, optional dependencies and
   `cfg(…)` conditions already resolved by crate2nix, instead of resolving
-  them when Nix evaluates `Cargo.nix`. `lib/build-from-json.nix` builds it
-  with `buildRustCrate` and offers `rootCrate`, `workspaceMembers` (with
-  `build` and `testBuildOnly`) and `allWorkspaceMembers`. Evaluating many
-  workspace members is several times faster than with `Cargo.nix` (3.7x for
-  50 members of a workspace of 1932 crates). It handles `dep:` features
+  them when Nix evaluates `Cargo.nix`, which makes evaluating large
+  workspaces cheaper. `lib/build-from-json.nix` builds it with
+  `buildRustCrate` and offers `rootCrate`, `workspaceMembers` (with `build`
+  and `testBuildOnly`) and `allWorkspaceMembers`. It handles `dep:` features
   ([#544](https://github.com/nix-community/crate2nix/pull/544)), `cfg(…)`
   conditions on `target_env`, `target_arch` and `target_has_atomic` like
   `Cargo.nix` (see the fixes below), and git dependencies in a subdirectory
@@ -251,7 +250,8 @@ description: A list of all major changes per version.
   `extraRustcOptsForBuildRs` are passed as arguments of `buildRustCrate`, so
   crate overrides that set these lists, like nixpkgs' override of
   `openssl-sys`, don't replace them; the config's flags come after those of
-  the crate overrides ([#603](https://github.com/nix-community/crate2nix/pull/603)).
+  the crate overrides
+  ([#603](https://github.com/nix-community/crate2nix/pull/603)).
   Without a config, nothing changes. See
   [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/).
 * [#589](https://github.com/nix-community/crate2nix/pull/589): the settings
@@ -574,8 +574,8 @@ description: A list of all major changes per version.
 * [#540](https://github.com/nix-community/crate2nix/pull/540): With
   `featureUnification = "workspace"`, the builds of all workspace members share
   their crate derivations, lazily: evaluating every
-  `workspaceMembers.<name>.build` of a 300-member workspace takes 0.5 s instead
-  of 13 s. The docs recommend
+  `workspaceMembers.<name>.build` of a 300-member workspace takes 0.5 s. The
+  docs recommend
   `featureUnification = "workspace"` for workspaces that are built as a whole.
 
 * [#543](https://github.com/nix-community/crate2nix/pull/543) (based on
@@ -660,12 +660,9 @@ description: A list of all major changes per version.
   `crate2nix generate` ran: the `crate2nix-sources` directory need not be
   checked in. Regenerate `Cargo.nix` to get this. `crate2nix generate` no
   longer warns that it could not find a configured source for these crates.
-  The `Cargo.nix` of sources with a single crate doesn't change, except
-  that `dotCargoConfigDirs` no longer lists the directory of a source in
-  the Nix store as a path relative to `Cargo.nix`, which depended on where
-  `Cargo.nix` was generated: `dotCargoConfig = true` doesn't read the
-  `.cargo/config.toml` of out-of-tree sources. In the JSON output
-  (`--format json`), the members of a workspace in a `Git` source get its
+  The `Cargo.nix` of sources with a single crate doesn't change.
+  `dotCargoConfig = true` doesn't read the `.cargo/config.toml` of
+  out-of-tree sources. In the JSON output (`--format json`), the members of a workspace in a `Git` source get its
   `Git` source with their `path` in it; those of a `Nix` source get no
   source, like the root crate of a `Nix` source. `crate2nix generate`
   only warns about a workspace member without a configured source if it is
@@ -773,16 +770,18 @@ description: A list of all major changes per version.
   `build-override` and for the target without), get different hashes and
   file names; with the same ones, rustc fails or picks the wrong library.
   Not in the hash: what comes from the package set (stdenv), which is the
-  same for both copies in a native build (patch `nix/build-rust-crate/patches/0009-metadata-hash.patch`).
+  same for both copies in a native build (patch
+  `nix/build-rust-crate/patches/0009-metadata-hash.patch`).
 * crate2nix's `buildRustCrate`: with `useClippy = true`, the binaries (and,
   in test builds, their test executables) are compiled with `clippy-driver`
   like the library, not with `rustc` as with nixpkgs', so clippy's lints
-  apply to them, too (patch `nix/build-rust-crate/patches/0002-export-rustc-driver.patch`).
+  apply to them, too (patch
+  `nix/build-rust-crate/patches/0002-export-rustc-driver.patch`).
 * crate2nix's `buildRustCrate`: like cargo, a build script's metadata
   (`cargo::metadata=KEY=VALUE`, `cargo:KEY=VALUE`) reaches the build scripts
   of its dependents as `DEP_<LINKS>_<KEY>`, named after the crate's `links`
-  key. With nixpkgs', it is only named after the crate (without a `-sys` suffix),
-  as `DEP_<CRATE>_<KEY>`, which differs for crates such as one named
+  key. With nixpkgs', it is only named after the crate (without a `-sys`
+  suffix), as `DEP_<CRATE>_<KEY>`, which differs for crates such as one named
   `foo-assets` with `links = "foo-icons"`. The new `DEP_<LINKS>_*` variables
   have the whole value without trailing whitespace, quoted so that `$`,
   quotes and backslashes arrive unchanged, and the last value of a key wins,
@@ -831,9 +830,9 @@ description: A list of all major changes per version.
   actual `target_env`, as in Cargo (fixes
   [#402](https://github.com/nix-community/crate2nix/issues/402)). Before,
   `Cargo.nix` assumed `target_env = "gnu"` on every platform, e.g. also for
-  musl, macOS (`""`) and WASI (`"p1"`). crate2nix takes `target_env` from nixpkgs'
-  `rust.platform.env` and, with older nixpkgs that lack it, derives it from the
-  platform's ABI.
+  musl, macOS (`""`) and WASI (`"p1"`). crate2nix takes `target_env` from
+  nixpkgs' `rust.platform.env` and, with older nixpkgs that lack it, derives
+  it from the platform's ABI.
 * [#634](https://github.com/nix-community/crate2nix/pull/634): `Cargo.nix`
   records the directory of each git dependency in its repository as
   `workspace_member`, as the JSON output records it as `path`, and
@@ -874,8 +873,10 @@ description: A list of all major changes per version.
     [#356](https://github.com/nix-community/crate2nix/issues/356)), which now
     also forwards the `description` from `Cargo.toml`.
 
-  JSON mode sets them, too. Quotes, backticks and `$` in these values no
-  longer break the build. All
+  JSON mode sets them, too, and with `--crate-metadata` also
+  `CARGO_PKG_LICENSE`, `CARGO_PKG_REPOSITORY` and `CARGO_PKG_HOMEPAGE`.
+  Quotes, backticks and `$` in the values of these variables no longer break
+  the build. All
   crates' derivations change, so expect a one-time rebuild.
 * [#552](https://github.com/nix-community/crate2nix/pull/552): Dependencies
   under `[target.'cfg(target_has_atomic = "64")'.dependencies]` (and the other
@@ -934,14 +935,6 @@ description: A list of all major changes per version.
   buildRustCrate writes the test executables of both to the same file, so with
   current nixpkgs the integration test silently did not run. Rename the
   integration test to fix it.
-* [#494](https://github.com/nix-community/crate2nix/pull/494): JSON mode
-  (`lib/build-from-json.nix`): the `testBuildOnly` of a workspace member takes
-  its dependencies from the crate graph shared with the normal builds,
-  instead of evaluating a graph of its own for every member, which makes
-  evaluating the test builds of many members faster. The derivations are
-  unchanged, except that a dev-dependency that depends back on the tested
-  member now gets the member's normal build, as with cargo, and no longer its
-  test build, which recursed infinitely. Thank you, @emmakloe!
 * [#575](https://github.com/nix-community/crate2nix/pull/575): Evaluating
   a `Cargo.nix` takes fewer function calls: the feature resolution picks the
   features of a dependency out of `<dep>/<feature>` and `<dep>?/<feature>`
@@ -991,7 +984,7 @@ description: A list of all major changes per version.
   `--no-embed-lib` needs a library with `cargoNix`, `interfaceVersion` 2.
 * [#633](https://github.com/nix-community/crate2nix/pull/633): `Cargo.nix`
   lists `devDependencies` only for the root crate and the workspace members,
-  as the JSON output already did. Cargo resolves dev-dependencies only for
+  like the JSON output. Cargo resolves dev-dependencies only for
   them, so for other crates the list only held dev-dependencies that are also
   normal or build dependencies of the crate (in a workspace of 2175 crates,
   359 entries on 244 crates, none of them dev-only). The crates in
@@ -1003,8 +996,8 @@ description: A list of all major changes per version.
   }`) no longer gets those duplicates.
 * [#632](https://github.com/nix-community/crate2nix/pull/632): `Cargo.nix`
   leaves out `libName` if it is the crate name with `-` replaced by `_`, the
-  name cargo gives a library by default, as the JSON output (`--format json`)
-  already did. This drops it for most crates with a `-` in their name (1422
+  name cargo gives a library by default, like the JSON output
+  (`--format json`). This drops it for most crates with a `-` in their name (1422
   of 1433 in a workspace of 2175 crates), so `internal.crates.<id>.libName`
   is now mostly unset: only crates whose library has another name, and crates
   without a library and with a `-` in their name, have it. crate2nix's
