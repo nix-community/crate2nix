@@ -149,9 +149,8 @@ description: A list of all major changes per version.
 * The new ways to run tests and checks of this release are stable, not
   experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`),
   crate2nixConfig's `test.run` and `test.build`, `testBuildOnly` and its
-  `tests.json`, `testRunner` and the list of kinds in `runTests` of
-  `build.override`. Only `workspaceMembers.<m>.runTests` is still
-  experimental, as we expect its interface to change. See [Rust
+  `tests.json`, `runTests` and `testRunner` of the workspace members, and the
+  list of kinds in `runTests` of `build.override`. See [Rust
   tests](/crate2nix/30_building/40_tests/).
 * [#332](https://github.com/nix-community/crate2nix/issues/332): Out-of-tree
   `Git` and `Nix` sources take a `subdirectory` in `crate2nix-generate.json`
@@ -341,7 +340,7 @@ description: A list of all major changes per version.
   generate` writes the integration tests of workspace members (from `cargo
   metadata`) into `Cargo.nix` (`testTargets`) and the JSON output, so that
   they are known without building. The derivations stay the same.
-* [#606](https://github.com/nix-community/crate2nix/pull/606): Experimental:
+* [#606](https://github.com/nix-community/crate2nix/pull/606):
   `workspaceMembers.<m>.runTests { kinds; targets; inputs; env; flags; … }`
   (and `rootCrate.runTests`) runs selected tests of `testBuildOnly` with the
   default runner, e.g. an integration test that needs a service, in a

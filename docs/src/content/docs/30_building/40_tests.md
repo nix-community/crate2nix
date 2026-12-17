@@ -8,9 +8,6 @@ you enable and configure in
 [crate2nixConfig](/crate2nix/30_building/36_crate2nix_config/), usually in
 `crate2nix-config.nix` next to `Cargo.nix`.
 
-Only [`runTests` of a member](#running-selected-tests-runtests) is still
-experimental, see there for why.
-
 ## Running rust tests
 
 Enable the `tests` check for your crates (the [base
@@ -219,18 +216,10 @@ pkgs.testers.runNixOSTest {
 
 ### Running selected tests: `runTests`
 
-:::caution[Experimental]
-`workspaceMembers.<m>.runTests` shares its name with the `runTests` argument of
-[`build.override`](#tests-as-part-of-the-build), which takes other kind names
-(`"tests"` instead of `"integration"`), and the planned one derivation per test
-target (`checks.testTargets`) and runners for tests (`test.run.<kind>.<target>.runner`, see
-[not implemented yet](/crate2nix/30_building/36_crate2nix_config/#not-implemented-yet))
-cover the same use. Its name and shape may change.
-:::
-
-To run some tests of `testBuildOnly` in a derivation of their own, e.g. an
-integration test that needs a service, while the `tests` check leaves it out,
-call `runTests` of a workspace member (or of the root crate). It runs them like
+To run a group of tests of `testBuildOnly` together in a derivation of their
+own, e.g. integration tests that share a service, while the `tests` check
+leaves them out, call `runTests` of a workspace member (or of the root
+crate). It runs them like
 the checks: the crate's binaries in `target/debug` (for `CARGO_BIN_EXE_<name>`),
 a writable copy of the source that the tests are compiled from
 (`test.build.src`, if set), the log as the output, in the `checkPhase` with
