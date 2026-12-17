@@ -3198,7 +3198,7 @@ in
       pkgs.runCommand "proc_macro_member" { } ''
         ${native.workspaceMembers.program.build}/bin/program | tee $out
         # The test builds of all members, linked by name.
-        for member in macros program; do
+        for member in helper macros program; do
           test -e ${native.allWorkspaceMembersTestBuildOnly}/$member/tests.json
         done
         grep 'Hello, proc-macro member!' $out

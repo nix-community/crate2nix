@@ -143,7 +143,10 @@ gains nothing.
 that [`testBuildOnly`](/crate2nix/30_building/40_tests/#building-the-test-binaries-without-running-them)
 builds: `allWorkspaceMembersTestBuildOnly.members.<name>` is the same
 derivation as `workspaceMembers.<name>.testBuildOnly`, and
-`allWorkspaceMembersTestBuildOnly` links them all by member name:
+`allWorkspaceMembersTestBuildOnly` links them all by member name. As for the
+checks, evaluating one of them evaluates the test graphs of all members (with
+`featureUnification = "package"`), so for a single member
+`workspaceMembers.<name>.testBuildOnly` is faster:
 
 ```bash
 nix build -f Cargo.nix allWorkspaceMembersTestBuildOnly

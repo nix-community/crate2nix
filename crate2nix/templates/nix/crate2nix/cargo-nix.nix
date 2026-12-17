@@ -343,7 +343,9 @@ let
     # `allWorkspaceMembersTestBuildOnly.members.<name>` is the same derivation
     # as `workspaceMembers.<name>.testBuildOnly`, but all members share the
     # derivations of the crates they have in common
-    # (`internal.sharedMemberTestBuilds`), as with `allWorkspaceMembers`.
+    # (`internal.sharedMemberTestBuilds`), as with `allWorkspaceMembers`:
+    # evaluating any one of them evaluates the test graphs of all members, so
+    # to build a single one, `testBuildOnly` is faster.
     # Members use `rootFeatures`; there is no per-member `.override`.
     allWorkspaceMembersTestBuildOnly =
       let
