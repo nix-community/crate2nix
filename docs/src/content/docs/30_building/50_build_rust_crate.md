@@ -7,7 +7,7 @@ A `Cargo.nix` builds each crate with a `buildRustCrate` function. There are two:
 
 * [nixpkgs'
   `buildRustCrate`](https://github.com/NixOS/nixpkgs/tree/master/pkgs/build-support/rust/build-rust-crate),
-  `pkgs.buildRustCrate`: the [default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig).
+  `pkgs.buildRustCrate`: the [default](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
 * crate2nix's `buildRustCrate`: a copy of it from a pinned nixpkgs revision plus
   [a small series of patches](https://github.com/nix-community/crate2nix/tree/master/nix/build-rust-crate/patches).
   You opt in, see [When is it used?](#when-is-it-used)

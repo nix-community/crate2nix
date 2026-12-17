@@ -38,5 +38,5 @@ nix-env -i -f https://github.com/nix-community/crate2nix/tarball/master
 
 Before you [generate `Cargo.nix`](/crate2nix/20_generating/10_generating/), add a
 `crate2nix-config.nix` with `baseConfig = "0.16"`, see [Recommended
-settings](/crate2nix/20_generating/10_generating/#recommended-settings). It needs crate2nix 0.16, which is
+settings](/crate2nix/20_generating/10_generating/#recommended-settings). `baseConfig` needs crate2nix 0.16, which is
 not released yet: generate with the development version.

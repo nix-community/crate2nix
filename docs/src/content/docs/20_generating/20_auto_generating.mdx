@@ -36,9 +36,9 @@ There are two commands in the `tools.nix` file:
   that are `null` are left out, so `Cargo.nix` uses its defaults. Settings
   of the whole build that aren't arguments of `Cargo.nix`, e.g.
   `cargoProfile`, `dotCargoConfig` or `localCratesFileset`, go into
-  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. [By default](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig), it builds
-  with `pkgs.buildRustCrate`, see how to choose [crate2nix's
-  `buildRustCrate`](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
+  `crate2nixConfig`: `crate2nixConfig = { cargoProfile = "dev"; };`. [By default](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used), it builds
+  with `pkgs.buildRustCrate`, see how to use [crate2nix's
+  `buildRustCrate` instead](/crate2nix/30_building/50_build_rust_crate/#when-is-it-used).
 
 In a flake with flake-parts:
 

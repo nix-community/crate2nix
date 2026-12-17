@@ -68,13 +68,13 @@ in
 }
 ```
 
-| Option                   | Type            | Default            | Meaning                                                                        |
-| :----------------------- | :-------------- | :----------------- | :----------------------------------------------------------------------------- |
-| `checks.tests.enable`    | `null` or bool  | `null` (disabled)  | whether the member has the `tests` check                                       |
-| `checks.doctests.enable` | `null` or bool  | `null` (disabled)  | whether the member has the `doctests` check                                    |
-| `checks.clippy.enable`   | `null` or bool  | `null` (disabled)  | whether the member has the `clippy` check                                      |
-| `checks.clippy.tests`    | bool            | `false`            | with `clippy.enable`, whether the member also has the `clippyTests` check      |
-| `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]` | arguments for `clippy-driver`; definitions replace the default and concatenate |
+| Option                   | Type            | Default                                                               | Meaning                                                                        |
+| :----------------------- | :-------------- | :-------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| `checks.tests.enable`    | `null` or bool  | `null` (disabled; `true` for local crates with `baseConfig = "0.16"`) | whether the member has the `tests` check                                       |
+| `checks.doctests.enable` | `null` or bool  | `null` (disabled)                                                     | whether the member has the `doctests` check                                    |
+| `checks.clippy.enable`   | `null` or bool  | `null` (disabled)                                                     | whether the member has the `clippy` check                                      |
+| `checks.clippy.tests`    | bool            | `false`                                                               | with `clippy.enable`, whether the member also has the `clippyTests` check      |
+| `checks.clippy.args`     | list of strings | `[ "-Dwarnings" ]`                                                    | arguments for `clippy-driver`; definitions replace the default and concatenate |
 
 The enabled checks are available as
 

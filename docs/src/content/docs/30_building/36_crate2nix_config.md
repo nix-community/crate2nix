@@ -52,7 +52,7 @@ Compared to `.override` on a build and to crate overrides, a
   see, without importing `Cargo.nix` a second time.
 * **can apply `[lints]`** of `Cargo.toml` (`lints = "cargo"`). [By default](#base-configs-baseconfig),
   `buildRustCrate` compiles every crate with `--cap-lints allow`; `baseConfig = "0.16"`
-  applies `[lints]` and caps the lints of local crates at `warn`.
+  applies the `[lints]` of local crates and caps their lints at `warn`.
 * **keeps checks apart from the release build**: tests and lints are
   derivations of their own.
 * **rejects what it can't honour**, such as misspelled names.
@@ -692,7 +692,7 @@ The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
 `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
 `skipNestedCrates`, `buildRustCrateForPkgs` and `defaultCrateOverrides`, see
 the
-[option reference](#option-reference). [By default](#base-configs-baseconfig), the resolver version is that of
+[option reference](#option-reference). By default, the resolver version is that of
 `Cargo.toml`, and the sources of the local crates are the directories next to
 `Cargo.nix`.
 

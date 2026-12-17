@@ -32,12 +32,12 @@ OPENSSL_NO_VENDOR = "1"
 
 The recommended `baseConfig = "0.16"` sets it, too.
 
-| `dotCargoConfig` | Effect                                                                                   |
-| :--------------- | :--------------------------------------------------------------------------------------- |
-| `null` (default) | not applied; if a `.cargo/config.toml` with supported settings exists, a warning says so |
-| `true`           | read `.cargo/config.toml` from the source when evaluating, and apply it                  |
-| `false`          | not applied, without the warning                                                         |
-| an attribute set | apply these settings instead, with the structure of `.cargo/config.toml`                 |
+| `dotCargoConfig`                                    | Effect                                                                                   |
+| :-------------------------------------------------- | :--------------------------------------------------------------------------------------- |
+| `null` (default; `true` with `baseConfig = "0.16"`) | not applied; if a `.cargo/config.toml` with supported settings exists, a warning says so |
+| `true`                                              | read `.cargo/config.toml` from the source when evaluating, and apply it                  |
+| `false`                                             | not applied, without the warning                                                         |
+| an attribute set                                    | apply these settings instead, with the structure of `.cargo/config.toml`                 |
 
 Applying `.cargo/config.toml` may become the default in a future release, as
 it is with cargo; the warning for `null` announces that. Set `true` or `false`

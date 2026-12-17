@@ -92,11 +92,11 @@ Which profile is used for which kind of build follows cargo:
 The option `applyCargoProfiles` turns profiles on and off,
 i.e. decides whether crates are built with the settings of the profile:
 
-| `applyCargoProfiles` | Profiles apply                                                                                                                                                                                                                             |
-| :------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default)     | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }`  |
-| `true`               | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                           |
-| `false`              | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                 |
+| `applyCargoProfiles`                                | Profiles apply                                                                                                                                                                                                                            |
+| :-------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default; `true` with `baseConfig = "0.16"`) | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/30_building/65_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }` |
+| `true`                                              | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                          |
+| `false`                                             | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                |
 
 When profiles don't apply, crates are built as by crate2nix versions without
 profile support: crate2nix passes only `release` (from `release`, or from
@@ -125,12 +125,12 @@ codegen units, and some of them differ from `buildRustCrate`'s. The
 option `cargoProfileDefaults` decides which ones apply when
 profiles apply:
 
-* `false` (the default): only the settings of the profile become flags,
-  from `Cargo.toml` (including `inherits`, `package` and `build-override`),
-  `cargoProfiles` and `.cargo/config.toml`. For settings that the profile
-  leaves out, `buildRustCrate`'s defaults apply. The exception are
-  `debug-assertions` and `overflow-checks`, which always follow the profile
-  (see below).
+* `false` (the default without a base config; `baseConfig = "0.16"` sets `true`): only
+  the settings of the profile become flags, from `Cargo.toml` (including `inherits`,
+  `package` and `build-override`), `cargoProfiles` and `.cargo/config.toml`. For
+  settings that the profile leaves out, `buildRustCrate`'s defaults apply. The exception
+  are `debug-assertions` and `overflow-checks`, which always follow the profile (see
+  below).
 * `true`: the profile starts with cargo's built-in settings of `dev` or
   `release` (the root profile that it is derived from), and the defaults that
   cargo computes apply, too. The flags are those that cargo passes.
