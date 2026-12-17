@@ -137,9 +137,9 @@ pkgs.runCommand "benches-smoke-test" { } ''
   `Cargo.nix` keeps working with nixpkgs' `buildRustCrate`; requesting
   `"examples"` or `"benches"` with it is an evaluation error that explains how
   to use crate2nix's.
-* `"tests"` is not a build kind, because `cargo build --tests` (test
-  executables of the library, binaries and integration tests) differs from
-  `"tests"` in `runTests` (integration tests only). `testBuildOnly` covers it.
+* `"tests"` is not a build kind: `cargo build --tests` builds the test
+  executables of the library, binaries and integration tests, which
+  `testBuildOnly` covers.
 * Should `runTests = true` also build (but not run) the examples, like
   `cargo test` does? That would catch broken examples in existing checks but
   makes them slower.

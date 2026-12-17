@@ -370,18 +370,18 @@ the integration tests need a database and run elsewhere:
 ```
 
 For [tests as part of the build](#tests-as-part-of-the-build), `runTests` also takes
-a list of the kinds of tests to run. The kinds are named after cargo's target
-selection flags:
+a list of the kinds of tests to run, like cargo's target selection flags and
+named as the kinds of `test.run`:
 
-| Kind      | Like cargo's | Runs                                                   |
-| :-------- | :----------- | :----------------------------------------------------- |
-| `"lib"`   | `--lib`      | the unit tests of the library                          |
-| `"bins"`  | `--bins`     | the unit tests of every binary                         |
-| `"tests"` | `--test '*'` | the integration tests (the files in `tests/`)          |
-| `"doc"`   | `--doc`      | the doctests of the library, see [Doctests](#doctests) |
+| Kind            | Like cargo's | Runs                                                   |
+| :-------------- | :----------- | :----------------------------------------------------- |
+| `"lib"`         | `--lib`      | the unit tests of the library                          |
+| `"bins"`        | `--bins`     | the unit tests of every binary                         |
+| `"integration"` | `--test '*'` | the integration tests (the files in `tests/`)          |
+| `"doc"`         | `--doc`      | the doctests of the library, see [Doctests](#doctests) |
 
 ```nix
-# Unit and integration tests, i.e. [ "lib" "bins" "tests" ].
+# Unit and integration tests, i.e. [ "lib" "bins" "integration" ].
 cargoNix.rootCrate.build.override { runTests = true; }
 
 # Only the unit tests, e.g. when the integration tests need a database and
@@ -389,10 +389,10 @@ cargoNix.rootCrate.build.override { runTests = true; }
 cargoNix.rootCrate.build.override { runTests = [ "lib" "bins" ]; }
 
 # Only the integration tests.
-cargoNix.rootCrate.build.override { runTests = [ "tests" ]; }
+cargoNix.rootCrate.build.override { runTests = [ "integration" ]; }
 ```
 
-`runTests = true` keeps its meaning, `[ "lib" "bins" "tests" ]`.
+`runTests = true` keeps its meaning, `[ "lib" "bins" "integration" ]`.
 `runTests = false` and `runTests = [ ]` run no tests. Any other kind is an
 evaluation error. Unlike `cargo test`, `runTests = true` doesn't run the
 doctests; add `"doc"` for them.
@@ -539,6 +539,6 @@ cargoNix.rootCrate.build.override { runTests = [ "lib" "doc" ]; }
   `buildDoctests` argument, which adds an output, `doctest`, with a script
   `bin/run-doctests` that runs `rustdoc --test` with everything it needs.
   Other test builds, e.g. `testBuildOnly`, don't have it. With nixpkgs'
-  `buildRustCrate`, `"lib"`, `"bins"` and `"tests"` work,
+  `buildRustCrate`, `"lib"`, `"bins"` and `"integration"` work,
   and `"doc"` is an evaluation error that explains how to switch, also for
   crates without doctests.

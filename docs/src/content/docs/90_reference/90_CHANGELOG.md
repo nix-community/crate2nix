@@ -380,10 +380,11 @@ description: A list of all major changes per version.
   source against several lock files. See
   [Using another Cargo.lock](/crate2nix/20_generating/20_auto_generating/#using-another-cargolock).
 * [#144](https://github.com/nix-community/crate2nix/issues/144) (in part):
-  `runTests` also takes a list of the kinds of tests to run, named after
-  cargo's target selection flags: `"lib"` (`--lib`), `"bins"` (`--bins`) and
-  `"tests"` (`--test '*'`), e.g. `runTests = [ "lib" "bins" ]` to run only the
-  unit tests. `runTests = true` stays `[ "lib" "bins" "tests" ]`,
+  `runTests` also takes a list of the kinds of tests to run, like cargo's
+  target selection flags and named as the kinds of crate2nixConfig's
+  `test.run`: `"lib"` (`--lib`), `"bins"` (`--bins`) and `"integration"`
+  (`--test '*'`), e.g. `runTests = [ "lib" "bins" ]` to run only the unit
+  tests. `runTests = true` stays `[ "lib" "bins" "integration" ]`,
   `runTests = [ ]` runs no tests and unknown kinds are an evaluation error.
   The test executables in the test
   build's `tests/` are now named `<target name>-<hash>` like cargo names them,
@@ -613,7 +614,7 @@ description: A list of all major changes per version.
   already does for the binaries.
 * [#610](https://github.com/nix-community/crate2nix/pull/610): With
   crate2nix's `buildRustCrate`, running tests from a test build of all kinds
-  of tests (`runTests = true` or with `"lib"`, `"bins"` and `"tests"`, the
+  of tests (`runTests = true` or with `"lib"`, `"bins"` and `"integration"`, the
   `tests` and `doctests` checks, `workspaceMembers.<m>.runTests { … }`) no
   longer needs the normal build of the crate: the binaries next to the test
   executables come from the test build, which builds them for
@@ -624,7 +625,7 @@ description: A list of all major changes per version.
   binaries from its test build, which has them only for integration tests.
   The test run (`.test`) of `runTests = [ "lib" ]` then waits for neither the
   library as an rlib nor the binaries, as `cargo test --lib`; the binaries
-  are next to the test executables only with `"tests"`.
+  are next to the test executables only with `"integration"`.
 
 ### Fixes
 

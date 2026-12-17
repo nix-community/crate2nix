@@ -48,7 +48,7 @@ These don't change the interface.
 | Improvement | crate2nix | nixpkgs |
 | :-- | :-- | :-- |
 | Evaluation: the transitive dependencies are deduplicated in O(n log n) instead of quadratic time, which matters for large crate graphs. The derivations stay the same. | [#576](https://github.com/nix-community/crate2nix/pull/576) | [#602526](https://github.com/NixOS/nixpkgs/pull/602526) (open) |
-| Builds: integration tests compile in parallel, if `testKinds` is set. crate2nix does that for `runTests` with only some kinds of tests, e.g. `[ "tests" ]`, not for `runTests = true` or the checks. | [#609](https://github.com/nix-community/crate2nix/pull/609), [#611](https://github.com/nix-community/crate2nix/pull/611) | – |
+| Builds: integration tests compile in parallel, if `testKinds` is set. crate2nix does that for `runTests` with only some kinds of tests, e.g. `[ "integration" ]`, not for `runTests = true` or the checks. | [#609](https://github.com/nix-community/crate2nix/pull/609), [#611](https://github.com/nix-community/crate2nix/pull/611) | – |
 
 ### Extensions of the interface
 
