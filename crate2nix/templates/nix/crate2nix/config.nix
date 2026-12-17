@@ -706,6 +706,7 @@ rec {
     package = mkOption {
       # A plain package gets an error that says what to write.
       type = types.nullOr (types.either types.package (types.functionTo types.package));
+      default = null;
       apply =
         package:
         if package == null || lib.isFunction package then
