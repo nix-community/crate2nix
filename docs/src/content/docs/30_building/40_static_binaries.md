@@ -22,9 +22,10 @@ or in a Nix file:
 ```
 
 crate2nix treats `pkgsStatic` like any other [cross
-target](/crate2nix/35_toolchains/30_using_a_rust_overlay/#cross-compilation):
-proc-macros and build dependencies are built for your machine, with the same
-derivations as in a regular build, and your crates and their dependencies for musl. The binary
+target](/crate2nix/35_toolchains/30_using_a_rust_overlay/#cross-compilation).
+Proc-macros and build dependencies are built for your machine, with the same
+derivations as in a regular build. Your crates and their dependencies are built for
+musl. The binary
 has no references to the store, so its closure is the binary alone.
 
 ## With the recommended setup
@@ -43,9 +44,9 @@ perSystem =
 
     packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
       static =
-        (pkgs.pkgsStatic.callPackage ./Cargo.nix {
-          crate2nixConfig = config.crate2nix.config;
-        }).rootCrate.build;
+        (pkgs.pkgsStatic.callPackage config.crate2nix.cargoNix (
+          config.crate2nix.args // { crate2nixConfig = config.crate2nix.config; }
+        )).rootCrate.build;
     };
   };
 ```
@@ -55,13 +56,14 @@ Then `nix build .#static`. `crate2nix-config.nix` applies, too. In a workspace, 
 
 ## The toolchain
 
-* **nixpkgs' `rustc`:** nixpkgs' binary cache has its musl compiler for `pkgsStatic`
-  on x86_64-linux. For other targets, e.g. `pkgsCross.aarch64-multiplatform.pkgsStatic`,
+* **nixpkgs' `rustc`:** nixpkgs' binary cache has the `rustc` for `pkgsStatic` on
+  x86_64-linux. For other targets, e.g. `pkgsCross.aarch64-multiplatform.pkgsStatic`,
   Nix builds `rustc` from source.
 * **[`toolchain`](/crate2nix/35_toolchains/10_choosing_a_toolchain/) with
   rust-overlay:** adds the musl standard library by itself.
-* **`toolchain` with fenix:** list the target in `rust-toolchain.toml`, e.g.
-  `targets = ["x86_64-unknown-linux-musl"]`.
+* **`toolchain` with fenix:** adds the musl standard library by itself, too. With a
+  `file`, list the target there, e.g. `targets = ["x86_64-unknown-linux-musl"]`, and
+  update `sha256`.
 
 ## Another architecture
 
@@ -74,8 +76,9 @@ To build the static binary for another architecture, use that architecture's
 }).rootCrate.build
 ```
 
-`pkgsCross.musl64` and `pkgsCross.aarch64-multiplatform-musl` are musl, too, but
-link dynamically.
+With nixpkgs' `rustc`, `pkgsCross.musl64` and `pkgsCross.aarch64-multiplatform-musl`
+link dynamically against musl. Toolchains from rust-overlay or fenix link musl targets
+statically by default.
 
 ## Native libraries
 
@@ -84,19 +87,44 @@ modules](/crate2nix/32_configuring/30_native_dependencies/) are those of
 `pkgsStatic` for your crates, so `buildInputs = [ pkgs.openssl ]` links a static
 OpenSSL. Proc-macros and build dependencies get the libraries of your machine.
 
-A crate that bundles a C library (e.g. `libsqlite3-sys` with the feature `bundled`)
-compiles it with the musl compiler of `pkgsStatic`, too.
+A crate that compiles a bundled C library with the `cc` crate (e.g. `ring`) uses the
+musl C compiler of `pkgsStatic`. Where nixpkgs' crate override links nixpkgs' library
+instead, e.g. for `libsqlite3-sys`, that library is static, too; to compile the bundled
+one, [replace the
+override](/crate2nix/32_configuring/30_native_dependencies/#with-crate-overrides).
 
 ## Pitfalls
 
 * **A native library of a proc-macro in the link.** `buildRustCrate` passes the
   native search paths of a crate on to all crates that depend on it, also through a
   proc-macro. If a proc-macro links a native library (e.g. SQLite, to check SQL
-  while compiling), the binary's link may see the library of your machine before the
-  static one, and fail. Empty the search paths of that dependency for the build
-  platform (`: > $lib/lib/link` in its `postInstall`), and give the proc-macro the
-  path with `extraRustcOpts = [ "-L native=..." ]`.
+  while compiling), the binary's link may find the library of your machine before the
+  static one, and fail. Keep the search path of that library's crate to itself in the
+  build for your machine, and give it to the proc-macro directly, with one more
+  config module in the static build:
+
+  ```nix
+  (pkgs.pkgsStatic.callPackage ./Cargo.nix {
+    crate2nixConfig = [
+      config.crate2nix.config
+      (
+        { pkgs, lib, ... }:
+        let
+          # The build for your machine: proc-macros and their dependencies.
+          forMachine = !pkgs.stdenv.hostPlatform.isStatic;
+        in
+        {
+          crates.libsqlite3-sys.postInstall = lib.optionalString forMachine ": > $lib/lib/link";
+          crates.my-macros.extraRustcOpts = lib.optionals forMachine [
+            "-L native=${lib.getLib pkgs.sqlite}/lib"
+          ];
+        }
+      )
+    ];
+  }).rootCrate.build
+  ```
+
 * **jemalloc on aarch64.** jemalloc (`tikv-jemalloc-sys`) fixes the page size when it
-  is built, from the build machine, and aborts on a kernel with larger pages. For
-  aarch64 kernels with 16K or 64K pages, set
-  `crates.tikv-jemalloc-sys.env.JEMALLOC_SYS_WITH_LG_PAGE = "16";`.
+  is built, and aborts on a kernel with larger pages. aarch64 kernels use 4K, 16K or
+  64K pages: `crates.tikv-jemalloc-sys.env.JEMALLOC_SYS_WITH_LG_PAGE = "16";` (64K)
+  works on all of them.
