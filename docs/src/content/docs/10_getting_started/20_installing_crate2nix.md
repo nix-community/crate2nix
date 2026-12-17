@@ -51,4 +51,8 @@ It opts into crate2nix's newer defaults, see [Base configs](/crate2nix/30_buildi
 
 `baseConfig` needs crate2nix 0.16, which is not released yet: generate `Cargo.nix` with
 the development version. A `Cargo.nix` of crate2nix 0.15, e.g. from nixpkgs, ignores
-`crate2nix-config.nix`.
+`crate2nix-config.nix`. To generate with the development version:
+
+```bash
+nix run github:nix-community/crate2nix -- generate
+```

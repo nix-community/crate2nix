@@ -75,7 +75,7 @@ In a flake with flake-parts:
             name = "rustnix";
             src = ./.;
             # Recommended, also enables the tests.
-            # Or in crate2nix-config.nix, next to Cargo.toml.
+            # Or in crate2nix-config.nix, at the root of src.
             crate2nixConfig.baseConfig = "0.16";
           };
         in
@@ -92,22 +92,23 @@ In a flake with flake-parts:
 }
 ```
 
+This builds with the nixpkgs that crate2nix pins. To use your own `pkgs` or
+toolchain, see [Custom Toolchains](/crate2nix/35_toolchains/10_custom_toolchains/).
+
 We recommend `baseConfig = "0.16"`, see [Base
 configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig). Put it into
-`crate2nix-config.nix` next to `Cargo.toml`, or pass it as above:
+`crate2nix-config.nix` at the root of `src`, or pass it as above:
 
 ```nix
-# crate2nix-config.nix, next to Cargo.toml
+# crate2nix-config.nix, at the root of src
 {
   # crate2nix's defaults of 0.16, which also enable the tests.
   baseConfig = "0.16";
 }
 ```
 
-This builds with the nixpkgs that crate2nix pins. To use your own `pkgs` or
-toolchain, see [Custom Toolchains](/crate2nix/35_toolchains/10_custom_toolchains/).
-
-Without flakes, `crate2nix` needs to point to the root of the `crate2nix` sources:
+Without flakes, `crate2nix` needs to point to the root of the `crate2nix` sources
+(of 0.16 or the development version for `baseConfig`, which 0.15 doesn't have):
 
 ```nix
 # default.nix
@@ -119,7 +120,7 @@ let
     src = ./.;
   };
   called = pkgs.callPackage "${generated}/default.nix" {
-    # Recommended, or in crate2nix-config.nix, next to Cargo.toml.
+    # Recommended, or in crate2nix-config.nix, at the root of src.
     crate2nixConfig.baseConfig = "0.16";
   };
 in

@@ -47,11 +47,12 @@ The template includes a `crate2nix-config.nix` with the recommended settings:
 ```
 
 See [Base configs](/crate2nix/30_building/36_crate2nix_config/#base-configs-baseconfig) for what
-they change. Keep this file in an existing project, too.
+they change. If your project already has a `crate2nix-config.nix`, `nix flake init` keeps
+it: add `baseConfig` to it yourself.
 
 ## Generating and building
 
-Then generate `Cargo.nix`. Flakes only see files that git knows:
+Generate `Cargo.nix`. Flakes only see files that git knows:
 
 ```bash title="Generating Cargo.nix"
 git init           # if it is no git repository yet

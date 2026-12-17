@@ -14,6 +14,9 @@ Before you build, add the recommended [base config](/crate2nix/30_building/36_cr
 }
 ```
 
+It also adds the tests as [checks](#checking-all-workspace-members); building doesn't run
+them. A `Cargo.nix` of crate2nix 0.15 [ignores the file](/crate2nix/20_generating/10_generating/#recommended-settings).
+
 ## Single binary crates
 
 If your `Cargo.nix` was generated for a single binary crate (i.e. workspace)
