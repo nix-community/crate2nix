@@ -668,6 +668,13 @@ description: A list of all major changes per version.
 
   With nixpkgs' `buildRustCrate`, nothing changes.
 
+* Docs and a sample for WebAssembly: [building crates for
+  `wasm32-unknown-unknown` and making the JavaScript bindings with
+  wasm-bindgen](/crate2nix/30_building/40_webassembly/), in place of
+  `wasm-pack`. The [wasm_bindgen sample](https://github.com/nix-community/crate2nix/tree/master/sample_projects/wasm_bindgen)
+  runs the bindings with Node.js in the tests. Thank you, @manveru, for
+  asking in [#25](https://github.com/nix-community/crate2nix/issues/25).
+
 ### Fixes
 
 * [#316](https://github.com/nix-community/crate2nix/issues/316): The members
