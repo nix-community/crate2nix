@@ -31,7 +31,8 @@ plus the patches in `patches/`.
 * `COPYING`: nixpkgs' license (MIT), which applies to `vendored/` and
   `patches/`.
 * `default.nix`: crate2nix's own layer. It wires `vendored/` up like nixpkgs'
-  `all-packages.nix` and marks the builder (see below).
+  `all-packages.nix` and marks the builder, see [detecting
+  it](https://nix-community.github.io/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
 * `tests.nix`: checks, part of `nix flake check` via `../../tests.nix`.
 * `update.sh`: re-vendors from a nixpkgs revision and manages the patches.
 
@@ -39,7 +40,8 @@ plus the patches in `patches/`.
 
 Changes must keep the [compatibility
 rules](https://nix-community.github.io/crate2nix/50_contributing/07_build_rust_crate/#compatibility):
-drop-in, opt-in, both builders work, upstreamable.
+drop-in, opt-in, both builders work, upstreamable, and only crate2nix-specific
+glue goes into `default.nix`, not into patches.
 
 ## Changing the vendored code
 

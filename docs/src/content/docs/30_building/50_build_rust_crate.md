@@ -165,17 +165,26 @@ buildRustCrateForPkgs = pkgs:
 It accepts all arguments of `pkgs.buildRustCrate` with the same meaning. You can
 notice these differences:
 
-* **All crates rebuild once**, and libraries get other file names.
+* **All crates rebuild once**, since the metadata hash is part of every crate.
+  Libraries get other file names, too.
 * **`useClippy`** also checks the binaries and their tests, so a build that denies
   warnings can fail that passed with nixpkgs'.
-* **`links`**: build scripts of dependents can see additional `DEP_<LINKS>_*`
-  variables.
+* **`links`**: dependents see *additional* `DEP_<LINKS>_*` variables if the key
+  differs from the crate's name without a `-sys` suffix. Keys that don't give a
+  shell variable name, e.g. `glib-2.0`, are skipped. A variable that is already
+  set, e.g. by a crate override, is kept. The variables named after the crate
+  stay as they are.
+* **`passthru`**: every derivation has a `crate2nix` attribute, the
+  [marker](/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
+  A crate override that sets `passthru` replaces it, and then e.g. the doctest
+  and clippy checks fail for that crate as if it was built with nixpkgs'.
 * **The nixpkgs revision of `buildRustCrate` is pinned**: changes to it in your
   nixpkgs (also your own patches or overlays of `pkgs.buildRustCrate`) have no
   effect.
 
-For the details, see [different behavior of existing
-arguments](/crate2nix/70_design/30_build_rust_crate/#different-behavior-of-existing-arguments).
+As with nixpkgs', `.overrideAttrs` on a built crate doesn't change its metadata
+hash. Use crate attributes or crate overrides if two variants of a crate can meet
+in one closure.
 
 ## Build scripts: target atomics and features
 

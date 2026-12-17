@@ -24,8 +24,12 @@ Users switch between the two builders, so every change must keep these rules:
   that need crate2nix's `buildRustCrate`: those fail with a clear error under
   `pkgs.buildRustCrate`. Such a feature adds its name to `marker.features` in
   `default.nix` and checks for it with `requireFeature` (or `supportsFeature`
-  to fall back gracefully), see [detecting crate2nix's
+  to fall back gracefully). The `Cargo.nix` library can't import these: it uses
+  `requireBuildRustCrateFeature` and `buildRustCrateSupports` instead. See
+  [detecting crate2nix's
   buildRustCrate](/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
+  The tests of the sample projects keep running with `pkgs.buildRustCrate`, and a
+  selection of them also runs with crate2nix's (`*_crate2nixBuildRustCrate`).
 * **Upstreamable.** Keep `vendored/` as close to upstream as possible: one patch
   per feature, each with a description and its upstream status (e.g. a link to
   the nixpkgs pull request). List it in the [tables of

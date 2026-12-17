@@ -65,27 +65,8 @@ The arguments are documented in
 [`vendored/default.nix`](https://github.com/nix-community/crate2nix/blob/master/nix/build-rust-crate/vendored/default.nix).
 The function and its derivations also carry a [marker](#detecting-crate2nixs-buildrustcrate).
 
-### Different behavior of existing arguments
-
-It accepts all arguments of `pkgs.buildRustCrate` with the same meaning. The
-differences that you can notice are consequences of the fixes above:
-
-* **All crates rebuild once** when you switch, since the metadata hash is part of
-  every crate. Libraries get other file names, too.
-* **`useClippy`** also checks the binaries and their tests, so a build that denies
-  warnings can fail that passed with nixpkgs'.
-* **`links`**: dependents see *additional* `DEP_<LINKS>_*` variables if the key
-  differs from the crate's name without a `-sys` suffix. Keys that don't give a
-  shell variable name, e.g. `glib-2.0`, are skipped. A variable that is already set, e.g. by a crate
-  override, is kept. The variables named after the crate stay as they are.
-* **`passthru`**: every derivation has a `crate2nix` attribute, the
-  [marker](#detecting-crate2nixs-buildrustcrate).
-* **The nixpkgs revision is pinned**: changes to `buildRustCrate` in your nixpkgs
-  (also your own patches or overlays of `pkgs.buildRustCrate`) have no effect on it.
-
-As with nixpkgs', `.overrideAttrs` on a built crate doesn't change its metadata
-hash. Use crate attributes or crate overrides if two variants of a crate can meet
-in one closure.
+What you can notice of these when you switch builders is listed in [What changes
+when you switch](/crate2nix/30_building/50_build_rust_crate/#what-changes-when-you-switch).
 
 ## Detecting crate2nix's buildRustCrate
 

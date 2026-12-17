@@ -1125,10 +1125,11 @@ let
     in
     builtins.listToAttrs buildTestDerivations;
 
-  # Everything works with both nixpkgs' and crate2nix's buildRustCrate (see
-  # nix/build-rust-crate/README.md). The build tests above use the default of
-  # `Cargo.nix`, nixpkgs' `pkgs.buildRustCrate`. These build a selection of
-  # them again with crate2nix's buildRustCrate as `buildRustCrateForPkgs`.
+  # Everything works with both nixpkgs' and crate2nix's buildRustCrate, see
+  # docs/src/content/docs/50_contributing/07_build_rust_crate.md. The build
+  # tests above use the default of `Cargo.nix`, nixpkgs' `pkgs.buildRustCrate`.
+  # These build a selection of them again with crate2nix's buildRustCrate as
+  # `buildRustCrateForPkgs`.
   crate2nixBuildRustCrateTestNames = [
     "bin"
     "lib_and_bin"
