@@ -77,17 +77,43 @@ fn self_up_to_date() {
 #[test]
 fn pregenerated_up_to_date() {
     let test_configs = get_test_configs().expect("while running instantiate");
-    // TODO: Regenerate build files and compare
     for test_config in test_configs {
         match test_config.pregenerated_build {
             Some(pregenerated_build) => {
                 let cargo_nix = PathBuf::from_str(&pregenerated_build)
                     .expect("pregeneratedBuild must be valid path");
-                assert_up_to_date(cargo_nix.parent().expect("Cargo.nix must be in directory"));
+                let project_dir = cargo_nix.parent().expect("Cargo.nix must be in directory");
+                // Without a Cargo.toml, the Cargo.nix is generated from the
+                // out-of-tree sources of its crate2nix-generate.json, which
+                // need to be fetched first. regenerate_cargo_nix.sh (and the
+                // check for uncommitted changes in run_tests.sh) covers them.
+                if has_only_out_of_tree_sources(project_dir) {
+                    println!(
+                        "Skipping {} without Cargo.toml (out-of-tree sources)",
+                        test_config.name
+                    );
+                    continue;
+                }
+                assert_up_to_date(project_dir);
             }
             None => println!("Skipping not pregenerated {}", test_config.name),
         }
     }
+}
+
+// Whether the project has no Cargo.toml but out-of-tree sources in its
+// crate2nix-generate.json. A missing Cargo.toml without such sources still
+// fails in `assert_up_to_date`.
+fn has_only_out_of_tree_sources(project_dir: &Path) -> bool {
+    let dir = PathBuf::from("../").join(project_dir);
+    if dir.join("Cargo.toml").exists() {
+        return false;
+    }
+    let config_file = crate2nix::config::generate_json_in(&dir)
+        .expect("while looking for crate2nix-generate.json");
+    let config = crate2nix::config::Config::read_from_or_default(&config_file)
+        .expect("while reading crate2nix-generate.json");
+    !config.sources.is_empty()
 }
 
 // Assert that the pregenerated build files are up to date, i.e.
