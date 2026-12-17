@@ -13,6 +13,7 @@ let
   member = name: attrs: crate name ({
     localCrate = { relativePath = name; };
     workspace_member = name;
+    sourceRoots = [ "src/lib.rs" ];
   } // attrs);
   crates = {
     "a" = member "a" {
@@ -80,6 +81,7 @@ let
       tests.enable = true;
       doctests.enable = true;
       clippy = { enable = true; tests = true; };
+      fmt.enable = true;
     };
   };
 
@@ -153,7 +155,7 @@ in
   testSharedChecksNames = {
     expr = builtins.attrNames ((crate2nixWith { } [ ]).sharedMemberChecks members);
     expected = lib.concatMap
-      (m: map (check: "${m}-${check}") [ "clippy" "clippyTests" "doctests" "tests" ])
+      (m: map (check: "${m}-${check}") [ "clippy" "clippyTests" "doctests" "fmt" "tests" ])
       [ "a" "b" "c" ];
   };
   testSharedChecks = compare { } [ ];

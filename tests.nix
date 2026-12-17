@@ -2815,6 +2815,62 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `fmt` check: `rustfmt --check` on the targets of a
+    # member and the modules they declare, like `cargo fmt --check`, with the
+    # rustfmt.toml of the workspace root (`hard_tabs`) unless the member has
+    # its own. Each `unformatted_*` member has one unformatted target;
+    # `not_targets` has unformatted files that aren't targets.
+    fmt_check =
+      let
+        generated = tools.generatedCargoNix {
+          name = "fmt_check";
+          src = ./sample_projects/fmt_check;
+        };
+        cargoNix = pkgs.callPackage generated {
+          crate2nixConfig.localCrates.checks.fmt.enable = true;
+        };
+        member = name: cargoNix.workspaceMembers.${name};
+        unformatted = {
+          unformatted_module = "src/util.rs";
+          unformatted_bin = "src/main.rs";
+          unformatted_build = "build.rs";
+          # With `test = false`.
+          unformatted_test = "tests/manual.rs";
+          unformatted_example = "examples/ex.rs";
+          unformatted_bench = "benches/bench.rs";
+        };
+        failure = name: pkgs.testers.testBuildFailure (member name).checks.fmt;
+        # Without `tests/` in the source: the unformatted test isn't checked.
+        withoutTests = (pkgs.callPackage generated {
+          crate2nixConfig = {
+            localCrates.checks.fmt.enable = true;
+            crates.unformatted_test.src = lib.fileset.toSource {
+              root = ./sample_projects/fmt_check/unformatted_test;
+              fileset = lib.fileset.unions [
+                ./sample_projects/fmt_check/unformatted_test/Cargo.toml
+                ./sample_projects/fmt_check/unformatted_test/src
+              ];
+            };
+          };
+        }).workspaceMembers.unformatted_test.checks.fmt;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+      in
+      assert builtins.attrNames cargoNix.checks
+        == map (m: "${m}-fmt") (lib.sort lib.lessThan ([ "formatted" "not_targets" "own_config" ] ++ builtins.attrNames unformatted));
+      # The check doesn't change `build`.
+      assert drvPath (member "formatted").build
+        == drvPath (pkgs.callPackage generated { }).workspaceMembers.formatted.build;
+      pkgs.runCommand "fmt_check" { } ''
+        # Formatted with the root's rustfmt.toml, and with its own; files that
+        # aren't targets aren't checked.
+        echo ${(member "formatted").checks.fmt} ${(member "own_config").checks.fmt} ${(member "not_targets").checks.fmt}
+        echo ${withoutTests}
+        ${lib.concatStrings (lib.mapAttrsToList (name: file: ''
+          grep -F ${lib.escapeShellArg file} ${failure name}/testBuildFailure.log
+        '') unformatted)}
+        touch $out
+      '';
+
     # crate2nixConfig's `clippy` check: the member checked once more with
     # clippy-driver, lints uncapped, against the dependencies of `build`, like
     # `cargo clippy` without code generation (`checkOnly`). A lint fails the

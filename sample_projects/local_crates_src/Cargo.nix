@@ -168,6 +168,7 @@ let
         crateName = "greeting";
         version = "0.1.0";
         edition = "2021";
+        sourceRoots = [ "src/lib.rs" ];
         localCrate = "/crates/greeting";
         features = {
         };
@@ -184,6 +185,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         nestedCrates = [ "/crates/greeting" ];
         dependencies = [

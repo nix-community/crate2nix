@@ -352,6 +352,7 @@ let
             requiredFeatures = [ ];
           }
         ];
+        sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         dependencies = [
           "nix-conf-parser"

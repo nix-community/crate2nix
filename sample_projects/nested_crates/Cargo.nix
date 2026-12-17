@@ -169,6 +169,7 @@ let
         crateName = "deeper";
         version = "0.1.0";
         edition = "2021";
+        sourceRoots = [ "src/lib.rs" ];
         localCrate = "/inner/deeper";
 
       };
@@ -176,6 +177,7 @@ let
         crateName = "inner";
         version = "0.1.0";
         edition = "2021";
+        sourceRoots = [ "src/lib.rs" ];
         localCrate = "/inner";
         nestedCrates = [ "/deeper" ];
         dependencies = [
@@ -193,6 +195,10 @@ let
             path = "src/main.rs";
             requiredFeatures = [ ];
           }
+        ];
+        sourceRoots = [
+          "build.rs"
+          "src/main.rs"
         ];
         localCrate = "";
         nestedCrates = [ "/inner" ];

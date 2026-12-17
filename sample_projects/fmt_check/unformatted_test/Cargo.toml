@@ -1,0 +1,9 @@
+[package]
+name = "unformatted_test"
+version = "0.1.0"
+edition = "2021"
+
+# Not run by `cargo test`, but formatted by `cargo fmt`.
+[[test]]
+name = "manual"
+test = false

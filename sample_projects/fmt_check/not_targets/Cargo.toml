@@ -1,0 +1,7 @@
+# Files that aren't targets, unformatted: not checked, like `cargo fmt`.
+[package]
+name = "not_targets"
+version = "0.1.0"
+edition = "2021"
+build = false
+autotests = false

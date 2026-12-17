@@ -1,0 +1,14 @@
+# crate2nixConfig's `fmt` check, see tests.nix ("fmt_check").
+[workspace]
+members = [
+    "formatted",
+    "own_config",
+    "not_targets",
+    "unformatted_module",
+    "unformatted_bin",
+    "unformatted_build",
+    "unformatted_test",
+    "unformatted_example",
+    "unformatted_bench",
+]
+resolver = "2"

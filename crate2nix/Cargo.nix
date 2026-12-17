@@ -581,6 +581,12 @@ let
             requiredFeatures = [ ];
           }
         ];
+        sourceRoots = [
+          "src/lib.rs"
+          "src/main.rs"
+          "tests/merged_manifests.rs"
+          "tests/self_build_up_to_date.rs"
+        ];
         localCrate = "";
         authors = [ "Peter Kolloch <info@eigenvalue.net>" ];
         dependencies = [

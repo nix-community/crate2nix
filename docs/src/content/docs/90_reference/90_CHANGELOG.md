@@ -147,11 +147,18 @@ description: A list of all major changes per version.
 ### New features
 
 * The new ways to run tests and checks of this release are stable, not
-  experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`),
+  experimental: the checks (`tests`, `doctests`, `clippy`, `clippyTests`, `fmt`),
   crate2nixConfig's `test.run` and `test.build`, `testBuildOnly` and its
   `tests.json`, `runTests` and `testRunner` of the workspace members, and the
   list of kinds in `runTests` of `build.override`. See [Rust
   tests](/crate2nix/30_building/40_tests/).
+* [#449](https://github.com/nix-community/crate2nix/issues/449): The `fmt`
+  check (`checks.fmt.enable`): `rustfmt --check` on the sources of all targets
+  of a workspace member and the modules they declare, like
+  `cargo fmt --check`, with the workspace's `rustfmt.toml` and the rustfmt of
+  crate2nixConfig's `toolchain`. For it, `Cargo.nix` records the root files of
+  the targets of the workspace members (`sourceRoots`). See
+  [Rustfmt](/crate2nix/30_building/50_checks/#rustfmt).
 * [#332](https://github.com/nix-community/crate2nix/issues/332): Out-of-tree
   `Git` and `Nix` sources take a `subdirectory` in `crate2nix-generate.json`
   (`crate2nix source add git|nix --subdirectory <dir>`), for a repository
