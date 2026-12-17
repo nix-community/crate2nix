@@ -2336,6 +2336,8 @@ rec {
         warnings
         ;
 
+      validated = checked;
+
       apply =
         {
           packageId,
