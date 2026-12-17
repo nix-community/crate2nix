@@ -692,7 +692,8 @@ The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
 `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
 `skipNestedCrates`, `buildRustCrateForPkgs` and `defaultCrateOverrides`, see
 the
-[option reference](/crate2nix/90_reference/30_options/#settings-of-the-whole-build). By default, the resolver version is that of
+[option reference](/crate2nix/90_reference/30_options/#settings-of-the-whole-build).
+By default, the resolver version is that of
 `Cargo.toml`, and the sources of the local crates are the directories next to
 `Cargo.nix`.
 
