@@ -2974,6 +2974,7 @@ rec {
       buildRustCrateForPkgsFunc,
       makeTarget ? makeDefaultTarget,
       cargoProfile ? defaultCargoProfile,
+      exportGraph ? false,
     }@args:
     assert (builtins.isAttrs crateConfigs);
     assert (builtins.isList roots.build);
@@ -3034,16 +3035,27 @@ rec {
         runTests: rootPackageId:
         let
           profile = if runTests then profiles.test else profiles.build;
-          separateHost = separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
+          # Export the roles separately even when they would share a
+          # derivation: the graph describes their usage, not just their build.
+          separateHost = exportGraph || separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
           # Which graph the crates are in, as far as their derivations
           # differ (see `profileInputs`).
           # Only with roots in both graphs: otherwise, the test profile
           # isn't needed.
-          graphKind = if roots.build == [ ] || roots.test == [ ] || sameInBothGraphs then null else runTests;
+          graphKind =
+            if exportGraph then
+              runTests
+            else if roots.build == [ ] || roots.test == [ ] || sameInBothGraphs then
+              null
+            else
+              runTests;
           # Resolved exactly as `builtRustCratesWithFeatures` resolves
           # them for this root, honouring `featureUnification`.
           mergedFeatures = rootMergedFeatures (
-            builtins.removeAttrs args [ "roots" ]
+            builtins.removeAttrs args [
+              "roots"
+              "exportGraph"
+            ]
             // {
               packageId = rootPackageId;
               inherit runTests;
@@ -3174,11 +3186,102 @@ rec {
       closure = builtins.genericClosure {
         startSet = map rootNode (builtins.attrValues graphs.build ++ builtins.attrValues graphs.test);
         operator =
-          { edges, ... }:
+          node:
+          let
+            edges = if exportGraph then exportedEdges node else node.edges;
+          in
           map ({ graph, packageId }: graph.node false packageId) (
             edges.dependencies ++ edges.buildDependencies
           );
       };
+
+      settingsOf =
+        { graph, packageId, ... }:
+        if !usesCrate2nixConfig then
+          { }
+        else
+          crate2nixConfigResolved.settingsFor {
+            inherit packageId;
+            variant =
+              if graph.forHost then
+                if graph.profile.unwind then "buildPlatformTests" else "buildPlatform"
+              else if graph.profile.unwind then
+                "tests"
+              else
+                "normal";
+            usesBuildPackages = graph.forHost && isCrossCompiling;
+          };
+
+      exportedEdges =
+        node:
+        if (settingsOf node).dropDependencies or false then
+          {
+            dependencies = [ ];
+            buildDependencies = [ ];
+          }
+        else
+          node.edges;
+
+      exportNode =
+        node:
+        let
+          inherit (node) graph packageId withDevDependencies;
+          features = graph.features packageId;
+          config = settingsOf node;
+          crate = crateConfigs.${packageId};
+          edges = exportedEdges node;
+          edgeId = { graph, packageId }: graph.keys.${packageId};
+        in
+        {
+          inherit packageId features withDevDependencies;
+          forBuildPlatform = graph.forHost;
+          platform = graph.pkgs.stdenv.hostPlatform.config;
+          inherit (graph) profile;
+          dependencies = lib.zipListsWith (
+            dep: edge: dep // { node = edgeId edge; }
+          ) node.enabled.dependencies edges.dependencies;
+          buildDependencies = lib.zipListsWith (
+            dep: edge: dep // { node = edgeId edge; }
+          ) node.enabled.buildDependencies edges.buildDependencies;
+          inherit config;
+          src =
+            if (config.src or null) != null then
+              config.src
+            else if localCratesFileset != null && crate ? localCrate then
+              filesetLocalCrateSrc {
+                crateConfig = crate;
+                inherit packageId features;
+              }
+            else
+              crate.src or null;
+        };
+
+      exportedGraph =
+        builtins.seq (if usesCrate2nixConfig then crate2nixConfigResolved.validated else true)
+          (jsonCrateData {
+            schemaVersion = 1;
+            inherit
+              featureUnification
+              resolverVersion
+              cargoMetadataFeatureOptions
+              targetFeatures
+              extraTargetFlags
+              ;
+            rootFeatures = features;
+            roots = lib.mapAttrs (_: lib.mapAttrs (_: graph: (rootNode graph).key)) graphs;
+            packages = builtins.listToAttrs (
+              map (node: {
+                name = node.packageId;
+                value = crateConfigs.${node.packageId};
+              }) closure
+            );
+            nodes = builtins.listToAttrs (
+              map (node: {
+                name = node.key;
+                value = exportNode node;
+              }) closure
+            );
+          });
 
       # The derivation of the crate of `node` (see `node` of the graphs).
       nodeDerivation =
@@ -3227,7 +3330,25 @@ rec {
         else
           graph.view;
     in
-    lib.mapAttrs (_: lib.mapAttrs (_: rootGraph)) graphs;
+    if exportGraph then exportedGraph else lib.mapAttrs (_: lib.mapAttrs (_: rootGraph)) graphs;
+
+  /*
+    JSON-compatible metadata, with functions omitted and paths/derivations
+    represented by their paths, without adding build dependencies to an export.
+  */
+  jsonCrateData =
+    value:
+    if builtins.isString value || builtins.isPath value then
+      builtins.unsafeDiscardStringContext (toString value)
+    else if builtins.isAttrs value then
+      if lib.isDerivation value || value ? __toString || value ? outPath then
+        builtins.unsafeDiscardStringContext (toString value)
+      else
+        lib.mapAttrs (_: jsonCrateData) (lib.filterAttrs (_: v: !lib.isFunction v) value)
+    else if builtins.isList value then
+      map jsonCrateData (builtins.filter (v: !lib.isFunction v) value)
+    else
+      value;
 
   /*
     The dependencies of the crate `packageId` that are enabled for `features`,

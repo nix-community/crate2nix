@@ -75,6 +75,7 @@ let
   # * "public" attributes that we attempt to keep stable with new versions of
   #   crate2nix: `rootCrate` (if there is a root crate), `workspaceMembers`,
   #   `checks`, `allWorkspaceMembersChecks`, `allWorkspaceMembers`,
+  #   `crateGraph`, `crateGraphJson`,
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -3558,6 +3559,8 @@ in
   inherit (cargoNix) workspaceMembers checks allWorkspaceMembersChecks;
   inherit (cargoNix)
     allWorkspaceMembers
+    crateGraph
+    crateGraphJson
     defaultLocalCratesFileset
     crate2nixConfig
     crate2nixConfigCrates

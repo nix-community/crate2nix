@@ -137,3 +137,62 @@ Evaluating any one of them evaluates the crate graphs of all members, so
 With [`featureUnification = "workspace"`](/crate2nix/30_building/25_feature_unification/),
 as with `baseConfig = "0.16"`, `cargoNix.checks` already shares the crates and `allWorkspaceMembersChecks`
 gains nothing.
+
+## Exporting the resolved crate graph
+
+To inspect or analyze the dependency graph with other tools, export it from
+the generated `Cargo.nix`:
+
+```bash
+nix build -f Cargo.nix crateGraphJson
+jq . result
+```
+
+Regenerate `Cargo.nix` with a version of crate2nix supporting the export and,
+for non-embedded files, use a library with this API.
+
+The JSON file uses the current `crate2nixConfig`, root features and platform.
+By default it includes the normal builds of the root crate and all workspace
+members, with their transitive dependencies. Use the `crateGraph` function to
+select different roots or include test builds:
+
+```nix
+let
+  cargoNix = pkgs.callPackage ./Cargo.nix {
+    crate2nixConfig.featureUnification = "workspace";
+  };
+  ids = map (member: member.packageId)
+    (builtins.attrValues cargoNix.workspaceMembers);
+in
+cargoNix.crateGraph {
+  roots = { build = ids; test = ids; };
+}
+```
+
+The result is an attribute set with:
+
+* `schemaVersion`: the export schema version.
+* `featureUnification`, `resolverVersion`, `rootFeatures`, `targetFeatures`,
+  `extraTargetFlags` and `cargoMetadataFeatureOptions`: the resolution settings.
+* `roots.build` and `roots.test`: maps from package IDs to node IDs.
+* `packages`: the crate metadata from `Cargo.nix`, by package ID, for the
+  packages in the exported graph.
+* `nodes`: the resolved crate variants, by node ID. Each contains its package
+  ID, resolved features, platform, build role, profile, source (if available),
+  merged crate configuration, and enabled dependency edges. Each edge's
+  `node` refers to the corresponding node ID. Different features or build
+  roles can give the same package multiple nodes, even when Nix would reuse
+  the same derivation. Normal and test graphs are also kept separate.
+
+Node IDs are opaque graph-local identifiers, not Nix derivation hashes.
+The export covers feature and platform resolution and declarative
+`dropDependencies`, not arbitrary custom builders or the effects of
+`overrideBuildRustCrateArgs` and legacy crate overrides. Functions are
+omitted; paths and derivations are represented as strings. Store paths are
+informational: exporting the graph does not build its crate dependencies
+or retain the referenced store objects as dependencies of the JSON file.
+The file can contain configuration values such as environment variables,
+so take care before publishing it.
+
+This is an inspection format, not input for `lib/build-from-json.nix`.
+It is evaluated only when requested.
