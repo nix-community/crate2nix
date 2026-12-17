@@ -936,6 +936,21 @@ rec {
         https://nix-community.github.io/crate2nix/32_configuring/60_profiles/
       '';
     };
+    testCargoProfile = mkOption {
+      type = types.nullOr types.str;
+      defaultText = lib.literalExpression "null";
+      description = ''
+        The cargo profile to build the tests with (`runTests`,
+        `testBuildOnly` and the test checks), like `cargo test --profile`:
+        "test" (or "dev", which tests use as "test") for unoptimized tests
+        with debug assertions, like `cargo test`, "release" like
+        `cargo test --release`, or a custom profile from Cargo.toml. If null
+        (the default), the profile of `cargoProfile`. Choosing one applies
+        the profiles to the test builds like `cargoProfile` (see
+        `applyCargoProfiles`). See
+        https://nix-community.github.io/crate2nix/32_configuring/60_profiles/#the-profile-of-the-tests
+      '';
+    };
     cargoProfiles = mkOption {
       type = types.attrsOf types.anything;
       defaultText = lib.literalExpression "{ }";
@@ -953,7 +968,8 @@ rec {
         Whether to build with the settings of the cargo profile: `null` (the
         default) applies the profile if `cargoProfile`, `cargoProfiles`, the
         `[profile.*]` settings of `dotCargoConfig` or
-        `.override { cargoProfile = ...; }` of a build ask for it, and
+        `.override { cargoProfile = ...; }` of a build ask for it (to the test
+        builds also if `testCargoProfile` does), and
         otherwise builds like crate2nix without profile support (only the
         `release` argument of Cargo.nix matters). `true` and `false` turn it
         on and off. See
@@ -1151,6 +1167,9 @@ rec {
         # with the settings of .cargo/config.toml, like cargo.
         applyCargoProfiles = forCargoNix (base true);
         cargoProfileDefaults = forCargoNix (base true);
+        # Tests in the `test` profile, as `cargo test` builds them, whatever
+        # profile the crates are built with.
+        testCargoProfile = forCargoNix (base "test");
         dotCargoConfig = base true;
         # One feature resolution for all workspace members, which also lets
         # them share one evaluation of their dependencies. The same as

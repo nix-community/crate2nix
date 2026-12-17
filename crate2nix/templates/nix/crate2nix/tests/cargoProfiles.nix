@@ -155,6 +155,100 @@ in
     expected = releaseOpts ++ noBitcode;
   };
 
+  # `testCargoProfile` chooses the profile of the tests, "dev" meaning
+  # "test" as for `cargoProfile`; the build keeps `cargoProfile`.
+  testTestCargoProfile = {
+    expr = lib.genAttrs [ "test" "dev" ] (testCargoProfile: {
+      test = (opts { inherit testCargoProfile; runTests = true; profiles.test.opt-level = 1; }).dep;
+      build = (opts { inherit testCargoProfile; profiles.test.opt-level = 1; }).dep;
+    });
+    expected = lib.genAttrs [ "test" "dev" ] (_: {
+      test = [ "-C opt-level=1" "-C debuginfo=2" "-C debug-assertions=on" "-C overflow-checks=on" "-C embed-bitcode=no" ];
+      build = releaseOpts ++ noBitcode;
+    });
+  };
+
+  # `testCargoProfile` with the `cargoProfile` option, and a test build that
+  # chooses its profile itself (`builtWith`'s `cargoProfile`).
+  testTestCargoProfileWithCargoProfile = {
+    expr =
+      let
+        depOpts = runTests: ((crate2nixWith { cargoProfile = "dev"; testCargoProfile = "release"; }).builtRustCratesWithFeatures {
+          packageId = "pkg_root";
+          features = [ "default" ];
+          inherit buildRustCrateForPkgsFunc runTests;
+        }).crates.pkg_dep.extraRustcOpts;
+      in
+      {
+        test = depOpts true;
+        build = depOpts false;
+        override = (opts { testCargoProfile = "dev"; cargoProfile = "release"; runTests = true; }).dep;
+      };
+    expected = {
+      test = releaseOpts ++ noBitcode;
+      build = devOpts ++ noBitcode;
+      override = releaseOpts ++ noBitcode;
+    };
+  };
+
+  # The test graphs of several roots and of featureUnification = "workspace"
+  # use `testCargoProfile`, too.
+  testTestCargoProfileSharedGraphs = {
+    expr =
+      let
+        forRoots = runTests: builtins.head ((crate2nixWith { testCargoProfile = "test"; }).builtRustCratesForRoots {
+          packageIds = [ "pkg_root" ];
+          features = [ "default" ];
+          inherit buildRustCrateForPkgsFunc runTests;
+        }).pkg_root.extraRustcOpts;
+        workspace = crate2nixWith {
+          featureUnification = "workspace";
+          testCargoProfile = "test";
+          buildRustCrateForPkgs = buildRustCrateForPkgsFunc;
+        };
+        forWorkspace = runTests: builtins.head (
+          (workspace.builtRustCratesWithFeatures {
+            packageId = "pkg_root";
+            features = [ "default" ];
+            inherit runTests;
+          }).crates.pkg_dep.extraRustcOpts
+        );
+      in
+      {
+        rootsBuild = forRoots false;
+        rootsTest = forRoots true;
+        workspaceBuild = forWorkspace false;
+        workspaceTest = forWorkspace true;
+        workspaceShared = (workspace.builtRustCratesWithFeatures {
+          packageId = "pkg_root";
+          features = [ "default" ];
+          runTests = true;
+        }).crates.pkg_dep == workspace.workspaceBuiltRustCrates.test.crates.pkg_dep;
+      };
+    expected = {
+      rootsBuild = "-C opt-level=3";
+      rootsTest = "-C opt-level=0";
+      workspaceBuild = "-C opt-level=3";
+      workspaceTest = "-C opt-level=0";
+      workspaceShared = true;
+    };
+  };
+
+  # Without `applyCargoProfiles`, `testCargoProfile` applies the profiles to
+  # the test builds only.
+  testTestCargoProfileApplies = {
+    expr = {
+      test = profileAttrs (builtWith { applyCargoProfiles = null; testCargoProfile = "test"; runTests = true; }).dep;
+      build = profileAttrs (builtWith { applyCargoProfiles = null; testCargoProfile = "test"; }).dep;
+      notApplied = profileAttrs (builtWith { applyCargoProfiles = false; testCargoProfile = "test"; runTests = true; }).dep;
+    };
+    expected = {
+      test = { release = false; codegenUnits = 16; extraRustcOpts = devOpts ++ noBitcode; extraRustcOptsForBuildRs = buildScript devOpts; };
+      build = { release = true; codegenUnits = null; extraRustcOpts = [ ]; extraRustcOptsForBuildRs = null; };
+      notApplied = { release = false; codegenUnits = null; extraRustcOpts = [ ]; extraRustcOptsForBuildRs = null; };
+    };
+  };
+
   testCustomProfile = {
     expr = profileAttrs (builtWith {
       cargoProfile = "small";

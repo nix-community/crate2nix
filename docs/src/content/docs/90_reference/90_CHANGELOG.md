@@ -278,6 +278,14 @@ description: A list of all major changes per version.
   JSON mode (`lib/build-from-json.nix`) takes `crate2nixConfig` and
   `crate2nixConfigFile` too, with the same layers, merging and validation
   as the generated `Cargo.nix`.
+* [#301](https://github.com/nix-community/crate2nix/pull/301): The new
+  `crate2nixConfig` option
+  [`testCargoProfile`](/crate2nix/32_configuring/60_profiles/#the-profile-of-the-tests)
+  chooses the cargo profile of the test builds (`runTests`, `testBuildOnly`,
+  the test checks), like `cargo test --profile`: `testCargoProfile = "test"`
+  builds unoptimized tests with debug assertions, like `cargo test`, while
+  `build` stays `release`. Without it, tests use `cargoProfile` as before.
+  `baseConfig = "0.16"` sets it to `"test"`.
 * [#591](https://github.com/nix-community/crate2nix/pull/591):
   `crate2nixConfig.baseConfig = "0.16"` opts into new defaults: build like
   cargo (cargo profiles with cargo's defaults, `.cargo/config.toml`), resolve

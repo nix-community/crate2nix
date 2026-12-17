@@ -165,10 +165,10 @@ a project opts into:
 }
 ```
 
-| `baseConfig`     | Settings                                                                                                                                                                                                                                                                                                                                                                                       |
-| :--------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default) | none of the settings below                                                                                                                                                                                                                                                                                                                                                                     |
-| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true`; `buildRustCrateForPkgs` = [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/) (only without embedded library) |
+| `baseConfig`     | Settings                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default) | none of the settings below                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true`, `testCargoProfile = "test"` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true`; `buildRustCrateForPkgs` = [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/) (only without embedded library) |
 
 `featureUnification = "workspace"` resolves the features of all workspace
 members together, like `cargo build --workspace`, which also lets them share
@@ -287,7 +287,7 @@ resolves and builds its crates. A project keeps them in
 ```
 
 The options: `rootFeatures`, `featureUnification`, `resolverVersion`,
-`cargoProfile`, `cargoProfiles`, `applyCargoProfiles`,
+`cargoProfile`, `testCargoProfile`, `cargoProfiles`, `applyCargoProfiles`,
 `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`,
 `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`,
 `skipNestedCrates`, `buildRustCrateForPkgs` and `defaultCrateOverrides`, see

@@ -18,6 +18,7 @@
   extraTargetFlags ? { },
   release ? true,
   cargoProfile ? null,
+  testCargoProfile ? null,
   cargoProfiles ? { },
   applyCargoProfiles ? null,
   cargoProfileDefaults ? false,
@@ -1443,6 +1444,22 @@ rec {
       "dev";
 
   /*
+    The name of the cargo profile that the test builds use unless they
+    choose another one: `testCargoProfile`, or `defaultCargoProfile`.
+    `graphCargoProfile` uses "test" for "dev", like cargo.
+  */
+  defaultTestCargoProfile =
+    assert lib.assertMsg (
+      testCargoProfile == null || builtins.isString testCargoProfile
+    ) "crate2nix: testCargoProfile must be null or a string, got: ${builtins.typeOf testCargoProfile}";
+    if testCargoProfile != null then testCargoProfile else defaultCargoProfile;
+
+  # The default profile of the builds (`runTests = false`) or of the test
+  # builds (`runTests = true`).
+  defaultCargoProfileFor =
+    runTests: if runTests then defaultTestCargoProfile else defaultCargoProfile;
+
+  /*
     Cargo's built-in settings of the root profiles, which
     `profilesFromCargoToml` leaves out. With `cargoProfileDefaults = true`,
     a profile starts with the settings of the root profile it is derived
@@ -1487,6 +1504,18 @@ rec {
     `.cargo/config.toml` (`dotCargoConfig`).
   */
   cargoProfilesApplyByDefault = cargoProfilesApply false;
+
+  /*
+    `cargoProfilesApplyByDefault` for the builds (`runTests = false`) or the
+    test builds (`runTests = true`), which `testCargoProfile` also turns
+    them on for.
+  */
+  cargoProfilesApplyByDefaultFor = runTests: cargoProfilesApplyFor runTests false;
+
+  # `cargoProfilesApply` for the builds or the test builds (`runTests`).
+  cargoProfilesApplyFor =
+    runTests: cargoProfileChosen:
+    cargoProfilesApply (cargoProfileChosen || (runTests && testCargoProfile != null));
 
   # `applyCargoProfiles`, checked together with `cargoProfileDefaults`.
   checkedApplyCargoProfiles =
@@ -3005,7 +3034,7 @@ rec {
       runTests,
       makeTarget ? makeDefaultTarget,
       # The name of the cargo profile to build with.
-      cargoProfile ? defaultCargoProfile,
+      cargoProfile ? defaultCargoProfileFor runTests,
     }@args:
     assert (builtins.isAttrs crateConfigs);
     assert (builtins.isString packageId);
@@ -3023,13 +3052,13 @@ rec {
       # With featureUnification = "workspace", all workspace members built
       # with the defaults resolve the same features, so their crates have
       # the same derivations: share them (see `workspaceBuiltRustCrates`).
-      applyProfile = cargoProfilesApply (args ? cargoProfile);
+      applyProfile = cargoProfilesApplyFor runTests (args ? cargoProfile);
       usesWorkspaceBuiltRustCrates =
         featureUnification != "package"
         && usesWorkspaceMergedFeatures args
         && !(args ? buildRustCrateForPkgsFunc)
-        && cargoProfile == defaultCargoProfile
-        && applyProfile == cargoProfilesApplyByDefault;
+        && cargoProfile == defaultCargoProfileFor runTests
+        && applyProfile == cargoProfilesApplyByDefaultFor runTests;
       shared = if runTests then workspaceBuiltRustCrates.test else workspaceBuiltRustCrates.build;
       # No crate of the graph has its dev-dependencies: a crate that depends
       # back on the tested member, such as a dev-dependency, gets the member
@@ -3123,8 +3152,9 @@ rec {
           makeTarget = makeDefaultTarget;
           withDevDependencies = _: false;
           profile = graphCargoProfile {
-            name = defaultCargoProfile;
+            name = defaultCargoProfileFor runTests;
             inherit runTests;
+            apply = cargoProfilesApplyByDefaultFor runTests;
           };
         };
     in
@@ -3272,7 +3302,7 @@ rec {
       buildRustCrateForPkgsFunc,
       runTests,
       makeTarget ? makeDefaultTarget,
-      cargoProfile ? defaultCargoProfile,
+      cargoProfile ? defaultCargoProfileFor runTests,
     }@args:
     assert (builtins.isList packageIds);
     assert (builtins.isBool runTests);
@@ -3346,7 +3376,9 @@ rec {
       crateConfigs ? crates,
       buildRustCrateForPkgsFunc,
       makeTarget ? makeDefaultTarget,
-      cargoProfile ? defaultCargoProfile,
+      # The profile of both graphs; by default, `defaultCargoProfile` for
+      # `build` and `defaultTestCargoProfile` for the tests.
+      cargoProfile ? null,
       exportGraph ? false,
     }@args:
     assert (builtins.isAttrs crateConfigs);
@@ -3366,9 +3398,9 @@ rec {
       profiles = lib.genAttrs [ "build" "test" ] (
         kind:
         graphCargoProfile {
-          name = cargoProfile;
+          name = if args ? cargoProfile then cargoProfile else defaultCargoProfileFor (kind == "test");
           runTests = kind == "test";
-          apply = cargoProfilesApply (args ? cargoProfile);
+          apply = cargoProfilesApplyFor (kind == "test") (args ? cargoProfile);
         }
       );
       # What makes the derivation of a crate in a graph with `profile`
