@@ -522,6 +522,12 @@ description: A list of all major changes per version.
   `applyCargoProfiles = false` turns them off. Without them, crates are built
   as before and `[profile.*]` sections are ignored.
 
+  Profile settings that crate2nix doesn't apply, such as `trim-paths`
+  (cargo's unstable `-Z trim-paths`) or a misspelled key, are ignored with a
+  warning, once per setting, when profiles apply
+  ([#581](https://github.com/nix-community/crate2nix/issues/581)).
+  `incremental` is ignored without one.
+
   When profiles apply, only the settings that the profile sets become flags,
   plus the `debug-assertions` and `overflow-checks` of `dev` or `release`
   (which rustc would otherwise derive from `opt-level`); for the others,

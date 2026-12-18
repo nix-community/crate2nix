@@ -1602,6 +1602,62 @@ rec {
       );
 
   /*
+    Warnings for the settings of the resolved cargo profile `name` that
+    crate2nix doesn't apply, such as `trim-paths`: keys of the profile, of
+    its `build-override` section and of its `package.<name>` sections that
+    aren't in the table of the docs (profiles.md). `incremental` gives no
+    warning: Nix builds are never incremental, and cargo turns it on by
+    default for `dev`. Like cargo, `lto` and `panic` only apply for the whole
+    profile.
+  */
+  ignoredCargoProfileSettingsWarnings =
+    name: settings:
+    let
+      sectionKeys = [
+        "opt-level"
+        "debug"
+        "strip"
+        "split-debuginfo"
+        "debug-assertions"
+        "overflow-checks"
+        "codegen-units"
+        "rpath"
+        "rustflags"
+        "incremental"
+      ];
+      profileKeys = sectionKeys ++ [
+        "lto"
+        "panic"
+        "inherits"
+        "package"
+        "build-override"
+      ];
+      ignored =
+        known: path: section:
+        map (key: "crate2nix: cargo profile setting ${path}.${key} is not applied by crate2nix, ignored.") (
+          builtins.filter (key: !(builtins.elem key known)) (builtins.attrNames section)
+        );
+      tableOf = key: if builtins.isAttrs (settings.${key} or null) then settings.${key} else { };
+      packages = lib.filterAttrs (_: builtins.isAttrs) (tableOf "package");
+    in
+    ignored profileKeys "profile.${name}" settings
+    ++ ignored sectionKeys "profile.${name}.build-override" (tableOf "build-override")
+    ++ lib.concatMap (
+      spec: ignored sectionKeys "profile.${name}.package.\"${spec}\"" packages.${spec}
+    ) (builtins.attrNames packages);
+
+  /*
+    `true`, after printing the warnings of
+    `ignoredCargoProfileSettingsWarnings` for the profile, by profile name:
+    as attributes are evaluated once, each warning is printed once, however
+    many crates and graphs use the profile.
+  */
+  cargoProfilesWarned = lib.mapAttrs (
+    name: settings:
+    dotCargoConfigLib.withWarnings (ignoredCargoProfileSettingsWarnings name settings) true
+  ) resolvedCargoProfiles;
+
+  /*
     The profile for building a crate graph with the profile `name`, as
     `{ name; apply; settings; release; unwind; }`:
 
@@ -1653,6 +1709,7 @@ rec {
     else
       assert lib.assertMsg (profiles ? ${effectiveName})
         "crate2nix: unknown cargo profile `${effectiveName}`, known profiles: ${lib.concatStringsSep ", " (builtins.attrNames profiles)}";
+      assert cargoProfilesWarned.${effectiveName};
       {
         name = effectiveName;
         inherit apply;

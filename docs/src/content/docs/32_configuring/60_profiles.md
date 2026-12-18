@@ -478,7 +478,15 @@ the settings of the profile they inherit from, including your changes to it.
 * Conditional dependencies on `cfg(debug_assertions)` are resolved as if
   debug assertions were off, whatever the profile.
 * Profile settings that need cargo's unstable features (`-Z` flags,
-  `trim-paths`) aren't supported.
+  `trim-paths`) aren't supported, except `rustflags`. Neither are settings that aren't in the
+  [table above](#settings), and `lto` and `panic` in `build-override` and
+  `package` sections (cargo rejects them there). crate2nix ignores them with
+  a warning, e.g.
+  `crate2nix: cargo profile setting profile.release.trim-paths is not applied by crate2nix, ignored.`,
+  once per setting and profile, and only when profiles apply. The warning is
+  for the profile that the build uses, so a setting inherited from another
+  profile is named after the profile that inherits it. `incremental` is
+  ignored without a warning.
 * `CARGO_PROFILE_*` environment variables aren't read; use `cargoProfiles`
   instead. Profiles from `.cargo/config.toml` are merged in with
   [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/), before

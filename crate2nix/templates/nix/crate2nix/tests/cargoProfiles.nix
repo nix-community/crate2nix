@@ -985,4 +985,55 @@ in
     expr = map (cargoProfileDefaults: (opts { inherit cargoProfileDefaults; cargoProfile = "dev"; runTests = true; }).dep) [ false true ];
     expected = [ devChecks (devOpts ++ noBitcode) ];
   };
+
+  # Settings that crate2nix doesn't apply give a warning (#581), also in
+  # `build-override` and `package` sections, where `lto` and `panic` don't
+  # apply. `incremental` doesn't: Nix builds are never incremental.
+  testIgnoredSettingsWarnings = {
+    expr = (crate2nixWith { }).ignoredCargoProfileSettingsWarnings "release" {
+      opt-level = 3;
+      incremental = true;
+      trim-paths = true;
+      rustflags = [ "-Zfoo" ];
+      build-override = { opt-level = 0; trim-paths = "all"; };
+      package."*" = { debug = 1; lto = true; };
+      package.dep = { codegen-units = 4; panic = "abort"; };
+    };
+    expected = map (setting: "crate2nix: cargo profile setting profile.release.${setting} is not applied by crate2nix, ignored.") [
+      "trim-paths"
+      "build-override.trim-paths"
+      "package.\"*\".lto"
+      "package.\"dep\".panic"
+    ];
+  };
+
+  # Cargo's built-in profiles and settings give no warnings.
+  testNoWarningsForBuiltinProfiles = {
+    expr =
+      let c2n = crate2nixWith { profiles = lib.mapAttrs (_: s: s) builtinProfiles; };
+      in lib.mapAttrs c2n.ignoredCargoProfileSettingsWarnings c2n.resolvedCargoProfiles;
+    expected = lib.mapAttrs (_: _: [ ]) noProfiles;
+  };
+
+  # The warnings are for the resolved profiles, with the settings of
+  # Cargo.toml, .cargo/config.toml and `cargoProfiles`, and inherited ones.
+  testIgnoredSettingsFromAllSources = {
+    expr =
+      let
+        c2n = crate2nixWith {
+          profiles.release.trim-paths = true;
+          dotCargoConfig.profile.release.foo = 1;
+          cargoProfiles.small = { inherits = "release"; bar = 2; };
+        };
+      in
+      map (lib.removePrefix "crate2nix: cargo profile setting ")
+        (c2n.ignoredCargoProfileSettingsWarnings "small" c2n.resolvedCargoProfiles.small);
+    expected = map (setting: "profile.small.${setting} is not applied by crate2nix, ignored.") [ "bar" "foo" "trim-paths" ];
+  };
+
+  # Ignored settings don't change the flags, and don't break the build.
+  testIgnoredSettingsDontChangeFlags = {
+    expr = opts { profiles.release = { trim-paths = true; package.dep.foo = 1; }; };
+    expected = opts { };
+  };
 }
