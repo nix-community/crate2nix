@@ -1,8 +1,13 @@
 # The `defaultText`s of the options for the whole build
 # (`argumentOptions` of config.nix), which the docs' option reference shows,
-# against the defaults that a generated Cargo.nix really gives them: its
+# against the defaults that they really have: in a generated Cargo.nix, its
 # arguments' defaults (Cargo.nix.tera) and `crate2nixConfigArguments`
-# (cargo-nix.nix). These options have no `default` of their own.
+# (cargo-nix.nix); in JSON mode, those of lib/build-from-json.nix. These
+# options have no `default` of their own.
+#
+# The Cargo.nix is crate2nix's own, which is checked in: a changed default
+# in Cargo.nix.tera shows here after ./regenerate_cargo_nix.sh (which
+# run_tests.sh checks).
 { pkgs, lib, crate2nix }:
 let
   configLib = import ../config.nix { inherit lib; };
@@ -13,19 +18,23 @@ let
   # the defaults.
   cargoNixFile = ../../../../Cargo.nix;
   cargoNix = import cargoNixFile { inherit pkgs; crate2nixConfigFile = null; };
-  defaults = cargoNix.crate2nixConfig;
 
-  # Options whose default can't be written as a value, so that their
-  # `defaultText` describes it instead and isn't compared:
+  # JSON mode, also without modules.
+  jsonModeFile = ../../../../../lib/build-from-json.nix;
+  jsonMode = import jsonModeFile {
+    inherit pkgs lib;
+    src = ../../../../../sample_projects/nested_crates;
+    resolvedJson = ../../../../../sample_projects/nested_crates/Cargo.json;
+    crate2nixConfigFile = null;
+  };
+
+  # The options whose default isn't a value that a `literalExpression` can
+  # write, by why. Their `defaultText`s aren't compared with the defaults.
   exempt = {
-    # Read from Cargo.toml (`resolver`, else implied by the edition).
-    resolverVersion = "differs between workspaces";
-    # A function of the location of Cargo.nix.
-    localCratesSrc = "a function";
-    # `pkgs: pkgs.buildRustCrate`, a function.
-    buildRustCrateForPkgs = "a function";
-    # `pkgs.defaultCrateOverrides`, an expression of the package set.
-    defaultCrateOverrides = "depends on pkgs";
+    resolverVersion = "read from Cargo.toml (`resolver`, else implied by the edition)";
+    localCratesSrc = "a function of the location of Cargo.nix";
+    buildRustCrateForPkgs = "a function; its `defaultText` is checked against the source of the argument instead";
+    defaultCrateOverrides = "an attribute of `pkgs`; its `defaultText` is checked against the source of the argument instead";
   };
 
   # The arguments of Cargo.nix that aren't options.
@@ -51,27 +60,69 @@ let
   normalize = text: lib.concatStringsSep " "
     (builtins.filter (s: builtins.isString s && s != "") (builtins.split "[[:space:]]+" text));
 
-  mismatch = name: option:
+  # What is wrong with the `defaultText` of the option `name`, as a list of
+  # messages, in `mode` with the evaluated config `config`.
+  mismatch = mode: config: name: option:
     let
       text = option.defaultText;
-      actual = defaults.${name};
+      actual = config.${name};
     in
     if !(option ? defaultText) then
       [ "${name}: no defaultText" ]
+    # (Reading an option without a definition throws.)
+    else if !(builtins.tryEval (builtins.seq actual true)).success then
+      [ "${name}: no default in ${mode}" ]
     else if exempt ? ${name} then
-    # Still needs a default, i.e. a definition in Cargo.nix.
-      builtins.seq actual [ ]
+      [ ]
     else if text._type or null != "literalExpression" then
-      [ "${name}: defaultText isn't a literalExpression; exempt it if its default can't be written as a value" ]
+      [ "${name}: defaultText isn't a literalExpression; exempt it if its default can't be written as one" ]
     else if normalize text.text != show actual then
-      [ "${name}: defaultText ${text.text}, but the default is ${show actual}" ]
+      [ "${name}: defaultText ${text.text}, but the default in ${mode} is ${show actual}" ]
     else
       [ ];
+
+  mismatches = mode: config:
+    lib.concatLists (lib.mapAttrsToList (mismatch mode config) argumentOptions);
+
+  # The options that are arguments of the function in `file`, whose
+  # `literalExpression` `defaultText` isn't their default in `sourceFile`
+  # (`name ? default`), the source of `file`, or its template.
+  sourceMismatches = { file, sourceFile ? file }:
+    let
+      source = builtins.readFile sourceFile;
+      arguments = builtins.functionArgs (import file);
+      isDefault = name: text:
+        lib.hasInfix "${name} ? ${text}," source || lib.hasInfix "${name} ? ${text}\n" source;
+    in
+    lib.concatLists (lib.mapAttrsToList
+      (name: option:
+        lib.optional
+          (arguments ? ${name}
+            && option.defaultText._type or null == "literalExpression"
+            && !(isDefault name option.defaultText.text))
+          "${name}: defaultText ${option.defaultText.text}, but not `${name} ? ${option.defaultText.text}` in ${baseNameOf sourceFile}")
+      argumentOptions);
 in
 {
-  # Every `defaultText` that can be evaluated is the default.
+  # Every `defaultText` that can be compared is the default of a generated
+  # Cargo.nix.
   testArgumentDefaultTexts = {
-    expr = lib.concatLists (lib.mapAttrsToList mismatch argumentOptions);
+    expr = mismatches "Cargo.nix" cargoNix.crate2nixConfig;
+    expected = [ ];
+  };
+
+  # ... and of JSON mode.
+  testArgumentDefaultTextsJsonMode = {
+    expr = mismatches "JSON mode" jsonMode.crate2nixConfig;
+    expected = [ ];
+  };
+
+  # The `defaultText`s of the arguments are their defaults in the source of
+  # Cargo.nix.tera and of JSON mode, also those of the exempt options.
+  testArgumentDefaultTextsInSource = {
+    expr =
+      sourceMismatches { file = cargoNixFile; sourceFile = ../../../Cargo.nix.tera; }
+      ++ sourceMismatches { file = jsonModeFile; };
     expected = [ ];
   };
 
