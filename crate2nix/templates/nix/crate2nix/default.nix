@@ -1607,8 +1607,9 @@ rec {
     (see the table in the docs, profiles.md).
 
     Only the settings of these lists reach the code that turns settings into
-    flags: `graphCargoProfile` and `crateCargoProfileSettings` drop the
-    others. So a setting that crate2nix starts to apply has no effect until
+    flags: `graphCargoProfile` drops the others from the profile and from its
+    `build-override` and `package` sections, and so does
+    `crateCargoProfileSettings` for the settings of a crate. So a setting that crate2nix starts to apply has no effect until
     it is listed here, and then it also no longer gives the warning of
     `ignoredCargoProfileSettingsWarnings`, and a difference in
     `build-override` gives the build-time crates their own graph
@@ -1691,7 +1692,8 @@ rec {
       `cargoProfilesApply`). If not, `settings` is empty and the crates are
       built like before crate2nix supported profiles: only `release` is
       passed on.
-    * `settings`: its effective settings, keyed like in Cargo.toml: those
+    * `settings`: its effective settings that crate2nix applies (see
+      `cargoProfileCrateKeys`), keyed like in Cargo.toml: those
       from Cargo.toml and the overlays, over cargo's built-in defaults
       (`cargoBuiltinProfiles`) with `cargoProfileDefaults = true`, otherwise
       over the built-in `debug-assertions` and `overflow-checks` only: rustc
@@ -1737,19 +1739,33 @@ rec {
       {
         name = effectiveName;
         inherit apply;
-        # Only the settings that crate2nix applies, see
+        # Only the settings that crate2nix applies, also in the
+        # `build-override` and `package` sections, see
         # `cargoProfileCrateKeys`.
-        settings = onlyAttrs (cargoProfileCrateKeys ++ cargoProfileOnlyKeys) (
-          (
-            if cargoProfileDefaults then
-              cargoBuiltinProfiles.${root}
-            else
-              {
-                inherit (cargoBuiltinProfiles.${root}) debug-assertions overflow-checks;
-              }
-          )
-          // profiles.${effectiveName}
-        );
+        settings =
+          let
+            settings = onlyAttrs (cargoProfileCrateKeys ++ cargoProfileOnlyKeys) (
+              (
+                if cargoProfileDefaults then
+                  cargoBuiltinProfiles.${root}
+                else
+                  {
+                    inherit (cargoBuiltinProfiles.${root}) debug-assertions overflow-checks;
+                  }
+              )
+              // profiles.${effectiveName}
+            );
+            # Values that aren't sections stay, for the errors they give.
+            crateSection =
+              section: if builtins.isAttrs section then onlyAttrs cargoProfileCrateKeys section else section;
+          in
+          settings
+          // lib.optionalAttrs (settings ? build-override) {
+            build-override = crateSection settings.build-override;
+          }
+          // lib.optionalAttrs (builtins.isAttrs (settings.package or null)) {
+            package = lib.mapAttrs (_: crateSection) settings.package;
+          };
         release = root == "release";
         unwind = runTests;
       };

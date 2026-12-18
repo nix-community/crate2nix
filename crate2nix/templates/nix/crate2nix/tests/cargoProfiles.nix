@@ -1102,12 +1102,40 @@ in
       };
     };
 
-  # Only the applied settings reach the code that turns them into flags.
-  testProfileSettingsOnlyApplied = {
-    expr = builtins.attrNames ((crate2nixWith { profiles.release = { trim-paths = true; incremental = false; }; }).graphCargoProfile {
-      name = "release";
-      runTests = false;
-    }).settings;
-    expected = builtins.attrNames builtinProfiles.release;
-  };
+  # Only the applied settings reach the code that turns them into flags:
+  # the settings of the profile, also in its `build-override` and `package`
+  # sections, and the settings of each crate.
+  testProfileSettingsOnlyApplied =
+    let
+      c2n = crate2nixWith {
+        profiles.release = {
+          trim-paths = true;
+          incremental = false;
+          build-override = { opt-level = 0; trim-paths = true; lto = true; };
+          package."*" = { debug = 1; foo = 1; };
+          package.dep = { codegen-units = 4; panic = "abort"; };
+        };
+      };
+      profile = c2n.graphCargoProfile { name = "release"; runTests = false; };
+      crateKeys = forHost: packageId: builtins.attrNames (c2n.crateCargoProfileSettings {
+        inherit profile forHost packageId;
+        crateConfig = crates.${packageId};
+      });
+    in
+    {
+      expr = {
+        profile = builtins.attrNames profile.settings;
+        build-override = profile.settings.build-override;
+        package = profile.settings.package;
+        dep = crateKeys true "pkg_dep";
+        root = crateKeys false "pkg_root";
+      };
+      expected = {
+        profile = lib.sort lib.lessThan (builtins.attrNames builtinProfiles.release ++ [ "build-override" "package" ]);
+        build-override = { opt-level = 0; };
+        package = { "*" = { debug = 1; }; dep = { codegen-units = 4; }; };
+        dep = [ "codegen-units" "debug" "debug-assertions" "opt-level" "overflow-checks" "rpath" ];
+        root = [ "debug" "debug-assertions" "opt-level" "overflow-checks" "rpath" ];
+      };
+    };
 }
