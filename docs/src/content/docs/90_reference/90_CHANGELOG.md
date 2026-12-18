@@ -13,7 +13,23 @@ dependency's derivation once and reuses it across members. These timings
 measure Nix evaluation before compilation. Evaluating a single member
 took the same time as before.
 
-You can also keep the default per-package feature resolution. Use
+**We recommend the 0.16 base config for every project.** To opt into
+these [`crate2nixConfig` defaults](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig),
+put this in `crate2nix-config.nix` next to `Cargo.nix`:
+
+```nix
+{
+  baseConfig = "0.16";
+}
+```
+
+This enables workspace-wide feature resolution for the speedup above,
+applies Cargo profiles and `.cargo/config.toml` settings, and enables test
+checks for local crates. You can override each setting. Expect crates to
+rebuild when you first enable the base config.
+
+If you need per-package feature resolution, set
+`featureUnification = "package"` in the same file. Use
 `allWorkspaceMembers.members.<name>` when exposing many builds and
 `allWorkspaceMembersChecks.checks` when evaluating all checks. On a
 [244-member workspace](https://github.com/nix-community/crate2nix/commit/d1159138a46062bd9d390ec9ff7c93b804d6d845),
