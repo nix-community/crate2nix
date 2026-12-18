@@ -28,8 +28,8 @@ let
     crate2nixConfigFile = null;
   };
 
-  # The options whose default isn't a value that a `literalExpression` can
-  # write, by why. Their `defaultText`s aren't compared with the defaults.
+  # The options whose defaults can't be compared as values, with the
+  # reason. Their `defaultText`s aren't compared with the defaults.
   exempt = {
     resolverVersion = "read from Cargo.toml (`resolver`, else implied by the edition)";
     localCratesSrc = "a function of the location of Cargo.nix";
@@ -92,7 +92,8 @@ let
       source = builtins.readFile sourceFile;
       arguments = builtins.functionArgs (import file);
       isDefault = name: text:
-        lib.hasInfix "${name} ? ${text}," source || lib.hasInfix "${name} ? ${text}\n" source;
+        # (After a space, so that a longer name ending in `name` doesn't count.)
+        lib.hasInfix " ${name} ? ${text}," source || lib.hasInfix " ${name} ? ${text}\n" source;
     in
     lib.concatLists (lib.mapAttrsToList
       (name: option:
