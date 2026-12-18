@@ -4,6 +4,7 @@
 let
   crate2nix = pkgs.callPackage ./cargoNixInternal.nix { };
   testFiles = [
+    "argumentDefaults"
     "builtRustCratesForRoots"
     "cargoNix"
     "cargoProfiles"
