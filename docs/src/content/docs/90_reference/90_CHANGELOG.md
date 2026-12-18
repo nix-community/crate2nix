@@ -7,7 +7,8 @@ description: A list of all major changes per version.
 
 1. **Dramatically faster Nix evaluation**, especially for large workspaces.
 2. **Consistent configuration through `crate2nixConfig`**, with versioned
-   defaults and per-crate overrides.
+   defaults and layered overrides for all crates, local crates and
+   individual crates.
 3. **Cargo profiles and configurable checks** for tests, Clippy, formatting
    and documentation.
 
