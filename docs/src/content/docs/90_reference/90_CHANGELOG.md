@@ -5,24 +5,20 @@ description: A list of all major changes per version.
 
 ## 0.16.0 (2026-12-18)
 
-1. **Dramatically faster Nix evaluation**, especially for large workspaces.
-2. **Consistent configuration through `crate2nixConfig`**, with versioned
-   defaults and layered overrides for all crates, local crates and
-   individual crates.
-3. **Cargo profiles and configurable checks** for tests, Clippy, formatting
-   and documentation.
+crate2nix 0.16.0 speeds up **Nix evaluation** for large workspaces.
+**`crate2nixConfig`** provides versioned defaults and layered overrides
+for all crates, local crates and individual crates. You can use **Cargo
+profiles** and configure **checks** for tests, Clippy, formatting and
+documentation.
 
-**Nix evaluated all 300 workspace members in 0.53 seconds, down from
-13.3 seconds** in a [benchmark with 100 shared crates](https://github.com/nix-community/crate2nix/commit/15828b3a603a9fdab9fb116f2077755416555796).
-Including test builds, evaluation fell from 23.4 to 0.80 seconds.
-With `featureUnification = "workspace"`, Nix now computes each shared
-dependency's derivation once and reuses it across members. These timings
-measure Nix evaluation before compilation. Evaluating a single member
-took the same time as before.
+With `featureUnification = "workspace"`, Nix reuses dependency derivations
+across members. In a [benchmark with 300 members and 100 shared crates](https://github.com/nix-community/crate2nix/commit/15828b3a603a9fdab9fb116f2077755416555796),
+evaluation fell from **13.3 s to 0.53 s** for all members and from
+**23.4 s to 0.80 s** including test builds. Single-member evaluation
+time was unchanged. These timings exclude compilation.
 
-**We recommend the 0.16 base config for every project.** To opt into
-these [`crate2nixConfig` defaults](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig),
-put this in `crate2nix-config.nix` next to `Cargo.nix`:
+**We recommend the [0.16 base config](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig).**
+Add this setting to `crate2nix-config.nix` next to `Cargo.nix`.
 
 ```nix
 {
@@ -30,23 +26,14 @@ put this in `crate2nix-config.nix` next to `Cargo.nix`:
 }
 ```
 
-This enables workspace-wide feature resolution for the speedup above,
-applies Cargo profiles and `.cargo/config.toml` settings, and enables test
-checks for local crates. You can override each setting. Expect crates to
-rebuild when you first enable the base config.
+This enables workspace-wide feature resolution, Cargo profiles,
+`.cargo/config.toml` settings and test checks for local crates.
+You can override each setting. Expect a rebuild when you opt in.
 
-If you need per-package feature resolution, set
-`featureUnification = "package"` in the same file. Use
-`allWorkspaceMembers.members.<name>` when exposing many builds and
-`allWorkspaceMembersChecks.checks` when evaluating all checks. On a
-[244-member workspace](https://github.com/nix-community/crate2nix/commit/d1159138a46062bd9d390ec9ff7c93b804d6d845),
-evaluating all checks took 0.9 seconds with the shared table, down from
-10 seconds with `cargoNix.checks`. Both produce the same derivations.
-
-You can now configure individual crates with `crate2nixConfig`, opt into
-Cargo profiles, and choose which tests to run, including doctests. For
-large workspaces, `crate2nix generate --format json` resolves features
-ahead of time to reduce Nix evaluation work.
+For per-package feature resolution, set `featureUnification = "package"`.
+In a [244-member workspace](https://github.com/nix-community/crate2nix/commit/d1159138a46062bd9d390ec9ff7c93b804d6d845),
+evaluating all checks took **0.9 s** with `allWorkspaceMembersChecks.checks`
+and **10 s** with `cargoNix.checks`. Both produced the same derivations.
 
 When upgrading from 0.15, rerun `crate2nix generate` and commit any changes
 to `Cargo.nix` and `crate-hashes.json`. If a crate reads files from a
