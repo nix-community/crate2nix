@@ -6,19 +6,19 @@ description: A list of all major changes per version.
 ## 0.16.0 (2026-12-18)
 
 crate2nix 0.16.0 speeds up **Nix evaluation** for large workspaces.
-**`crate2nixConfig`** provides versioned defaults and layered overrides
-for all crates, local crates and individual crates. You can use **Cargo
-profiles** and configure **checks** for tests, Clippy, formatting and
-documentation.
+**[`crate2nixConfig`][v016-crate2nix-config]** provides versioned defaults and layered overrides
+for all crates, local crates and individual crates.
+You can use **[Cargo profiles][v016-profiles]** and configure
+**[checks][v016-checks]** for tests, doctests, Clippy and formatting.
 
-With `featureUnification = "workspace"`, Nix reuses dependency derivations
+With [`featureUnification = "workspace"`][v016-feature-unification], Nix reuses dependency derivations
 across members. In a [benchmark with 300 members and 100 shared crates](https://github.com/nix-community/crate2nix/commit/15828b3a603a9fdab9fb116f2077755416555796),
 evaluation fell from **13.3 s to 0.53 s** for all members and from
 **23.4 s to 0.80 s** including test builds. Single-member evaluation
 time was unchanged. These timings exclude compilation.
 
-**We recommend the [0.16 base config](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig).**
-Add this setting to `crate2nix-config.nix` next to `Cargo.nix`.
+**We recommend the [0.16 base config][v016-base-configs-baseconfig].**
+Add this setting to [`crate2nix-config.nix`][v016-crate2nix-config] next to `Cargo.nix`.
 
 ```nix
 {
@@ -27,17 +27,30 @@ Add this setting to `crate2nix-config.nix` next to `Cargo.nix`.
 ```
 
 This enables workspace-wide feature resolution, Cargo profiles,
-`.cargo/config.toml` settings and test checks for local crates.
+[`.cargo/config.toml`][v016-cargo-config] settings and test checks for local crates.
 You can override each setting. Expect a rebuild when you opt in.
 
-For per-package feature resolution, set `featureUnification = "package"`.
+For per-package feature resolution, set [`featureUnification = "package"`][v016-when-to-use-it].
 In a [244-member workspace](https://github.com/nix-community/crate2nix/commit/d1159138a46062bd9d390ec9ff7c93b804d6d845),
-evaluating all checks took **0.9 s** with `allWorkspaceMembersChecks.checks`
-and **10 s** with `cargoNix.checks`. Both produced the same derivations.
+evaluating all checks took **0.9 s** with [`allWorkspaceMembersChecks.checks`][v016-workspace-checks]
+and **10 s** with [`cargoNix.checks`][v016-selecting-checks]. Both produced the same derivations.
 
-When upgrading from 0.15, rerun `crate2nix generate` and commit any changes
+When upgrading from 0.15, rerun [`crate2nix generate`][v016-generating] and commit any changes
 to `Cargo.nix` and `crate-hashes.json`. If a crate reads files from a
-nested crate, review the source filtering change below before rebuilding.
+nested crate, review the [source filtering][v016-nested-crates] change below before rebuilding.
+
+[v016-crate2nix-config]: https://nix-community.github.io/crate2nix/0.16/30_building/20_crate2nix_config/
+[v016-profiles]: https://nix-community.github.io/crate2nix/0.16/32_configuring/60_profiles/
+[v016-checks]: https://nix-community.github.io/crate2nix/0.16/37_testing/10_checks/
+[v016-feature-unification]: https://nix-community.github.io/crate2nix/0.16/32_configuring/20_feature_unification/
+[v016-base-configs-baseconfig]: https://nix-community.github.io/crate2nix/0.16/30_building/20_crate2nix_config/#base-configs-baseconfig
+[v016-cargo-config]: https://nix-community.github.io/crate2nix/0.16/32_configuring/70_cargo_config/
+[v016-when-to-use-it]: https://nix-community.github.io/crate2nix/0.16/32_configuring/20_feature_unification/#when-to-use-it
+[v016-workspace-checks]: https://nix-community.github.io/crate2nix/0.16/30_building/10_building_binaries/#checking-all-workspace-members
+[v016-selecting-checks]: https://nix-community.github.io/crate2nix/0.16/37_testing/10_checks/#selecting-checks
+[v016-generating]: https://nix-community.github.io/crate2nix/0.16/20_generating/10_generating/
+[v016-nested-crates]: https://nix-community.github.io/crate2nix/0.16/32_configuring/50_source_filtering/#nested-crates
+[v016-builds]: https://nix-community.github.io/crate2nix/0.16/30_building/10_building_binaries/#building-all-or-many-workspace-members
 
 ### Breaking changes
 
@@ -138,7 +151,7 @@ nested crate, review the source filtering change below before rebuilding.
 * Proc-macros are always built for the build platform, like cargo builds
   them for the host, also if you build them directly: in
   `workspaceMembers.<macro>.build`, `rootCrate.build`,
-  `allWorkspaceMembers`, the test builds and the checks, in the generated
+  [`allWorkspaceMembers`][v016-builds], the test builds and the checks, in the generated
   `Cargo.nix` and in `build-from-json.nix`. The direct build is then the
   same derivation that the crates which use the macro get (with the same
   features). Before, it counted as a crate of the target.
@@ -190,8 +203,8 @@ and `release = false` selects `"dev"`.
   Only the `cfg(…)` conditions of dependencies stay strings, which
   `lib/build-from-json.nix` evaluates for the target platform. It builds the
   JSON with `buildRustCrate` and offers `rootCrate`, `workspaceMembers`
-  (with `build` and `testBuildOnly`), `allWorkspaceMembers` and
-  `allWorkspaceMembersTestBuildOnly`, and applies `dotCargoConfig`. It
+  (with `build` and `testBuildOnly`), [`allWorkspaceMembers`][v016-builds] and
+  [`allWorkspaceMembersTestBuildOnly`][v016-workspace-checks], and applies `dotCargoConfig`. It
   handles `dep:` features
   ([#544](https://github.com/nix-community/crate2nix/pull/544)), `cfg(…)`
   conditions on `target_env`, `target_arch` and `target_has_atomic` like
@@ -235,7 +248,7 @@ and `release = false` selects `"dev"`.
   the `test.run` settings of the `tests` check. For it, `Cargo.nix` records
   whether a workspace member has a library (`hasLib`) and the integration tests
   that buildRustCrate builds (`integrationTestNames`). The `checks` of a
-  member hold them as an attribute set, `testTargets`; `cargoNix.checks` has
+  member hold them as an attribute set, `testTargets`; [`cargoNix.checks`][v016-selecting-checks] has
   only derivations. See [One derivation per test
   target](/crate2nix/37_testing/10_checks/#one-derivation-per-test-target).
 * [#332](https://github.com/nix-community/crate2nix/issues/332): Out-of-tree
@@ -363,7 +376,7 @@ and `release = false` selects `"dev"`.
 * [#599](https://github.com/nix-community/crate2nix/pull/599): Checks.
   `crate2nixConfig` decides which checks a workspace member has
   (`checks.<name>.enable`, merged per crate like the other settings);
-  `workspaceMembers.<member>.checks.<check>` and the flat `cargoNix.checks`
+  `workspaceMembers.<member>.checks.<check>` and the flat [`cargoNix.checks`][v016-selecting-checks]
   (`"<member>-<check>"`, for a flake's `checks`) are derivations of their
   own, never part of `build`. The first check is `tests`: all test
   executables of the member, run in the `checkPhase` with `runHook
@@ -613,28 +626,28 @@ and `release = false` selects `"dev"`.
   Thank you, @charludo and @ksil!
 * [#538](https://github.com/nix-community/crate2nix/pull/538) (based on
   [#497](https://github.com/nix-community/crate2nix/pull/497) by Varun Shah):
-  `allWorkspaceMembers` evaluates all members over one shared table of crate
+  [`allWorkspaceMembers`][v016-builds] evaluates all members over one shared table of crate
   derivations, instead of instantiating the crates they share once per member,
   which makes evaluating large workspaces much faster. The new
-  `allWorkspaceMembers.members.<name>` gives the derivation of each member,
+  [`allWorkspaceMembers.members.<name>`][v016-builds] gives the derivation of each member,
   identical to `workspaceMembers.<name>.build`, for flakes that expose members
   separately. See
   [Building all or many workspace members](/crate2nix/30_building/10_building_binaries/#building-all-or-many-workspace-members).
-* The new `allWorkspaceMembersChecks` evaluates the checks of all workspace
+* The new [`allWorkspaceMembersChecks`][v016-workspace-checks] evaluates the checks of all workspace
   members over one shared table of crate derivations, for the builds and the
   test builds (with the dev-dependencies) alike:
-  `allWorkspaceMembersChecks.checks` are the same derivations as
-  `cargoNix.checks`, but with `featureUnification = "package"` evaluating all
+  [`allWorkspaceMembersChecks.checks`][v016-workspace-checks] are the same derivations as
+  [`cargoNix.checks`][v016-selecting-checks], but with `featureUnification = "package"` evaluating all
   of them is several times faster for large workspaces, e.g. for
-  `nix flake check`. `allWorkspaceMembersChecks` itself links them all.
-  Evaluating one of them evaluates all members, so `cargoNix.checks` and
+  `nix flake check`. [`allWorkspaceMembersChecks`][v016-workspace-checks] itself links them all.
+  Evaluating one of them evaluates all members, so [`cargoNix.checks`][v016-selecting-checks] and
   `workspaceMembers.<name>.checks` stay as lazy as before. See
   [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
-* The new `allWorkspaceMembersTestBuildOnly` builds the test executables of
+* The new [`allWorkspaceMembersTestBuildOnly`][v016-workspace-checks] builds the test executables of
   all workspace members (`testBuildOnly`), linked by member name, also in JSON
-  mode. `allWorkspaceMembersTestBuildOnly.members.<name>` is the same
+  mode. [`allWorkspaceMembersTestBuildOnly.members.<name>`][v016-workspace-checks] is the same
   derivation as `workspaceMembers.<name>.testBuildOnly`, evaluated over one
-  shared table of crate derivations, like `allWorkspaceMembers`. See
+  shared table of crate derivations, like [`allWorkspaceMembers`][v016-builds]. See
   [Checking all workspace members](/crate2nix/30_building/10_building_binaries/#checking-all-workspace-members).
 * [#540](https://github.com/nix-community/crate2nix/pull/540): With
   `featureUnification = "workspace"`, the builds of all workspace members share
