@@ -5,6 +5,12 @@ description: A list of all major changes per version.
 
 ## 0.16.0 (2026-12-18)
 
+1. **Dramatically faster Nix evaluation**, especially for large workspaces.
+2. **Consistent configuration through `crate2nixConfig`**, with versioned
+   defaults and per-crate overrides.
+3. **Cargo profiles and configurable checks** for tests, Clippy, formatting
+   and documentation.
+
 **Nix evaluated all 300 workspace members in 0.53 seconds, down from
 13.3 seconds** in a [benchmark with 100 shared crates](https://github.com/nix-community/crate2nix/commit/15828b3a603a9fdab9fb116f2077755416555796).
 Including test builds, evaluation fell from 23.4 to 0.80 seconds.
