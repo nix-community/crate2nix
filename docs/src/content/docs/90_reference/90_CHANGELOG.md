@@ -526,7 +526,9 @@ description: A list of all major changes per version.
   (cargo's unstable `-Z trim-paths`) or a misspelled key, are ignored with a
   warning, once per setting, when profiles apply
   ([#581](https://github.com/nix-community/crate2nix/issues/581)).
-  `incremental` is ignored without one.
+  `incremental` is ignored without one. Such settings in `build-override`
+  don't give the build-time crates a crate graph of their own, which only
+  costs evaluation time.
 
   When profiles apply, only the settings that the profile sets become flags,
   plus the `debug-assertions` and `overflow-checks` of `dev` or `release`
