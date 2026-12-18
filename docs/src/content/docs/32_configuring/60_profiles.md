@@ -478,7 +478,7 @@ the settings of the profile they inherit from, including your changes to it.
 * Conditional dependencies on `cfg(debug_assertions)` are resolved as if
   debug assertions were off, whatever the profile.
 * Profile settings that need cargo's unstable features (`-Z` flags,
-  `trim-paths`) aren't supported. Neither are settings that aren't in the
+  `trim-paths`) aren't supported, except `rustflags`. Neither are settings that aren't in the
   [table above](#settings), and `lto` and `panic` in `build-override` and
   `package` sections (cargo rejects them there). crate2nix ignores them with
   a warning, e.g.
