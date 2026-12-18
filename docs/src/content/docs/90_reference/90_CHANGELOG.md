@@ -54,6 +54,9 @@ nested crate, review the [upgrade checks](#what-to-check-before-upgrading) befor
 
 ### Breaking changes
 
+Also review [fixes that may break existing builds](#fixes-that-may-break-existing-builds)
+if your project relies on earlier crate2nix behavior.
+
 #### Nested crates and source filtering
 
 By default, `Cargo.nix` and `build-from-json.nix` exclude [nested crates][v016-nested-crates]
@@ -92,20 +95,6 @@ options of [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/),
 e.g. `allCrates.extraRustcOpts`, see
 [`crateConfig` and `crate-config.nix`](/crate2nix/90_reference/50_compatibility/#crateconfig-and-crate-confignix).
 
-#### Test files and snapshots
-
-Tests of local crates that write files under the compile-time
-`env!("CARGO_MANIFEST_DIR")`, e.g. new snapshots or outputs next to their
-fixtures, now fail with a read-only file system: it is now the crate's
-directory in the store (see "Tests get `CARGO_MANIFEST_DIR` like with
-cargo" below). On Linux, it used to be the writable copy of the source
-that the tests ran in. Use `std::env::var("CARGO_MANIFEST_DIR")`, which is
-that copy when the tests run, or set crate2nixConfig's
-`test.manifestDirInStore = false` to keep the previous behavior. The
-tests now also run with `INSTA_WORKSPACE_ROOT` set to the directory they
-run in and `INSTA_UPDATE=no` (unless set in `test.run` or `runTests`), so
-that insta neither needs `cargo metadata` nor writes `.snap.new` files.
-
 #### CLI exit codes and help output
 
 The [move to clap 4](https://github.com/nix-community/crate2nix/pull/520)
@@ -127,48 +116,6 @@ the locked commit. This prevents [stale hashes](https://github.com/nix-community
 after `cargo update` or a tag change. The generator fetches these dependencies
 again once. Dependencies pinned with `rev` keep their keys. A crates.io
 dependency no longer reuses the hash of a Git crate with the same name and version.
-
-#### Target atomics in build scripts
-
-On targets with 64-bit atomics, [`Cargo.nix`](https://github.com/nix-community/crate2nix/pull/552)
-now omits dependencies gated by `cfg(not(target_has_atomic = "64"))`.
-However, `pkgs.buildRustCrate` leaves `CARGO_CFG_TARGET_HAS_ATOMIC` unset.
-A build script may still select code that needs an omitted dependency.
-For example, wgpu-hal 30 can fail to find `portable_atomic`.
-
-Use crate2nix's `buildRustCrate` with
-[`targetCfgFromRustc`](/crate2nix/30_building/90_build_rust_crate/#build-scripts-target-atomics-and-features).
-Alternatively, export the values from `rustc --print cfg --target <target>`
-in a crate override. This example is for x86_64-linux. Add `128` for
-aarch64 and Darwin.
-
-```nix
-wgpu-hal = attrs: {
-  preConfigure = (attrs.preConfigure or "") + ''
-    export CARGO_CFG_TARGET_HAS_ATOMIC=8,16,32,64,ptr
-  '';
-};
-```
-
-#### Proc-macros when cross-compiling
-
-Proc-macros are always built for the build platform, like cargo builds
-them for the host, also if you build them directly: in
-`workspaceMembers.<macro>.build`, `rootCrate.build`,
-[`allWorkspaceMembers`][v016-builds], the test builds and the checks, in the generated
-`Cargo.nix` and in `build-from-json.nix`. The direct build is then the
-same derivation that the crates which use the macro get (with the same
-features). Before, it counted as a crate of the target.
-
-When cross-compiling, these attributes were a library for the target
-platform, which no compiler on the build machine can load. Now they are
-for the build platform, and the macro's tests run there. crate2nix warns
-if the package also has binaries: they are built for the build platform,
-too. Without cross-compiling, the derivations change only if
-`crate2nixConfig`'s `buildPlatform` or `targetPlatform` settings, the
-profile's `build-override`, `panic = "abort"` or the features of the
-macro's dependencies for the build platform make a difference. See
-[proc-macro workspace members](/crate2nix/32_configuring/40_build_platform_crates/#proc-macro-workspace-members).
 
 ### Deprecations
 
@@ -801,19 +748,6 @@ explicitly to keep your builds as they are (or choose a
   others.
   As before, arguments that are `null` are left out. A test checks that no
   argument of `generatedCargoNix` shadows one of `Cargo.nix`.
-* Tests get `CARGO_MANIFEST_DIR` like with cargo. The tests of workspace
-  members and other local crates are compiled with `CARGO_MANIFEST_DIR` set to
-  the crate's directory in its source in the store, so that
-  `env!("CARGO_MANIFEST_DIR")` finds fixtures when the test executables run
-  in another derivation. Before, it was the temporary build directory of the
-  test build, which the tests found only if their run happened to have a copy
-  of the source at the same path, and not e.g. on macOS. When the tests run
-  (checks, `runTests`), `CARGO_MANIFEST_DIR` is set to the writable copy of
-  the source they run in. crate2nixConfig's
-  `test.manifestDirInStore = false` keeps the build directory at compile
-  time. This changes the test builds of local crates once; normal, release
-  and dependency builds are unchanged. Tests that write under
-  `env!("CARGO_MANIFEST_DIR")` break, see Breaking changes.
 * [#613](https://github.com/nix-community/crate2nix/pull/613): crate2nix's
   `buildRustCrate`: unlike with nixpkgs', the `-C metadata` hash of a crate
   (also part of its library file names) doesn't depend on the order of its
@@ -935,25 +869,6 @@ explicitly to keep your builds as they are (or choose a
   `"x86"`. `aarch64_be`, `mipsel` and `powerpcle` are mapped to rustc's
   `aarch64`, `mips` and `powerpc` as well. Fixes
   [#183](https://github.com/nix-community/crate2nix/issues/183).
-* [#546](https://github.com/nix-community/crate2nix/pull/546) (based on
-  [#486](https://github.com/nix-community/crate2nix/pull/486) by Varun Shah):
-  Crates that declare no `default` feature no longer get
-  `--cfg feature="default"` when they are depended on with default features
-  (or built as a root with `rootFeatures = [ "default" ]`), as in Cargo
-  (fixes [#485](https://github.com/nix-community/crate2nix/issues/485)).
-  Before, such a crate was built twice if it was also reached with
-  `default-features = false`, and so was everything that depended on it. A
-  crate that declares an empty `default = []` keeps `default` when it is
-  requested, and the generated `Cargo.nix` now lists it as `default = [ ];`.
-  The derivations of crates without a `default` feature change, so expect a
-  one-time rebuild.
-* [#539](https://github.com/nix-community/crate2nix/pull/539): Optional
-  dependencies that a feature names as `dep:<name>` no longer get an implicit
-  feature `<name>`, as in Cargo. crate2nix added it whenever the dependency was
-  enabled, and turned on the crate's own feature of that name, if it had one:
-  e.g. reqwest 0.13's `rustls` (and with it aws-lc-rs) when only
-  `rustls-no-provider` was asked for. Builds may lose such spurious features,
-  e.g. `--cfg feature="memchr"` on aho-corasick.
 * [#541](https://github.com/nix-community/crate2nix/pull/541): Forward the
   manifest's `readme` field, so `buildRustCrate` sets `CARGO_PKG_README` and
   build scripts that read it (e.g. rusqlite_migration's) work (fixes
@@ -967,12 +882,6 @@ explicitly to keep your builds as they are (or choose a
   and `dylib` crates get their store path as install name, so binaries linked
   against them find them at runtime
   ([#116](https://github.com/nix-community/crate2nix/issues/116)).
-* [#530](https://github.com/nix-community/crate2nix/pull/530): The test build
-  of `runTests` fails with an explanation when a binary target and an integration test have
-  the same name, e.g. `src/main.rs` of crate `foo` and `tests/foo.rs`.
-  buildRustCrate writes the test executables of both to the same file, so with
-  current nixpkgs the integration test silently did not run. Rename the
-  integration test to fix it.
 * [#575](https://github.com/nix-community/crate2nix/pull/575): Evaluating
   a `Cargo.nix` takes fewer function calls: the feature resolution picks the
   features of a dependency out of `<dep>/<feature>` and `<dep>?/<feature>`
@@ -1044,6 +953,94 @@ The override rule covers crate overrides and `crate2nixConfig` settings
 such as `src` and `overrideBuildRustCrateArgs`. A builder without
 `.override` that applies its own overrides must set `workspace_member`
 itself. Use `"."` for the source root or `null` to search.
+
+### Fixes that may break existing builds
+
+#### Test files and snapshots
+
+Local tests now compile with `CARGO_MANIFEST_DIR` pointing to the crate's
+source in the Nix store. This lets tests find fixtures even when the build
+and test directories differ, as they can on macOS.
+
+| Use case | Path to use |
+| --- | --- |
+| Read fixtures | `env!("CARGO_MANIFEST_DIR")` points to the read-only source. |
+| Write files | `std::env::var("CARGO_MANIFEST_DIR")` points to the writable copy at test time. |
+
+Tests that wrote to the compile-time path could succeed on Linux when the
+directories matched. Those writes now fail. To keep the previous behavior,
+set `test.manifestDirInStore = false` in [`crate2nixConfig`][v016-crate2nix-config].
+Only local test builds need a one-time rebuild for this change.
+
+Tests also set `INSTA_WORKSPACE_ROOT` to the test directory and
+`INSTA_UPDATE=no` unless overridden in `test.run` or `runTests`.
+This keeps insta from calling `cargo metadata` or writing `.snap.new` files.
+
+#### Conflicting test names
+
+[`runTests`](https://github.com/nix-community/crate2nix/pull/530) now fails
+when a binary and an integration test have the same name. Previously,
+`buildRustCrate` wrote both executables to the same path and could silently
+skip the integration test. If your binary is `foo`, rename `tests/foo.rs`
+to a distinct name such as `tests/foo_integration.rs`.
+
+#### Undeclared and implicit features
+
+If code depends on `#[cfg(feature = "...")]`, check that the crate
+declares the feature and the build enables it.
+
+**Undeclared `default`.** Like Cargo, crate2nix now passes
+`--cfg feature="default"` only if the crate declares the feature and
+the build requests it. An empty `default = []` still counts. This avoids
+duplicate builds when dependencies disagree on `default-features` for a
+crate without a default feature. Expect a one-time rebuild of affected
+crates ([#546](https://github.com/nix-community/crate2nix/pull/546),
+based on [#486](https://github.com/nix-community/crate2nix/pull/486) by
+Varun Shah, fixes [#485](https://github.com/nix-community/crate2nix/issues/485)).
+
+**Optional dependencies.** Enabling [`dep:<name>`](https://github.com/nix-community/crate2nix/pull/539)
+no longer enables a feature called `<name>`. For example, requesting
+`rustls-no-provider` in reqwest 0.13 previously enabled `rustls` and
+pulled in aws-lc-rs. Request the feature explicitly if you need it.
+
+#### Target atomics in build scripts
+
+On targets with 64-bit atomics, [`Cargo.nix`](https://github.com/nix-community/crate2nix/pull/552)
+now omits dependencies gated by `cfg(not(target_has_atomic = "64"))`.
+However, `pkgs.buildRustCrate` leaves `CARGO_CFG_TARGET_HAS_ATOMIC` unset.
+A build script may still select code that needs an omitted dependency.
+For example, wgpu-hal 30 can fail to find `portable_atomic`.
+
+Use crate2nix's `buildRustCrate` with
+[`targetCfgFromRustc`](/crate2nix/30_building/90_build_rust_crate/#build-scripts-target-atomics-and-features).
+Alternatively, export the values from `rustc --print cfg --target <target>`
+in a crate override. This example is for x86_64-linux. Add `128` for
+aarch64 and Darwin.
+
+```nix
+wgpu-hal = attrs: {
+  preConfigure = (attrs.preConfigure or "") + ''
+    export CARGO_CFG_TARGET_HAS_ATOMIC=8,16,32,64,ptr
+  '';
+};
+```
+
+#### Proc-macros when cross-compiling
+
+Direct builds of [proc-macro workspace members](/crate2nix/32_configuring/40_build_platform_crates/#proc-macro-workspace-members)
+now use the build platform so the compiler can load them. Their tests
+run there too. If the same package includes binaries, crate2nix warns
+that those binaries also build for the build platform. Check their
+architecture before deploying them to a cross-compilation target.
+
+This applies to `workspaceMembers.<macro>.build`, `rootCrate.build`,
+[`allWorkspaceMembers`][v016-builds], tests and checks in both Nix and JSON
+mode. Direct builds and dependents now share the same macro derivation
+when their features match.
+
+Native builds can also change if the platform settings in
+[`crate2nixConfig`][v016-crate2nix-config], `build-override`, `panic = "abort"`
+or the features of the macro's dependencies differ between platforms.
 
 ### Documentation
 
