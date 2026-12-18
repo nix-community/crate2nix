@@ -1602,36 +1602,60 @@ rec {
       );
 
   /*
+    The cargo profile settings that crate2nix applies per crate: in the
+    profile, its `build-override` section and its `package.<name>` sections
+    (see the table in the docs, profiles.md).
+
+    Only the settings of these lists reach the code that turns settings into
+    flags: `graphCargoProfile` and `crateCargoProfileSettings` drop the
+    others. So a setting that crate2nix starts to apply has no effect until
+    it is listed here, and then it also no longer gives the warning of
+    `ignoredCargoProfileSettingsWarnings`, and a difference in
+    `build-override` gives the build-time crates their own graph
+    (`separateHostCargoProfile`). The tests check that each of them changes
+    the flags.
+  */
+  cargoProfileCrateKeys = [
+    "opt-level"
+    "debug"
+    "strip"
+    "split-debuginfo"
+    "debug-assertions"
+    "overflow-checks"
+    "codegen-units"
+    "rpath"
+    "rustflags"
+  ];
+
+  /*
+    The settings that crate2nix applies, or uses, only for the whole profile:
+    like cargo, `lto` and `panic` apply to all crates (cargo rejects them in
+    `package` and `build-override` sections). See `cargoProfileCrateKeys`.
+  */
+  cargoProfileOnlyKeys = [
+    "lto"
+    "panic"
+    "inherits"
+    "package"
+    "build-override"
+  ];
+
+  # `attrs` with only the attributes named in `keys`.
+  onlyAttrs = keys: attrs: lib.filterAttrs (key: _: builtins.elem key keys) attrs;
+
+  /*
     Warnings for the settings of the resolved cargo profile `name` that
     crate2nix doesn't apply, such as `trim-paths`: keys of the profile, of
     its `build-override` section and of its `package.<name>` sections that
-    aren't in the table of the docs (profiles.md). `incremental` gives no
-    warning: Nix builds are never incremental, and cargo turns it on by
-    default for `dev`. Like cargo, `lto` and `panic` only apply for the whole
-    profile.
+    aren't in `cargoProfileCrateKeys` or `cargoProfileOnlyKeys`.
+    `incremental` gives no warning: Nix builds are never incremental, and
+    cargo turns it on by default for `dev`.
   */
   ignoredCargoProfileSettingsWarnings =
     name: settings:
     let
-      sectionKeys = [
-        "opt-level"
-        "debug"
-        "strip"
-        "split-debuginfo"
-        "debug-assertions"
-        "overflow-checks"
-        "codegen-units"
-        "rpath"
-        "rustflags"
-        "incremental"
-      ];
-      profileKeys = sectionKeys ++ [
-        "lto"
-        "panic"
-        "inherits"
-        "package"
-        "build-override"
-      ];
+      sectionKeys = cargoProfileCrateKeys ++ [ "incremental" ];
+      profileKeys = sectionKeys ++ cargoProfileOnlyKeys;
       ignored =
         known: path: section:
         map (key: "crate2nix: cargo profile setting ${path}.${key} is not applied by crate2nix, ignored.") (
@@ -1713,7 +1737,9 @@ rec {
       {
         name = effectiveName;
         inherit apply;
-        settings =
+        # Only the settings that crate2nix applies, see
+        # `cargoProfileCrateKeys`.
+        settings = onlyAttrs (cargoProfileCrateKeys ++ cargoProfileOnlyKeys) (
           (
             if cargoProfileDefaults then
               cargoBuiltinProfiles.${root}
@@ -1722,7 +1748,8 @@ rec {
                 inherit (cargoBuiltinProfiles.${root}) debug-assertions overflow-checks;
               }
           )
-          // profiles.${effectiveName};
+          // profiles.${effectiveName}
+        );
         release = root == "release";
         unwind = runTests;
       };
@@ -1731,13 +1758,14 @@ rec {
     Whether the crates built for the build platform (build dependencies,
     proc-macros and their dependencies) need other flags than the ones built
     for the target with `profile`, even when compiling natively: because of a
-    `build-override` section, or because they always unwind.
+    `build-override` section with settings that crate2nix applies
+    (`cargoProfileCrateKeys`), or because they always unwind.
   */
   separateHostCargoProfile =
     profile:
     let
       settings = profile.settings;
-      buildOverride = settings.build-override or { };
+      buildOverride = onlyAttrs cargoProfileCrateKeys (settings.build-override or { });
     in
     lib.any (key: (settings.${key} or null) != buildOverride.${key}) (builtins.attrNames buildOverride)
     || (!profile.unwind && (settings.panic or "unwind") == "abort");
@@ -1746,7 +1774,8 @@ rec {
     The profile settings for the crate `packageId` from `profile`: the
     settings of the profile, its `build-override` section if the crate is
     built for the build platform (`forHost`), `package."*"` if it is not a
-    workspace member and `package.<name>` for it, in this order.
+    workspace member and `package.<name>` for it, in this order. Only the
+    settings in `cargoProfileCrateKeys`.
   */
   crateCargoProfileSettings =
     {
@@ -1764,14 +1793,12 @@ rec {
       specs = builtins.filter matches (builtins.attrNames packages);
       isMember = builtins.elem packageId workspaceMemberIds;
     in
-    builtins.removeAttrs settings [
-      "package"
-      "build-override"
-      "inherits"
-    ]
-    // lib.optionalAttrs forHost (settings.build-override or { })
-    // lib.optionalAttrs (!isMember) (packages."*" or { })
-    // lib.optionalAttrs (specs != [ ]) packages.${builtins.head specs};
+    onlyAttrs cargoProfileCrateKeys (
+      settings
+      // lib.optionalAttrs forHost (settings.build-override or { })
+      // lib.optionalAttrs (!isMember) (packages."*" or { })
+      // lib.optionalAttrs (specs != [ ]) packages.${builtins.head specs}
+    );
 
   # Whether the cargo `debug` setting turns on debug info.
   cargoDebugIsOn =
