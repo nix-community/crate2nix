@@ -3,7 +3,33 @@ title: CHANGELOG
 description: A list of all major changes per version.
 ---
 
-## Unreleased
+## 0.16.0 (2026-12-18)
+
+**Nix evaluated all 300 workspace members in 0.53 seconds, down from
+13.3 seconds** in a [benchmark with 100 shared crates](https://github.com/nix-community/crate2nix/commit/15828b3a603a9fdab9fb116f2077755416555796).
+Including test builds, evaluation fell from 23.4 to 0.80 seconds.
+With `featureUnification = "workspace"`, Nix now computes each shared
+dependency's derivation once and reuses it across members. These timings
+measure Nix evaluation before compilation. Evaluating a single member
+took the same time as before.
+
+You can also keep the default per-package feature resolution. Use
+`allWorkspaceMembers.members.<name>` when exposing many builds and
+`allWorkspaceMembersChecks.checks` when evaluating all checks. On a
+[244-member workspace](https://github.com/nix-community/crate2nix/commit/d1159138a46062bd9d390ec9ff7c93b804d6d845),
+evaluating all checks took 0.9 seconds with the shared table, down from
+10 seconds with `cargoNix.checks`. Both produce the same derivations.
+
+You can now configure individual crates with `crate2nixConfig`, opt into
+Cargo profiles, and choose which tests to run, including doctests. For
+large workspaces, `crate2nix generate --format json` resolves features
+ahead of time to reduce Nix evaluation work.
+
+When upgrading from 0.15, rerun `crate2nix generate` and commit any changes
+to `Cargo.nix` and `crate-hashes.json`. If a crate reads files from a
+nested crate, review the source filtering change below before rebuilding.
+Wait until everyone who generates `Cargo.nix` has upgraded before renaming
+`crate2nix.json` to `crate2nix-generate.json`.
 
 ### Breaking changes
 
