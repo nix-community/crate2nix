@@ -1,5 +1,21 @@
 { lib, stdenv }:
-crateName: metadata: buildTests: buildDoctests:
+crateName: metadata: buildTests: buildDoctests: buildTargets:
+let
+  # With `buildTargets`, the examples and benchmarks, which build-crate.nix
+  # writes to target/<dir>, in $out/<dir> (empty without any).
+  installTargets = lib.concatMapStrings (
+    dir:
+    lib.optionalString (buildTargets != null && lib.elem dir buildTargets) ''
+      mkdir -p $out/${dir}
+      if [[ -d target/${dir} ]]; then
+        find target/${dir} -mindepth 1 -maxdepth 1 -exec cp -rP {} $out/${dir} \;
+      fi
+    ''
+  ) [
+    "examples"
+    "benches"
+  ];
+in
 if !buildTests then
   ''
     runHook preInstall
@@ -30,7 +46,7 @@ if !buildTests then
         cp -rP target/bin/* $out/bin # */
       fi
     fi
-    runHook postInstall
+    ${installTargets}runHook postInstall
   ''
 else
   # for tests we just put them all in the output. No execution.

@@ -1,0 +1,490 @@
+examples-benches
+
+buildRustCrate builds the library and the binaries of a crate, or its tests,
+but not its examples (`examples/`, `[[example]]`) or its benchmarks
+(`benches/`, `[[bench]]`), so that they can't be built or kept compiling with
+Nix.
+
+The new argument `buildTargets` (a list of "bins", "examples" and "benches",
+like cargo's `--bins`, `--examples` and `--benches`) selects the targets to
+build besides the library, which is always built: the other targets link it.
+The examples and benchmarks are those of the new crate attributes
+`crateExamples` and `crateBenches`, like `crateBin`: `{ name; path;
+requiredFeatures ? [ ]; }`, examples with `crateType` (default `[ "bin" ]`,
+e.g. `[ "cdylib" ]` for a library), benchmarks with `harness` (default
+`true`). They are built with the `devDependencies`, like with cargo, in
+parallel with make, into `$out/examples` and `$out/benches` (empty without
+any), named after their targets. Benchmarks with the default harness are
+compiled with `--test`, as cargo does, the others are plain executables.
+Targets whose required features aren't enabled are left out, like binaries.
+Not with `buildTests` or `checkOnly`. The name of the derivation gets the
+targets as a suffix, e.g. `-examples`.
+
+Without `buildTargets` (the default, `null`), the derivations don't change.
+
+Used by crate2nix for `examplesBuild` and `benchesBuild` of the workspace
+members and the `examples` and `benches` checks. Similar to `buildKinds` in
+https://github.com/NixOS/nixpkgs/pull/221440.
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -31,6 +31,9 @@
+   buildDoctests ? false,
+   testKinds ? null,
+   checkOnly ? false,
++  buildTargets ? null,
++  crateExamples ? [ ],
++  crateBenches ? [ ],
+ }:
+ 
+ let
+@@ -135,6 +138,115 @@
+ 
+   build_bin = if buildTests then "build_bin_test" else "build_bin";
+ 
++  # With `buildTargets`, the targets to build besides the library: "bins",
++  # "examples" and "benches". Without it (`null`), the binaries.
++  buildsTarget =
++    target: if buildTargets == null then target == "bins" else lib.elem target buildTargets;
++
++  # Whether all `requiredFeatures` of a target are enabled.
++  haveRequiredFeatures =
++    target: lib.intersectLists (target.requiredFeatures or [ ]) crateFeatures == target.requiredFeatures or [ ];
++
++  # The make recipes that build the examples and the benchmarks
++  # (`buildTargets`) to target/examples and target/benches, named after their
++  # targets, like cargo names them. Examples of other crate types than "bin"
++  # (e.g. "cdylib") are libraries. Benchmarks with the default harness are
++  # compiled with `--test`, as cargo does, the others are plain executables.
++  # Those whose required features aren't enabled are left out, like binaries.
++  targetRecipes =
++    let
++      q = arg: lib.replaceStrings [ "$" ] [ "$$" ] (lib.escapeShellArg arg);
++      examples = lib.optionals (buildsTarget "examples") (
++        map (
++          example:
++          let
++            crateTypes = example.crateType or [ "bin" ];
++          in
++          if crateTypes == [ "bin" ] then
++            "build_bin ${q example.name} ${q example.path} target/examples"
++          else
++            "build_example_lib ${q example.name} ${q example.path} ${lib.concatMapStringsSep " " q crateTypes}"
++        ) (lib.filter haveRequiredFeatures crateExamples)
++      );
++      benches = lib.optionals (buildsTarget "benches") (
++        map (
++          bench:
++          if bench.harness or true then
++            "build_bench_test ${q bench.name} ${q bench.path}"
++          else
++            "build_bin ${q bench.name} ${q bench.path} target/benches"
++        ) (lib.filter haveRequiredFeatures crateBenches)
++      );
++    in
++    examples ++ benches;
++
++  # Builds the examples and the benchmarks, in parallel with make, as the
++  # binaries.
++  buildExamplesAndBenches =
++    lib.optionalString (buildsTarget "examples" || buildsTarget "benches") (
++      lib.concatMapStrings (
++        target:
++        lib.optionalString (!haveRequiredFeatures target) ''
++          echo ${
++            lib.escapeShellArg "${target.name} not compiled due to not having all of the required features -- ${builtins.toJSON target.requiredFeatures} -- enabled."
++          }
++        ''
++      ) (lib.optionals (buildsTarget "examples") crateExamples ++ lib.optionals (buildsTarget "benches") crateBenches)
++      + ''
++        # buildTargets: the examples and the benchmarks.
++        mkdir -p target/examples target/benches
++        build_bench_test() {
++          EXTRA_RUSTC_FLAGS="--test $EXTRA_RUSTC_FLAGS" build_bin "$1" "$2" target/benches
++        }
++        # An example of other crate types than "bin", e.g. "cdylib": name,
++        # file, crate types.
++        build_example_lib() {
++          local crate_name=$1
++          local crate_name_=$(echo $crate_name | tr '-' '_')
++          local main_file=$2
++          shift 2
++          local crate_types=()
++          for t in "$@"; do
++            crate_types+=(--crate-type "$t")
++          done
++          echo_build_heading $crate_name $main_file
++          noisily env "''${CARGO_BIN_EXE_ENV[@]}" "''${RUSTC_DRIVER:-rustc}" \
++            --crate-name $crate_name_ \
++            $main_file \
++            "''${crate_types[@]}" \
++            $BIN_RUSTC_OPTS \
++            --out-dir target/examples \
++            -L dependency=target/deps \
++            $LINK \
++            $EXTRA_LINK_ARGS \
++            $EXTRA_LIB \
++            --cap-lints $CAP_LINTS \
++            $BUILD_OUT_DIR \
++            $EXTRA_BUILD \
++            $EXTRA_FEATURES \
++            $EXTRA_RUSTC_FLAGS \
++            --color ''${colors}
++        }
++      ''
++      + lib.optionalString (targetRecipes != [ ]) ''
++        export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
++               BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
++        export -f build_bin build_bench_test build_example_lib echo_build_heading noisily echo_colored echo_error
++        {
++          printf 'SHELL = %s\n' "$BASH"
++          printf '%s' ${
++            lib.escapeShellArg (
++              lib.concatStrings (
++                lib.imap0 (
++                  i: recipe: ".PHONY: t${toString i}\nall: t${toString i}\nt${toString i}:\n\t${recipe}\n"
++                ) targetRecipes
++              )
++            )
++          }
++        } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
++      ''
++    );
++
+   # With `testKinds`, a test build compiles only the test executables of
+   # those kinds ("lib", "bin", "test") and what they need: the library
+   # itself (an rlib) only for the tests of the binaries, the integration
+@@ -521,6 +633,11 @@
+       # testKinds: not the tests of the binaries.
+       BINS=()
+     ''
++  }${
++    lib.optionalString (!(buildsTarget "bins")) ''
++      # buildTargets: not the binaries.
++      BINS=()
++    ''
+   }${lib.optionalString selectedTestKinds ''
+     # testKinds: record the binaries whose tests are built, one name per
+     # line, for callers that tell the test executables apart
+@@ -554,7 +671,7 @@
+     } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
+   fi
+ 
+-  # Remove object files to avoid "wrong ELF type"
++  ${buildExamplesAndBenches}# Remove object files to avoid "wrong ELF type"
+   find target -type f -name "*.o" -print0 | xargs -0 rm -f
+   runHook postBuild
+ ''
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -377,6 +377,16 @@
+       # can depend on the crate or run it. Not with `buildDoctests`.
+       # Default: false
+       checkOnly,
++      # The targets to build besides the library, as a list of "bins" (the
++      # binaries), "examples" (the examples of `crateExamples`, into
++      # `$out/examples`) and "benches" (the benchmarks of `crateBenches`,
++      # into `$out/benches`), like cargo's `--bins`, `--examples` and
++      # `--benches`. The library, if there is one, is always built: the
++      # other targets link it. Examples and benchmarks are built with the
++      # `devDependencies`, like with cargo. `null` builds the binaries. Not
++      # with `buildTests` or `checkOnly`.
++      # Default: null
++      buildTargets,
+       # Passed to stdenv.mkDerivation.
+       preUnpack,
+       # Passed to stdenv.mkDerivation.
+@@ -430,6 +440,9 @@
+         "buildDoctests"
+         "testKinds"
+         "checkOnly"
++        "buildTargets"
++        "crateExamples"
++        "crateBenches"
+         "codegenUnits"
+         "targetCfgFromRustc"
+         "links"
+@@ -462,6 +475,31 @@
+           testKinds
+         else
+           throw "buildRustCrate: testKinds of ${crate.crateName} must be null or a list of \"lib\", \"bin\" and \"test\"";
++      buildTargets_ =
++        let
++          targets = [
++            "bins"
++            "examples"
++            "benches"
++          ];
++        in
++        if buildTargets == null then
++          null
++        else if !(builtins.isList buildTargets && lib.all (t: lib.elem t targets) buildTargets) then
++          throw "buildRustCrate: buildTargets of ${crate.crateName} must be null or a list of \"bins\", \"examples\" and \"benches\""
++        else if buildTests || checkOnly then
++          throw "buildRustCrate: buildTargets of ${crate.crateName} doesn't work with buildTests or checkOnly"
++        else
++          buildTargets;
++      # Whether the examples or benchmarks are built, which use the
++      # dev-dependencies.
++      buildsExamplesOrBenches =
++        buildTargets_ != null && (lib.elem "examples" buildTargets_ || lib.elem "benches" buildTargets_);
++      # The examples and benchmarks, like `crateBin`: `{ name; path;
++      # requiredFeatures ? [ ]; }`, examples with `crateType` (default
++      # `[ "bin" ]`), benchmarks with `harness` (default `true`).
++      crateExamples = crate.crateExamples or [ ];
++      crateBenches = crate.crateBenches or [ ];
+       procMacro = lib.attrByPath [ "procMacro" ] false crate;
+       # For proc-macros, prefer the *ForProcMacro variant at each level
+       # (crate attr, override arg) and fall back to extraRustcOpts.
+@@ -531,7 +569,9 @@
+           ;
+ 
+         src = crate.src or (fetchCrate { inherit (crate) crateName version sha256; });
+-        name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}";
++        name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}${
++          lib.optionalString (buildTargets_ != null) (lib.concatMapStrings (t: "-${t}") buildTargets_)
++        }";
+         version = crate.version;
+         depsBuildBuild = [ pkgsBuildBuild.stdenv.cc ];
+         nativeBuildInputs = [
+@@ -552,7 +592,9 @@
+         # Dev-dependencies are only linked when building tests, mirroring
+         # Cargo. When buildTests is false this is a no-op, so the metadata
+         # hash and store path of normal lib/bin builds are unchanged.
+-        dependencies = map lib.getLib (dependencies_ ++ lib.optionals buildTests_ devDependencies_);
++        dependencies = map lib.getLib (
++          dependencies_ ++ lib.optionals (buildTests_ || buildsExamplesOrBenches) devDependencies_
++        );
+         buildDependencies = map lib.getLib buildDependencies_;
+ 
+         completeDeps = uniqueDrvs (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
+@@ -804,6 +846,8 @@
+           buildDoctests = buildDoctests_;
+           testKinds = testKinds_;
+           inherit checkOnly;
++          buildTargets = buildTargets_;
++          inherit crateExamples crateBenches;
+         };
+         # checkOnly: nothing to strip in the metadata.
+         dontStrip = !release || checkOnly;
+@@ -826,7 +870,7 @@
+               runHook postInstall
+             ''
+           else
+-            installCrate crateName metadata buildTests buildDoctests_;
++            installCrate crateName metadata buildTests buildDoctests_ buildTargets_;
+ 
+         # depending on the test setting we are either producing something with bins
+         # and libs or just test binaries. With `buildDoctests`, the `doctest`
+@@ -890,4 +934,5 @@
+     buildDoctests = crate_.buildDoctests or false;
+     testKinds = crate_.testKinds or null;
+     checkOnly = crate_.checkOnly or false;
++    buildTargets = crate_.buildTargets or null;
+   }
+diff -ruN a/install-crate.nix b/install-crate.nix
+--- a/install-crate.nix
++++ b/install-crate.nix
+@@ -1,5 +1,21 @@
+ { lib, stdenv }:
+-crateName: metadata: buildTests: buildDoctests:
++crateName: metadata: buildTests: buildDoctests: buildTargets:
++let
++  # With `buildTargets`, the examples and benchmarks, which build-crate.nix
++  # writes to target/<dir>, in $out/<dir> (empty without any).
++  installTargets = lib.concatMapStrings (
++    dir:
++    lib.optionalString (buildTargets != null && lib.elem dir buildTargets) ''
++      mkdir -p $out/${dir}
++      if [[ -d target/${dir} ]]; then
++        find target/${dir} -mindepth 1 -maxdepth 1 -exec cp -rP {} $out/${dir} \;
++      fi
++    ''
++  ) [
++    "examples"
++    "benches"
++  ];
++in
+ if !buildTests then
+   ''
+     runHook preInstall
+@@ -30,7 +46,7 @@
+         cp -rP target/bin/* $out/bin # */
+       fi
+     fi
+-    runHook postInstall
++    ${installTargets}runHook postInstall
+   ''
+ else
+   # for tests we just put them all in the output. No execution.
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -1635,6 +1635,163 @@
+             ''
+         );
+ 
++      # With `buildTargets`, the examples and the benchmarks are built, with
++      # the dev-dependencies, into `examples/` and `benches/`, named after
++      # their targets: examples as executables or (with another `crateType`)
++      # libraries, benchmarks with the default harness as test executables
++      # (`--test`), the others as plain executables. Those whose required
++      # features aren't enabled are left out, and so are the binaries, which
++      # aren't among the `buildTargets`.
++      inherit
++        (
++          let
++            sharedLibrary = stdenv.hostPlatform.extensions.sharedLibrary;
++            crate = mkHostCrate {
++              crateName = "targets";
++              features = [ "on" ];
++              buildTargets = [
++                "examples"
++                "benches"
++              ];
++              devDependencies = [
++                (mkHostCrate {
++                  crateName = "targetsdevdep";
++                  src = mkLib "src/lib.rs";
++                })
++              ];
++              crateExamples = [
++                {
++                  name = "simple-example";
++                  path = "examples/simple.rs";
++                }
++                {
++                  name = "with_feature";
++                  path = "examples/with_feature.rs";
++                  requiredFeatures = [ "on" ];
++                }
++                {
++                  name = "without_feature";
++                  path = "examples/without_feature.rs";
++                  requiredFeatures = [ "off" ];
++                }
++                {
++                  name = "plugin";
++                  path = "examples/plugin/main.rs";
++                  crateType = [ "cdylib" ];
++                }
++              ];
++              crateBenches = [
++                {
++                  name = "harnessed";
++                  path = "benches/harnessed.rs";
++                }
++                {
++                  name = "plain";
++                  path = "benches/plain.rs";
++                  harness = false;
++                }
++              ];
++              src = symlinkJoin {
++                name = "build-targets";
++                paths = [
++                  (mkFile "src/lib.rs" ''
++                    pub fn answer() -> i32 {
++                      42
++                    }
++                  '')
++                  (mkFile "src/main.rs" ''
++                    compile_error!("a binary was built");
++                  '')
++                  (mkFile "examples/simple.rs" ''
++                    fn main() {
++                      println!("example {} {}", targets::answer(), targetsdevdep::test());
++                    }
++                  '')
++                  (mkFile "examples/with_feature.rs" ''
++                    fn main() {}
++                  '')
++                  (mkFile "examples/without_feature.rs" ''
++                    compile_error!("an example without its required features was built");
++                  '')
++                  (mkFile "examples/plugin/main.rs" ''
++                    #[no_mangle]
++                    pub extern "C" fn plugin_answer() -> i32 {
++                      targets::answer()
++                    }
++                  '')
++                  (mkFile "benches/harnessed.rs" ''
++                    #[test]
++                    fn bench_answer() {
++                      assert_eq!(targets::answer(), 42);
++                    }
++                  '')
++                  (mkFile "benches/plain.rs" ''
++                    fn main() {
++                      println!("plain bench {}", targets::answer());
++                    }
++                  '')
++                ];
++              };
++            };
++          in
++          {
++            buildTargetsOutputs = assertOutputs {
++              name = "buildTargets";
++              mkCrate = _: crate;
++              crateArgs = { };
++              expectedFiles = [
++                "./benches/harnessed"
++                "./benches/plain"
++                "./examples/libplugin${sharedLibrary}"
++                "./examples/simple-example"
++                "./examples/with_feature"
++              ];
++            };
++            buildTargetsRun =
++              runCommand "run-buildRustCrate-build-targets"
++                {
++                  nativeBuildInputs = [ crate ];
++                }
++                (
++                  if stdenv.hostPlatform == stdenv.buildPlatform then
++                    ''
++                      ${crate}/examples/simple-example | grep -x 'example 42 23'
++                      ${crate}/benches/harnessed | grep 'test bench_answer ... ok'
++                      ${crate}/benches/plain | grep -x 'plain bench 42'
++                      touch $out
++                    ''
++                  else
++                    ''
++                      test -x ${crate}/examples/simple-example
++                      touch $out
++                    ''
++                );
++          }
++        )
++        buildTargetsOutputs
++        buildTargetsRun
++        ;
++      # Without examples, `examples/` is empty; the binaries are built with
++      # "bins".
++      buildTargetsEmpty =
++        let
++          crate = mkHostCrate {
++            crateName = "notargets";
++            buildTargets = [
++              "bins"
++              "examples"
++            ];
++            src = mkBin "src/main.rs";
++          };
++        in
++        runCommand "buildRustCrate-build-targets-empty" { } ''
++          test -d ${crate}/examples
++          test -z "$(ls -A ${crate}/examples)"
++          test ! -e ${crate}/benches
++          test -x ${crate}/bin/notargets
++          touch $out
++        '';
++
+       # With `checkOnly`, the crate's targets are only checked, like with
+       # `cargo check`: the output has only their metadata, no libraries,
+       # executables or object files. The build script still runs, the

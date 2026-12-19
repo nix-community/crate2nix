@@ -38,6 +38,10 @@ let
       # (patches/0008-check-only.patch), for the `clippy` and `clippyTests`
       # checks.
       "checkOnly"
+      # `buildTargets`, `crateExamples` and `crateBenches`: the examples and
+      # benchmarks (patches/0011-examples-benches.patch), for `examplesBuild`,
+      # `benchesBuild` and the `examples` and `benches` checks.
+      "examplesBenches"
     ];
   };
 

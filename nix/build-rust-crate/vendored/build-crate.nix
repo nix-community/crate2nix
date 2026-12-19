@@ -31,6 +31,9 @@
   buildDoctests ? false,
   testKinds ? null,
   checkOnly ? false,
+  buildTargets ? null,
+  crateExamples ? [ ],
+  crateBenches ? [ ],
 }:
 
 let
@@ -134,6 +137,115 @@ let
   );
 
   build_bin = if buildTests then "build_bin_test" else "build_bin";
+
+  # With `buildTargets`, the targets to build besides the library: "bins",
+  # "examples" and "benches". Without it (`null`), the binaries.
+  buildsTarget =
+    target: if buildTargets == null then target == "bins" else lib.elem target buildTargets;
+
+  # Whether all `requiredFeatures` of a target are enabled.
+  haveRequiredFeatures =
+    target: lib.intersectLists (target.requiredFeatures or [ ]) crateFeatures == target.requiredFeatures or [ ];
+
+  # The make recipes that build the examples and the benchmarks
+  # (`buildTargets`) to target/examples and target/benches, named after their
+  # targets, like cargo names them. Examples of other crate types than "bin"
+  # (e.g. "cdylib") are libraries. Benchmarks with the default harness are
+  # compiled with `--test`, as cargo does, the others are plain executables.
+  # Those whose required features aren't enabled are left out, like binaries.
+  targetRecipes =
+    let
+      q = arg: lib.replaceStrings [ "$" ] [ "$$" ] (lib.escapeShellArg arg);
+      examples = lib.optionals (buildsTarget "examples") (
+        map (
+          example:
+          let
+            crateTypes = example.crateType or [ "bin" ];
+          in
+          if crateTypes == [ "bin" ] then
+            "build_bin ${q example.name} ${q example.path} target/examples"
+          else
+            "build_example_lib ${q example.name} ${q example.path} ${lib.concatMapStringsSep " " q crateTypes}"
+        ) (lib.filter haveRequiredFeatures crateExamples)
+      );
+      benches = lib.optionals (buildsTarget "benches") (
+        map (
+          bench:
+          if bench.harness or true then
+            "build_bench_test ${q bench.name} ${q bench.path}"
+          else
+            "build_bin ${q bench.name} ${q bench.path} target/benches"
+        ) (lib.filter haveRequiredFeatures crateBenches)
+      );
+    in
+    examples ++ benches;
+
+  # Builds the examples and the benchmarks, in parallel with make, as the
+  # binaries.
+  buildExamplesAndBenches =
+    lib.optionalString (buildsTarget "examples" || buildsTarget "benches") (
+      lib.concatMapStrings (
+        target:
+        lib.optionalString (!haveRequiredFeatures target) ''
+          echo ${
+            lib.escapeShellArg "${target.name} not compiled due to not having all of the required features -- ${builtins.toJSON target.requiredFeatures} -- enabled."
+          }
+        ''
+      ) (lib.optionals (buildsTarget "examples") crateExamples ++ lib.optionals (buildsTarget "benches") crateBenches)
+      + ''
+        # buildTargets: the examples and the benchmarks.
+        mkdir -p target/examples target/benches
+        build_bench_test() {
+          EXTRA_RUSTC_FLAGS="--test $EXTRA_RUSTC_FLAGS" build_bin "$1" "$2" target/benches
+        }
+        # An example of other crate types than "bin", e.g. "cdylib": name,
+        # file, crate types.
+        build_example_lib() {
+          local crate_name=$1
+          local crate_name_=$(echo $crate_name | tr '-' '_')
+          local main_file=$2
+          shift 2
+          local crate_types=()
+          for t in "$@"; do
+            crate_types+=(--crate-type "$t")
+          done
+          echo_build_heading $crate_name $main_file
+          noisily env "''${CARGO_BIN_EXE_ENV[@]}" "''${RUSTC_DRIVER:-rustc}" \
+            --crate-name $crate_name_ \
+            $main_file \
+            "''${crate_types[@]}" \
+            $BIN_RUSTC_OPTS \
+            --out-dir target/examples \
+            -L dependency=target/deps \
+            $LINK \
+            $EXTRA_LINK_ARGS \
+            $EXTRA_LIB \
+            --cap-lints $CAP_LINTS \
+            $BUILD_OUT_DIR \
+            $EXTRA_BUILD \
+            $EXTRA_FEATURES \
+            $EXTRA_RUSTC_FLAGS \
+            --color ''${colors}
+        }
+      ''
+      + lib.optionalString (targetRecipes != [ ]) ''
+        export BIN_RUSTC_OPTS LINK EXTRA_LINK_ARGS EXTRA_LINK_ARGS_BINS EXTRA_LIB \
+               BUILD_OUT_DIR EXTRA_BUILD EXTRA_FEATURES EXTRA_RUSTC_FLAGS CAP_LINTS${exportRustcDriver}
+        export -f build_bin build_bench_test build_example_lib echo_build_heading noisily echo_colored echo_error
+        {
+          printf 'SHELL = %s\n' "$BASH"
+          printf '%s' ${
+            lib.escapeShellArg (
+              lib.concatStrings (
+                lib.imap0 (
+                  i: recipe: ".PHONY: t${toString i}\nall: t${toString i}\nt${toString i}:\n\t${recipe}\n"
+                ) targetRecipes
+              )
+            )
+          }
+        } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
+      ''
+    );
 
   # With `testKinds`, a test build compiles only the test executables of
   # those kinds ("lib", "bin", "test") and what they need: the library
@@ -521,6 +633,11 @@ in
       # testKinds: not the tests of the binaries.
       BINS=()
     ''
+  }${
+    lib.optionalString (!(buildsTarget "bins")) ''
+      # buildTargets: not the binaries.
+      BINS=()
+    ''
   }${lib.optionalString selectedTestKinds ''
     # testKinds: record the binaries whose tests are built, one name per
     # line, for callers that tell the test executables apart
@@ -554,7 +671,7 @@ in
     } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
   fi
 
-  # Remove object files to avoid "wrong ELF type"
+  ${buildExamplesAndBenches}# Remove object files to avoid "wrong ELF type"
   find target -type f -name "*.o" -print0 | xargs -0 rm -f
   runHook postBuild
 ''

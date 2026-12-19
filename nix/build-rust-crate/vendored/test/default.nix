@@ -1635,6 +1635,163 @@ rec {
             ''
         );
 
+      # With `buildTargets`, the examples and the benchmarks are built, with
+      # the dev-dependencies, into `examples/` and `benches/`, named after
+      # their targets: examples as executables or (with another `crateType`)
+      # libraries, benchmarks with the default harness as test executables
+      # (`--test`), the others as plain executables. Those whose required
+      # features aren't enabled are left out, and so are the binaries, which
+      # aren't among the `buildTargets`.
+      inherit
+        (
+          let
+            sharedLibrary = stdenv.hostPlatform.extensions.sharedLibrary;
+            crate = mkHostCrate {
+              crateName = "targets";
+              features = [ "on" ];
+              buildTargets = [
+                "examples"
+                "benches"
+              ];
+              devDependencies = [
+                (mkHostCrate {
+                  crateName = "targetsdevdep";
+                  src = mkLib "src/lib.rs";
+                })
+              ];
+              crateExamples = [
+                {
+                  name = "simple-example";
+                  path = "examples/simple.rs";
+                }
+                {
+                  name = "with_feature";
+                  path = "examples/with_feature.rs";
+                  requiredFeatures = [ "on" ];
+                }
+                {
+                  name = "without_feature";
+                  path = "examples/without_feature.rs";
+                  requiredFeatures = [ "off" ];
+                }
+                {
+                  name = "plugin";
+                  path = "examples/plugin/main.rs";
+                  crateType = [ "cdylib" ];
+                }
+              ];
+              crateBenches = [
+                {
+                  name = "harnessed";
+                  path = "benches/harnessed.rs";
+                }
+                {
+                  name = "plain";
+                  path = "benches/plain.rs";
+                  harness = false;
+                }
+              ];
+              src = symlinkJoin {
+                name = "build-targets";
+                paths = [
+                  (mkFile "src/lib.rs" ''
+                    pub fn answer() -> i32 {
+                      42
+                    }
+                  '')
+                  (mkFile "src/main.rs" ''
+                    compile_error!("a binary was built");
+                  '')
+                  (mkFile "examples/simple.rs" ''
+                    fn main() {
+                      println!("example {} {}", targets::answer(), targetsdevdep::test());
+                    }
+                  '')
+                  (mkFile "examples/with_feature.rs" ''
+                    fn main() {}
+                  '')
+                  (mkFile "examples/without_feature.rs" ''
+                    compile_error!("an example without its required features was built");
+                  '')
+                  (mkFile "examples/plugin/main.rs" ''
+                    #[no_mangle]
+                    pub extern "C" fn plugin_answer() -> i32 {
+                      targets::answer()
+                    }
+                  '')
+                  (mkFile "benches/harnessed.rs" ''
+                    #[test]
+                    fn bench_answer() {
+                      assert_eq!(targets::answer(), 42);
+                    }
+                  '')
+                  (mkFile "benches/plain.rs" ''
+                    fn main() {
+                      println!("plain bench {}", targets::answer());
+                    }
+                  '')
+                ];
+              };
+            };
+          in
+          {
+            buildTargetsOutputs = assertOutputs {
+              name = "buildTargets";
+              mkCrate = _: crate;
+              crateArgs = { };
+              expectedFiles = [
+                "./benches/harnessed"
+                "./benches/plain"
+                "./examples/libplugin${sharedLibrary}"
+                "./examples/simple-example"
+                "./examples/with_feature"
+              ];
+            };
+            buildTargetsRun =
+              runCommand "run-buildRustCrate-build-targets"
+                {
+                  nativeBuildInputs = [ crate ];
+                }
+                (
+                  if stdenv.hostPlatform == stdenv.buildPlatform then
+                    ''
+                      ${crate}/examples/simple-example | grep -x 'example 42 23'
+                      ${crate}/benches/harnessed | grep 'test bench_answer ... ok'
+                      ${crate}/benches/plain | grep -x 'plain bench 42'
+                      touch $out
+                    ''
+                  else
+                    ''
+                      test -x ${crate}/examples/simple-example
+                      touch $out
+                    ''
+                );
+          }
+        )
+        buildTargetsOutputs
+        buildTargetsRun
+        ;
+      # Without examples, `examples/` is empty; the binaries are built with
+      # "bins".
+      buildTargetsEmpty =
+        let
+          crate = mkHostCrate {
+            crateName = "notargets";
+            buildTargets = [
+              "bins"
+              "examples"
+            ];
+            src = mkBin "src/main.rs";
+          };
+        in
+        runCommand "buildRustCrate-build-targets-empty" { } ''
+          test -d ${crate}/examples
+          test -z "$(ls -A ${crate}/examples)"
+          test ! -e ${crate}/benches
+          test -x ${crate}/bin/notargets
+          touch $out
+        '';
+
       # With `checkOnly`, the crate's targets are only checked, like with
       # `cargo check`: the output has only their metadata, no libraries,
       # executables or object files. The build script still runs, the
