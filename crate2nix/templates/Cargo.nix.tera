@@ -257,6 +257,10 @@ let
             name = {{ bin.name }};
             path = {{ bin.src_path }};
             {{ bin.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+            {%- if bin.doc == false %}
+            {#- `doc = false` in `[[bin]]`: not documented. #}
+            doc = false;
+            {%- endif %}
           }
         {%- endfor %}
         ];
@@ -406,6 +410,11 @@ let
         {%- if crate.lib and crate.lib.doctest == false -%}
         {#- `doctest = false` in `[lib]`: no documentation tests. #}
         libDoctest = false;
+        {%- endif -%}
+
+        {%- if crate.lib and crate.lib.doc == false -%}
+        {#- `doc = false` in `[lib]`: not documented. #}
+        libDoc = false;
         {%- endif -%}
 
         {%- if not crate.proc_macro -%}

@@ -971,6 +971,10 @@ pub struct BuildTarget {
     /// which `cargo metadata` doesn't report; only read for benchmarks).
     #[serde(default = "default_true")]
     pub harness: bool,
+    /// Whether the target is documented, like with `cargo doc` (`doc` in
+    /// `Cargo.toml`).
+    #[serde(default = "default_true")]
+    pub doc: bool,
 }
 
 fn default_true() -> bool {
@@ -1052,6 +1056,7 @@ impl BuildTarget {
             doctest: target.doctest,
             crate_types: target.crate_types.iter().map(|t| t.to_string()).collect(),
             harness: true,
+            doc: target.doc,
         })
     }
 }
@@ -2048,4 +2053,32 @@ pub fn integration_test_names_as_build_rust_crate() {
         std::fs::write(path, "").unwrap();
     }
     assert_eq!(integration_test_names(&tests), vec!["a", "b", "main"]);
+}
+
+#[test]
+pub fn build_target_records_doc_and_doctest() {
+    let package = test::lib_package("doc_targets", "1.0.0");
+    let dir = package
+        .manifest_path
+        .parent()
+        .unwrap()
+        .as_std_path()
+        .canonicalize()
+        .unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}").unwrap();
+
+    let lib = BuildTarget::new(&test::lib_target(&package, "lib"), &dir).unwrap();
+    assert!(lib.doc);
+    assert!(lib.doctest);
+
+    let mut bin_target = test::bin_target(&package, "main");
+    bin_target.doc = false;
+    let bin = BuildTarget::new(&bin_target, &dir).unwrap();
+    assert!(!bin.doc);
+    assert!(!bin.doctest);
+    assert_eq!(bin.src_path, PathBuf::from("src/main.rs"));
+
+    package.close().unwrap();
 }
