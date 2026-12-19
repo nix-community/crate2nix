@@ -26,11 +26,11 @@ They are separate from `build`, so `build` doesn't change and broken docs
 never block the package. A [check](/crate2nix/37_testing/10_checks/) makes
 sure that the docs keep building without warnings:
 
-| Check | Like cargo's                                  | Does                                                 |
-| :---- | :-------------------------------------------- | :--------------------------------------------------- |
-| `doc` | `RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps` | documents the member and fails on rustdoc's warnings |
+| Check  | Like cargo's                                  | Does                                                 |
+| :----- | :-------------------------------------------- | :--------------------------------------------------- |
+| `docs` | `RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps` | documents the member and fails on rustdoc's warnings |
 
-The `doc` check is not the [`doctests`](/crate2nix/37_testing/20_tests/#doctests)
+The `docs` check is not the [`doctests`](/crate2nix/37_testing/20_tests/#doctests)
 check: that one runs the code examples in the docs, this one only generates
 the docs.
 
@@ -49,8 +49,11 @@ In a flake, e.g. to publish the docs of a library, with the check enabled in
 { lib, ... }:
 {
   baseConfig = "0.16";
+  # Needs crate2nix's `buildRustCrate`, which the base config "0.16" uses
+  # for a Cargo.nix generated with `--no-embed-lib`; otherwise pass
+  # `buildRustCrateForPkgs`, as for the doctests.
   # Broken intra-doc links and other rustdoc warnings fail the check.
-  localCrates.checks.doc.enable = lib.mkDefault true;
+  localCrates.checks.docs.enable = lib.mkDefault true;
 }
 ```
 
@@ -61,15 +64,14 @@ in
 {
   packages.default = my_lib.build;
   packages.docs = my_lib.docWithDependencies;
-  checks = cargoNix.checks; # { my_lib-doc = …; … }
+  checks = cargoNix.checks; # { my_lib-docs = …; … }
 }
 ```
 
 ## Configuring the docs
 
 The docs document the crates with the features of `build`, so the features
-of the `Cargo.nix`. To document a feature, enable it for the whole build, as
-with [examples](/crate2nix/45_proposals/10_examples_and_benches/#building-examples):
+of the `Cargo.nix`. To document a feature, enable it for the whole build:
 
 ```nix
 # crate2nix-config.nix
@@ -78,45 +80,59 @@ with [examples](/crate2nix/45_proposals/10_examples_and_benches/#building-exampl
 }
 ```
 
-Flags for `rustdoc` go into `doc.flags`, for all crates in `allCrates`, for
-the workspace in `localCrates`, or for one crate in `crates.<name>`:
+Flags for `rustdoc` go into `doc.rustdocFlags`, for all crates in
+`allCrates`, for the workspace in `localCrates`, or for one crate in
+`crates.<name>`:
 
 ```nix
 # crate2nix-config.nix
 {
   # The members' own docs, with their private items.
-  localCrates.doc.flags = [ "--document-private-items" ];
-  # Only for `docWithDependencies`: a dependency whose docs don't build is
-  # left out, and links to it don't resolve.
-  crates.weird_sys.doc.enable = false;
+  localCrates.doc.rustdocFlags = [ "--document-private-items" ];
+  # A dependency whose docs don't build: left out of `docWithDependencies`,
+  # links to it don't resolve.
+  crates.weird_sys.doc.includeInDependents = false;
   # Only for the check, not for `doc`.
-  crates.my_lib.checks.doc.args = [ "-Dwarnings" "-Wrustdoc::missing_crate_level_docs" ];
+  crates.my_lib.checks.docs.args = [ "-Dwarnings" "-Wrustdoc::missing_crate_level_docs" ];
 }
 ```
 
 ## Options
 
-| Option              | Type            | Default            | Meaning                                                                               |
-| :------------------ | :-------------- | :----------------- | :------------------------------------------------------------------------------------ |
-| `doc.flags`         | list of strings | `[ ]`              | appended to the `rustdoc` command line of the crate's docs, also in the `doc` check   |
-| `doc.enable`        | bool            | `true`             | whether the crate is documented in the `docWithDependencies` of the members using it  |
-| `checks.doc.enable` | `null` or bool  | `null` (disabled)  | whether the member has the `doc` check                                                |
-| `checks.doc.args`   | list of strings | `[ "-Dwarnings" ]` | arguments for `rustdoc` in the check; definitions replace the default and concatenate |
+| Option                    | Type            | Default            | Meaning                                                                                       |
+| :------------------------ | :-------------- | :----------------- | :-------------------------------------------------------------------------------------------- |
+| `doc.rustdocFlags`        | list of strings | `[ ]`              | appended to the `rustdoc` command line of the crate's docs, also in the `docs` check          |
+| `doc.includeInDependents` | bool            | `true`             | whether the crate is documented in the `docWithDependencies` of the members that depend on it |
+| `checks.docs.enable`      | `null` or bool  | `null` (disabled)  | whether the member has the `docs` check                                                       |
+| `checks.docs.args`        | list of strings | `[ "-Dwarnings" ]` | arguments for `rustdoc` in the check; definitions replace the default and concatenate         |
 
-`doc` is singular like `test` and `example` (and cargo's `[lib] doc = …`).
-Unlike `example.build` and `test.build`, `doc.flags` and `doc.enable` apply in
-every layer, `dependencyCrates` included: `docWithDependencies` documents the
-dependencies, too, so `allCrates.doc.flags` changes their docs and
-`localCrates.doc.flags` only those of the workspace. `doc.enable` only leaves
-a crate out of the `docWithDependencies` of others; a member's own `doc` and
-`docWithDependencies` always document the member. Like the other checks,
-`checks.doc` exists for workspace members only; in `dependencyCrates` it has
-no effect, with a warning, and enabling it in `crates.<name>` for a crate that
-isn't a member is an error, see
+`doc` is a block of a layer, singular like `test` (and cargo's `[lib] doc = …`),
+the check plural like `tests`. They combine like the other settings of a
+layer: the `doc.rustdocFlags` of all layers that apply to a crate are
+concatenated, and two different values of `doc.includeInDependents` are a
+conflict that a priority (`lib.mkDefault`, `lib.mkForce`) resolves. `doc`
+isn't allowed in `test.build`, `buildPlatform` or `targetPlatform` (an
+error): a crate is documented once, also a proc-macro that is built for the
+build platform.
+
+Unlike `test.build`, the `doc` options apply in every layer,
+`dependencyCrates` included: `docWithDependencies` documents the
+dependencies, too, so `allCrates.doc.rustdocFlags` changes their docs and
+`localCrates.doc.rustdocFlags` only those of the workspace.
+`doc.includeInDependents` only leaves a crate out of the `docWithDependencies`
+of others; a member's own `doc` and `docWithDependencies` always document the
+member. Like the other checks, `checks.docs` exists for workspace members
+only; in `dependencyCrates` it has no effect, with a warning, and enabling it
+in `crates.<name>` for a crate that isn't a member is an error, see
 [Validation and warnings](/crate2nix/90_reference/40_crate2nix_config_semantics/#validation-and-warnings).
 
-The check is in `workspaceMembers.<member>.checks.doc` and
-`cargoNix.checks."<member>-doc"`. The
+`doc.rustdocFlags` is not `test.run.doc."*".flags`: those are the arguments of
+the doctests (`rustdoc --test-args`), these are flags for generating the docs.
+
+The check is in `workspaceMembers.<member>.checks.docs`,
+`rootCrate.checks.docs` if there is a root crate,
+`cargoNix.checks."<member>-docs"` and
+`cargoNix.allWorkspaceMembersChecks.checks."<member>-docs"`. The
 [flake-parts module](/crate2nix/30_building/30_flakes/#with-flake-parts) adds
 it with `crate2nix.checks.enable = true`.
 
@@ -138,17 +154,22 @@ result/share/doc/
 
 ## Semantics
 
-* Only crates with a library target have API docs. For a binary-only crate,
-  `doc` documents the binary, like `cargo doc` does. A library with
-  `doc = false` in its `[lib]` section is left out of `docWithDependencies`,
-  as by cargo, like with `doc.enable = false`.
-* `rustdoc` is called with the same edition, features, `--cfg` flags,
-  environment (including `env` of crate2nixConfig, so that `env!` expands) and
-  `--extern` flags as the library in `build`. Build scripts aren't run again:
-  their output is reused, so crates that generate code into `OUT_DIR` can be
-  documented. So the docs depend on `build`'s library and dependencies, and
-  every setting that changes them (`buildInputs`, `extraRustcOpts`, profiles,
-  …) changes the docs, too; there is no `doc.build`.
+* As with `cargo doc`, the library and the binaries of a member are
+  documented; a binary with the same name as the library is skipped. Of the
+  dependencies, only the libraries are documented. A target with
+  `doc = false` in `Cargo.toml` isn't documented, as by cargo, so a library
+  with `doc = false` is left out of `docWithDependencies`, like with
+  `doc.includeInDependents = false`.
+* `rustdoc` is called with the same edition, features, `--cfg` flags of the
+  build script and `--extern` flags as the library in `build`. Build scripts
+  aren't run again: their output is reused, so crates that generate code into
+  `OUT_DIR` can be documented. So the docs depend on `build`'s library and
+  dependencies, and settings that change these (`buildInputs`, profiles, …)
+  rebuild the docs, too; there is no `doc.build`.
+* Environment: rustdoc gets the environment of the library build, including
+  `env` of crate2nixConfig, so that `env!` expands as when compiling the
+  library. The [doctests](/crate2nix/37_testing/20_tests/#doctests) don't get
+  `env`, as they run in the test check, where `test.run.doc."*".env` sets it.
 * Features: the dev-dependencies aren't involved, as with `cargo doc`, so the
   docs use `build`'s feature set, not that of the tests, and share its
   dependency builds.
@@ -156,15 +177,28 @@ result/share/doc/
   dependencies (not build or dev dependencies) in a single derivation, in
   dependency order, so that links between the crates work and the search
   index covers all of them. Proc-macro crates are included.
+* Lints: as cargo does, the docs of dependencies are generated with
+  `--cap-lints allow`, so that their warnings, or `-Dwarnings` in
+  `allCrates.doc.rustdocFlags`, don't break `docWithDependencies`. The
+  members' docs honour their `capLints`. The `docs` check never caps lints,
+  like `clippy`, so `capLints = "warn"` (as in the base config `"0.16"`)
+  doesn't turn its `-Dwarnings` into warnings.
+* `[lints]` of `Cargo.toml`: with `lints = "cargo"` (as for `localCrates` in
+  the base config `"0.16"`), rustdoc gets the `rust` and `rustdoc` tables, as
+  with `cargo doc`, e.g. `rustdoc::broken_intra_doc_links = "deny"`. The
+  `lints` option then applies to rustdoc, too.
 * `[package.metadata.docs.rs]` is ignored.
 * Flags: `build.rustdocflags` (and `target.<triple>.rustdocflags`) of
   [`.cargo/config.toml`](/crate2nix/32_configuring/70_cargo_config/) are
   applied with `dotCargoConfig`, as `RUSTDOCFLAGS` by cargo, and come before
-  `doc.flags`, so these win. In the check, `checks.doc.args` come last. The
-  library's `extraRustcOpts` and rustflags aren't passed to rustdoc, as with
-  cargo and the [doctests](/crate2nix/37_testing/20_tests/#doctests).
-* `doc.flags` is an option of crate2nixConfig, not an argument of
-  `buildRustCrate`: crate overrides can't set it.
+  `doc.rustdocFlags`, so these win; the doctests get them too, as with cargo
+  (today, crate2nix ignores them with a warning). In the check,
+  `checks.docs.args` come last. The library's `extraRustcOpts` and rustflags
+  aren't passed to rustdoc, as with cargo: a `--cfg` that the docs need goes
+  into `doc.rustdocFlags`, too.
+* `doc.rustdocFlags` is set in crate2nixConfig. There is no crate attribute
+  for it in crate overrides (`overrideBuildRustCrateArgs` can still reach the
+  arguments of `buildRustCrate`, as for everything else).
 * `rustdoc` must come from the same toolchain as `rustc`. It does for nixpkgs'
   `rustc`, rust-overlay and fenix toolchains.
 * Cross-compilation: the docs are generated for the host platform (so
@@ -172,8 +206,8 @@ result/share/doc/
   build platform. No binaries are executed, so the check always exists.
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
   (`lib/build-from-json.nix`) has `doc` and `docWithDependencies` too, with
-  `doc.flags` and `doc.enable`, but no checks: it accepts `checks.doc` and
-  ignores it, with a warning.
+  the `doc` options, but no checks: it accepts `checks.docs` and ignores it,
+  with a warning.
 
 ## Open questions / alternatives
 
@@ -183,12 +217,12 @@ result/share/doc/
   cheaply, but they need nightly or `RUSTC_BOOTSTRAP`.
 * The earlier draft of this proposal configured the docs with
   `doc.override { features = …; extraRustdocOpts = …; }`, and
-  `extraRustdocOpts` as a crate attribute in crate overrides. Options in
-  crate2nixConfig follow `testBuildOnly`, the checks and
-  [examples and benchmarks](/crate2nix/45_proposals/10_examples_and_benches/)
-  instead: the settings live in one place and are shared by every import of
-  the `Cargo.nix`, flags concatenate instead of replacing each other, and
-  nothing re-instantiates the member's dependency graph for other features.
+  `extraRustdocOpts` as a crate attribute in crate overrides
+  (`extraRustdocOpts` is now `doc.rustdocFlags`). Options in crate2nixConfig
+  follow `testBuildOnly` and the checks instead: the settings live in one
+  place and are shared by every import of the `Cargo.nix`, flags concatenate
+  instead of replacing each other, and nothing re-instantiates the member's
+  dependency graph for other features.
 * Other features than `build`'s, e.g. `all-features` as docs.rs often uses:
   a `doc.features` option would resolve and build the dependencies again with
   these features. Until then, import the `Cargo.nix` a second time with
