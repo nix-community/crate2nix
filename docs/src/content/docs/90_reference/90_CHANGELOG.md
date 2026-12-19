@@ -68,6 +68,7 @@ Before enabling filtering, check whether any [parent crates read nested files](#
 [v016-crate2nix-config]: https://nix-community.github.io/crate2nix/0.16/30_building/20_crate2nix_config/
 [v016-profiles]: https://nix-community.github.io/crate2nix/0.16/32_configuring/60_profiles/
 [v016-checks]: https://nix-community.github.io/crate2nix/0.16/37_testing/10_checks/
+[v016-examples-and-benches]: https://nix-community.github.io/crate2nix/0.16/37_testing/40_examples_and_benches/
 [v016-feature-unification]: https://nix-community.github.io/crate2nix/0.16/32_configuring/20_feature_unification/
 [v016-base-configs-baseconfig]: https://nix-community.github.io/crate2nix/0.16/30_building/20_crate2nix_config/#base-configs-baseconfig
 [v016-cargo-config]: https://nix-community.github.io/crate2nix/0.16/32_configuring/70_cargo_config/
@@ -198,6 +199,22 @@ The [0.16 base config][v016-base-configs-baseconfig] enables Cargo profiles and 
   member hold them as an attribute set, `testTargets`; [`cargoNix.checks`][v016-selecting-checks] has
   only derivations. See [One derivation per test
   target][v016-one-derivation-per-test-target].
+* [Issue #284](https://github.com/nix-community/crate2nix/issues/284): Examples
+  and benchmarks. Workspace members (and `rootCrate`) have `examplesBuild`
+  (like `cargo build --examples`, into `examples/`) and `benchesBuild` (like
+  `cargo bench --no-run`, into `benches/`), built with the dev-dependencies
+  and crate2nix's `buildRustCrate` (its new `buildTargets` argument). The
+  opt-in checks `examples` and `benches` (`checks.examples.enable`,
+  `checks.benches.enable`) build them; `benches` runs each benchmark once in
+  test mode, with crate2nixConfig's `bench.run`. `example.build`,
+  `bench.build`, `example.targets.<name>.enable` and
+  `bench.targets.<name>.enable` configure them, and `benchCargoProfile`
+  (default `"bench"`, like `cargo bench`) chooses the profile of the
+  benchmarks. The flake-parts module adds `"<member>-examples"` and
+  `"<member>-benches"` packages with `crate2nix.packages.enable`. For them,
+  `Cargo.nix` records the examples and benchmarks of the workspace members
+  (`examples`, `benches`): regenerate it. See [Examples and
+  benchmarks][v016-examples-and-benches].
 * [Issue #332](https://github.com/nix-community/crate2nix/issues/332) by [@jalil-salame]: Out-of-tree
   `Git` and `Nix` sources take a `subdirectory` in `crate2nix-generate.json`
   (`crate2nix source add git|nix --subdirectory <dir>`), for a repository

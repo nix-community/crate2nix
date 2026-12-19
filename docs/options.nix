@@ -84,7 +84,7 @@ let
   unkeyedLayerNames = map (option: option.loc) (under [ "allCrates" ] configDocs);
 
   hasPrefix = prefixes: option: lib.any (prefix: lib.take (builtins.length prefix) option.loc == prefix) prefixes;
-  nestedBuildOptions = [ [ "buildPlatform" ] [ "targetPlatform" ] [ "test" ] [ "checks" ] ];
+  nestedBuildOptions = [ [ "buildPlatform" ] [ "targetPlatform" ] [ "test" ] [ "checks" ] [ "example" ] [ "bench" ] ];
 
   # Markdown
 
@@ -197,6 +197,10 @@ let
       && !(builtins.length option.loc > 4 && lib.take 2 option.loc == [ "test" "run" ]))
     testDocs;
   checkDocs = builtins.filter (hasPrefix [ [ "checks" ] ]) layerDocs;
+  targetDocs = builtins.filter
+    (option: hasPrefix [ [ "example" ] [ "bench" ] ] option
+      && !(hasPrefix [ [ "example" "build" ] [ "bench" "build" ] ] option))
+    layerDocs;
 in
 ''
   ---
@@ -284,6 +288,20 @@ in
     inherit option;
     level = "####";
   }) runDocs}
+  ## Examples and benchmarks
+
+  Options of a layer, for the examples and benchmarks of the workspace members among its
+  crates, see [Examples and benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
+
+  ### `example.build`, `bench.build`
+
+  The settings of a layer (except those that only `crates.<key>` has), for compiling the
+  member's examples (`examplesBuild` and the `examples` check) or benchmarks
+  (`benchesBuild` and the `benches` check) only, never for `build` or the tests. Merged
+  with the other settings; `test.build` doesn't apply. No `buildPlatform` or
+  `targetPlatform` of their own.
+
+  ${layerSections targetDocs}
   ## Checks
 
   Options of a layer, for the checks of the workspace members among its crates, see
