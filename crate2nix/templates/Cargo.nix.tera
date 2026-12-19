@@ -548,8 +548,9 @@ let
         {%- for feature, features in crate.features -%}
           {#- An empty `default` is kept: it tells `normalizeDefaultFeature` that the
               crate declares `default`, so `cfg(feature = "default")` is set when
-              it is requested, as cargo does. -#}
-          {% if features|length > 0 or feature == "default" %}
+              it is requested, as cargo does. Local crates keep all features, for
+              `doc.features = "all"`. -#}
+          {% if features|length > 0 or feature == "default" or crate.source.LocalDirectory?.path is string %}
           {{ features | nix_binding(name=feature, quote=true, indent=10) | safe }}
           {%- endif %}
         {%- endfor %}

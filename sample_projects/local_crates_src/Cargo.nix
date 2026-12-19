@@ -174,6 +174,7 @@ let
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/crates/greeting";
         features = {
+          "shout" = [ ];
         };
         resolvedDefaultFeatures = [ "shout" ];
       };
