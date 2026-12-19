@@ -273,11 +273,11 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        local = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        dependency = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        byKey = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        otherLocal = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; };
+        none = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        local = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        dependency = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        byKey = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        otherLocal = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
       };
     };
 
@@ -433,7 +433,16 @@ in
         dep = byCrate."dep@1.2.3".normal;
       };
     expected = {
-      pm = { normal = "allow"; buildPlatform = "warn"; tests = "allow"; buildPlatformTests = "warn"; };
+      pm = {
+        normal = "allow";
+        buildPlatform = "warn";
+        tests = "allow";
+        buildPlatformTests = "warn";
+        examples = "allow";
+        buildPlatformExamples = "warn";
+        benches = "allow";
+        buildPlatformBenches = "warn";
+      };
       dep = { capLints = "allow"; };
     };
   };

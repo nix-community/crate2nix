@@ -65,6 +65,26 @@ in
     ];
   };
 
+  # The checks `examples` and `benches` and `bench.run`, which only the
+  # `benches` check uses, are ignored; `benchCargoProfile` too. The builds
+  # of the examples and benchmarks (`example.build`, `bench.targets`, ...)
+  # aren't, JSON mode has `examplesBuild` and `benchesBuild`.
+  testWarnsForExamplesAndBenches = {
+    expr = map warningsOf [
+      { localCrates.checks.examples.enable = true; }
+      { crates.nested_crates.checks.benches.enable = true; }
+      { allCrates.bench.run."*".flags = [ "a" ]; }
+      { crates.nested_crates.bench.run.some.env.A = "1"; }
+      { localCrates.example.build.capLints = "warn"; localCrates.bench.targets.some.enable = false; }
+    ];
+    expected = map warning [
+      "localCrates.checks.examples"
+      "crates.\"nested_crates\".checks.benches"
+      "allCrates.bench.run"
+      "crates.\"nested_crates\".bench.run"
+    ] ++ [ [ ] ];
+  };
+
   # One warning for everything that is ignored.
   testOneWarning = {
     expr = warningsOf {

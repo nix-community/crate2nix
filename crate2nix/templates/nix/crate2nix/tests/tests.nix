@@ -17,6 +17,7 @@ let
     "diffDefaultPackageFeatures"
     "dotCargoConfig"
     "enableFeatures"
+    "examplesAndBenches"
     "expandFeatures"
     "filterEnabledDependencies"
     "ignoredTestingSettings"

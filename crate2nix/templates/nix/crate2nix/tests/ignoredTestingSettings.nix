@@ -56,8 +56,8 @@ let
   };
   error = lines: { errors = lines; warnings = [ ]; };
   from = "(in `<unknown-file>`)";
-  onlyMembers = "only workspace members have checks and test runs, but the key matches only";
-  inNone = layer: "only workspace members have checks and test runs, and none of them is in `${layer}`.";
+  onlyMembers = "only workspace members have checks, test runs, examples and benchmarks, but the key matches only";
+  inNone = layer: "only workspace members have checks, test runs, examples and benchmarks, and none of them is in `${layer}`.";
   fails = value: !(builtins.tryEval (builtins.seq value true)).success;
 in
 {

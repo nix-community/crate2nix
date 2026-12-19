@@ -91,6 +91,7 @@ let
     inherit resolverVersion;
     cargoProfile = null;
     testCargoProfile = null;
+    benchCargoProfile = "bench";
     cargoProfiles = { };
     applyCargoProfiles = null;
     cargoProfileDefaults = false;
@@ -230,6 +231,7 @@ let
         extraTargetFlags
         cargoProfile
         testCargoProfile
+        benchCargoProfile
         cargoProfiles
         applyCargoProfiles
         cargoProfileDefaults
@@ -281,6 +283,14 @@ let
       inherit packageId;
       buildTests = true;
     };
+    # The examples of the crate, built with its dev-dependencies, in
+    # examples/, like `cargo build --examples`. Needs crate2nix's
+    # buildRustCrate. See
+    # https://nix-community.github.io/crate2nix/37_testing/40_examples_and_benches/
+    examplesBuild = internal.memberExamplesBuild packageId;
+    # The benchmark executables of the crate, not run, in benches/, like
+    # `cargo bench --no-run`, with the profile of `benchCargoProfile`.
+    benchesBuild = internal.memberBenchesBuild packageId;
     # The checks that crate2nixConfig enables (`checks.<name>.enable`), e.g.
     # `checks.tests`: derivations of their own, never part of `build`.
     checks = internal.memberChecks packageId;

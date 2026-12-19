@@ -1121,6 +1121,14 @@ let
       src = ./sample_projects/aliased-dependencies;
       expectedOutput = "Hello World !\nHello World !";
     }
+
+    # A library with examples and benchmarks, see the check
+    # `examples_and_benches`. `build` doesn't build them.
+    {
+      name = "examples_and_benches";
+      src = ./sample_projects/examples_and_benches;
+      pregeneratedBuild = "sample_projects/examples_and_benches/Cargo.nix";
+    }
   ];
   # Builds sample_projects/<name> from its Cargo.json with build-from-json.nix,
   # once as generated and once without the git crates' "path", and runs it.
@@ -2083,6 +2091,93 @@ in
       assert lib.all (check viaCargoNix) expected;
       assert lib.all (check viaJson) expected;
       pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
+
+    # `examplesBuild` and `benchesBuild` of the workspace members, and the
+    # checks `examples` and `benches` of crate2nixConfig: the examples and
+    # benchmarks built with the dev-dependencies (`dev_helper`), an example
+    # with required features only with them, a cdylib example as a library,
+    # a benchmark with libtest's harness and one without, each run once by
+    # the `benches` check, with the settings of `bench.run`. The same
+    # builds in JSON mode, without the checks.
+    examples_and_benches_targets =
+      let
+        src = ./sample_projects/examples_and_benches;
+        cargoNix = config: pkgs.callPackage ./sample_projects/examples_and_benches/Cargo.nix {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        };
+        fromJson = config: import ./lib/build-from-json.nix {
+          inherit pkgs src;
+          inherit (tools) buildRustCrateForPkgs;
+          resolvedJson = ./sample_projects/examples_and_benches/Cargo.json;
+          crate2nixConfig = config;
+        };
+        checked = cargoNix {
+          localCrates.checks.examples.enable = true;
+          localCrates.checks.benches.enable = true;
+          localCrates.bench.run."*".env.BENCH_LABEL = "all";
+          crates.examples_and_benches.bench.run.plain.env.BENCH_LABEL = "plain";
+        };
+        member = checked.rootCrate;
+        withExtra = (cargoNix {
+          rootFeatures = [ "default" "extra" ];
+          crates.examples_and_benches.example.targets.plugin.enable = false;
+        }).rootCrate.examplesBuild;
+        json = (fromJson { crates.examples_and_benches.example.targets.plugin.enable = false; }).rootCrate;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        fails = drv: !(builtins.tryEval drv.drvPath).success;
+        nixpkgsBuilder = pkgs.callPackage ./sample_projects/examples_and_benches/Cargo.nix { };
+        # The packages of the flake-parts module: `<member>-examples` and
+        # `<member>-benches` only with crate2nix's buildRustCrate.
+        flakePackages = args: builtins.attrNames (lib.evalModules {
+          modules = [
+            (import ./nix/flake-module.nix { }).perSystem
+            { _module.args.pkgs = pkgs; }
+            { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            {
+              crate2nix = {
+                cargoNix = ./sample_projects/examples_and_benches/Cargo.nix;
+                packages.enable = true;
+                inherit args;
+              };
+            }
+          ];
+        }).config.packages;
+      in
+      assert flakePackages { inherit (tools) buildRustCrateForPkgs; }
+        == [ "default" "examples_and_benches" "examples_and_benches-benches" "examples_and_benches-examples" ];
+      assert flakePackages { } == [ "default" "examples_and_benches" ];
+      # The checks are `examplesBuild` and a run of `benchesBuild`, and
+      # opt-in.
+      assert drvPath member.checks.examples == drvPath member.examplesBuild;
+      assert builtins.attrNames checked.checks == [ "examples_and_benches-benches" "examples_and_benches-examples" ];
+      assert (cargoNix { localCrates.checks.tests.enable = true; }).checks ? examples_and_benches-tests;
+      assert !((cargoNix { baseConfig = "0.16"; }).checks ? examples_and_benches-examples);
+      # They don't change `build`.
+      assert drvPath member.build == drvPath (cargoNix { }).rootCrate.build;
+      # Unknown names are errors; nixpkgs' buildRustCrate can't build them.
+      assert fails (cargoNix { crates.examples_and_benches.example.targets.nope.enable = false; }).rootCrate.examplesBuild;
+      assert fails nixpkgsBuilder.rootCrate.examplesBuild;
+      assert fails nixpkgsBuilder.rootCrate.benchesBuild;
+      pkgs.runCommand "examples_and_benches_targets" { } ''
+        examples=${member.examplesBuild}/examples
+        $examples/simple | grep -x 'simple example: 42 hello from dev_helper'
+        [ ! -e $examples/needs_extra ]
+        ls $examples | grep '^libplugin\.'
+        [ "$(ls ${member.benchesBuild}/benches)" = "$(printf 'harnessed\nplain')" ]
+        log=${member.checks.benches}
+        grep 'test bench_answer ... ok' $log
+        grep -x 'plain bench: answer 42 measure false label plain' $log
+
+        ${withExtra}/examples/needs_extra | grep -x 'needs_extra example: 42'
+        ! ls ${withExtra}/examples | grep plugin
+
+        ${json.examplesBuild}/examples/simple | grep -x 'simple example: 42 hello from dev_helper'
+        ! ls ${json.examplesBuild}/examples | grep plugin
+        [ -x ${json.benchesBuild}/benches/plain ]
+        touch $out
+      '';
 
     # crate2nixConfig's `tests` check: all test executables of a member, run
     # in the `checkPhase` of a derivation of its own, which setup hooks can
