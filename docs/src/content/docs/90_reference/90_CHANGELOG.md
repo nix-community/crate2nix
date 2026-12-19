@@ -107,6 +107,7 @@ Before enabling filtering, check whether any [parent crates read nested files](#
 [v016-proc-macro-workspace-members]: https://nix-community.github.io/crate2nix/0.16/32_configuring/40_build_platform_crates/#proc-macro-workspace-members
 [v016-private-registries]: https://nix-community.github.io/crate2nix/0.16/32_configuring/80_private_registries/
 [v016-api-docs]: https://nix-community.github.io/crate2nix/0.16/30_building/50_api_docs/
+[v016-api-docs-workspace]: https://nix-community.github.io/crate2nix/0.16/30_building/50_api_docs/#documenting-the-workspace
 
 ### Breaking changes
 
@@ -194,6 +195,12 @@ The [0.16 base config][v016-base-configs-baseconfig] enables Cargo profiles and 
   libraries and binaries, and all features of local crates. The flake-parts
   module adds the packages `"<member>-doc"` (`docWithDependencies`) with
   `crate2nix.packages.enable`. See [API documentation][v016-api-docs].
+* `allWorkspaceMembersDoc`: the API docs of all workspace members and their
+  dependencies in one tree, like `cargo doc --workspace`, with the features
+  resolved once for all members, each with its `doc.features`; with
+  `featureUnification = "workspace"` and the features of `build`, it shares
+  the crates of `build`. Also in JSON mode. See [Documenting the
+  workspace][v016-api-docs-workspace].
 * [Issue #449](https://github.com/nix-community/crate2nix/issues/449) by [@jrobsonchase]: The `fmt`
   check (`checks.fmt.enable`): `rustfmt --check` on the sources of all targets
   of a workspace member and the modules they declare, like

@@ -34,6 +34,9 @@
         "type": "local",
         "path": "api_docs_dep"
       },
+      "resolvedDefaultFeatures": [
+        "unified"
+      ],
       "libCrateTypes": [
         "lib"
       ]
@@ -71,6 +74,11 @@
         {
           "name": "api_docs_macro",
           "packageId": "api_docs_macro"
+        },
+        {
+          "name": "api_docs_shadow",
+          "packageId": "api_docs_shadow",
+          "rename": "shadow"
         }
       ],
       "resolvedDefaultFeatures": [
@@ -111,6 +119,19 @@
         "path": "api_docs_macro"
       },
       "procMacro": true
+    },
+    "api_docs_shadow": {
+      "crateName": "api_docs_shadow",
+      "version": "0.2.0",
+      "edition": "2021",
+      "source": {
+        "type": "local",
+        "path": "api_docs_shadow"
+      },
+      "libName": "api_docs_broken",
+      "libCrateTypes": [
+        "lib"
+      ]
     }
   },
   "profiles": {

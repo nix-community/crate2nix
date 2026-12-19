@@ -194,9 +194,11 @@ in
         }]).docs);
         # With `lints = "cargo"`, the `rustdoc` table of `[lints]` is added
         # to the crate's lints.
-        docLints = lib.mapAttrs (_: drv: (lib.findFirst (d: d.args.crateName == "member") null drv.passthru.rustdocDerivations).args.lints or null) {
+        docLints = lib.mapAttrs (_: drv: (builtins.head drv.passthru.rustdocDerivations).args.lints or null) {
           cargo = (with' [{ localCrates.lints = "cargo"; }]).memberDoc "member";
           none = (with' [ ]).memberDoc "member";
+          # A crate without `[lints]` in its Cargo.toml.
+          noTable = (with' [{ localCrates.lints = "cargo"; }]).memberDoc "other";
         };
         name = (checksOf [{ localCrates.checks.docs.enable = true; }]).docs.name;
         flat = builtins.attrNames ((with' [{ localCrates.checks.docs.enable = true; }]).sharedMemberChecks {
@@ -207,7 +209,7 @@ in
         disabled = false;
         default = ''exec /fake/member-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --bins --cap-lints forbid -- -Dwarnings'';
         args = ''exec /fake/member-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --bins --cap-lints forbid -- --flag -Wrustdoc::all'';
-        docLints = { cargo = { rustdoc.broken_intra_doc_links = "deny"; }; none = null; };
+        docLints = { cargo = { rustdoc.broken_intra_doc_links = "deny"; }; none = null; noTable = null; };
         name = "rust_member-1.0.0-docs";
         flat = [ "member-docs" ];
       };
@@ -350,6 +352,163 @@ in
       check = [ "`crates.\"dep\".checks.docs` ${from}: only workspace members have checks, test runs, examples and benchmarks, but the key matches only `dep@1.0.0`." ];
     };
   };
+
+  # `allWorkspaceMembersDoc` (`workspaceDoc`): the members and their normal
+  # dependencies in one tree, like `cargo doc --workspace`. A workspace of
+  # `member` and of `other`, which depends on `dep` with another feature
+  # (`shared`) and on `member`, and of `dup0`, a member with the library
+  # name of the dependency `dup`, but older; `bins` is a member whose
+  # library has `doc = false`.
+  testWorkspaceDoc =
+    let
+      wsCrates = crates // {
+        other = local "other" {
+          dependencies = [
+            { name = "dep"; packageId = "dep"; features = [ "shared" ]; }
+            { name = "member"; packageId = "member"; }
+          ];
+        };
+        dep = crate "dep" {
+          features = { shared = [ ]; };
+          dependencies = [{ name = "dup"; packageId = "dup1"; }];
+        };
+        dup0 = local "dup" { version = "0.5.0"; };
+        bins = local "bins" { libDoc = false; crateBin = [{ name = "bins-tool"; path = "src/main.rs"; }]; };
+      };
+      ids = [ "member" "other" "dup0" "bins" ];
+      wsWith = args: crate2nixWith ({
+        crates = wsCrates;
+        workspaceMemberIds = ids;
+      } // args);
+      treeWith = args: (wsWith args).workspaceDoc { packageIds = ids; };
+      tree = treeWith { };
+      graphWith = args: (wsWith args).workspaceDocGraph ids;
+    in
+    {
+      expr = {
+        # The dependencies of each member before it, each crate once; the
+        # member `dup0` instead of the newer dependency `dup2`.
+        documented = documented tree;
+        # Members are documented with their binaries; the library of `bins`
+        # has `doc = false`.
+        member = callOf "member" (script tree);
+        bins = callOf "bins" (script tree);
+        dep = callOf "dep" (script tree);
+        # `doc.includeInDependents = false` leaves a dependency out, but not
+        # a member, also if another member depends on it.
+        includeInDependents = documented (treeWith {
+          crate2nixConfigModules = [{ crates.member.doc.includeInDependents = false; crates.dep.doc.includeInDependents = false; }];
+        });
+        # Without a root crate, `index.html` lists the members' docs.
+        list = lib.hasInfix "for dir in member other dup bins bins_tool; do" (script tree);
+        redirect = lib.hasInfix "url=other/index.html" (script tree);
+        # With one, it redirects to its docs.
+        root = lib.hasInfix "url=other/index.html" (script ((wsWith { }).workspaceDoc {
+          packageIds = ids;
+          rootPackageId = "other";
+        }));
+        name = tree.name;
+      };
+      expected = {
+        documented = [ "dep" "pm_dep" "pm" "member" "other" "dup0" "bins" ];
+        member = ''exec /fake/member-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --bins --'';
+        bins = ''exec /fake/bins-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --bins --'';
+        dep = ''exec /fake/dep-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --cap-lints allow --'';
+        includeInDependents = [ "pm_dep" "pm" "member" "other" "dup0" "bins" ];
+        list = true;
+        redirect = false;
+        root = true;
+        name = "all-workspace-members-doc";
+      };
+    };
+
+  # The features of `allWorkspaceMembersDoc` are resolved once for all
+  # members, as by `cargo doc --workspace`, each member with its
+  # `doc.features`: also with featureUnification = "package", a dependency
+  # has the union of the features that the members enable, and a member
+  # those that the others enable for it.
+  testWorkspaceDocFeatures =
+    let
+      wsCrates = crates // {
+        other = local "other" {
+          features = { default = [ ]; more = [ ]; };
+          dependencies = [
+            { name = "dep"; packageId = "dep"; features = [ "shared" ]; }
+            { name = "member"; packageId = "member"; features = [ "extra" ]; }
+          ];
+        };
+        dep = crate "dep" {
+          features = { shared = [ ]; };
+          dependencies = [{ name = "dup"; packageId = "dup1"; }];
+        };
+      };
+      ids = [ "member" "other" ];
+      wsWith = featureUnification: modules: crate2nixWith {
+        crates = wsCrates;
+        workspaceMemberIds = ids;
+        inherit featureUnification;
+        crate2nixConfigModules = modules;
+      };
+      featuresWith = featureUnification: modules:
+        let
+          internal = wsWith featureUnification modules;
+          graph = internal.workspaceDocGraph ids;
+        in
+        lib.genAttrs [ "member" "other" "dep" ] (id: graph.features.${id} or null);
+      # The crate graph of `build` of all members with "workspace".
+      isBuildGraph = modules:
+        let internal = wsWith "workspace" modules; in
+        internal.workspaceDocGraph ids == internal.workspaceBuiltRustCrates.build;
+    in
+    {
+      expr = {
+        package = featuresWith "package" [ ];
+        workspace = featuresWith "workspace" [ ];
+        # Each member with its `doc.features`.
+        own = featuresWith "package" [{ crates.member.doc.features = "all"; crates.other.doc.features = [ "more" ]; }];
+        # The same for all members.
+        same = featuresWith "workspace" [{ localCrates.doc.features = "all"; }];
+        # With the features of `build`, the graph of `build`.
+        buildGraph = map isBuildGraph [ [ ] [{ crates.member.doc.features = [ "default" ]; }] [{ crates.member.doc.features = "all"; }] ];
+        # With "metadata", only the features of `build`.
+        metadata = fails ((crate2nixWith {
+          crates = wsCrates;
+          workspaceMemberIds = ids;
+          featureUnification = "metadata";
+          crate2nixConfigModules = [{ crates.other.doc.features = "all"; }];
+        }).workspaceDoc { packageIds = ids; }).buildCommand;
+        # In the docs of a member alone, `dep` has the features of `other`
+        # only, with "package".
+        alone = ((wsWith "package" [ ]).docGraphOf {
+          packageId = "member";
+          buildGraph = (wsWith "package" [ ]).builtRustCratesWithFeatures {
+            packageId = "member";
+            features = [ "default" ];
+            runTests = false;
+          };
+        }).features.dep or null;
+      };
+      expected = {
+        package = { member = [ "default" "extra" ]; other = [ "default" ]; dep = [ "shared" ]; };
+        workspace = { member = [ "default" "extra" ]; other = [ "default" ]; dep = [ "shared" ]; };
+        own = { member = [ "default" "dep:opt" "extra" "opt" ]; other = [ "more" ]; dep = [ "shared" ]; };
+        same = { member = [ "default" "dep:opt" "extra" "opt" ]; other = [ "default" "more" ]; dep = [ "shared" ]; };
+        buildGraph = [ true true false ];
+        metadata = true;
+        alone = [ ];
+      };
+    };
+
+  # Like `doc`, `allWorkspaceMembersDoc` needs crate2nix's buildRustCrate:
+  # an error on use, not on inspection.
+  testWorkspaceDocNeedsCrate2nixBuildRustCrate =
+    let
+      tree = (crate2nixWith { buildRustCrateForPkgs = _: fakeCrateWith [ ]; }).workspaceDoc { packageIds = [ "member" "other" ]; };
+    in
+    {
+      expr = { fails = fails tree.buildCommand; inherit (tree) name; };
+      expected = { fails = true; name = "all-workspace-members-doc"; };
+    };
 
   # Documenting needs crate2nix's buildRustCrate.
   testNeedsCrate2nixBuildRustCrate = {

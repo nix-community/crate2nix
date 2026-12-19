@@ -4,13 +4,16 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-# Gates `extra_item`.
-extra = []
+# Gates `extra_item`, and `UnifiedItem` of `api_docs_dep`.
+extra = ["api_docs_dep/unified"]
 
 [dependencies]
 api_docs_dep = { path = "../api_docs_dep" }
 api_docs_macro = { path = "../api_docs_macro" }
 api_docs_hidden = { path = "../api_docs_hidden" }
+# A newer crate with the library name of the member `api_docs_broken`: in
+# `allWorkspaceMembersDoc`, the member wins.
+shadow = { package = "api_docs_shadow", path = "../api_docs_shadow" }
 
 [[bin]]
 name = "api_docs_tool"

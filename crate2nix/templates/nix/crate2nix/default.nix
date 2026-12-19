@@ -3112,6 +3112,26 @@ rec {
       packageId,
       withDependencies,
     }:
+    docCratesOfRoots {
+      roots = [ { inherit graph packageId; } ];
+      inherit withDependencies;
+    };
+
+  /*
+    `docCrates` for several roots (`[ { graph; packageId; } ]`, each crate
+    in the graph it is built in), as `cargo doc --workspace` documents
+    several members in one tree: the roots, and with `withDependencies`
+    their transitive normal dependencies, in dependency order (the
+    dependencies of the first root first). Every root is documented, with
+    its binaries (`isRoot`), whatever its `doc.includeInDependents`; of the
+    crates with the same library name, a root wins over the dependencies
+    (of several roots, the newest version, otherwise the first).
+  */
+  docCratesOfRoots =
+    {
+      roots,
+      withDependencies,
+    }:
     let
       # `dropDependencies`: as in `build`, without the dependencies.
       dropsDependencies = node: (docBuildSettingsOf node).dropDependencies or false;
@@ -3149,19 +3169,17 @@ rec {
                   ${node.key} = true;
                 };
               }
-            ) (depsOf node);
+            ) (lib.optionals withDependencies (depsOf node));
           in
           after // { order = after.order ++ [ node ]; };
-      root = nodeOf graph packageId;
+      rootNodes = map (root: nodeOf root.graph root.packageId) roots;
+      rootKeys = lib.genAttrs (map (node: node.key) rootNodes) (_: true);
       ordered =
-        if withDependencies then
-          (visit {
-            seen = { };
-            order = [ ];
-          } root).order
-        else
-          [ root ];
-      isRoot = node: node.key == root.key;
+        (lib.foldl' visit {
+          seen = { };
+          order = [ ];
+        } rootNodes).order;
+      isRoot = node: rootKeys ? ${node.key};
       libNameOf = id: lib.replaceStrings [ "-" ] [ "_" ] (crates.${id}.libName or crates.${id}.crateName);
       documented =
         node:
@@ -3180,11 +3198,11 @@ rec {
       chosen = lib.mapAttrs (
         _: nodes:
         let
-          roots = builtins.filter isRoot nodes;
+          rootsOf = builtins.filter isRoot nodes;
           newer =
             a: b: builtins.compareVersions crates.${a.packageId}.version crates.${b.packageId}.version > 0;
         in
-        (if roots != [ ] then builtins.head roots else builtins.head (lib.sort newer nodes)).key
+        (builtins.head (lib.sort newer (if rootsOf != [ ] then rootsOf else nodes))).key
       ) (lib.groupBy (node: libNameOf node.packageId) candidates);
     in
     map (node: {
@@ -3269,12 +3287,15 @@ rec {
       entries,
       rootArgs ? [ ],
       rootCapLints ? null,
+      # The script that writes `share/doc/index.html`, by default a
+      # redirect to the docs of the (first) root, see `docIndexScript`.
+      indexScript ? docIndexScript {
+        redirectTo =
+          docLibNameOf
+            (lib.findFirst (e: e.isRoot) (throw "crate2nix: docTree without root") entries).packageId;
+      },
     }:
     let
-      rootEntry = lib.findFirst (e: e.isRoot) (throw "crate2nix: docTree without root") entries;
-      rootLibName = lib.replaceStrings [ "-" ] [ "_" ] (
-        crates.${rootEntry.packageId}.libName or crates.${rootEntry.packageId}.crateName
-      );
       settingsOf = docBuildSettingsOf;
       # The `rustdoc` lints of Cargo.toml, with `lints = "cargo"`, which
       # `build` doesn't get.
@@ -3332,14 +3353,68 @@ rec {
       ''
         mkdir -p $out/share/doc
         ${lib.concatMapStrings commandOf entries}
-        # Like docs.rs, the crate's docs at the top.
-        if [ -e $out/share/doc/${rootLibName}/index.html ]; then
-          cat > $out/share/doc/index.html <<'EOF'
+        ${indexScript}
+      '';
+
+  # The name of the directory of the docs of the library of `packageId`, its
+  # library name.
+  docLibNameOf =
+    packageId:
+    lib.replaceStrings [ "-" ] [ "_" ] (crates.${packageId}.libName or crates.${packageId}.crateName);
+
+  /*
+    A script that writes the `index.html` of the docs in
+    `$out/share/doc`: like docs.rs, a redirect to the docs of the crate
+    `redirectTo` (a directory name, e.g. a library name), if they exist,
+    otherwise a list of the links to those of `links` (directory names)
+    that exist, if any.
+  */
+  docIndexScript =
+    {
+      redirectTo ? null,
+      links ? [ ],
+    }:
+    let
+      doc = "$out/share/doc";
+      redirect = ''
+        cat > ${doc}/index.html <<'EOF'
         <!DOCTYPE html>
-        <meta http-equiv="refresh" content="0; url=${rootLibName}/index.html">
-        <a href="${rootLibName}/index.html">${rootLibName}</a>
+        <meta http-equiv="refresh" content="0; url=${redirectTo}/index.html">
+        <a href="${redirectTo}/index.html">${redirectTo}</a>
         EOF
+      '';
+      list = ''
+        items=
+        for dir in ${lib.escapeShellArgs links}; do
+          if [ -e "${doc}/$dir/index.html" ]; then
+            items="$items<li><a href=\"$dir/index.html\">$dir</a></li>
+        "
+          fi
+        done
+        if [ -n "$items" ]; then
+          {
+            echo '<!DOCTYPE html>'
+            echo '<meta charset="utf-8"><title>Crates</title>'
+            echo '<h1>Crates</h1>'
+            echo '<ul>'
+            printf '%s' "$items"
+            echo '</ul>'
+          } > ${doc}/index.html
         fi
+      '';
+    in
+    if redirectTo == null then
+      list
+    else if links == [ ] then
+      ''
+        if [ -e ${doc}/${redirectTo}/index.html ]; then
+        ${redirect}fi
+      ''
+    else
+      ''
+        if [ -e ${doc}/${redirectTo}/index.html ]; then
+        ${redirect}else
+        ${list}fi
       '';
 
   /*
@@ -3395,6 +3470,106 @@ rec {
   # `docWithDependencies` of the workspace member `packageId`, see
   # `memberDocsIn`.
   memberDocWithDependencies = packageId: (memberTesting packageId).docs.docWithDependencies;
+
+  /*
+    The crate graph that the workspace members `packageIds` are documented
+    in together (`allWorkspaceMembersDoc`), as `cargo doc --workspace`
+    resolves the features once for all members: every member with its
+    `doc.features` (those of `build`, `rootFeatures`, for `"build"`), as
+    `mergeWorkspaceFeaturesByKind` resolves the features of the workspace,
+    whatever `featureUnification` is. With all members documented with the
+    features of `build` and featureUnification = "workspace" (or
+    "metadata"), that's the graph of `build` of all members,
+    `workspaceBuiltRustCrates.build`. With "package", crates whose features
+    differ from those of a member's `build` are built again for the docs,
+    the others have the same derivations as in `build`.
+  */
+  workspaceDocGraph =
+    packageIds:
+    let
+      docFeatures = lib.genAttrs packageIds docFeaturesOf;
+      ownFeatures = lib.filterAttrs (_: features: features != null) docFeatures;
+      runTests = false;
+    in
+    # `docFeaturesOf` fails for `doc.features` with "metadata".
+    builtins.deepSeq docFeatures (
+      if ownFeatures == { } && featureUnification != "package" then
+        workspaceBuiltRustCrates.build
+      else
+        builtRustCratesGraph {
+          crateConfigs = crates;
+          buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+          makeTarget = makeDefaultTarget;
+          withDevDependencies = _: false;
+          profile = graphCargoProfile {
+            name = defaultCargoProfileFor runTests;
+            inherit runTests;
+            apply = cargoProfilesApplyByDefaultFor runTests;
+          };
+          mergedFeatures = mergeWorkspaceFeaturesByKind {
+            inherit runTests;
+            target = makeDefaultTarget stdenv.hostPlatform // {
+              test = runTests;
+            };
+            hostTarget = makeDefaultTarget stdenv.buildPlatform;
+            memberIds = packageIds;
+            memberFeatures = ownFeatures;
+          };
+        }
+    );
+
+  /*
+    The API docs of the workspace members `packageIds` and of their
+    transitive normal dependencies in one tree, like `cargo doc
+    --workspace` (`allWorkspaceMembersDoc`): resolved together in
+    `workspaceDocGraph`, each member documented as in its `doc` (also with
+    `doc.includeInDependents = false`; a library with `doc = false` isn't,
+    its binaries are), the dependencies as in `docWithDependencies`, and of
+    the crates with the same library name a member wins (see
+    `docCratesOfRoots`). `index.html` redirects to the docs of the library
+    of `rootPackageId` (the root crate, if any), otherwise it lists the
+    members' docs.
+  */
+  workspaceDoc =
+    {
+      packageIds,
+      rootPackageId ? null,
+    }:
+    let
+      graph = workspaceDocGraph packageIds;
+      entries = docCratesOfRoots {
+        roots = map (packageId: {
+          inherit packageId;
+          graph = rootGraphOf crates packageId graph;
+        }) packageIds;
+        withDependencies = true;
+      };
+      binNamesOf =
+        packageId:
+        let
+          crateConfig = crates.${packageId};
+        in
+        map (name: lib.replaceStrings [ "-" ] [ "_" ] name) (
+          [ crateConfig.crateName ]
+          ++ map (bin: bin.name) (
+            builtins.filter (bin: bin ? name && bin.name != ",") (crateConfig.crateBin or [ ])
+          )
+        );
+    in
+    docTree {
+      name = "all-workspace-members-doc";
+      inherit entries;
+      indexScript = docIndexScript {
+        redirectTo =
+          if rootPackageId != null && builtins.elem rootPackageId packageIds then
+            docLibNameOf rootPackageId
+          else
+            null;
+        links = lib.unique (
+          lib.concatMap (packageId: [ (docLibNameOf packageId) ] ++ binNamesOf packageId) packageIds
+        );
+      };
+    };
 
   /*
     The `fmt` check of a workspace member: `rustfmt --check` on the root
@@ -5237,7 +5412,8 @@ rec {
     cargo does with `resolver.feature-unification = "workspace"`.
 
     `packageId` (if it is not a member, it is added) is resolved with `features`,
-    every other workspace member with `rootFeatures`. With `runTests`, the
+    every other workspace member with `memberFeatures.<its id>` or
+    `rootFeatures`. With `runTests`, the
     devDependencies of all of them are included, as `cargo test` at the
     workspace root does.
   */
@@ -5256,6 +5432,9 @@ rec {
       splitHost ? splitHostFeatures,
       runTests ? false,
       memberIds ? workspaceMemberIds,
+      # The features of members other than `packageId`, by package id, if
+      # not `rootFeatures`.
+      memberFeatures ? { },
     }:
     assert (builtins.isList memberIds);
     let
@@ -5273,7 +5452,8 @@ rec {
             runTests
             ;
           packageId = rootPackageId;
-          features = if rootPackageId == packageId then features else rootFeatures;
+          features =
+            if rootPackageId == packageId then features else memberFeatures.${rootPackageId} or rootFeatures;
         };
       mergeRoots = featuresByPackageId: lib.foldl' mergeRoot featuresByPackageId rootPackageIds;
       # The dev-dependencies of a root are only resolved with the root itself,

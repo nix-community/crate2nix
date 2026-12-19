@@ -14,6 +14,10 @@ you configure them in
 | `doc`                 | `cargo doc --no-deps` | `share/doc/`: the docs of the crate only                               |
 | `docWithDependencies` | `cargo doc`           | `share/doc/`: the docs of the crate and of all its normal dependencies |
 
+For the whole workspace, `allWorkspaceMembersDoc` documents all members and
+their dependencies in one tree, like `cargo doc --workspace`, see
+[Documenting the workspace](#documenting-the-workspace).
+
 They are separate from `build`, so `build` doesn't change and broken docs
 never block the package. A [check](/crate2nix/37_testing/10_checks/) makes
 sure that the docs keep building without warnings:
@@ -89,6 +93,77 @@ xdg-open result/share/doc/my_lib/index.html
   docs reuse their builds. For the docs of the member only, e.g. to publish
   them next to those on docs.rs, use
   `config.crate2nix.cargoNixResult.workspaceMembers.<member>.doc`.
+
+## Documenting the workspace
+
+`allWorkspaceMembersDoc`, next to `allWorkspaceMembersChecks` and
+`allWorkspaceMembersTestBuildOnly`, documents all workspace members and their
+normal dependencies in one tree, like `cargo doc --workspace`: links between
+all of them work, and the search covers all of them.
+
+```bash
+nix build -f Cargo.nix allWorkspaceMembersDoc
+xdg-open result/share/doc/index.html
+```
+
+```nix
+{
+  packages.docs = cargoNix.allWorkspaceMembersDoc;
+}
+```
+
+* **Members**: every member is documented as in its `doc`, with its library
+  and its binaries, also with `doc.includeInDependents = false`, which only
+  leaves a crate out of the docs of other crates. As with `cargo doc
+  --workspace`, a member whose library has `doc = false` is documented
+  without its library, but with its binaries. Each member gets its
+  `doc.rustdocFlags`, its lints and its `capLints`, as in its `doc`.
+* **Dependencies**: as in `docWithDependencies`: the transitive normal
+  dependencies of all members, each once, with their lints capped; not those
+  whose library has `doc = false` or with `doc.includeInDependents = false`.
+* **Duplicates**: of the crates with the same library name, a member wins
+  over the dependencies, also over a newer version; otherwise the newest
+  version wins, as in `docWithDependencies` (and cargo's
+  `remove_duplicate_doc`). Of several members with the same library name, the
+  newest version, otherwise the first by name.
+* **Features**: as `cargo doc --workspace`, the features are resolved once
+  for all members together, each member with its `doc.features`: with
+  `"build"` those of `build` (`rootFeatures`), with `"all"` all of its
+  features, with a list these. So the members can have different
+  `doc.features`, like `cargo doc --workspace --features
+  my_lib/serde,my_cli/color`, and a dependency (or a member) is documented
+  with the union of the features that the members enable for it. Every crate
+  is documented once, with one set of features: there is nothing to choose
+  between.
+  * With `featureUnification = "workspace"` (as with `baseConfig = "0.16"`)
+    and all members with `"build"`, that's the crate graph of `build`: the
+    docs share all crate derivations with `build`.
+  * With `featureUnification = "package"`, each member's `build` has a crate
+    graph of its own, so the same dependency can have different features in
+    the builds of two members. The tree resolves the features of the
+    workspace together anyway, as cargo does for `cargo doc --workspace`:
+    crates whose features differ from those of a member's `build` are built
+    again for the docs, the others are shared. A member's own `doc` and
+    `docWithDependencies` keep their own graph, so they can differ from the
+    tree, as with cargo, where `cargo doc -p my_lib` resolves only `my_lib`.
+  * With `featureUnification = "metadata"`, every crate has the features of
+    the generation, and the tree uses the graph of `build`. `doc.features`
+    other than `"build"` is an error, as for `doc`.
+* **`index.html`**: with a root crate (a package at the root of the
+  workspace), a redirect to its docs, like the `index.html` of
+  `docWithDependencies`; otherwise, or if the root crate has no library to
+  document, a list of the members' docs, of their libraries and binaries.
+* There is no `docs` check for the tree: the members' `docs` checks cover
+  their docs.
+* [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode) has
+  `allWorkspaceMembersDoc`, too, with the features that cargo resolved for
+  the whole workspace.
+* With nixpkgs' `buildRustCrate`, it behaves like `doc`: inspecting it (e.g.
+  its `name`) works, building or evaluating its derivation is an error that
+  explains how to switch.
+* The [flake-parts module](/crate2nix/30_building/30_flakes/#with-flake-parts)
+  adds the `"<member>-doc"` packages, but not this one: add it yourself, as
+  above. A flake package for the workspace tree could follow.
 
 ## Configuring the docs
 
@@ -216,7 +291,9 @@ result/share/doc/
   the tests their own feature set: the member and the dependencies whose
   features change are built again for the docs, the others are shared with
   `build`. `docWithDependencies` documents the dependencies with the features
-  that this resolution gives them. With `featureUnification = "workspace"`,
+  that this resolution gives them (`allWorkspaceMembersDoc` resolves the
+  features of all members together, see [Documenting the
+  workspace](#documenting-the-workspace)). With `featureUnification = "workspace"`,
   the other workspace members take part in the resolution with
   `rootFeatures`, as for `build`; with `"metadata"`, every crate has the
   features of the generation, so `doc.features` other than `"build"` is an
@@ -261,7 +338,8 @@ result/share/doc/
   `cfg(target_os = ...)` items match the target), but `rustdoc` runs on the
   build platform. No binaries are executed, so the check always exists.
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
-  (`lib/build-from-json.nix`) has `doc` and `docWithDependencies` too, with
+  (`lib/build-from-json.nix`) has `doc`, `docWithDependencies` and
+  `allWorkspaceMembersDoc` too, with
   the `doc` options, but no checks: it accepts `checks.docs` and ignores it,
   with a warning. cargo resolved the features of the JSON, so the docs have
   those of `build`: `doc.features` is ignored, with a warning.
@@ -269,7 +347,8 @@ result/share/doc/
   `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/) (its
   `rustdocOf` argument, see [the design
   notes](/crate2nix/70_design/30_build_rust_crate/)). With nixpkgs'
-  `buildRustCrate`, evaluating `doc`, `docWithDependencies` or the check is
+  `buildRustCrate`, evaluating `doc`, `docWithDependencies`,
+  `allWorkspaceMembersDoc` or the check is
   an error that explains how to switch, as for the `doctests`.
 
 ## Decisions
@@ -296,6 +375,20 @@ result/share/doc/
   that don't enable anything, too. `[package.metadata.docs.rs]` could become
   its default later.
 
+* `allWorkspaceMembersDoc`: the features of all members are resolved
+  together, each member with its own `doc.features`, as
+  `cargo doc --workspace --features member/feature` does. The alternatives
+  were to require the same `doc.features` for all members (an error
+  otherwise), or an option for the features of the tree. Both make the
+  common case, one library with `doc.features = "all"` among members with
+  the default, need extra configuration, and resolving together never
+  conflicts: features are additive. With `featureUnification = "package"`,
+  the tree resolves the workspace together, too, instead of combining the
+  members' own graphs, where the same dependency can have several feature
+  sets and only one can be documented: picking one would leave links from
+  other members dangling, an error would make the tree unusable for most
+  workspaces with this setting.
+
 ## Open questions / possible later additions
 
 * Caching: `docWithDependencies` rebuilds the docs of all dependencies when
@@ -304,10 +397,6 @@ result/share/doc/
   cheaply, but they need nightly or `RUSTC_BOOTSTRAP`.
 * Should `doc` live on the crate derivation (`build.doc`, a passthru
   attribute) instead of next to `build`?
-* Should there be an `allWorkspaceMembersDoc` that documents all members in
-  one tree, as `cargo doc --workspace` does, like
-  `allWorkspaceMembersTestBuildOnly`? That's probably the most common use case
-  for publishing docs. As each member can have its own `doc.features`, the
-  members would need one feature set for it. The flake-parts module could
-  then add a package with the docs of the whole workspace, next to the
-  `"<member>-doc"` packages.
+* Should the flake-parts module also add a package for
+  `allWorkspaceMembersDoc`, the docs of the whole workspace, next to the
+  `"<member>-doc"` packages?
