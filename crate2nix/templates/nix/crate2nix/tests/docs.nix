@@ -455,10 +455,16 @@ in
           graph = internal.workspaceDocGraph ids;
         in
         lib.genAttrs [ "member" "other" "dep" ] (id: graph.features.${id} or null);
-      # The crate graph of `build` of all members with "workspace".
+      # The crate graph of `build` of all members with "workspace". The
+      # same graph compares equal without being compared deeply (which
+      # would compare `pkgs`), other features first.
       isBuildGraph = modules:
-        let internal = wsWith "workspace" modules; in
-        internal.workspaceDocGraph ids == internal.workspaceBuiltRustCrates.build;
+        let
+          internal = wsWith "workspace" modules;
+          graph = internal.workspaceDocGraph ids;
+          build = internal.workspaceBuiltRustCrates.build;
+        in
+        graph.features == build.features && graph == build;
     in
     {
       expr = {
