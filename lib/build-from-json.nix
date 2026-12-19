@@ -142,7 +142,9 @@ let
             devDependencies = crateInfo.devDependencies or [ ];
           }
           // lib.optionalAttrs ((crateInfo.source or null) == null || (crateInfo.source.type or "local") == "local") {
-            localCrate = true;
+            localCrate.relativePath =
+              let path = crateInfo.source.path or ".";
+              in if path == "." || path == "" then "" else "/${path}";
           }
           # For `lints = "cargo"`.
           // lib.optionalAttrs (crateInfo ? lints) {

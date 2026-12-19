@@ -29,6 +29,7 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `capLints`                                                              | `null` or `"allow"` … `"forbid"`       | single value                                                 |
 | `lints`                                                                 | `null`, `"cargo"` or a `[lints]` table | single value; two tables merge by tool and lint              |
 | `src`                                                                   | `null` or a path                       | single value                                                 |
+| `workspaceMember`                                                       | `null`, `true` or a relative directory | single value                                                 |
 | `overrideBuildRustCrateArgs`                                            | function or list of functions          | all called, in layer order, last                             |
 | `dropDependencies`                                                      | bool (only `crates.<key>`)             | single value                                                 |
 | `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)   | single value; `null`: the option of the whole build          |
@@ -158,7 +159,7 @@ They merge like the definitions of a NixOS option, there is no implicit
   flags of more specific layers come later and win where `rustc` lets the
   last flag win. `lib.mkBefore`/`lib.mkAfter` order the definitions within a
   layer.
-* **Single values** (`capLints`, `src`, a lint, a variable of `env`):
+* **Single values** (`capLints`, `src`, `workspaceMember`, a lint, a variable of `env`):
   equal values agree; different values are a **conflict** unless a priority
   decides. Make the general setting a default, or force the specific one:
 
@@ -326,7 +327,7 @@ settings at once; conflicts and errors of the module system come separately:
   ```
 
   There is no warning for a target if a member's build may add tests to its
-  source: if the member has a crate override, or settings for `src`,
+  source: if the member has a crate override, or settings for `src`, `workspaceMember`,
   `patches`, `preConfigure`, `postConfigure`, `preBuild` or
   `overrideBuildRustCrateArgs`, or if `localCratesSrc` returns a derivation.
   (crate2nix doesn't see crate overrides that `buildRustCrateForPkgs` sets

@@ -216,7 +216,7 @@ Build scripts often read files from a sibling directory, e.g.
 crate's own directory ends up in its source, the build fails.
 
 Give the crate a source that contains both directories, and point
-`buildRustCrate` at the crate inside it with `workspace_member`:
+`buildRustCrate` at the crate inside it with `workspaceMember`:
 
 ```nix
 # crate2nix-config.nix
@@ -230,11 +230,15 @@ Give the crate a source that contains both directories, and point
         ./proto
       ];
     };
-    overrideBuildRustCrateArgs = _: { workspace_member = "my-grpc-service"; };
+    workspaceMember = "my-grpc-service";
     nativeBuildInputs = [ pkgs.protobuf ];
   };
 }
 ```
+
+If `localCrates.src` has the same layout as the directory containing `Cargo.nix`,
+`localCrates.workspaceMember = true;` uses each local crate's recorded path.
+For example, see [building the standard library](/crate2nix/35_toolchains/40_build_std/).
 
 `src` replaces crate2nix's source, also its default filter: all files in
 `my-grpc-service` are part of it. With

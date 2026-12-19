@@ -1,5 +1,5 @@
 # Builds and tests the `flake-binary` template, and the two setups of the
-# "Recommended setup" page of the docs, with rust-overlay and with fenix,
+# "Recommended setup" page of the docs, with rust-overlay and with fenix, and the build-std recipe,
 # with this crate2nix. Returns an attribute set of checks.
 #
 # Calls each flake.nix with the inputs of crate2nix's flake, except for
@@ -47,7 +47,7 @@ let
   };
 
   # The first code block after `marker` in the page.
-  codeAfter = marker:
+  codeAfterIn = page: marker:
     let
       afterMarker = lib.splitString marker (builtins.readFile page);
       blocks = lib.splitString "\n```" (lib.concatStringsSep marker (lib.tail afterMarker));
@@ -56,6 +56,8 @@ let
     in
     assert lib.assertMsg (lib.length afterMarker > 1) "${toString page} has no ${marker}";
     pkgs.writeText "code" (lib.concatStringsSep "\n" (lib.tail lines) + "\n");
+
+  codeAfter = codeAfterIn page;
 
   # The project of the template with the files of the page.
   setupFromPage = tab: builtins.path {
@@ -126,6 +128,39 @@ let
     '';
 in
 {
+  build-std =
+    let
+      block = codeAfterIn ../docs/src/content/docs/35_toolchains/40_build_std.md;
+      generated = crate2nix.tools.${system}.generatedCargoNix {
+        name = "build-std-app";
+        src = template;
+      };
+      project = pkgs.runCommand "build-std-example" { } ''
+        mkdir $out
+        cp -r ${template}/{Cargo.toml,Cargo.lock,src} $out/
+        cp ${generated}/crate/Cargo-generated.nix $out/Cargo.nix
+        cp ${block "## Build and use the sysroot"} $out/build.nix
+        echo '{ pkgs, inputs }:' > $out/default.nix
+        cat ${block "## Use one toolchain"} >> $out/default.nix
+      '';
+      app = import project {
+        pkgs = pkgs.extend rust-overlay.overlays.default;
+        inputs = { inherit crate2nix; };
+      };
+      # A successful build alone could also use the prebuilt std.
+      # buildRustCrate folds its arguments into the rustc commands.
+      sysrootFlags = crate:
+        lib.unique (lib.filter (lib.hasPrefix "--sysroot=") (lib.splitString " " crate.buildPhase));
+      sysroot = lib.removePrefix "--sysroot=" (lib.head (sysrootFlags app));
+    in
+    assert lib.length (sysrootFlags app) == 1;
+    assert lib.all (dep: sysrootFlags dep == sysrootFlags app) app.dependencies;
+    pkgs.runCommand "build-std" { } ''
+      test -L ${sysroot}/lib/rustlib/${pkgs.stdenv.hostPlatform.rust.rustcTarget}/lib/libstd-*.rlib
+      ${app}/bin/rustnix | grep -F 'Hello Nix flake!'
+      touch $out
+    '';
+
   flake-template = testSetup "flake-template" template [ "rust-overlay" ];
   recommended-setup-rust-overlay =
     testSetup "recommended-setup-rust-overlay" (setupFromPage "rust-overlay") [ "rust-overlay" ];

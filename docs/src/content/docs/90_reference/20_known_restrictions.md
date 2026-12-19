@@ -31,8 +31,8 @@ nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
 * Crates from [alternative registries](/crate2nix/32_configuring/80_private_registries/)
   only work with a sparse index and a `Cargo.nix` generated with `crate2nix
   generate`, not with `generatedCargoNix`.
-* Building the standard library (`-Z build-std`) is [not
-  supported](/crate2nix/45_proposals/40_build_std/).
+* Cargo's `-Z build-std` isn't automatic. You can [build the standard library
+  separately](/crate2nix/35_toolchains/40_build_std/) and pass it to target crates.
 
 ## Former restrictions, now supported
 
