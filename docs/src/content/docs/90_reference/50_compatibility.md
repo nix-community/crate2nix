@@ -40,6 +40,9 @@ with the same library, as similarly as feasible:
   `JSON mode ignores these crate2nixConfig options: localCrates.checks.clippy`.
   A block with `enable = false` doesn't warn, as JSON mode runs no checks and
   no tests anyway.
+* Workspace members have the [API docs](/crate2nix/30_building/50_api_docs/)
+  `doc` and `docWithDependencies`, with the `doc` options, but always with
+  the features of `build`: `doc.features` is ignored, with a warning.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
   out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`, `skipNestedCrates`,
   `localCrates.capLints` and `localCrates.lints`, but neither the profile

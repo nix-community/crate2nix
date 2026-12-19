@@ -338,6 +338,10 @@ settings at once; conflicts and errors of the module system come separately:
   (crate2nix doesn't see crate overrides that `buildRustCrateForPkgs` sets
   itself.)
 
+* `doc.features` in `dependencyCrates`, or in a `crates.<key>` that matches
+  no workspace member: only members are documented with features of their
+  own, see [API docs](/crate2nix/30_building/50_api_docs/#options).
+
 Neither errors nor warnings: settings with `enable = false`, which ask for
 nothing, and those that apply to some members only, e.g. a target in
 `localCrates` that one member has.

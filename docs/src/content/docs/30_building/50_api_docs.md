@@ -167,14 +167,18 @@ result/share/doc/
   `OUT_DIR` can be documented. So the docs depend on `build`'s library and
   dependencies, and settings that change these (`buildInputs`, profiles, …)
   rebuild the docs, too; there is no `doc.build`.
-* Environment: rustdoc gets the environment of the library build, including
-  `env` of crate2nixConfig, so that `env!` expands as when compiling the
-  library. The [doctests](/crate2nix/37_testing/20_tests/#doctests) don't get
+* Environment: rustdoc gets the variables that cargo sets for the library
+  (`CARGO_*`, `OUT_DIR`, those of `cargo:rustc-env` of the build script), the
+  `env` of crate2nixConfig and the `[env]` of `.cargo/config.toml`, so that
+  `env!` expands as when compiling the library. Variables that only crate
+  overrides set aren't passed on: set them in `env` of crate2nixConfig. The [doctests](/crate2nix/37_testing/20_tests/#doctests) don't get
   `env`, as they run in the test check, where `test.run.doc."*".env` sets it.
 * Features: the dev-dependencies aren't involved, as with `cargo doc`. With
   `doc.features = "build"` (the default), the docs use `build`'s feature
   set, not that of the tests, and share its dependency builds. With
-  `"all"` (all features of the member, as `cargo doc --all-features`) or a
+  `"all"` (all features of the member, as `cargo doc --all-features`; those
+  that the `Cargo.nix` records, which a `Cargo.nix` of crate2nix 0.16 or
+  newer does for local crates, also those that enable nothing) or a
   list of features (as `cargo doc --no-default-features --features ...`;
   `"default"` must be listed, as in `rootFeatures`), the member's graph is
   resolved a second time with these features, the same machinery that gives

@@ -43,6 +43,8 @@ You need it for:
 * the [`clippy` and `clippyTests` checks](/crate2nix/37_testing/10_checks/#clippy),
 * [examples and benchmarks](/crate2nix/37_testing/40_examples_and_benches/):
   `examplesBuild`, `benchesBuild` and the `examples` and `benches` checks,
+* the [API docs](/crate2nix/30_building/50_api_docs/): `doc`,
+  `docWithDependencies` and the `docs` check,
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` in build
   scripts](#build-scripts-target-atomics-and-features).
 
@@ -179,7 +181,9 @@ notice these differences:
 * **`passthru`**: every derivation has a `crate2nix` attribute, the
   [marker](/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
   A crate override that sets `passthru` replaces it, and then e.g. the doctest
-  and clippy checks fail for that crate as if it was built with nixpkgs'.
+  and clippy checks fail for that crate as if it was built with nixpkgs', and
+  so do the API docs of the crate and of the members that depend on it
+  (`docWithDependencies`); `doc.includeInDependents = false` leaves it out.
 * **The nixpkgs revision of `buildRustCrate` is pinned**: changes to it in your
   nixpkgs (also your own patches or overlays of `pkgs.buildRustCrate`) have no
   effect.

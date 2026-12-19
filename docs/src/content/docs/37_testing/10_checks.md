@@ -15,7 +15,7 @@ or fails the build. crate2nix has nine built-in checks:
 | `fmt`         | `cargo fmt --check`                  | checks that the sources of all targets are formatted with rustfmt                                |
 | `examples`    | `cargo build --examples`             | builds the examples                                                                              |
 | `benches`     | `cargo test --bench '*'`             | builds the benchmarks and runs each once in test mode                                            |
-| `docs`        | `RUSTDOCFLAGS=-Dwarnings cargo doc`  | documents the library and the binaries and fails on rustdoc's warnings, see [API docs](/crate2nix/30_building/50_api_docs/) |
+| `docs`        | `RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps` | documents the library and the binaries and fails on rustdoc's warnings, see [API docs](/crate2nix/30_building/50_api_docs/) |
 
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) module. No
