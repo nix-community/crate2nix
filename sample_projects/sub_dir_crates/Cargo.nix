@@ -203,6 +203,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         authors = [ "Peter Kolloch <info@eigenvalue.net>" ];

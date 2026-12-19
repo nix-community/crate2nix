@@ -585,6 +585,8 @@ mod tests {
             source_roots: vec![],
             has_lib: None,
             integration_test_names: vec![],
+            examples: vec![],
+            benches: vec![],
             proc_macro: false,
             is_root_or_workspace_member: false,
             lints: None,

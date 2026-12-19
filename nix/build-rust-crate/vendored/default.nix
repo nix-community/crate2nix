@@ -377,6 +377,16 @@ lib.makeOverridable
       # can depend on the crate or run it. Not with `buildDoctests`.
       # Default: false
       checkOnly,
+      # The targets to build besides the library, as a list of "bins" (the
+      # binaries), "examples" (the examples of `crateExamples`, into
+      # `$out/examples`) and "benches" (the benchmarks of `crateBenches`,
+      # into `$out/benches`), like cargo's `--bins`, `--examples` and
+      # `--benches`. The library, if there is one, is always built: the
+      # other targets link it. Examples and benchmarks are built with the
+      # `devDependencies`, like with cargo. `null` builds the binaries. Not
+      # with `buildTests` or `checkOnly`.
+      # Default: null
+      buildTargets,
       # Passed to stdenv.mkDerivation.
       preUnpack,
       # Passed to stdenv.mkDerivation.
@@ -430,6 +440,9 @@ lib.makeOverridable
         "buildDoctests"
         "testKinds"
         "checkOnly"
+        "buildTargets"
+        "crateExamples"
+        "crateBenches"
         "codegenUnits"
         "targetCfgFromRustc"
         "links"
@@ -462,6 +475,31 @@ lib.makeOverridable
           testKinds
         else
           throw "buildRustCrate: testKinds of ${crate.crateName} must be null or a list of \"lib\", \"bin\" and \"test\"";
+      buildTargets_ =
+        let
+          targets = [
+            "bins"
+            "examples"
+            "benches"
+          ];
+        in
+        if buildTargets == null then
+          null
+        else if !(builtins.isList buildTargets && lib.all (t: lib.elem t targets) buildTargets) then
+          throw "buildRustCrate: buildTargets of ${crate.crateName} must be null or a list of \"bins\", \"examples\" and \"benches\""
+        else if buildTests || checkOnly then
+          throw "buildRustCrate: buildTargets of ${crate.crateName} doesn't work with buildTests or checkOnly"
+        else
+          buildTargets;
+      # Whether the examples or benchmarks are built, which use the
+      # dev-dependencies.
+      buildsExamplesOrBenches =
+        buildTargets_ != null && (lib.elem "examples" buildTargets_ || lib.elem "benches" buildTargets_);
+      # The examples and benchmarks, like `crateBin`: `{ name; path;
+      # requiredFeatures ? [ ]; }`, examples with `crateType` (default
+      # `[ "bin" ]`), benchmarks with `harness` (default `true`).
+      crateExamples = crate.crateExamples or [ ];
+      crateBenches = crate.crateBenches or [ ];
       procMacro = lib.attrByPath [ "procMacro" ] false crate;
       # For proc-macros, prefer the *ForProcMacro variant at each level
       # (crate attr, override arg) and fall back to extraRustcOpts.
@@ -531,7 +569,9 @@ lib.makeOverridable
           ;
 
         src = crate.src or (fetchCrate { inherit (crate) crateName version sha256; });
-        name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}";
+        name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}${
+          lib.optionalString (buildTargets_ != null) (lib.concatMapStrings (t: "-${t}") buildTargets_)
+        }";
         version = crate.version;
         depsBuildBuild = [ pkgsBuildBuild.stdenv.cc ];
         nativeBuildInputs = [
@@ -552,7 +592,9 @@ lib.makeOverridable
         # Dev-dependencies are only linked when building tests, mirroring
         # Cargo. When buildTests is false this is a no-op, so the metadata
         # hash and store path of normal lib/bin builds are unchanged.
-        dependencies = map lib.getLib (dependencies_ ++ lib.optionals buildTests_ devDependencies_);
+        dependencies = map lib.getLib (
+          dependencies_ ++ lib.optionals (buildTests_ || buildsExamplesOrBenches) devDependencies_
+        );
         buildDependencies = map lib.getLib buildDependencies_;
 
         completeDeps = uniqueDrvs (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
@@ -804,6 +846,8 @@ lib.makeOverridable
           buildDoctests = buildDoctests_;
           testKinds = testKinds_;
           inherit checkOnly;
+          buildTargets = buildTargets_;
+          inherit crateExamples crateBenches;
         };
         # checkOnly: nothing to strip in the metadata.
         dontStrip = !release || checkOnly;
@@ -826,7 +870,7 @@ lib.makeOverridable
               runHook postInstall
             ''
           else
-            installCrate crateName metadata buildTests buildDoctests_;
+            installCrate crateName metadata buildTests buildDoctests_ buildTargets_;
 
         # depending on the test setting we are either producing something with bins
         # and libs or just test binaries. With `buildDoctests`, the `doctest`
@@ -890,4 +934,5 @@ lib.makeOverridable
     buildDoctests = crate_.buildDoctests or false;
     testKinds = crate_.testKinds or null;
     checkOnly = crate_.checkOnly or false;
+    buildTargets = crate_.buildTargets or null;
   }

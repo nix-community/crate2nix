@@ -207,6 +207,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         authors = [ "Phillip Cloud <cloud@standard.ai>" ];

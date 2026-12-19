@@ -279,6 +279,38 @@ let
         ];
         {%- endif -%}
         {%- if crate.is_root_or_workspace_member %}
+        {%- if crate.examples|length > 0 %}
+        examples = [
+        {%- for example in crate.examples %}
+          {
+            name = {{ example.name }};
+            path = {{ example.src_path }};
+            {%- if example.crate_types|length != 1 or example.crate_types|first != "bin" %}
+            {{ example.crate_types | nix_binding(name="crateType", indent=12) | safe }}
+            {%- endif %}
+            {{ example.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+          }
+        {%- endfor %}
+        ];
+        {%- else %}
+        examples = [ ];
+        {%- endif -%}
+        {%- if crate.benches|length > 0 %}
+        benches = [
+        {%- for bench in crate.benches %}
+          {
+            name = {{ bench.name }};
+            path = {{ bench.src_path }};
+            {%- if not bench.harness %}
+            harness = false;
+            {%- endif %}
+            {{ bench.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+          }
+        {%- endfor %}
+        ];
+        {%- else %}
+        benches = [ ];
+        {%- endif %}
         {{ crate.source_roots | nix_binding(name="sourceRoots", indent=8) | safe }}
         {%- endif -%}
 

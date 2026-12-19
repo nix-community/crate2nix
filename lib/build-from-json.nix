@@ -81,6 +81,7 @@ let
     resolverVersion = "2";
     cargoProfile = null;
     testCargoProfile = null;
+    benchCargoProfile = "bench";
     cargoProfiles = { };
     applyCargoProfiles = null;
     cargoProfileDefaults = false;
@@ -184,7 +185,14 @@ let
         map (check: "${layerName}.checks.${check}")
           (builtins.filter (check: trueOrFails (asksFor defaults.checks.${check} layer.checks.${check}))
             (builtins.attrNames defaults.checks))
-        ++ lib.optional (trueOrFails (testRunAsksFor layer.test.run)) "${layerName}.test.run";
+        ++ lib.optional (trueOrFails (testRunAsksFor layer.test.run)) "${layerName}.test.run"
+        # Only the `benches` check, which JSON mode doesn't have, runs the
+        # benchmarks.
+        ++ lib.optional (trueOrFails (benchRunAsksFor layer.bench.run)) "${layerName}.bench.run";
+      benchRunDefaults = { inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; };
+      benchRunAsksFor = run:
+        lib.any (settings: lib.any (name: settings.${name} != benchRunDefaults.${name}) (builtins.attrNames benchRunDefaults))
+          (builtins.attrValues run);
     in
     lib.concatMap (name: ignoredIn name layers.${name}) [ "allCrates" "localCrates" "dependencyCrates" ]
     ++ lib.concatLists (lib.mapAttrsToList (key: ignoredIn "crates.\"${key}\"") layers.crates);
@@ -573,8 +581,15 @@ let
   # Builds one crate, taking its dependencies from the graph `self`. With
   # isTestRoot, it builds the crate's tests instead of its lib/bin, with its
   # devDependencies merged into its dependencies.
-  buildCrate =
-    self: cratePkgs: buildRustCrate: isTestRoot: packageId:
+  buildCrate = buildCrateWithTargets null;
+
+  # `buildCrate`, but with `targets` ("example" or "bench") and isTestRoot,
+  # the examples or benchmarks of a workspace member instead of its tests,
+  # as `examplesBuild` and `benchesBuild` of the generated Cargo.nix, with
+  # crate2nixConfig's `example.build` or `bench.build` and
+  # `example.targets` or `bench.targets`.
+  buildCrateWithTargets =
+    targets: self: cratePkgs: buildRustCrate: isTestRoot: packageId:
     let
       crateInfo = resolved.crates.${packageId};
       targetPlatform = cratePkgs.stdenv.hostPlatform;
@@ -640,9 +655,31 @@ let
       configArgs = {
         inherit packageId;
         inherit (self) forBuildPlatform;
-        forTests = isTestRoot;
+        forTests = isTestRoot && targets == null;
         usesBuildPackages = self.forBuildPlatform && isCrossCompiling;
-      };
+      } // lib.optionalAttrs (targets != null) { forTargets = targets; };
+      # The examples or benchmarks that `example.targets` or
+      # `bench.targets` doesn't disable.
+      selectedTargets =
+        let
+          settings =
+            if crate2nixConfigUsed then crate2nixConfigResolved.targetSettingsFor targets packageId
+            else { targets = { }; };
+          enabled = target: (settings.targets.${target.name} or { }).enable or true;
+          recorded = crateInfo.${if targets == "example" then "examples" else "benches"} or [ ];
+          names = map (target: target.name) recorded;
+          # As in the generated Cargo.nix: a name in the settings of a
+          # `crates.<key>` layer that the crate doesn't have is an error.
+          configured = if crate2nixConfigUsed then crate2nixConfigResolved.targetNamesFor targets packageId else { };
+          unknown = builtins.filter (name: !(lib.elem name names)) (builtins.attrNames configured);
+        in
+        if unknown != [ ] then
+          throw "crate2nix: ${lib.concatMapStringsSep ", " (name:
+            "`${targets}.targets.${name}`${lib.optionalString (targets == "bench") " or `bench.run.${name}`"} in ${
+              lib.concatMapStringsSep ", " (layer: "`${layer}`") configured.${name}}") unknown} of crate2nixConfig: ${crateInfo.crateName} has no such ${
+            if targets == "example" then "example" else "benchmark"} (it has: ${if names == [ ] then "none" else lib.concatStringsSep ", " names})"
+        else
+          builtins.filter enabled recorded;
       crateAttrs = (
         {
           # Environment variables that cargo sets but buildRustCrate does not.
@@ -667,9 +704,18 @@ let
           # known, otherwise let buildRustCrate search for its Cargo.toml.
           workspace_member = source.path or null;
         }
-        // lib.optionalAttrs isTestRoot {
+        // lib.optionalAttrs (isTestRoot && targets == null) {
           buildTests = true;
         }
+        // lib.optionalAttrs (targets != null) (
+          if targets == "example" then {
+            buildTargets = [ "examples" ];
+            crateExamples = selectedTargets;
+          } else {
+            buildTargets = [ "benches" ];
+            crateBenches = selectedTargets;
+          }
+        )
         // lib.optionalAttrs ((crateInfo.build or null) != null) {
           build = crateInfo.build;
         }
@@ -743,6 +789,37 @@ let
     in
     buildCrate (rootGraphOf packageId) cratePkgs (buildRustCrateFor cratePkgs) true packageId;
 
+  # The examples (`targets = "example"`) or benchmarks (`"bench"`) of one
+  # workspace member, with its dev-dependencies, from the shared graph like
+  # `testBuildOnlyFor`. Needs crate2nix's buildRustCrate.
+  targetsBuildFor = targets: packageId:
+    let
+      isProcMacro = resolved.crates.${packageId}.procMacro or false;
+      cratePkgs = if isProcMacro then pkgs.buildPackages else pkgs;
+      drv = buildCrateWithTargets targets (rootGraphOf packageId) cratePkgs (buildRustCrateFor cratePkgs) true packageId;
+      marker = drv.crate2nix or { };
+      # As in the generated Cargo.nix (`unlessUnsupported`): not a
+      # derivation, but a value whose use is the error, so that the other
+      # attributes of the member still work with nixpkgs' buildRustCrate.
+      unsupported = {
+        type = "crate2nix-unsupported";
+        drvPath = error;
+        outPath = error;
+        __toString = _: error;
+      };
+      error =
+        throw ''
+          crate2nix: `${if targets == "example" then "examplesBuild" else "benchesBuild"}` needs crate2nix's buildRustCrate, but ${
+            if (marker.builder or null) == "crate2nix" then "this version of it does not support it"
+            else "`buildRustCrateForPkgs` returns a different one, e.g. `pkgs.buildRustCrate`"}.
+          Use crate2nix's, e.g. by passing
+            buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
+          See https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
+        '';
+    in
+    if (marker.builder or null) == "crate2nix" && builtins.elem "examplesBenches" (marker.features or [ ]) then drv
+    else unsupported;
+
   # The graph that a workspace member is built in: a proc-macro runs during
   # the build, so it is built for the build platform also if it is built
   # directly (as in the generated Cargo.nix, see `rootGraphOf` there).
@@ -777,6 +854,8 @@ in
         inherit packageId;
         build = (rootGraphOf packageId).crates.${packageId};
         testBuildOnly = testBuildOnlyFor packageId;
+        examplesBuild = targetsBuildFor "example" packageId;
+        benchesBuild = targetsBuildFor "bench" packageId;
       }
     )
     resolved.workspaceMembers;
@@ -787,6 +866,8 @@ in
         packageId = resolved.root;
         build = (rootGraphOf resolved.root).crates.${resolved.root};
         testBuildOnly = testBuildOnlyFor resolved.root;
+        examplesBuild = targetsBuildFor "example" resolved.root;
+        benchesBuild = targetsBuildFor "bench" resolved.root;
       }
     else
       null;

@@ -82,6 +82,14 @@ pub struct CrateDerivation {
     /// (`tests/<name>.rs`, `tests/<name>/main.rs`), whatever Cargo.toml
     /// says; empty for other crates.
     pub integration_test_names: Vec<String>,
+    /// The examples of a workspace member (`examples/`, `[[example]]`), as
+    /// `cargo metadata` lists them, with their crate types; empty for other
+    /// crates.
+    pub examples: Vec<BuildTarget>,
+    /// The benchmarks of a workspace member (`benches/`, `[[bench]]`), as
+    /// `cargo metadata` lists them, with `harness` from `Cargo.toml`; empty
+    /// for other crates.
+    pub benches: Vec<BuildTarget>,
     pub proc_macro: bool,
     /// This derivation builds the root crate or a workspace member.
     pub is_root_or_workspace_member: bool,
@@ -280,6 +288,25 @@ impl CrateDerivation {
         let test_targets = member_targets("test ", "testTargets", &|t| {
             t.kind.contains(&TargetKind::Test) && t.test
         });
+        let examples = member_targets("example ", "examples", &|t| {
+            t.kind.contains(&TargetKind::Example)
+        });
+        // `cargo metadata` doesn't report `harness`: from Cargo.toml.
+        let benches = member_targets("bench ", "benches", &|t| {
+            t.kind.contains(&TargetKind::Bench)
+        });
+        let benches = if benches.is_empty() {
+            benches
+        } else {
+            let without_harness = benches_without_harness(package.manifest_path.as_std_path());
+            benches
+                .into_iter()
+                .map(|b| BuildTarget {
+                    harness: !without_harness.contains(&b.name),
+                    ..b
+                })
+                .collect()
+        };
         let source_roots = member_targets("", "sourceRoots", &|_| true)
             .into_iter()
             .map(|t| t.src_path)
@@ -345,6 +372,8 @@ impl CrateDerivation {
             source_roots,
             has_lib,
             integration_test_names,
+            examples,
+            benches,
             is_root_or_workspace_member,
             lints,
         })
@@ -933,10 +962,52 @@ pub struct BuildTarget {
     /// `cargo test --doc` (`doctest` in `Cargo.toml`, only for libraries).
     #[serde(default = "default_true")]
     pub doctest: bool,
+    /// The crate types of the target as `cargo metadata` lists them, e.g.
+    /// `["bin"]` for an example, `["cdylib"]` for an example that is a
+    /// library.
+    #[serde(default)]
+    pub crate_types: Vec<String>,
+    /// Whether the target uses libtest's harness (`harness` in `Cargo.toml`,
+    /// which `cargo metadata` doesn't report; only read for benchmarks).
+    #[serde(default = "default_true")]
+    pub harness: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+/// The names of the `[[bench]]` targets with `harness = false` in the
+/// manifest at `manifest_path`. Errors are warnings and give none: the
+/// benchmarks are then built with the harness.
+fn benches_without_harness(manifest_path: &Path) -> std::collections::BTreeSet<String> {
+    let manifest = match std::fs::read_to_string(manifest_path)
+        .map_err(Error::from)
+        .and_then(|content| toml::from_str::<toml::Table>(&content).map_err(Error::from))
+    {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            eprintln!(
+                "warning: can't read `harness` of the benchmarks from {}: {}",
+                manifest_path.display(),
+                e
+            );
+            return Default::default();
+        }
+    };
+    benches_without_harness_in(&manifest)
+}
+
+/// The names of the `[[bench]]` targets with `harness = false` in `manifest`.
+fn benches_without_harness_in(manifest: &toml::Table) -> std::collections::BTreeSet<String> {
+    manifest
+        .get("bench")
+        .and_then(|b| b.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|b| b.get("harness").and_then(|h| h.as_bool()) == Some(false))
+        .filter_map(|b| b.get("name").and_then(|n| n.as_str()).map(str::to_string))
+        .collect()
 }
 
 /// The names of the integration test executables that buildRustCrate builds
@@ -979,6 +1050,8 @@ impl BuildTarget {
                 .to_path_buf(),
             required_features: target.required_features.clone(),
             doctest: target.doctest,
+            crate_types: target.crate_types.iter().map(|t| t.to_string()).collect(),
+            harness: true,
         })
     }
 }
@@ -1838,6 +1911,123 @@ pub fn nested_crates() {
     .into_iter()
     .collect();
     assert_eq!(nested, expected);
+}
+
+#[test]
+pub fn benches_without_harness_from_manifest() {
+    let manifest: toml::Table = toml::from_str(
+        r#"
+        [package]
+        name = "p"
+
+        [[bench]]
+        name = "plain"
+        harness = false
+
+        [[bench]]
+        name = "harnessed"
+        harness = true
+
+        [[bench]]
+        name = "default"
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        benches_without_harness_in(&manifest)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec!["plain".to_string()]
+    );
+    let without_benches: toml::Table = toml::from_str("[package]\nname = \"p\"").unwrap();
+    assert!(benches_without_harness_in(&without_benches).is_empty());
+}
+
+/// The examples and benchmarks of the sample project
+/// `examples_and_benches`, with their crate types, required features and
+/// harness, as Cargo.nix records them. Not those of its dev-dependency.
+#[test]
+pub fn examples_and_benches_of_members() {
+    use crate::{BuildInfo, GenerateConfig, GenerateInfo};
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../sample_projects/examples_and_benches")
+        .canonicalize()
+        .unwrap();
+    let config = GenerateConfig {
+        cargo_toml: vec![dir.join("Cargo.toml")],
+        output: dir.join("Cargo.nix"),
+        nixpkgs_path: "<nixpkgs>".to_string(),
+        crate_hashes_json: dir.join("crate-hashes.json"),
+        other_metadata_options: vec![],
+        use_cargo_lock_checksums: true,
+        read_crate_hashes: true,
+        registry_hashes_json: dir.join("registry-hashes.json"),
+        crate_metadata: false,
+        generate_json: None,
+        embed_lib: false,
+        crate2nix_lib_default: false,
+        crate2nix_lib_path: None,
+        locked: true,
+    };
+    let build_info = BuildInfo::for_config(&GenerateInfo::default(), &config).unwrap();
+    let member = build_info
+        .crates
+        .iter()
+        .find(|c| c.crate_name == "examples_and_benches")
+        .unwrap();
+    let examples: Vec<_> = member
+        .examples
+        .iter()
+        .map(|t| {
+            (
+                t.name.as_str(),
+                t.src_path.to_str().unwrap(),
+                t.crate_types.clone(),
+                t.required_features.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        examples,
+        vec![
+            (
+                "needs_extra",
+                "examples/needs_extra.rs",
+                vec!["bin".to_string()],
+                vec!["extra".to_string()]
+            ),
+            (
+                "plugin",
+                "examples/plugin/main.rs",
+                vec!["cdylib".to_string()],
+                vec![]
+            ),
+            (
+                "simple",
+                "examples/simple.rs",
+                vec!["bin".to_string()],
+                vec![]
+            ),
+        ]
+    );
+    let benches: Vec<_> = member
+        .benches
+        .iter()
+        .map(|t| (t.name.as_str(), t.src_path.to_str().unwrap(), t.harness))
+        .collect();
+    assert_eq!(
+        benches,
+        vec![
+            ("harnessed", "benches/harnessed.rs", true),
+            ("plain", "benches/plain.rs", false),
+        ]
+    );
+    let dev_helper = build_info
+        .crates
+        .iter()
+        .find(|c| c.crate_name == "dev_helper")
+        .unwrap();
+    assert!(dev_helper.examples.is_empty() && dev_helper.benches.is_empty());
 }
 
 #[test]

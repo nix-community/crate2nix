@@ -59,6 +59,20 @@ The settings of `"0.16"`, which modules can change:
 - Type: `null or (value "0.16" (singular enum))`
 - Default: `null`
 
+### `benchCargoProfile`
+
+The cargo profile to build the benchmarks with (`benchesBuild` and
+the `benches` check), like `cargo bench --profile`: "bench" (the
+default, derived from "release"), like `cargo bench`, or another
+profile, e.g. a custom one from Cargo.toml. If null, the profile of
+`cargoProfile`, as `build` is built. A profile that isn't null applies
+the profiles to the benchmarks like `cargoProfile` (see
+`applyCargoProfiles`). See
+[profiles](/crate2nix/32_configuring/60_profiles/#the-profile-of-the-benchmarks)
+
+- Type: `null or string`
+- Default: `"bench"`
+
 ### `buildRustCrateForPkgs`
 
 A function from a package set to the `buildRustCrate` to build
@@ -726,10 +740,120 @@ decides.
 - Type: `null or (function that returns a derivation)`
 - Default: `null`
 
+## Examples and benchmarks
+
+Options of a layer, for the examples and benchmarks of the workspace members among its
+crates, see [Examples and benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
+
+### `example.build`, `bench.build`
+
+The settings of a layer (except those that only `crates.<key>` has), for compiling the
+member's examples (`examplesBuild` and the `examples` check) or benchmarks
+(`benchesBuild` and the `benches` check) only, never for `build` or the tests. Merged
+with the other settings; `test.build` doesn't apply. No `buildPlatform` or
+`targetPlatform` of their own.
+
+### `bench.run`
+
+How the `benches` check runs the benchmarks: `"*"` for all of them, or
+by target name. They run once, without arguments but the `flags`, so
+that libtest and criterion run each benchmark once in test mode. There
+is no `enable`: to leave a benchmark out, use
+`bench.targets.<name>.enable = false`.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+
+### `bench.run.<name>.env`
+
+Environment variables for running the benchmarks. Merged by name;
+the more specific setting wins.
+
+- Type: `attribute set of (string or absolute path or package or signed integer or boolean)`
+- Default: `{ }`
+
+### `bench.run.<name>.flags`
+
+Arguments for the benchmark executables, e.g. `[ "--skip" "huge" ]`.
+Appended.
+
+- Type: `list of string`
+- Default: `[ ]`
+
+### `bench.run.<name>.inputs`
+
+Packages for running the benchmarks: inputs of the derivation of the
+`benches` check, so setup hooks apply to all of them. Appended.
+
+- Type: `list of package`
+- Default: `[ ]`
+
+### `bench.run.<name>.postRun`
+
+Shell commands after each benchmark ran. Concatenated.
+
+- Type: `strings concatenated with "\n"`
+- Default: `""`
+
+### `bench.run.<name>.preRun`
+
+Shell commands before each benchmark runs. Concatenated.
+
+- Type: `strings concatenated with "\n"`
+- Default: `""`
+
+### `bench.targets`
+
+The benchmarks of the crate, by target name, as `cargo metadata` lists
+them (`[[bench]]` or the file name in `benches/`). A name that the
+crate doesn't have is an error in `crates.<key>`.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+
+### `bench.targets.<name>.enable`
+
+Whether the benchmark is built, by `benchesBuild` and the
+`benches` check.
+
+- Type: `boolean`
+- Default: `true`
+
+### `example.targets`
+
+The examples of the crate, by target name, as `cargo metadata` lists
+them (`[[example]]` or the file name in `examples/`). A name that the
+crate doesn't have is an error in `crates.<key>`.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+
+### `example.targets.<name>.enable`
+
+Whether the example is built, by `examplesBuild` and the
+`examples` check.
+
+- Type: `boolean`
+- Default: `true`
+
 ## Checks
 
 Options of a layer, for the checks of the workspace members among its crates, see
 [Checks](/crate2nix/37_testing/10_checks/).
+
+### `checks.benches.enable`
+
+Whether the crate, if it is a workspace member, has the `benches`
+check: it builds the crate's benchmarks (`benchesBuild`) and runs each once
+without measuring, like `cargo test --bench '*'`, with `bench.run`.
+Needs crate2nix's `buildRustCrate`. Only if the build platform can
+run them, like `tests`.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
 
 ### `checks.clippy.args`
 
@@ -776,7 +900,7 @@ Like `clippy`, it only checks them, without code generation, if
 the `buildRustCrate` supports it (`checkOnly`).
 Together, `clippy` and `clippyTests` lint the targets of
 `cargo clippy --all-targets` except for build scripts, examples and
-benchmarks.
+benchmarks, which they don't lint.
 
 - Type: `boolean`
 - Default: `false`
@@ -790,6 +914,21 @@ crate2nix's `buildRustCrate` (`buildRustCrateForPkgs` of crate2nix's
 `tools.nix` or flake); with another one, evaluating the check is an
 error that says how to switch. With `tests`, both share one test
 build.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
+
+### `checks.examples.enable`
+
+Whether the crate, if it is a workspace member, has the `examples`
+check: it builds the crate's examples, like `cargo build --examples`: the
+derivation `examplesBuild` of the member. Needs crate2nix's
+`buildRustCrate`; with a Cargo.nix generated by a crate2nix before
+0.16.0, which doesn't record the examples, it builds none, with a
+warning.
 `null` (the default) is the same as `false`.
 Different values in the layers that apply to a crate are a conflict
 unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
@@ -913,7 +1052,10 @@ is in the store.
 
 Whether to enable a package for each workspace member (`packages.<member>`), and
 `packages.default` for the root crate or, in a workspace without
-one, all members.
+one, all members. With crate2nix's buildRustCrate, also
+`packages."<member>-examples"` (`examplesBuild`) for each member
+with examples and `packages."<member>-benches"` (`benchesBuild`)
+for each member with benchmarks.
 
 - Type: `boolean`
 - Default: `false`

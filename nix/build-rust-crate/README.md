@@ -89,7 +89,7 @@ Drop patches that are upstream by now. Then:
   revision, also for test builds. This checks the wiring in `default.nix` and
   that the other patches only change builds with arguments that are off by
   default (`buildDoctests`, `useClippy`, `targetCfgFromRustc`, `testKinds`,
-  `checkOnly`)
+  `checkOnly`, `buildTargets`)
   and the builds of crates whose `links` key differs from their name, which
   crate2nix doesn't depend on. A patch that changes the default builds of
   crate2nix's dependencies goes into `derivationChangingPatches` and at the

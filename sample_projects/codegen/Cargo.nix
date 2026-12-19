@@ -345,6 +345,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [
           "build.rs"
           "src/main.rs"

@@ -27,7 +27,6 @@ nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
 * Target-specific dependencies (`[target.'cfg(...)'.dependencies]`) are translated
   to Nix expressions. This should cover the common `cfg` values, but probably not
   all. Please let us know if you hit problems.
-* Examples and benchmarks are [not built](/crate2nix/45_proposals/10_examples_and_benches/).
 * Crates from [alternative registries](/crate2nix/32_configuring/80_private_registries/)
   only work with a sparse index and a `Cargo.nix` generated with `crate2nix
   generate`, not with `generatedCargoNix`.
