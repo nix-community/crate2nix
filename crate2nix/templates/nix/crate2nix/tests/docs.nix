@@ -153,8 +153,13 @@ in
         args = callOf "member" (script (checksOf [{
           localCrates.checks.docs = { enable = true; args = [ "-Wrustdoc::all" ]; };
           localCrates.doc.rustdocFlags = [ "--flag" ];
-          localCrates.lints = "cargo";
         }]).docs);
+        # With `lints = "cargo"`, the `rustdoc` table of `[lints]` is added
+        # to the crate's lints.
+        docLints = lib.mapAttrs (_: drv: (lib.findFirst (d: d.args.crateName == "member") null drv.passthru.rustdocDerivations).args.lints or null) {
+          cargo = (with' [{ localCrates.lints = "cargo"; }]).memberDoc "member";
+          none = (with' [ ]).memberDoc "member";
+        };
         name = (checksOf [{ localCrates.checks.docs.enable = true; }]).docs.name;
         flat = builtins.attrNames ((with' [{ localCrates.checks.docs.enable = true; }]).sharedMemberChecks {
           member = "member";
@@ -163,7 +168,8 @@ in
       expected = {
         disabled = false;
         default = ''exec /fake/member-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --bins --cap-lints forbid -- -Dwarnings'';
-        args = ''exec /fake/member-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --bins --cap-lints forbid -- -D rustdoc::broken_intra_doc_links --flag -Wrustdoc::all'';
+        args = ''exec /fake/member-1.0.0-rustdoc/bin/run-rustdoc --out-dir "$out/share/doc" --lib --bins --cap-lints forbid -- --flag -Wrustdoc::all'';
+        docLints = { cargo = { rustdoc.broken_intra_doc_links = "deny"; }; none = null; };
         name = "rust_member-1.0.0-docs";
         flat = [ "member-docs" ];
       };
@@ -321,9 +327,12 @@ in
   testRustdocDerivation = {
     expr =
       let
-        d = (crate2nixWith { }).rustdocDerivation (fakeCrate { crateName = "c"; version = "1"; postInstall = "wrapProgram $out/bin/c"; });
+        d = (crate2nixWith { }).rustdocDerivation {
+          drv = fakeCrate { crateName = "c"; version = "1"; postInstall = "wrapProgram $out/bin/c"; lints.rust.x = "deny"; };
+          extraLints.rustdoc.y = "warn";
+        };
       in
-      { inherit (d.args) postInstall; rustdocOf = d.args.rustdocOf.args.crateName; };
-    expected = { postInstall = ""; rustdocOf = "c"; };
+      { inherit (d.args) postInstall lints; rustdocOf = d.args.rustdocOf.args.crateName; };
+    expected = { postInstall = ""; lints = { rust.x = "deny"; rustdoc.y = "warn"; }; rustdocOf = "c"; };
   };
 }

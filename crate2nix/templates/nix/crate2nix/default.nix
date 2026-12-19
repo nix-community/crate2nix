@@ -3194,20 +3194,31 @@ rec {
   /*
     The derivation of crate2nix's buildRustCrate (`rustdocOf`) that has
     what is needed to document the crate `drv`, a crate derivation, with
-    rustdoc: `bin/run-rustdoc`. Without hooks after the build of `drv`
-    (e.g. a `postInstall` with `wrapProgram $out/bin/<name>`), as nothing is
-    compiled.
+    rustdoc: `bin/run-rustdoc`. `extraLints` (a `[lints]` table, e.g. `{
+    rustdoc = { ... }; }`) are added to its `lints`, as rustdoc gets them
+    (and as buildRustCrate does, its lints are then no longer capped by
+    default). Without hooks after the build of `drv` (e.g. a `postInstall`
+    with `wrapProgram $out/bin/<name>`), as nothing is compiled.
   */
   rustdocDerivation =
-    drv:
+    {
+      drv,
+      extraLints ? { },
+    }:
     (
       (requireBuildRustCrateFeature "documenting crates (`doc`, `docWithDependencies`, the `docs` check)"
         "rustdoc"
         drv
       ).override
-        (_: {
-          rustdocOf = drv;
-        })
+        (
+          args:
+          {
+            rustdocOf = drv;
+          }
+          // lib.optionalAttrs (extraLints != { }) {
+            lints = (args.lints or { }) // extraLints;
+          }
+        )
     ).overrideAttrs
       (_: {
         postBuild = "";
@@ -3256,47 +3267,34 @@ rec {
           }
         else
           { };
-      # The `rustdoc` lints of Cargo.toml, with `lints = "cargo"`.
+      # The `rustdoc` lints of Cargo.toml, with `lints = "cargo"`, which
+      # `build` doesn't get.
       cargoRustdocLints =
         entry:
-        lib.optionals ((settingsOf entry).lints or null == "cargo") (
-          # As separate arguments: `-D rustdoc::...` is one flag of rustc.
-          lib.concatMap (lib.splitString " ") (
-            lintsToRustcFlags (
-              lib.optionalAttrs (crates.${entry.packageId}.cargoLints ? rustdoc) {
-                inherit (crates.${entry.packageId}.cargoLints) rustdoc;
-              }
-            )
-          )
-        );
+        lib.optionalAttrs
+          ((settingsOf entry).lints or null == "cargo" && crates.${entry.packageId}.cargoLints ? rustdoc)
+          {
+            inherit (crates.${entry.packageId}.cargoLints) rustdoc;
+          };
       forHostPlatform = entry: entry.graph.pkgs.stdenv.hostPlatform.config == stdenv.hostPlatform.config;
       dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
       envScript = pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (
         dotCargoConfigLib.envHookScript dotCargoConfigEnv
       );
+      rustdocOf =
+        entry:
+        rustdocDerivation {
+          inherit (entry) drv;
+          extraLints = lib.optionalAttrs entry.isRoot (cargoRustdocLints entry);
+        };
       commandOf =
         entry:
         let
-          rustdoc = rustdocDerivation entry.drv;
-          extraLints = cargoRustdocLints entry;
-          # Like buildRustCrate, which doesn't cap the lints of a crate with
-          # `lints` (unless `capLints` is set).
-          capLints =
-            if !entry.isRoot then
-              "allow"
-            else if rootCapLints != null then
-              rootCapLints
-            else if
-              extraLints != [ ]
-              && (settingsOf entry).capLints or null == null
-              && entry.drv.capLints or null == "allow"
-            then
-              "forbid"
-            else
-              null;
+          rustdoc = rustdocOf entry;
+          # Otherwise the crate's `capLints`.
+          capLints = if !entry.isRoot then "allow" else rootCapLints;
           flags =
-            lib.optionals entry.isRoot extraLints
-            ++ lib.optionals (forHostPlatform entry) dotCargoConfigRustdocflags
+            lib.optionals (forHostPlatform entry) dotCargoConfigRustdocflags
             ++ (docSettingsFor entry.packageId).rustdocFlags
             ++ lib.optionals entry.isRoot rootArgs;
           env = lib.mapAttrs (_: testRunEnvValue) ((settingsOf entry).env or { });
@@ -3318,6 +3316,8 @@ rec {
         passthru = {
           # The crates documented, by package id.
           documentedCrates = map (e: e.packageId) entries;
+          # Their derivations with `run-rustdoc`, in that order.
+          rustdocDerivations = map rustdocOf entries;
         };
       }
       ''
