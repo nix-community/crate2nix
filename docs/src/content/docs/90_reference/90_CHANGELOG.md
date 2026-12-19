@@ -115,10 +115,10 @@ if your project may unknowingly rely on a bug or unexpected behavior in an edge 
 #### nixpkgs 26.11 or later
 
 A generated `Cargo.nix` needs nixpkgs 26.11 or later, also with nixpkgs'
-`pkgs.buildRustCrate`. It takes rustc's `target_env` from nixpkgs'
+`pkgs.buildRustCrate`, and so does JSON mode. It takes rustc's `target_env` from nixpkgs'
 `rust.platform.env` ([NixOS/nixpkgs#531986](https://github.com/NixOS/nixpkgs/pull/531986)).
 With older nixpkgs, a dependency under `cfg(target_env = "...")` is an error
-that says so. Update nixpkgs, or set `extraTargetFlags.env`, see
+that says so. Update nixpkgs, or set `extraTargetFlags.env` (not in JSON mode), see
 [nixpkgs version][v016-nixpkgs-version]. nixpkgs 26.05 reaches its end of life
 on 31 Dec 2026. Suggested by [@sepointon] in
 [#403](https://github.com/nix-community/crate2nix/pull/403).
