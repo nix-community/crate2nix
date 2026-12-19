@@ -37,6 +37,7 @@ let
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/";
     buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
     useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/37_testing/10_checks/";
+    doc = "a crate is documented once, for the platform it is built for: set `doc` in the layer itself, not in `buildPlatform`, `targetPlatform` or `test.build`, see https://nix-community.github.io/crate2nix/30_building/50_api_docs/";
   };
 
   # The arguments of `buildRustCrate` (nixpkgs' and crate2nix's), which
@@ -413,6 +414,11 @@ let
         # How the `benches` check runs the benchmarks.
         run = benchRunOption;
       };
+      # How the crate is documented with rustdoc (`doc` and
+      # `docWithDependencies` of the workspace members, the `docs` check).
+      # Nested options, merged per crate like the settings; not in
+      # `buildPlatform`, `targetPlatform` or `test.build`.
+      doc = docOptions;
       # The checks of the crate, if it is a workspace member: derivations of
       # their own (`workspaceMembers.<name>.checks.<check>` and
       # `cargoNix.checks`), never part of `build`. Nested options, merged
@@ -500,6 +506,78 @@ let
       is no `enable`: to leave a benchmark out, use
       `bench.targets.<name>.enable = false`.
     '';
+  };
+
+  # The options of `doc`.
+  docOptions = {
+    rustdocFlags = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "--document-private-items" ];
+      description = ''
+        Flags for `rustdoc` when documenting the crate, e.g.
+        `[ "--document-private-items" ]`: in `doc` and `docWithDependencies`
+        of the workspace members (also for the dependencies that they
+        document) and in the `docs` check. After the crate's lints and the
+        `rustdocflags` of `.cargo/config.toml`, so that they win; in the
+        check, before `checks.docs.args`. Not for the documentation tests
+        (`test.run.doc."*".flags`). Appended.
+      '';
+    };
+    includeInDependents = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Whether the crate is documented in the `docWithDependencies` of the
+        workspace members that depend on it, e.g. `false` for a dependency
+        whose docs don't build; links to it don't resolve then. A member's
+        own `doc` and `docWithDependencies` always document it. Different
+        values in the layers that apply to a crate are a conflict unless a
+        priority (`lib.mkDefault`, `lib.mkForce`) decides.
+      '';
+    };
+    features = mkOption {
+      type = docFeaturesType;
+      default = "build";
+      example = [
+        "default"
+        "serde"
+      ];
+      description = ''
+        The features that a workspace member is documented with (in `doc`,
+        `docWithDependencies` and the `docs` check): `"build"`, those of
+        `build` (`rootFeatures`), like `cargo doc`; `"all"`, all features of
+        the member, like `cargo doc --all-features`; or a list of features,
+        like `cargo doc --no-default-features --features ...`, with
+        `"default"` for the default features, as in `rootFeatures`. Other
+        features than `build`'s resolve the features of the member's crate
+        graph once more, as for the tests: the dependencies whose features
+        change are built again for the docs, and `docWithDependencies`
+        documents them with these features. With `featureUnification =
+        "metadata"`, only `"build"` works. Only for workspace members: in
+        `dependencyCrates`, or for a crate that isn't a member, it has no
+        effect, with a warning. Different values in the layers that apply to
+        a crate are a conflict unless a priority (`lib.mkDefault`,
+        `lib.mkForce`) decides.
+      '';
+    };
+  };
+
+  # `"build"`, `"all"` or a list of features. One value: unlike lists of
+  # other options, two lists of features in different layers are a
+  # conflict, not concatenated.
+  docFeaturesType = lib.mkOptionType {
+    name = "docFeatures";
+    description = "\"build\", \"all\" or list of strings";
+    descriptionClass = "noun";
+    check =
+      value:
+      builtins.elem value [
+        "build"
+        "all"
+      ]
+      || builtins.isList value && builtins.all builtins.isString value;
+    merge = lib.mergeEqualOption;
   };
 
   # The options of how tests run, at `test.run."*"`, `test.run.<kind>."*"`
@@ -660,6 +738,17 @@ let
 
   # The options of checks beyond `enable`.
   extraCheckOptions = {
+    docs.args = mkOption {
+      type = types.listOf types.str;
+      default = [ "-Dwarnings" ];
+      description = ''
+        The arguments for `rustdoc` in the `docs` check, e.g.
+        `[ "-Dwarnings" "-Wrustdoc::missing_crate_level_docs" ]`, after the
+        crate's lints, `rustdocflags` of `.cargo/config.toml` and
+        `doc.rustdocFlags`, so that they override them. A definition
+        replaces the default; several definitions are concatenated.
+      '';
+    };
     clippy.args = mkOption {
       type = types.listOf types.str;
       default = [ "-Dwarnings" ];
@@ -734,6 +823,15 @@ let
       without measuring, like `cargo test --bench '*'`, with `bench.run`.
       Needs crate2nix's `buildRustCrate`. Only if the build platform can
       run them, like `tests`.
+    '';
+    docs = ''
+      it documents the crate with `rustdoc` as its `doc` attribute does
+      (like `cargo doc --no-deps`), with `doc.features`,
+      `doc.rustdocFlags` and the `args`, and its lints never capped, so
+      that with the default `args` (`-Dwarnings`) a warning of rustdoc,
+      e.g. a broken intra-doc link, fails the check, never `build`. Not
+      the documentation tests, see `doctests`. Needs crate2nix's
+      `buildRustCrate`.
     '';
     testTargets = ''
       each of its test targets runs in a derivation of its own, as the
@@ -2081,6 +2179,15 @@ rec {
                     }) applying
                   )
               );
+              # How the crate is documented, without the options that no
+              # layer sets.
+              doc = mergeOptions (builtins.attrNames docOptions) (loc ++ [ "doc" ]) (
+                map (layer: {
+                  inherit (layer) name;
+                  block = ".doc";
+                  options = layer.evaluation.options.doc;
+                }) applying
+              );
             };
           defaultLayers = isLocal: [
             layers.allCrates
@@ -2294,6 +2401,18 @@ rec {
           variant = "normal";
         }).skipNestedCrates or null;
 
+      # How the crate `packageId` is documented: its `doc` settings, `{
+      # rustdocFlags; includeInDependents; features; }`. The same for every
+      # role of the crate: it is documented once.
+      docFor =
+        packageId:
+        let
+          entry =
+            tables.target.crates.${packageId}
+              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+        in
+        builtins.seq checked (lib.mapAttrs (name: option: entry.doc.${name} or option.default) docOptions);
+
       # The crate's `test.manifestDirInStore`.
       testManifestDirInStoreFor =
         packageId:
@@ -2401,6 +2520,7 @@ rec {
                 "build"
               ]
               [ "checks" ]
+              [ "doc" ]
             ]
             ++ lib.concatMap (kind: [
               [ kind ]
@@ -2577,6 +2697,38 @@ rec {
           + lib.concatMapStrings (w: "\n  * ${w}") unused
         );
 
+      # A warning for `doc.features` where it can't apply: it chooses the
+      # features of a documented workspace member, so it has no effect in
+      # `dependencyCrates` and in a `crates.<key>` that matches no member.
+      unusedDocFeaturesWarnings =
+        let
+          setIn = layer: valueOr false (isSetByUser layer.evaluation.options.doc.features);
+          isMember = id: builtins.elem id members;
+          matchesMember =
+            key:
+            let
+              parsed = parseKey key;
+            in
+            lib.any (
+              id:
+              crates.${id}.crateName == parsed.name
+              && (parsed.version == null || versionMatches parsed.version crates.${id}.version)
+            ) (builtins.filter isMember (builtins.attrNames crates));
+          unused =
+            lib.optional (setIn targetLayers.dependencyCrates) "`dependencyCrates.doc.features`${definedIn targetLayers.dependencyCrates.files}: the dependencies are documented with the features that the docs of the members give them."
+            ++ lib.concatLists (
+              lib.mapAttrsToList (
+                key: layer:
+                lib.optional (setIn layer && !(matchesMember key))
+                  "`${layer.name}.doc.features`${definedIn layer.files}: only workspace members are documented with features of their own, but the key matches none."
+              ) targetLayers.crates
+            );
+        in
+        lib.optional (unused != [ ]) (
+          "crate2nix: these settings of crate2nixConfig have no effect:"
+          + lib.concatMapStrings (w: "\n  * ${w}") unused
+        );
+
       # Merges every combination up front, so that conflicts show up before
       # any crate is built, also in variants that a crate isn't built in.
       # The normal variant first, the one that most crates are built in.
@@ -2586,6 +2738,7 @@ rec {
             perVariant:
             lib.all (variant: forceSettings perVariant.${variant}.settings) (builtins.attrNames variants)
             && builtins.deepSeq perVariant.checks true
+            && builtins.deepSeq perVariant.doc true
             && forceTestRun perVariant.testRun
             && lib.all (kind: forceTargetSettings perVariant.targetSettings.${kind}) targetKinds
           )
@@ -2629,7 +2782,7 @@ rec {
 
       warnings =
         config.warnings
-        ++ lib.optionals (memberTargets != null) unusedTestingWarnings
+        ++ lib.optionals (memberTargets != null) (unusedTestingWarnings ++ unusedDocFeaturesWarnings)
         ++ lib.optional (isCross && withTargetSpecificFlags != [ ]) ''
           crate2nix: crates built to run on the build platform get CPU-specific flags
           (`-C target-cpu` or `-C target-feature`) from crate2nixConfig when cross-compiling:
@@ -2817,6 +2970,7 @@ rec {
         testTargetsFor
         targetSettingsFor
         targetNamesFor
+        docFor
         skipNestedCratesFor
         testManifestDirInStoreFor
         byCrate

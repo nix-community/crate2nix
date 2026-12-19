@@ -383,6 +383,67 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 - Default: `null`
 - With `baseConfig = "0.16"`: `localCrates.capLints = "warn"`
 
+### `doc.features`
+
+The features that a workspace member is documented with (in `doc`,
+`docWithDependencies` and the `docs` check): `"build"`, those of
+`build` (`rootFeatures`), like `cargo doc`; `"all"`, all features of
+the member, like `cargo doc --all-features`; or a list of features,
+like `cargo doc --no-default-features --features ...`, with
+`"default"` for the default features, as in `rootFeatures`. Other
+features than `build`'s resolve the features of the member's crate
+graph once more, as for the tests: the dependencies whose features
+change are built again for the docs, and `docWithDependencies`
+documents them with these features. With `featureUnification =
+"metadata"`, only `"build"` works. Only for workspace members: in
+`dependencyCrates`, or for a crate that isn't a member, it has no
+effect, with a warning. Different values in the layers that apply to
+a crate are a conflict unless a priority (`lib.mkDefault`,
+`lib.mkForce`) decides.
+
+- Type: `"build", "all" or list of strings`
+- Default: `"build"`
+- Example:
+
+  ```nix
+  [
+    "default"
+    "serde"
+  ]
+  ```
+
+### `doc.includeInDependents`
+
+Whether the crate is documented in the `docWithDependencies` of the
+workspace members that depend on it, e.g. `false` for a dependency
+whose docs don't build; links to it don't resolve then. A member's
+own `doc` and `docWithDependencies` always document it. Different
+values in the layers that apply to a crate are a conflict unless a
+priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `boolean`
+- Default: `true`
+
+### `doc.rustdocFlags`
+
+Flags for `rustdoc` when documenting the crate, e.g.
+`[ "--document-private-items" ]`: in `doc` and `docWithDependencies`
+of the workspace members (also for the dependencies that they
+document) and in the `docs` check. After the crate's lints and the
+`rustdocflags` of `.cargo/config.toml`, so that they win; in the
+check, before `checks.docs.args`. Not for the documentation tests
+(`test.run.doc."*".flags`). Appended.
+
+- Type: `list of string`
+- Default: `[ ]`
+- Example:
+
+  ```nix
+  [
+    "--document-private-items"
+  ]
+  ```
+
 ### `crates.<key>.dropDependencies`
 
 Build the crate without its dependencies and build dependencies,
@@ -904,6 +965,40 @@ benchmarks, which they don't lint.
 
 - Type: `boolean`
 - Default: `false`
+
+### `checks.docs.args`
+
+The arguments for `rustdoc` in the `docs` check, e.g.
+`[ "-Dwarnings" "-Wrustdoc::missing_crate_level_docs" ]`, after the
+crate's lints, `rustdocflags` of `.cargo/config.toml` and
+`doc.rustdocFlags`, so that they override them. A definition
+replaces the default; several definitions are concatenated.
+
+- Type: `list of string`
+- Default:
+
+  ```nix
+  [
+    "-Dwarnings"
+  ]
+  ```
+
+### `checks.docs.enable`
+
+Whether the crate, if it is a workspace member, has the `docs`
+check: it documents the crate with `rustdoc` as its `doc` attribute does
+(like `cargo doc --no-deps`), with `doc.features`,
+`doc.rustdocFlags` and the `args`, and its lints never capped, so
+that with the default `args` (`-Dwarnings`) a warning of rustdoc,
+e.g. a broken intra-doc link, fails the check, never `build`. Not
+the documentation tests, see `doctests`. Needs crate2nix's
+`buildRustCrate`.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
 
 ### `checks.doctests.enable`
 

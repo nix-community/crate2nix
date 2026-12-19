@@ -166,6 +166,36 @@ in
     expected = [ "--cfg" "build" ];
   };
 
+  # As cargo: those of the target triple, else those of `build`; no
+  # `cfg(...)` keys.
+  testRustdocflags = {
+    expr = map
+      (settings: dotCargoConfigLib.rustdocflags {
+        inherit settings;
+        triple = "x86_64-unknown-linux-gnu";
+      })
+      [
+        { }
+        { build.rustdocflags = "--cfg  docs"; }
+        {
+          build.rustdocflags = [ "--cfg" "build" ];
+          target.x86_64-unknown-linux-gnu.rustdocflags = [ "--cfg" "triple" ];
+          target."cfg(unix)".rustdocflags = [ "--cfg" "unix" ];
+        }
+        {
+          build.rustdocflags = [ "--cfg" "build" ];
+          target.aarch64-unknown-linux-gnu.rustdocflags = [ "--cfg" "other" ];
+          target."cfg(unix)".rustdocflags = [ "--cfg" "unix" ];
+        }
+      ];
+    expected = [
+      [ ]
+      [ "--cfg" "docs" ]
+      [ "--cfg" "triple" ]
+      [ "--cfg" "build" ]
+    ];
+  };
+
   testRustflagsString = {
     expr = rustflagsOf { build.rustflags = "  -C target-cpu=native\t--cfg  x "; };
     expected = [ "-C" "target-cpu=native" "--cfg" "x" ];
@@ -200,6 +230,7 @@ in
     expr = map (dotCargoConfigLib.mayHaveAppliedSettings { }) [
       "[build]\nrustflags = []"
       "[target.x]\nrustflags = \"x\""
+      "[build]\nrustdocflags = [ \"-Dwarnings\" ]"
       "[ env ]\nA = \"b\""
       "env.A = \"b\""
       "  env = { A = \"b\" }"
@@ -207,7 +238,7 @@ in
       "[environment]\nx = 1"
       "# not valid TOML: but not parsed [["
     ];
-    expected = [ true true true true true false false false ];
+    expected = [ true true true true true true false false false ];
   };
 
   # `dotCargoConfig = null` does not parse the files: an invalid one still
@@ -358,7 +389,7 @@ in
       {
         inherit (resolved) settings;
         vars = resolved.env.vars;
-        warnings = map (lib.hasInfix "may have settings that crate2nix can apply (rustflags, [env]), but they are not applied") resolved.warnings;
+        warnings = map (lib.hasInfix "may have settings that crate2nix can apply (rustflags, rustdocflags, [env]), but they are not applied") resolved.warnings;
       };
     expected = { settings = { }; vars = { }; warnings = [ true ]; };
   };
@@ -392,18 +423,18 @@ in
           foo.rustc-link-lib = [ "foo" ];
         };
         target."cfg(unix)".runner = "x";
+        target."cfg(unix)".rustdocflags = [ ];
         unstable.build-std = [ "std" ];
       } [ ]).warnings;
     expected = map (warning: "crate2nix: .cargo/config.toml: " + warning) [
       "build.target has no effect: use nixpkgs' cross-compilation (crossSystem, pkgsCross) instead."
       "build.jobs has no effect on crate2nix builds."
       "[alias] has no effect on crate2nix builds."
-      "build.rustdocflags is not applied by crate2nix."
       "[profile.*] is not applied by crate2nix here."
       "target.'cfg(unix)'.runner has no effect: the linker and runner come from the stdenv."
+      "target.'cfg(unix)'.rustdocflags has no effect: cargo applies rustdocflags only from `target.<triple>` and `build`."
       "target.x86_64-unknown-linux-gnu.foo: overrides of build scripts have no effect, use crate overrides instead."
       "target.x86_64-unknown-linux-gnu.linker has no effect: the linker and runner come from the stdenv."
-      "target.x86_64-unknown-linux-gnu.rustdocflags is not applied by crate2nix."
     ];
   };
 

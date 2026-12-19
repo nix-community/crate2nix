@@ -223,6 +223,7 @@ let
         ];
         features = {
           "default" = [ ];
+          "extra" = [ ];
         };
         resolvedDefaultFeatures = [
           "default"

@@ -1,0 +1,11 @@
+# The API docs (`doc`, `docWithDependencies`, the `docs` check), see tests.nix
+# ("api_docs").
+[workspace]
+members = [
+    "api_docs_lib",
+    "api_docs_broken",
+    "api_docs_dep",
+    "api_docs_macro",
+    "api_docs_hidden",
+]
+resolver = "2"

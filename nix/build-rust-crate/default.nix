@@ -42,6 +42,10 @@ let
       # benchmarks (patches/0011-examples-benches.patch), for `examplesBuild`,
       # `benchesBuild` and the `examples` and `benches` checks.
       "examplesBenches"
+      # `rustdocOf`: what is needed to document a crate with rustdoc
+      # (patches/0012-rustdoc.patch), for the `doc` and `docWithDependencies`
+      # attributes of the members and the `docs` check.
+      "rustdoc"
     ];
   };
 

@@ -41,11 +41,16 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
+| `checks.docs.args`                                                      | list of strings                        | replaced by a definition, concatenated                       |
+| `doc.rustdocFlags`                                                      | list of strings                        | appended                                                     |
+| `doc.includeInDependents`                                               | bool, default `true`                   | single value                                                 |
+| `doc.features`                                                          | `"build"`, `"all"` or list of strings  | single value; only for workspace members                     |
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging). The options that
 only `crates.<key>` has can't be set in `buildPlatform`, `targetPlatform` and
-`test.build`.
+`test.build`, and neither can `doc`, see [API
+documentation](/crate2nix/30_building/50_api_docs/#options).
 
 `lints`: `"cargo"` takes the `[lints]` of the crate's `Cargo.toml` (with
 `lints.workspace = true` resolved from the workspace), which `crate2nix
@@ -332,6 +337,10 @@ settings at once; conflicts and errors of the module system come separately:
   `overrideBuildRustCrateArgs`, or if `localCratesSrc` returns a derivation.
   (crate2nix doesn't see crate overrides that `buildRustCrateForPkgs` sets
   itself.)
+
+* `doc.features` in `dependencyCrates`, or in a `crates.<key>` that matches
+  no workspace member: only members are documented with features of their
+  own, see [API docs](/crate2nix/30_building/50_api_docs/#options).
 
 Neither errors nor warnings: settings with `enable = false`, which ask for
 nothing, and those that apply to some members only, e.g. a target in

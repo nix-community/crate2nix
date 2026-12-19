@@ -15,6 +15,7 @@ let
     "dependencyDerivations"
     "dependencyFeatures"
     "diffDefaultPackageFeatures"
+    "docs"
     "dotCargoConfig"
     "enableFeatures"
     "examplesAndBenches"

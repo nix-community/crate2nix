@@ -99,6 +99,21 @@ in
     ];
   };
 
+  # Cargo resolved the features: the docs have those of `build`. The other
+  # `doc` options apply.
+  testWarnsForDocFeatures = {
+    expr = map warningsOf [
+      { crates.nested_crates.doc.features = "all"; }
+      { localCrates.doc.features = [ "default" ]; localCrates.checks.docs.enable = true; }
+      { allCrates.doc = { rustdocFlags = [ "-x" ]; includeInDependents = false; features = "build"; }; }
+    ];
+    expected = [
+      [ "crate2nix: JSON mode ignores these crate2nixConfig options: crates.\"nested_crates\".doc.features. The docs have the features of `build`; other features need a generated Cargo.nix." ]
+      [ "crate2nix: JSON mode ignores these crate2nixConfig options: localCrates.checks.docs, localCrates.doc.features. Checks and test runs need a generated Cargo.nix. The docs have the features of `build`; other features need a generated Cargo.nix." ]
+      [ ]
+    ];
+  };
+
   # The warning is printed when a crate is built or the config is inspected.
   testPrintsWarning = {
     expr = map

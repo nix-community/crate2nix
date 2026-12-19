@@ -73,6 +73,9 @@ pub struct ResolvedCrate {
     /// Library name, if different from crate name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lib_name: Option<String>,
+    /// Whether the library is documented (`doc` in `[lib]`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub lib_doc: bool,
     /// Binary targets.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub crate_bin: Vec<BinTarget>,
@@ -178,6 +181,9 @@ pub struct BinTarget {
     pub name: String,
     /// Source path relative to crate root.
     pub path: String,
+    /// Whether the binary is documented (`doc` in `[[bin]]`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub doc: bool,
 }
 
 /// An integration test target.
@@ -458,6 +464,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                         Some(n.clone())
                     }
                 }),
+                lib_doc: crate_deriv.lib.as_ref().is_none_or(|l| l.doc),
                 crate_bin: if crate_deriv.is_root_or_workspace_member {
                     crate_deriv
                         .binaries
@@ -465,6 +472,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                         .map(|b| BinTarget {
                             name: b.name.clone(),
                             path: b.src_path.to_string_lossy().to_string(),
+                            doc: b.doc,
                         })
                         .collect()
                 } else {
@@ -589,6 +597,24 @@ mod tests {
         };
         assert_eq!(json(Some("lib1"))["path"], "lib1");
         assert!(json(None).get("path").is_none());
+    }
+
+    #[test]
+    fn bin_doc_is_only_serialized_if_false() {
+        let bin = |doc| {
+            serde_json::to_value(BinTarget {
+                name: "b".to_string(),
+                path: "src/main.rs".to_string(),
+                doc,
+            })
+            .unwrap()
+        };
+        assert!(bin(true).get("doc").is_none());
+        assert_eq!(bin(false)["doc"], false);
+        let parsed: BinTarget =
+            serde_json::from_value(serde_json::json!({ "name": "b", "path": "src/main.rs" }))
+                .unwrap();
+        assert!(parsed.doc);
     }
 
     #[test]

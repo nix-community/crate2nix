@@ -1,0 +1,8 @@
+[package]
+name = "api_docs_hidden"
+version = "0.1.0"
+edition = "2021"
+
+# Not documented, also not in the docs of its dependents.
+[lib]
+doc = false
