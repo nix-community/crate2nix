@@ -387,6 +387,16 @@ lib.makeOverridable
       # with `buildTests` or `checkOnly`.
       # Default: null
       buildTargets,
+      # A build of this crate with the same arguments, i.e. the derivation
+      # of buildRustCrate without `rustdocOf`. If set, the derivation
+      # doesn't compile the crate but installs what is needed to document it
+      # with rustdoc later, like `cargo doc`, see install-rustdoc.sh: the
+      # program `bin/run-rustdoc`, the sources and links to the
+      # dependencies. The build script doesn't run again: its output (the
+      # `--cfg`s, `cargo:rustc-env` variables and `OUT_DIR`) is that of the
+      # build, whose library the binaries are documented against.
+      # Default: null
+      rustdocOf,
       # Passed to stdenv.mkDerivation.
       preUnpack,
       # Passed to stdenv.mkDerivation.
@@ -443,6 +453,7 @@ lib.makeOverridable
         "buildTargets"
         "crateExamples"
         "crateBenches"
+        "rustdocOf"
         "codegenUnits"
         "targetCfgFromRustc"
         "links"
@@ -521,6 +532,10 @@ lib.makeOverridable
       targetCfgFromRustc = crate.targetCfgFromRustc or defaultTargetCfgFromRustc;
       resolvedLints = crate.lints or lints;
       lintFlags = lintsToRustcFlags resolvedLints;
+      # Like cargo, rustdoc gets the lints of rustc and of rustdoc.
+      rustdocLintFlags = lintsToRustcFlags (
+        lib.filterAttrs (tool: _: tool == "rust" || tool == "rustdoc") resolvedLints
+      );
       resolvedCapLints =
         let
           requested = crate.capLints or capLints;
@@ -571,6 +586,7 @@ lib.makeOverridable
         src = crate.src or (fetchCrate { inherit (crate) crateName version sha256; });
         name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}${
           lib.optionalString (buildTargets_ != null) (lib.concatMapStrings (t: "-${t}") buildTargets_)
+          + lib.optionalString (rustdocOf != null) "-rustdoc"
         }";
         version = crate.version;
         depsBuildBuild = [ pkgsBuildBuild.stdenv.cc ];
@@ -818,6 +834,7 @@ lib.makeOverridable
             verbose
             colors
             codegenUnits
+            rustdocOf
             ;
         };
         buildPhase = buildCrate {
@@ -848,15 +865,24 @@ lib.makeOverridable
           inherit checkOnly;
           buildTargets = buildTargets_;
           inherit crateExamples crateBenches;
+          inherit rustdocOf rustdocLintFlags;
         };
-        # checkOnly: nothing to strip in the metadata.
-        dontStrip = !release || checkOnly;
+        # checkOnly: nothing to strip in the metadata; rustdocOf: nothing
+        # compiled.
+        dontStrip = !release || checkOnly || rustdocOf != null;
 
         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
         stripExclude = [ "*.rlib" ];
 
         installPhase =
-          if checkOnly then
+          if rustdocOf != null then
+            ''
+              runHook preInstall
+              source ${./install-rustdoc.sh}
+              install_rustdoc
+              runHook postInstall
+            ''
+          else if checkOnly then
             ''
               runHook preInstall
               # checkOnly: the metadata of the crate's targets, see build-crate.nix.
@@ -877,7 +903,7 @@ lib.makeOverridable
         # output has what is needed to run the library's documentation tests
         # later, see install-doctest.sh.
         outputs =
-          if checkOnly then
+          if checkOnly || rustdocOf != null then
             [ "out" ]
           else if buildTests then
             [ "out" ] ++ lib.optional buildDoctests_ "doctest"
@@ -886,7 +912,7 @@ lib.makeOverridable
               "out"
               "lib"
             ];
-        outputDev = if buildTests || checkOnly then [ "out" ] else [ "lib" ];
+        outputDev = if buildTests || checkOnly || rustdocOf != null then [ "out" ] else [ "lib" ];
 
         meta = {
           mainProgram = crateName;
@@ -935,4 +961,5 @@ lib.makeOverridable
     testKinds = crate_.testKinds or null;
     checkOnly = crate_.checkOnly or false;
     buildTargets = crate_.buildTargets or null;
+    rustdocOf = crate_.rustdocOf or null;
   }

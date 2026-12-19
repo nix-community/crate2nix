@@ -34,6 +34,8 @@
   buildTargets ? null,
   crateExamples ? [ ],
   crateBenches ? [ ],
+  rustdocOf ? null,
+  rustdocLintFlags ? [ ],
 }:
 
 let
@@ -384,6 +386,103 @@ let
   # replace that of the library.
   libTestFlags = lib.optionalString checkOnly ''EXTRA_RUSTC_FLAGS="-C extra-filename=-${metadata}-test $EXTRA_RUSTC_FLAGS" '';
 
+  # rustdocOf: the arguments of rustdoc for documenting the library and
+  # the binaries, like cargo passes them (see install-rustdoc.sh): those of
+  # the library's build without codegen and link options, and the lints of
+  # rustc and rustdoc.
+  rustdocOpts = lib.concatStringsSep " " (
+    [
+      (mkRustcDepArgs dependencies crateRenames)
+      (mkRustcFeatureArgs crateFeatures)
+      "--crate-version ${version}"
+    ]
+    ++ lib.optional (edition != null) "--edition ${edition}"
+    ++ lib.optionals (stdenv.hostPlatform != stdenv.buildPlatform) [
+      "--target"
+      stdenv.hostPlatform.rust.rustcTargetSpec
+    ]
+    ++ lib.optionals (needUnstableCLI dependencies) [
+      "-Z"
+      "unstable-options"
+    ]
+    ++ rustdocLintFlags
+  );
+  # Only for the library: rustdoc expands a proc-macro crate as one.
+  rustdocLibOpts = lib.optionalString (lib.elem "proc-macro" crateType) "--crate-type proc-macro --extern proc_macro";
+
+  # rustdocOf: the binaries to document, those that the build compiles,
+  # without those with `doc = false` in `crateBin`.
+  rustdocBins =
+    if lib.length crateBin > 0 then
+      lib.concatMapStringsSep "\n" (
+        bin:
+        lib.optionalString
+          (
+            (
+              !(bin ? requiredFeatures)
+              || lib.intersectLists bin.requiredFeatures crateFeatures == bin.requiredFeatures
+            )
+            && (bin.doc or true)
+          )
+          ''
+            BIN_NAME='${bin.name or crateName}'
+            ${
+              if !bin ? path then
+                ''
+                  BIN_PATH=""
+                  search_for_bin_path "$BIN_NAME"
+                ''
+              else
+                ''
+                  BIN_PATH='${bin.path}'
+                ''
+            }
+            RUSTDOC_BINS["$BIN_NAME"]="$BIN_PATH"
+          ''
+      ) crateBin
+    else if !hasCrateBin then
+      ''
+        if [[ -e src/main.rs ]]; then
+          RUSTDOC_BINS["${crateName}"]=src/main.rs
+        fi
+        for i in src/bin/*.rs; do #*/
+          [ -e "$i" ] || continue
+          RUSTDOC_BINS["$(basename $i .rs)"]="$i"
+        done
+      ''
+    else
+      "";
+
+  # rustdocOf: instead of compiling the crate, find out what install_rustdoc
+  # (install-rustdoc.sh) needs to document it.
+  rustdocBuildPhase = ''
+    runHook preBuild
+
+    # rustdocOf: what to document with rustdoc, see install-rustdoc.sh.
+    LIB_PATH="${libPath}"
+    LIB_NAME="${libName}"
+    LIB_EXT="${stdenv.hostPlatform.extensions.library}"
+    CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
+    RUSTDOC_LIB_SRC=""
+    if [[ -e "$LIB_PATH" ]]; then
+      RUSTDOC_LIB_SRC="$LIB_PATH"
+    elif [[ -e src/lib.rs ]]; then
+      RUSTDOC_LIB_SRC=src/lib.rs
+    fi
+    RUSTDOC_LIB_OPTS="${rustdocLibOpts}"
+    # The library of the build, for documenting the binaries.
+    RUSTDOC_LIB_DIR="${rustdocOf.lib}/lib"
+    RUSTDOC_METADATA="${rustdocOf.metadata}"
+    declare -gA RUSTDOC_BINS=()
+    ${rustdocBins}
+    RUSTDOC="${rustc}/bin/rustdoc"
+    RUSTDOC_SHELL="${stdenv.shell}"
+    RUSTDOC_OPTS="${rustdocOpts}"
+    RUSTDOC_CAP_LINTS="${capLints}"
+
+    runHook postBuild
+  '';
+
   # Shell snippet that builds a binary target to target/cargo-bin-exe/
   # so integration tests can exec it via CARGO_BIN_EXE_<name>.
   buildBinForTests = bin: ''
@@ -403,6 +502,9 @@ let
     build_bin "$BIN_NAME" "$BIN_PATH" target/cargo-bin-exe
   '';
 in
+if rustdocOf != null then
+  rustdocBuildPhase
+else
 ''
   runHook preBuild
 
