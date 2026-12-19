@@ -74,7 +74,9 @@ xdg-open result/share/doc/my_lib/index.html
   nixpkgs' one, there are no `"<member>-doc"` packages, so that the flake's
   packages still evaluate.
 * Not for members with nothing to document: a library with `doc = false`
-  (or none) and no binary without `doc = false`.
+  (or none) and no binary without `doc = false`. The `requiredFeatures` of the
+  binaries aren't considered: a member whose only documented binary lacks
+  its required features gets a package without docs.
 * A workspace member that is itself named `"<member>-doc"` (e.g. `foo-doc`
   next to `foo`) keeps its package; the docs of `foo` are then only in
   `cargoNixResult.workspaceMembers.foo.docWithDependencies`.
@@ -82,9 +84,10 @@ xdg-open result/share/doc/my_lib/index.html
   `--no-deps`) is what one builds to browse the docs: the types of the
   dependencies in signatures are links, and the search covers them. In `doc`,
   they aren't links (unless a dependency sets `html_root_url`). It costs a
-  rustdoc run for each dependency, but the dependencies aren't compiled
-  again: the docs reuse their builds. For the docs of
-  the member only, e.g. to publish them next to those on docs.rs, use
+  rustdoc run for each dependency; with the default
+  `doc.features = "build"`, the dependencies aren't compiled again, as the
+  docs reuse their builds. For the docs of the member only, e.g. to publish
+  them next to those on docs.rs, use
   `config.crate2nix.cargoNixResult.workspaceMembers.<member>.doc`.
 
 ## Configuring the docs

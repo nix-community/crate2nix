@@ -110,9 +110,9 @@ there are also:
 
 | Package               | Is the member's                                                                                   | For members with                                        |
 | :-------------------- | :------------------------------------------------------------------------------------------------ | :------------------------------------------------------ |
-| `"<member>-doc"`      | [`docWithDependencies`](/crate2nix/30_building/50_api_docs/) (like `cargo doc`)                   | a library or binary to document (without `doc = false`) |
 | `"<member>-examples"` | [`examplesBuild`](/crate2nix/37_testing/40_examples_and_benches/) (like `cargo build --examples`) | examples                                                |
 | `"<member>-benches"`  | [`benchesBuild`](/crate2nix/37_testing/40_examples_and_benches/) (like `cargo bench --no-run`)    | benchmarks                                              |
+| `"<member>-doc"`      | [`docWithDependencies`](/crate2nix/30_building/50_api_docs/) (like `cargo doc`)                   | a library or binary to document (without `doc = false`) |
 
 E.g. `nix build .#my_lib-doc` and then open
 `result/share/doc/my_lib/index.html`. With nixpkgs' `buildRustCrate`, which
