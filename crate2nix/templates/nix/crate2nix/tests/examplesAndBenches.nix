@@ -56,7 +56,14 @@ let
     dependencies = map (d: d.args.crateName) crate.args.dependencies;
   };
   # Whether building the crate `drv` (as far as `summary` looks) fails.
-  fails = drv: !(builtins.tryEval (builtins.deepSeq (summary drv) true)).success;
+  # An unsupported buildRustCrate gives a value whose use fails.
+  fails = drv:
+    let
+      type = builtins.tryEval (drv.type or null);
+    in
+    !type.success
+    || type.value == "crate2nix-unsupported" && !(builtins.tryEval drv.drvPath).success
+    || type.value != "crate2nix-unsupported" && !(builtins.tryEval (builtins.deepSeq (summary drv) true)).success;
 in
 {
   # `examplesBuild` and `benchesBuild` build the member with its
@@ -177,10 +184,15 @@ in
     expr = {
       upstream = fails (examplesWith { buildRustCrateForPkgs = _: args: { inherit args; name = "x"; }; } [ ]);
       older = fails (benchesWith { buildRustCrateForPkgs = _: fakeCrateWith [ "clippy" ]; } [ ]);
+      # Not derivations, so that the other attributes of a member work.
+      notDerivation = (benchesWith { buildRustCrateForPkgs = _: fakeCrateWith [ "clippy" ]; } [ ]).type;
+      drvPathFails = !(builtins.tryEval (benchesWith { buildRustCrateForPkgs = _: fakeCrateWith [ "clippy" ]; } [ ]).drvPath).success;
     };
     expected = {
       upstream = true;
       older = true;
+      notDerivation = "crate2nix-unsupported";
+      drvPathFails = true;
     };
   };
 

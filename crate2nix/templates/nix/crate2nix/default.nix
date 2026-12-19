@@ -2417,17 +2417,38 @@ rec {
       graph = rootGraphOf crates packageId (memberTargetsGraph kind packageId);
       attribute = if kind == "example" then "examplesBuild" else "benchesBuild";
     in
-    requireBuildRustCrateFeature
-      "`${attribute}` (and the `${if kind == "example" then "examples" else "benches"}` check)"
-      "examplesBenches"
-      (buildCrateInGraph {
-        inherit graph packageId;
-        withDevDependencies = true;
-        targets = {
-          inherit kind;
-          inherit (memberTargetsOf kind packageId) selected;
-        };
-      });
+    unlessUnsupported (
+      requireBuildRustCrateFeature
+        "`${attribute}` (and the `${if kind == "example" then "examples" else "benches"}` check)"
+        "examplesBenches"
+        (buildCrateInGraph {
+          inherit graph packageId;
+          withDevDependencies = true;
+          targets = {
+            inherit kind;
+            inherit (memberTargetsOf kind packageId) selected;
+          };
+        })
+    );
+
+  /*
+    `drv`, a derivation or an error that a buildRustCrate doesn't support
+    it: then not a derivation, but a value whose use (its `drvPath`,
+    `outPath` or as a string) is that error, so that e.g. `nix-build -A
+    workspaceMembers.<member>` and `lib.isDerivation` on the attributes of
+    a member still work with nixpkgs' buildRustCrate.
+  */
+  unlessUnsupported =
+    drv:
+    if (builtins.tryEval (builtins.seq (drv.type or null) true)).success then
+      drv
+    else
+      {
+        type = "crate2nix-unsupported";
+        drvPath = drv.drvPath;
+        outPath = drv.outPath;
+        __toString = _: drv.outPath;
+      };
 
   # The member's `examplesBuild`, see `memberTargetsBuild`.
   memberExamplesBuild = memberTargetsBuild "example";

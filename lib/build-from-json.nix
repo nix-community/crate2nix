@@ -784,17 +784,27 @@ let
       cratePkgs = if isProcMacro then pkgs.buildPackages else pkgs;
       drv = buildCrateWithTargets targets (rootGraphOf packageId) cratePkgs (buildRustCrateFor cratePkgs) true packageId;
       marker = drv.crate2nix or { };
+      # As in the generated Cargo.nix (`unlessUnsupported`): not a
+      # derivation, but a value whose use is the error, so that the other
+      # attributes of the member still work with nixpkgs' buildRustCrate.
+      unsupported = {
+        type = "crate2nix-unsupported";
+        drvPath = error;
+        outPath = error;
+        __toString = _: error;
+      };
+      error =
+        throw ''
+          crate2nix: `${if targets == "example" then "examplesBuild" else "benchesBuild"}` needs crate2nix's buildRustCrate, but ${
+            if (marker.builder or null) == "crate2nix" then "this version of it does not support it"
+            else "`buildRustCrateForPkgs` returns a different one, e.g. `pkgs.buildRustCrate`"}.
+          Use crate2nix's, e.g. by passing
+            buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
+          See https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
+        '';
     in
     if (marker.builder or null) == "crate2nix" && builtins.elem "examplesBenches" (marker.features or [ ]) then drv
-    else
-      throw ''
-        crate2nix: `${if targets == "example" then "examplesBuild" else "benchesBuild"}` needs crate2nix's buildRustCrate, but ${
-          if (marker.builder or null) == "crate2nix" then "this version of it does not support it"
-          else "`buildRustCrateForPkgs` returns a different one, e.g. `pkgs.buildRustCrate`"}.
-        Use crate2nix's, e.g. by passing
-          buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
-        See https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
-      '';
+    else unsupported;
 
   # The graph that a workspace member is built in: a proc-macro runs during
   # the build, so it is built for the build platform also if it is built

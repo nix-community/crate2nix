@@ -2160,6 +2160,14 @@ in
       assert fails (cargoNix { crates.examples_and_benches.example.targets.nope.enable = false; }).rootCrate.examplesBuild;
       assert fails nixpkgsBuilder.rootCrate.examplesBuild;
       assert fails nixpkgsBuilder.rootCrate.benchesBuild;
+      # But they aren't derivations then, so that the member's attributes
+      # can be built and inspected (e.g. `nix-build -A rootCrate`).
+      assert !lib.isDerivation nixpkgsBuilder.rootCrate.examplesBuild;
+      assert lib.isDerivation member.examplesBuild;
+      assert !lib.isDerivation (import ./lib/build-from-json.nix {
+        inherit pkgs src;
+        resolvedJson = ./sample_projects/examples_and_benches/Cargo.json;
+      }).rootCrate.benchesBuild;
       pkgs.runCommand "examples_and_benches_targets" { } ''
         examples=${member.examplesBuild}/examples
         $examples/simple | grep -x 'simple example: 42 hello from dev_helper'
