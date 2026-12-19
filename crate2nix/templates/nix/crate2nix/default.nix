@@ -130,11 +130,15 @@ rec {
     The values of `target_has_atomic` that rustc sets for the platform, e.g.
     [ "8" "16" "32" "64" "ptr" ] for x86_64-linux.
 
-    nixpkgs does not know rustc's atomic widths, so unless the platform uses
-    a custom target spec (`max-atomic-width`, `target-pointer-width`,
-    `atomic-cas`), they are approximated from the
-    CPU. Pass `extraTargetFlags.has_atomic` to correct them for an unusual
-    target (compare with `rustc --print cfg --target <target>`).
+    Newer nixpkgs provides them as `rust.platform.target-has-atomic`, from a
+    table scraped from rustc (https://github.com/NixOS/nixpkgs/pull/604722).
+    For older nixpkgs, unless the platform uses a custom target spec
+    (`max-atomic-width`, `target-pointer-width`, `atomic-cas`), they are
+    approximated from the CPU. Pass `extraTargetFlags.has_atomic` to correct
+    them for an unusual target (compare with
+    `rustc --print cfg --target <target>`).
+
+    Keep in sync with `targetHasAtomic` in lib/build-from-json.nix.
   */
   targetHasAtomic =
     platform:
@@ -222,7 +226,8 @@ rec {
         128
       ];
     in
-    map toString widths ++ lib.optional (builtins.elem bits widths) "ptr";
+    platform.rust.platform.target-has-atomic
+      or (map toString widths ++ lib.optional (builtins.elem bits widths) "ptr");
 
   /*
     Maps nixpkgs' `rust.platform.arch` to rustc's `target_arch`.

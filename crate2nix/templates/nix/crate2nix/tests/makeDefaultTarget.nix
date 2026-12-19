@@ -57,6 +57,17 @@ let
   upTo64 = [ "8" "16" "32" "64" "ptr" ];
   upTo128 = [ "8" "16" "32" "64" "128" "ptr" ];
   hasAtomic = system: (target system).has_atomic;
+  # The platform with `rust.platform.target-has-atomic` set, as by nixpkgs
+  # since https://github.com/NixOS/nixpkgs/pull/604722.
+  withRustHasAtomic = hasAtomic: system:
+    let
+      platform = lib.systems.elaborate system;
+    in
+    platform // {
+      rust = platform.rust // {
+        platform = platform.rust.platform // { target-has-atomic = hasAtomic; };
+      };
+    };
 in
 {
   testEnvFromNixpkgs = {
@@ -266,6 +277,20 @@ in
   testHasAtomicM68k = {
     expr = hasAtomic "m68k-linux";
     expected = upTo32;
+  };
+
+  # nixpkgs' `rust.platform.target-has-atomic` (scraped from rustc) wins
+  # over the approximation, which gives upTo64 for x86_64-linux.
+  testHasAtomicFromNixpkgs = {
+    expr = (crate2nix.makeDefaultTarget (withRustHasAtomic [ "8" "16" ] "x86_64-linux")).has_atomic;
+    expected = [ "8" "16" ];
+  };
+  # extraTargetFlags still overrides nixpkgs' value.
+  testHasAtomicOverrideNixpkgs = {
+    expr = ((pkgs.callPackage ./cargoNixInternal.nix {
+      extraTargetFlags.has_atomic = [ "8" ];
+    }).makeDefaultTarget (withRustHasAtomic [ "8" "16" ] "x86_64-linux")).has_atomic;
+    expected = [ "8" ];
   };
 
   # extraTargetFlags overrides it.

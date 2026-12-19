@@ -454,6 +454,9 @@ let
       );
 
   # The values of `target_has_atomic` that rustc sets for the platform.
+  # Newer nixpkgs provides them as `rust.platform.target-has-atomic`
+  # (https://github.com/NixOS/nixpkgs/pull/604722); for older nixpkgs, they are
+  # approximated from the CPU or taken from a custom target spec.
   # Keep in sync with `targetHasAtomic` in
   # crate2nix/templates/nix/crate2nix/default.nix.
   targetHasAtomic =
@@ -502,7 +505,9 @@ let
       minWidth = spec."min-atomic-width" or 8;
       widths = builtins.filter (w: w >= minWidth && w <= maxWidth) [ 8 16 32 64 128 ];
     in
-    map toString widths ++ lib.optional (builtins.elem bits widths) "ptr";
+      platform.rust.platform.target-has-atomic or (
+        map toString widths ++ lib.optional (builtins.elem bits widths) "ptr"
+      );
 
   # Split comma-separated cfg arguments, respecting parentheses nesting.
   splitCfgArgs =

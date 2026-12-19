@@ -228,10 +228,14 @@ Notes:
   silently ignored;
   `.override { defaultTargetCfgFromRustc = true; }` is an error.
 * The values come from rustc, while `Cargo.nix` selects dependencies under
-  `cfg(target_has_atomic = ...)` and `cfg(target_feature = ...)` with its own
-  approximation of the atomic widths and only the features in
-  `targetFeatures`. For unusual targets, the two can differ: then correct
-  `Cargo.nix` with `extraTargetFlags.has_atomic` or `targetFeatures`.
+  `cfg(target_has_atomic = ...)` and `cfg(target_feature = ...)` with the
+  atomic widths that nixpkgs knows and only the features in
+  `targetFeatures`. Newer nixpkgs provides the atomic widths of rustc's
+  targets as `rust.platform.target-has-atomic`
+  ([NixOS/nixpkgs#604722](https://github.com/NixOS/nixpkgs/pull/604722)); with older
+  nixpkgs, `Cargo.nix` approximates them from the CPU. For unusual targets,
+  the two can differ: then correct `Cargo.nix` with
+  `extraTargetFlags.has_atomic` or `targetFeatures`.
 
 ## Known limitations
 
