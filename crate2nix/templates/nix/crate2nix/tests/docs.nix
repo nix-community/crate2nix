@@ -97,6 +97,44 @@ in
     };
   };
 
+  # Like in `build`, a crate with `dropDependencies` (a workspace-hack
+  # crate) has no dependencies to document.
+  testDropDependencies = {
+    expr = documented ((with' [{ crates.dep.dropDependencies = true; }]).memberDocWithDependencies "member");
+    expected = [ "dep" "pm_dep" "pm" "dup2" "member" ];
+  };
+
+  # Of the crates with the library name of the documented member, the
+  # member is documented, also if a dependency is newer.
+  testRootWins = {
+    expr = documented ((crate2nixWith {
+      crates = crates // {
+        dup1 = local "dup" {
+          version = "1.0.0";
+          dependencies = [{ name = "dup"; packageId = "dup2"; rename = "dup_two"; }];
+        };
+      };
+      workspaceMemberIds = [ "dup1" ];
+    }).memberDocWithDependencies "dup1");
+    # Not dup2, a newer `dup`.
+    expected = [ "dup1" ];
+  };
+
+  # With featureUnification = "workspace", the other features of
+  # `doc.features` are resolved once more, too.
+  testFeaturesWorkspace = {
+    expr = map
+      (features: ((crate2nixWith {
+        featureUnification = "workspace";
+        crate2nixConfigModules = [{ crates.member.doc.features = features; }];
+      }).docGraphOf {
+        packageId = "member";
+        buildGraph = null;
+      }).features.member or null)
+      [ [ "extra" ] ];
+    expected = [ [ "extra" ] ];
+  };
+
   # `doc.includeInDependents = false` leaves a crate out of the
   # `docWithDependencies` of others, but not out of its own.
   testIncludeInDependents = {

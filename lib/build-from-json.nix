@@ -861,11 +861,24 @@ let
     }
     // lib.optionalAttrs crate2nixConfigUsed (crate2nixConfigResolved.docFor packageId);
 
+  # The crate2nixConfig settings of the build of a crate of the docs.
+  docBuildSettingsOf = { graph, packageId, ... }:
+    if crate2nixConfigUsed then
+      crate2nixConfigResolved.settingsFor
+        {
+          inherit packageId;
+          variant = if graph.forBuildPlatform then "buildPlatform" else "normal";
+          usesBuildPackages = graph.forBuildPlatform && isCrossCompiling;
+        }
+    else { };
+
   # The crates that the docs of the member `packageId` document, in
   # dependency order: `[ { packageId; graph; isRoot; } ]`.
   docCrates = { packageId, withDependencies }:
     let
       graph = rootGraphOf packageId;
+      # `dropDependencies`: as in `build`, without the dependencies.
+      dropsDependencies = node: (docBuildSettingsOf node).dropDependencies or false;
       nodeOf = graph: packageId: {
         key = "${if graph.forBuildPlatform then "host" else "target"} ${packageId}";
         inherit graph packageId;
@@ -876,7 +889,8 @@ let
             nodeOf
               (if resolved.crates.${dep.packageId}.procMacro or false then node.graph.build else node.graph)
               dep.packageId)
-          (filterDeps (resolved.crates.${node.packageId}.dependencies or [ ]) node.graph.pkgs.stdenv.hostPlatform);
+          (lib.optionals (!dropsDependencies node)
+            (filterDeps (resolved.crates.${node.packageId}.dependencies or [ ]) node.graph.pkgs.stdenv.hostPlatform));
       visit = acc: node:
         if acc.seen ? ${node.key} then acc
         else
@@ -919,15 +933,7 @@ let
     let
       entries = docCrates { inherit packageId withDependencies; };
       rootLibName = lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${packageId}.libName or resolved.crates.${packageId}.crateName);
-      settingsOf = entry:
-        if crate2nixConfigUsed then
-          crate2nixConfigResolved.settingsFor
-            {
-              inherit (entry) packageId;
-              variant = if entry.graph.forBuildPlatform then "buildPlatform" else "normal";
-              usesBuildPackages = entry.graph.forBuildPlatform && isCrossCompiling;
-            }
-        else { };
+      settingsOf = docBuildSettingsOf;
       rustdocOf = entry:
         let
           drv = entry.graph.crates.${entry.packageId};
@@ -956,7 +962,9 @@ let
           '';
       dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
       envScript = pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv);
-      envValue = v: if builtins.isBool v then (if v then "1" else "") else toString v;
+      # As `testRunEnvValue` in the generated Cargo.nix: paths are copied to
+      # the store.
+      envValue = v: if builtins.isBool v then (if v then "1" else "") else if builtins.isInt v then toString v else "${v}";
       commandOf = entry:
         let
           flags =

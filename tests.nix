@@ -3144,6 +3144,10 @@ in
         has = drv: crate: file: "test -e ${drv}/${docs}/${crate}/${file}";
         hasNot = drv: crate: file: "test ! -e ${drv}/${docs}/${crate}/${file}";
         failure = drv: "${pkgs.testers.testBuildFailure drv}/testBuildFailure.log";
+        doctests = {
+          localCrates.checks.doctests.enable = true;
+          crates.api_docs_lib.test.run.doc."*".env.API_DOCS_ENV = "Set in test.run.";
+        };
         withNixpkgsBuilder = pkgs.callPackage generated { crate2nixConfig = env; };
         fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
@@ -3169,7 +3173,12 @@ in
         "api_docs_macro-tests"
       ];
       # The docs don't change `build`.
-      assert drvPath (lib' { crates.api_docs_lib.doc.rustdocFlags = [ "-x" ]; }).build == drvPath default.build;
+      assert lib.all (config: drvPath (lib' config).build == drvPath default.build) [
+        { crates.api_docs_lib.doc.rustdocFlags = [ "-x" ]; }
+        { crates.api_docs_lib.doc.features = "all"; }
+        { crates.api_docs_dep.doc.includeInDependents = false; }
+        { localCrates.checks.docs.enable = true; }
+      ];
       # With pkgs.buildRustCrate, the docs don't evaluate.
       assert fails withNixpkgsBuilder.workspaceMembers.api_docs_lib.doc.drvPath;
       pkgs.runCommand "api_docs" { } ''
@@ -3188,7 +3197,7 @@ in
         ${hasNot default.docWithDependencies "api_docs_hidden" "index.html"}
         grep -F '../api_docs_dep/struct.DepType.html' $all/${docs}/api_docs_lib/struct.Wrapper.html
         ${has default.docWithDependencies "api_docs_lib" "fn.cargo_config_item.html"}
-        grep -F 'Set in crate2nixConfig.' $all/${docs}/api_docs_lib/struct.FromEnv.html
+        grep -qF 'Set in crate2nixConfig.' $all/${docs}/api_docs_lib/struct.FromEnv.html
         grep -F 'url=api_docs_lib/index.html' $all/${docs}/index.html
         # Without the optional feature, `--cfg` or the flags of
         # `doc.rustdocFlags`.
@@ -3235,12 +3244,17 @@ in
         # link itself.
         ${has (lib' { localCrates.lints = "cargo"; localCrates.capLints = "forbid"; }).docWithDependencies "api_docs_dep" "index.html"}
 
+        # The doctests get the rustdocflags of .cargo/config.toml (and
+        # `env` only from `test.run`).
+        echo ${(lib' doctests).checks.doctests}
+        grep -F 'without the rustdocflags of .cargo/config.toml' ${failure (lib' (doctests // { dotCargoConfig = false; })).checks.doctests}
+
         # JSON mode.
         ${has json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_dep" "struct.GeneratedType.html"}
         ${has json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_lib" "fn.cargo_config_item.html"}
         ${hasNot json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_hidden" "index.html"}
         ${hasNot json.workspaceMembers.api_docs_lib.doc "api_docs_dep" "index.html"}
-        grep -F 'Set in crate2nixConfig.' ${json.workspaceMembers.api_docs_lib.doc}/${docs}/api_docs_lib/struct.FromEnv.html
+        grep -qF 'Set in crate2nixConfig.' ${json.workspaceMembers.api_docs_lib.doc}/${docs}/api_docs_lib/struct.FromEnv.html
         touch $out
       '';
 

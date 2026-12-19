@@ -3113,6 +3113,8 @@ rec {
       withDependencies,
     }:
     let
+      # `dropDependencies`: as in `build`, without the dependencies.
+      dropsDependencies = node: (docBuildSettingsOf node).dropDependencies or false;
       nodeOf = graph: packageId: {
         key = "${if graph.forHost then "host" else "target"} ${packageId}";
         inherit graph packageId;
@@ -3132,7 +3134,7 @@ rec {
           nodeOf (
             if isProcMacroDependency crates dependency then node.graph.build else node.graph
           ) dependency.packageId
-        ) enabled.dependencies;
+        ) (lib.optionals (!dropsDependencies node) enabled.dependencies);
       # Depth-first, each crate after its dependencies.
       visit =
         acc: node:
@@ -3190,6 +3192,22 @@ rec {
       drv = node.graph.crates.${node.packageId};
       isRoot = isRoot node;
     }) (builtins.filter (node: chosen.${libNameOf node.packageId} == node.key) candidates);
+
+  /*
+    The crate2nixConfig settings of the build of a crate that the docs
+    document, `{ graph; packageId; }` (a graph of the docs, see
+    `docCrates`).
+  */
+  docBuildSettingsOf =
+    { graph, packageId, ... }:
+    if usesCrate2nixConfig then
+      crate2nixConfigResolved.settingsFor {
+        inherit packageId;
+        variant = if graph.forHost then "buildPlatform" else "normal";
+        usesBuildPackages = graph.forHost && isCrossCompiling;
+      }
+    else
+      { };
 
   /*
     The derivation of crate2nix's buildRustCrate (`rustdocOf`) that has
@@ -3257,16 +3275,7 @@ rec {
       rootLibName = lib.replaceStrings [ "-" ] [ "_" ] (
         crates.${rootEntry.packageId}.libName or crates.${rootEntry.packageId}.crateName
       );
-      settingsOf =
-        entry:
-        if usesCrate2nixConfig then
-          crate2nixConfigResolved.settingsFor {
-            inherit (entry) packageId;
-            variant = if entry.graph.forHost then "buildPlatform" else "normal";
-            usesBuildPackages = entry.graph.forHost && isCrossCompiling;
-          }
-        else
-          { };
+      settingsOf = docBuildSettingsOf;
       # The `rustdoc` lints of Cargo.toml, with `lints = "cargo"`, which
       # `build` doesn't get.
       cargoRustdocLints =

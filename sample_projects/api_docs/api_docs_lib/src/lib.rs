@@ -6,6 +6,14 @@
 pub struct Wrapper(pub api_docs_dep::DepType);
 
 /// A value of a dependency whose library has `doc = false`.
+///
+/// The doctests get the rustdocflags of .cargo/config.toml, too:
+///
+/// ```
+/// #[cfg(not(from_cargo_config))]
+/// compile_error!("without the rustdocflags of .cargo/config.toml");
+/// assert_eq!(api_docs_lib::hidden_value(), 42);
+/// ```
 pub fn hidden_value() -> u32 {
     api_docs_hidden::VALUE
 }
