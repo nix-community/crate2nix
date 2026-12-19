@@ -3281,7 +3281,7 @@ rec {
       cargoRustdocLints =
         entry:
         lib.optionalAttrs
-          ((settingsOf entry).lints or null == "cargo" && crates.${entry.packageId}.cargoLints ? rustdoc)
+          ((settingsOf entry).lints or null == "cargo" && crates.${entry.packageId} ? cargoLints.rustdoc)
           {
             inherit (crates.${entry.packageId}.cargoLints) rustdoc;
           };

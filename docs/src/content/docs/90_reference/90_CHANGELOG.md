@@ -191,8 +191,9 @@ The [0.16 base config][v016-base-configs-baseconfig] enables Cargo profiles and 
   `"all"` or a list). The `rustdocflags` of `.cargo/config.toml` apply to the
   docs and the doctests. They need crate2nix's `buildRustCrate`, which got
   the `rustdocOf` argument. For them, `Cargo.nix` records `doc = false` of
-  libraries and binaries, and all features of local crates. See [API
-  documentation][v016-api-docs].
+  libraries and binaries, and all features of local crates. The flake-parts
+  module adds the packages `"<member>-doc"` (`docWithDependencies`) with
+  `crate2nix.packages.enable`. See [API documentation][v016-api-docs].
 * [Issue #449](https://github.com/nix-community/crate2nix/issues/449) by [@jrobsonchase]: The `fmt`
   check (`checks.fmt.enable`): `rustfmt --check` on the sources of all targets
   of a workspace member and the modules they declare, like
