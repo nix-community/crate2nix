@@ -19,6 +19,9 @@ They are not deprecated, but prefer `crate2nixConfig` for the settings of a proj
 
 ## JSON mode
 
+**JSON mode is experimental.** If you use it, please share your use case
+or evaluation timings in [issue #635](https://github.com/nix-community/crate2nix/issues/635).
+
 `lib/build-from-json.nix` takes `crate2nixConfig` and
 `crate2nixConfigFile ? src + "/crate2nix-config.nix"` and evaluates them
 with the same library, as similarly as feasible:
@@ -38,7 +41,7 @@ with the same library, as similarly as feasible:
   A block with `enable = false` doesn't warn, as JSON mode runs no checks and
   no tests anyway.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
-  out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`,
+  out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`, `skipNestedCrates`,
   `localCrates.capLints` and `localCrates.lints`, but neither the profile
   settings nor `featureUnification`, since cargo resolves the features of the
   JSON for the whole workspace anyway, nor `checks.tests`, so it doesn't cause
