@@ -21,6 +21,13 @@ let
       };
       env = "p1";
     };
+    "x86_64-pc-windows-msvc" = {
+      system = {
+        config = "x86_64-pc-windows-msvc";
+        rust.rustcTarget = "x86_64-pc-windows-msvc";
+      };
+      env = "msvc";
+    };
     "aarch64-apple-darwin" = "";
     "x86_64-apple-darwin" = "";
     "aarch64-unknown-linux-android" = "";
@@ -64,32 +71,36 @@ in
     expected = lib.mapAttrs expectedEnv expectedEnvs;
   };
 
-  testEnvWithoutRustPlatformEnv = {
-    expr = envs templateEnv withoutRustEnv;
-    expected = lib.mapAttrs expectedEnv expectedEnvs;
-  };
+  # nixpkgs before 26.11 lack `rust.platform.env`: `target_env` is an error,
+  # but only when something reads it.
+  testEnvWithoutRustPlatformEnv =
+    let
+      platform = withoutRustEnv (lib.systems.elaborate "x86_64-linux");
+      fails = value: !(builtins.tryEval (builtins.deepSeq value value)).success;
+    in
+    {
+      expr = {
+        template = fails (templateEnv platform);
+        json = fails (buildFromJson.rustTargetEnv platform);
+        otherFlags = (crate2nix.makeDefaultTarget platform).os;
+      };
+      expected = { template = true; json = true; otherFlags = "linux"; };
+    };
+
+  # `extraTargetFlags.env` sets it without the error.
+  testEnvOverrideWithoutRustPlatformEnv =
+    let
+      crate2nixOverride = pkgs.callPackage ./cargoNixInternal.nix { extraTargetFlags.env = "gnu"; };
+    in
+    {
+      expr = (crate2nixOverride.makeDefaultTarget (withoutRustEnv (lib.systems.elaborate "x86_64-linux"))).env;
+      expected = "gnu";
+    };
 
   testJsonEnvFromNixpkgs = {
     expr = envs buildFromJson.rustTargetEnv lib.id;
     expected = lib.mapAttrs expectedEnv expectedEnvs;
   };
-
-  testJsonEnvWithoutRustPlatformEnv = {
-    expr = envs buildFromJson.rustTargetEnv withoutRustEnv;
-    expected = lib.mapAttrs expectedEnv expectedEnvs;
-  };
-
-  testEnvMsvcWithoutRustPlatformEnv =
-    let
-      platform = withoutRustEnv (lib.systems.elaborate {
-        config = "x86_64-pc-windows-msvc";
-        rust.rustcTarget = "x86_64-pc-windows-msvc";
-      });
-    in
-    {
-      expr = [ (templateEnv platform) (buildFromJson.rustTargetEnv platform) ];
-      expected = [ "msvc" "msvc" ];
-    };
 
   testEnvForRustPlatformEnv =
     let

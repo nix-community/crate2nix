@@ -194,9 +194,9 @@ apply.
   isn't ready when 0.16 is released goes into a later base config. This is about the
   choice of crate2nix's `buildRustCrate`, not its content: it comes with the crate2nix
   version you use, so fixes to it can change derivations.
-* **crate2nix's `buildRustCrate`** needs nixpkgs 26.11, and ignores overlays that
-  change `pkgs.buildRustCrate`. If you have one, or an older nixpkgs, set
-  `buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;`.
+* **crate2nix's `buildRustCrate`** needs nixpkgs 26.11, as `Cargo.nix` itself
+  does, and ignores overlays that change `pkgs.buildRustCrate`. If you have one,
+  set `buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;`.
 * Unknown names are an error that lists the known ones.
 
 ### Shipped with crate2nix, or embedded
