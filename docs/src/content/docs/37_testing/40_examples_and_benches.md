@@ -19,7 +19,9 @@ not with `.override`:
 
 `rootCrate` and every entry of `workspaceMembers` have them. They are separate
 from `build`, so `build` doesn't change and a broken example never blocks the
-package. Two
+package. (`nix-build -A rootCrate` builds all derivations of the attribute set,
+these too, like `testBuildOnly`: build `rootCrate.build` for the package
+alone.) Two
 [checks](/crate2nix/37_testing/10_checks/) make sure that they keep working:
 
 | Check      | Like cargo's             | Does                                                  |
@@ -195,12 +197,19 @@ use `bench.targets.<name>.enable = false`.
   them.
 * Only the examples and benchmarks of workspace members are built, not those of
   their dependencies.
-* Cross-compilation: the executables are built for the host platform. The
+* Cross-compilation: the executables are built for the host platform, those
+  of a proc-macro member for the build platform, like its tests. The
   `benches` check doesn't exist if the build platform can't run them, like
   `tests`; `examples` always exists.
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
   (`lib/build-from-json.nix`) has `examplesBuild` and `benchesBuild` too, but no
-  checks: it accepts the options and ignores them, with a warning.
+  checks: it accepts the options of the checks and `bench.run` and ignores
+  them, with a warning.
+* Not supported yet: `CARGO_BIN_EXE_<name>` in benchmarks (cargo sets it, as
+  for integration tests: `benchesBuild` doesn't build the binaries), and the
+  link arguments of build scripts for examples and benchmarks
+  (`cargo:rustc-link-arg-examples`, `-benches`); examples get those of the
+  binaries (`cargo:rustc-link-arg-bins`).
 
 ## Design decisions
 

@@ -2158,6 +2158,8 @@ in
       assert drvPath member.build == drvPath (cargoNix { }).rootCrate.build;
       # Unknown names are errors; nixpkgs' buildRustCrate can't build them.
       assert fails (cargoNix { crates.examples_and_benches.example.targets.nope.enable = false; }).rootCrate.examplesBuild;
+      assert fails (fromJson { crates.examples_and_benches.example.targets.nope.enable = false; }).rootCrate.examplesBuild;
+      assert fails (fromJson { crates.examples_and_benches.bench.targets.nope.enable = false; }).rootCrate.benchesBuild;
       assert fails nixpkgsBuilder.rootCrate.examplesBuild;
       assert fails nixpkgsBuilder.rootCrate.benchesBuild;
       # But they aren't derivations then, so that the member's attributes

@@ -1648,7 +1648,10 @@ rec {
             sharedLibrary = stdenv.hostPlatform.extensions.sharedLibrary;
             crate = mkHostCrate {
               crateName = "targets";
-              features = [ "on" ];
+              features = [
+                "also"
+                "on"
+              ];
               buildTargets = [
                 "examples"
                 "benches"
@@ -1667,7 +1670,11 @@ rec {
                 {
                   name = "with_feature";
                   path = "examples/with_feature.rs";
-                  requiredFeatures = [ "on" ];
+                  # Not in the order of `features`.
+                  requiredFeatures = [
+                    "on"
+                    "also"
+                  ];
                 }
                 {
                   name = "without_feature";

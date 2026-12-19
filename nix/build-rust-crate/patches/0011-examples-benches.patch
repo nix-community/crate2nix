@@ -50,9 +50,9 @@ diff -ruN a/build-crate.nix b/build-crate.nix
 +  buildsTarget =
 +    target: if buildTargets == null then target == "bins" else lib.elem target buildTargets;
 +
-+  # Whether all `requiredFeatures` of a target are enabled.
++  # Whether all `requiredFeatures` of a target are enabled, in any order.
 +  haveRequiredFeatures =
-+    target: lib.intersectLists (target.requiredFeatures or [ ]) crateFeatures == target.requiredFeatures or [ ];
++    target: lib.all (feature: lib.elem feature crateFeatures) (target.requiredFeatures or [ ]);
 +
 +  # The make recipes that build the examples and the benchmarks
 +  # (`buildTargets`) to target/examples and target/benches, named after their
@@ -324,7 +324,7 @@ diff -ruN a/install-crate.nix b/install-crate.nix
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -1635,6 +1635,163 @@
+@@ -1635,6 +1635,170 @@
              ''
          );
  
@@ -341,7 +341,10 @@ diff -ruN a/test/default.nix b/test/default.nix
 +            sharedLibrary = stdenv.hostPlatform.extensions.sharedLibrary;
 +            crate = mkHostCrate {
 +              crateName = "targets";
-+              features = [ "on" ];
++              features = [
++                "also"
++                "on"
++              ];
 +              buildTargets = [
 +                "examples"
 +                "benches"
@@ -360,7 +363,11 @@ diff -ruN a/test/default.nix b/test/default.nix
 +                {
 +                  name = "with_feature";
 +                  path = "examples/with_feature.rs";
-+                  requiredFeatures = [ "on" ];
++                  # Not in the order of `features`.
++                  requiredFeatures = [
++                    "on"
++                    "also"
++                  ];
 +                }
 +                {
 +                  name = "without_feature";

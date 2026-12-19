@@ -664,8 +664,20 @@ let
             if crate2nixConfigUsed then crate2nixConfigResolved.targetSettingsFor targets packageId
             else { targets = { }; };
           enabled = target: (settings.targets.${target.name} or { }).enable or true;
+          recorded = crateInfo.${if targets == "example" then "examples" else "benches"} or [ ];
+          names = map (target: target.name) recorded;
+          # As in the generated Cargo.nix: a name in the settings of a
+          # `crates.<key>` layer that the crate doesn't have is an error.
+          configured = if crate2nixConfigUsed then crate2nixConfigResolved.targetNamesFor targets packageId else { };
+          unknown = builtins.filter (name: !(lib.elem name names)) (builtins.attrNames configured);
         in
-        builtins.filter enabled (crateInfo.${if targets == "example" then "examples" else "benches"} or [ ]);
+        if unknown != [ ] then
+          throw "crate2nix: ${lib.concatMapStringsSep ", " (name:
+            "`${targets}.targets.${name}`${lib.optionalString (targets == "bench") " or `bench.run.${name}`"} in ${
+              lib.concatMapStringsSep ", " (layer: "`${layer}`") configured.${name}}") unknown} of crate2nixConfig: ${crateInfo.crateName} has no such ${
+            if targets == "example" then "example" else "benchmark"} (it has: ${if names == [ ] then "none" else lib.concatStringsSep ", " names})"
+        else
+          builtins.filter enabled recorded;
       crateAttrs = (
         {
           # Environment variables that cargo sets but buildRustCrate does not.

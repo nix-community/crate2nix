@@ -143,7 +143,7 @@
           # crate2nix's buildRustCrate, which can build them (and with a
           # Cargo.nix of a crate2nix that has them), so that the flake's
           # packages evaluate.
-          targetPackages = lib.concatMapAttrs
+          allTargetPackages = lib.concatMapAttrs
             (name: member:
               let
                 crate = cargoNix.internal.crates.${member.packageId} or { };
@@ -155,6 +155,9 @@
               lib.optionalAttrs (supported && crate.examples or [ ] != [ ]) { "${name}-examples" = member.examplesBuild; }
               // lib.optionalAttrs (supported && crate.benches or [ ] != [ ]) { "${name}-benches" = member.benchesBuild; })
             (cargoNix.workspaceMembers or { });
+          # A member named like one of them (e.g. `foo-examples` next to
+          # `foo`) keeps its package; that of the examples is left out.
+          targetPackages = removeAttrs allTargetPackages (builtins.attrNames members);
         in
         lib.mkIf (cfg.packages.enable && cargoNixExists) (
           lib.mapAttrs (_: lib.mkDefault) (

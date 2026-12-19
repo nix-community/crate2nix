@@ -143,9 +143,9 @@ let
   buildsTarget =
     target: if buildTargets == null then target == "bins" else lib.elem target buildTargets;
 
-  # Whether all `requiredFeatures` of a target are enabled.
+  # Whether all `requiredFeatures` of a target are enabled, in any order.
   haveRequiredFeatures =
-    target: lib.intersectLists (target.requiredFeatures or [ ]) crateFeatures == target.requiredFeatures or [ ];
+    target: lib.all (feature: lib.elem feature crateFeatures) (target.requiredFeatures or [ ]);
 
   # The make recipes that build the examples and the benchmarks
   # (`buildTargets`) to target/examples and target/benches, named after their
