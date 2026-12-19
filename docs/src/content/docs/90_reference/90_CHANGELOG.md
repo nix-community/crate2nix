@@ -105,11 +105,23 @@ Before enabling filtering, check whether any [parent crates read nested files](#
 [v016-known-limitations]: https://nix-community.github.io/crate2nix/0.16/30_building/90_build_rust_crate/#known-limitations
 [v016-proc-macro-workspace-members]: https://nix-community.github.io/crate2nix/0.16/32_configuring/40_build_platform_crates/#proc-macro-workspace-members
 [v016-private-registries]: https://nix-community.github.io/crate2nix/0.16/32_configuring/80_private_registries/
+[v016-nixpkgs-version]: https://nix-community.github.io/crate2nix/0.16/90_reference/20_known_restrictions/#nixpkgs-version
 
 ### Breaking changes
 
 Also review [fixes that may break existing builds](#fixes-that-may-break-existing-builds)
 if your project may unknowingly rely on a bug or unexpected behavior in an edge case.
+
+#### nixpkgs 26.11 or later
+
+A generated `Cargo.nix` needs nixpkgs 26.11 or later, also with nixpkgs'
+`pkgs.buildRustCrate`, and so does JSON mode. It takes rustc's `target_env` from nixpkgs'
+`rust.platform.env` ([NixOS/nixpkgs#531986](https://github.com/NixOS/nixpkgs/pull/531986)).
+With older nixpkgs, a dependency under `cfg(target_env = "...")` is an error
+that says so. Update nixpkgs, or set `extraTargetFlags.env` (not in JSON mode), see
+[nixpkgs version][v016-nixpkgs-version]. nixpkgs 26.05 reaches its end of life
+on 31 Dec 2026. Suggested by [@sepointon] in
+[#403](https://github.com/nix-community/crate2nix/pull/403).
 
 #### Removed non-functional `crateConfig` argument
 
@@ -908,8 +920,8 @@ explicitly to keep your builds as they are (or choose a
   [#402](https://github.com/nix-community/crate2nix/issues/402)). Before,
   `Cargo.nix` assumed `target_env = "gnu"` on every platform, e.g. also for
   musl, macOS (`""`) and WASI (`"p1"`). crate2nix takes `target_env` from
-  nixpkgs' `rust.platform.env` and, with older nixpkgs that lack it, derives
-  it from the platform's ABI.
+  nixpkgs' `rust.platform.env`, see
+  [nixpkgs 26.11 or later](#nixpkgs-2611-or-later).
 * [#554](https://github.com/nix-community/crate2nix/pull/554): Crates are
   compiled with more of the environment variables that cargo sets:
   * `CARGO`, the path of the cargo binary, which build scripts and proc-macros

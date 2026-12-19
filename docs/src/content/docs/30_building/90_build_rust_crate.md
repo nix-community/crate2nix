@@ -60,8 +60,10 @@ You should also use it if
 works with both, but only crate2nix's then builds just the selected tests.
 Everything else works with both.
 
-It needs **nixpkgs 26.11 or later** (older ones lack `rust.platform.env`), and is
-tested with the nixpkgs in crate2nix's
+It needs **nixpkgs 26.11 or later** (older ones lack `rust.platform.env`). So
+does a generated `Cargo.nix` with nixpkgs' `buildRustCrate`, see [Known
+Restrictions](/crate2nix/90_reference/20_known_restrictions/#nixpkgs-version).
+crate2nix's `buildRustCrate` is tested with the nixpkgs in crate2nix's
 [`flake.lock`](https://github.com/nix-community/crate2nix/blob/master/flake.lock).
 
 ## Using it

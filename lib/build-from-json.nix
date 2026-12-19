@@ -416,34 +416,18 @@ let
   # x86_64-unknown-linux-gnu, "musl" for x86_64-unknown-linux-musl, "p1" for
   # wasm32-wasip1 and "" for aarch64-apple-darwin.
   #
-  # nixpkgs provides it as `rust.platform.env` since
-  # https://github.com/NixOS/nixpkgs/pull/531986. For older nixpkgs, derive it
-  # from the parsed ABI. That covers the common targets but not every entry of
-  # rustc's table (e.g. Apple "sim"/"macabi" targets give ""), and for triples
-  # that are not rustc targets it may differ from newer nixpkgs, which gives
-  # "" for anything not in rustc's table.
+  # nixpkgs provides it as `rust.platform.env` since nixpkgs 26.11
+  # (https://github.com/NixOS/nixpkgs/pull/531986). With older nixpkgs, it is
+  # an error. (JSON mode has no `extraTargetFlags` to set it instead.)
   #
   # Keep in sync with `rustTargetEnv` in
   # crate2nix/templates/nix/crate2nix/default.nix.
   rustTargetEnv =
     p:
-      p.rust.platform.env or (
-        let
-          wasiVersion = builtins.match ".*-wasi(p[0-9]+)(-.*)?" (p.rust.rustcTarget or "");
-        in
-        if p.isGnu or false then
-          "gnu"
-        else if p.isMusl or false then
-          "musl"
-        else if p.isUClibc or false then
-          "uclibc"
-        else if (p.parsed.abi.name or "") == "msvc" then
-          "msvc"
-        else if wasiVersion != null then
-          builtins.head wasiVersion
-        else
-          ""
-      );
+      p.rust.platform.env or (throw ''
+        crate2nix: JSON mode (lib/build-from-json.nix) needs nixpkgs 26.11 or later for `target_env`, this is ${lib.version}.
+        `rust.platform.env` is missing for ${p.rust.rustcTarget or p.config or "the platform"}. Update nixpkgs.
+      '');
 
   # The values of `target_has_atomic` that rustc sets for the platform.
   # Keep in sync with `targetHasAtomic` in

@@ -16,6 +16,28 @@ nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
 `crate2nix` is tested with the nixpkgs in its
 [flake.lock](https://github.com/nix-community/crate2nix/blob/master/flake.lock).
 
+## nixpkgs version
+
+Since crate2nix 0.16, `Cargo.nix` (with its embedded library or, with
+`--no-embed-lib`, crate2nix's) and [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
+need **nixpkgs 26.11 or later**. They take rustc's `target_env` (for
+dependencies under `cfg(target_env = "...")`) from nixpkgs'
+`rust.platform.env`, which older nixpkgs lack. With them, evaluating such a
+dependency is an error. Most larger dependency graphs have one, e.g. through
+`getrandom` on Linux. If you can't update nixpkgs yet, set `target_env`
+yourself in `crate2nix-config.nix` or as an argument of `Cargo.nix` (JSON mode
+has no such setting). It applies to the crates for the build platform, too:
+
+```nix
+{
+  extraTargetFlags.env = "gnu"; # rustc's `target_env`, e.g. "musl" or "" for macOS
+}
+```
+
+crate2nix's own [`buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/),
+which the base config `"0.16"` uses, needs nixpkgs 26.11, too. With older
+nixpkgs, also set `buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;`.
+
 ## Current restrictions
 
 * A crate will only have access to its own source directory during build time
