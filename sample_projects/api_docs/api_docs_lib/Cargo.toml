@@ -1,0 +1,27 @@
+[package]
+name = "api_docs_lib"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Gates `extra_item`.
+extra = []
+
+[dependencies]
+api_docs_dep = { path = "../api_docs_dep" }
+api_docs_macro = { path = "../api_docs_macro" }
+api_docs_hidden = { path = "../api_docs_hidden" }
+
+[[bin]]
+name = "api_docs_tool"
+path = "src/bin/api_docs_tool.rs"
+
+# Not documented, as by cargo doc.
+[[bin]]
+name = "undocumented_tool"
+path = "src/bin/undocumented_tool.rs"
+doc = false
+
+# The cfgs of the docs (cargo checks the cfgs, buildRustCrate doesn't).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docs_flag)", "cfg(from_cargo_config)"] }
