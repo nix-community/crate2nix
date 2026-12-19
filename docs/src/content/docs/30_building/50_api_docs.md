@@ -405,7 +405,8 @@ result/share/doc/
   which keeps its package, as for the other generated packages. It is added
   for a single member, too, although it then duplicates `"<member>-doc"`:
   that keeps the rule simple (any member with docs) and `.#doc` the same in
-  every workspace; an unused package costs nothing to evaluate.
+  every workspace. The cost: `nix flake check` evaluates it, and CI that
+  builds all packages builds the docs twice.
 
 ## Open questions / possible later additions
 

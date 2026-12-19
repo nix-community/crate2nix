@@ -145,8 +145,7 @@
           # `allWorkspaceMembers.members` share the derivations of their
           # common crates (older Cargo.nix files don't have them).
           members = cargoNix.allWorkspaceMembers.members or (lib.mapAttrs (_: member: member.build) (cargoNix.workspaceMembers or { }));
-          # `"<member>-examples"`, `"<member>-benches"`, `"<member>-doc"`
-          # and `doc`:
+          # `"<member>-examples"`, `"<member>-benches"` and `"<member>-doc"`:
           # only for the members that have any (as Cargo.nix records them),
           # and only with crate2nix's buildRustCrate, which can build them
           # (and with a Cargo.nix of a crate2nix that has them), so that the

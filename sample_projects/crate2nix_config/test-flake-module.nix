@@ -52,11 +52,12 @@ let
     crate2nix.packages.enable = true;
     crate2nix.args.buildRustCrateForPkgs = p: p.buildRustCrate;
   };
-  # A stand-in for a Cargo.nix of a workspace with the members `names`, e.g.
-  # `foo` and `foo-doc` (which keeps its package), `hidden` with nothing to
-  # document (`doc = false` for its library and its binary), `tool`, which
-  # only has a binary, and `doc` (which keeps its package, too).
-  stubPackages = names: (lib.evalModules {
+  # A stand-in for a Cargo.nix of a workspace with the members `names`,
+  # among them: `foo`; `foo-doc` or `doc`, which keep their packages;
+  # `hidden` with nothing to document (`doc = false` for its library and its
+  # binary); `tool`, which only has a binary. `withWorkspaceDoc = false`
+  # stands for an older Cargo.nix without `allWorkspaceMembersDoc`.
+  stubPackages = { names, withWorkspaceDoc ? true }: (lib.evalModules {
     modules = [
       perSystem
       { _module.args.pkgs = pkgs; }
@@ -80,7 +81,7 @@ let
           {
             inherit workspaceMembers;
             allWorkspaceMembers.members = builtins.mapAttrs (_: m: m.build) workspaceMembers;
-            allWorkspaceMembersDoc = { allWorkspaceMembersDoc = true; };
+            ${lib.optionalString withWorkspaceDoc "allWorkspaceMembersDoc = { allWorkspaceMembersDoc = true; };"}
             internal.crates = {
               foo.hasLib = true;
               foo-doc.hasLib = true;
@@ -93,11 +94,13 @@ let
       }
     ];
   }).config.packages;
-  stub = stubPackages [ "foo" "foo-doc" "hidden" "tool" ];
+  stub = stubPackages { names = [ "foo" "foo-doc" "hidden" "tool" ]; };
   # A member named `doc` keeps its package.
-  stubWithDocMember = stubPackages [ "doc" "hidden" ];
+  stubWithDocMember = stubPackages { names = [ "doc" "hidden" ]; };
   # Without any docs, there is no `doc` package.
-  stubWithoutDocs = stubPackages [ "hidden" ];
+  stubWithoutDocs = stubPackages { names = [ "hidden" ]; };
+  # Nor without `allWorkspaceMembersDoc`.
+  stubOld = stubPackages { names = [ "foo" ]; withWorkspaceDoc = false; };
   # The flake's own packages win over the module's.
   overridden = evaluateWith {
     crate2nix.packages.enable = true;
@@ -172,6 +175,7 @@ assert builtins.attrNames stubWithDocMember == [ "default" "doc" "doc-doc" "hidd
 assert stubWithDocMember.doc.build == "doc";
 assert stubWithDocMember.doc-doc == { docWithDependencies = "doc"; };
 assert builtins.attrNames stubWithoutDocs == [ "default" "hidden" ];
+assert builtins.attrNames stubOld == [ "default" "foo" "foo-doc" ];
 # Builds the `"<member>-doc"` package: the docs of the binary and of the
 # library that it depends on; and the `doc` package, whose index.html
 # redirects to the docs of the root crate.
