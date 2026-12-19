@@ -18,21 +18,22 @@ crate2nix builds them in derivations of their own, next to `build`, and you
 configure them in [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/),
 not with `.override`:
 
-| Attribute of a member | Like cargo's                         | Output                                                                 |
-| :-------------------- | :----------------------------------- | :--------------------------------------------------------------------- |
-| `build`               | `cargo build`                        | the library, in `lib`, and `bin/`                                      |
-| `testBuildOnly`       | `cargo test --no-run`                | `tests/`, see [Test binaries](/crate2nix/37_testing/30_test_binaries/) |
-| `examplesBuild`       | `cargo build --examples`             | `examples/`                                                            |
-| `benchesBuild`        | `cargo bench --no-run` (`--benches`) | `benches/`                                                             |
+| Attribute of a member | Like cargo's                       | Output                                                                 |
+| :-------------------- | :--------------------------------- | :--------------------------------------------------------------------- |
+| `build`               | `cargo build`                      | the library, in `lib`, and `bin/`                                      |
+| `testBuildOnly`       | `cargo test --no-run`              | `tests/`, see [Test binaries](/crate2nix/37_testing/30_test_binaries/) |
+| `examplesBuild`       | `cargo build --examples`           | `examples/`                                                            |
+| `benchesBuild`        | `cargo bench --no-run --bench '*'` | `benches/`                                                             |
 
-`rootCrate` and every entry of `workspaceMembers` have them, so `build` doesn't
-change, and a broken example never blocks the package. Two
+`rootCrate` and every entry of `workspaceMembers` have them. They are separate
+from `build`, so `build` doesn't change and a broken example never blocks the
+package. Two
 [checks](/crate2nix/37_testing/10_checks/) make sure that they keep working:
 
 | Check      | Like cargo's             | Does                                                  |
 | :--------- | :----------------------- | :---------------------------------------------------- |
 | `examples` | `cargo build --examples` | builds the examples of the member                     |
-| `benches`  | `cargo test --benches`   | builds the benchmarks and runs each once in test mode |
+| `benches`  | `cargo test --bench '*'` | builds the benchmarks and runs each once in test mode |
 
 ## Building examples
 
@@ -82,9 +83,9 @@ its own, by the name of its target:
 { pkgs, ... }:
 {
   # Not built, neither by `examplesBuild` nor by the check.
-  crates.my_lib.examples.targets.gui_demo.enable = false;
+  crates.my_lib.example.targets.gui_demo.enable = false;
   # Only for compiling the examples, never for `build`.
-  crates.my_lib.examples.build.buildInputs = [ pkgs.openssl ];
+  crates.my_lib.example.build.buildInputs = [ pkgs.openssl ];
 }
 ```
 
@@ -101,17 +102,20 @@ nix build -f Cargo.nix rootCrate.benchesBuild
 
 Benchmarks with `harness = false`, such as [criterion](https://docs.rs/criterion)
 benchmarks, are built as plain executables, those with the default harness with
-`rustc --test` like cargo does. Both end up in `benches/`.
+`rustc --test` like cargo does. Both end up in `benches/`. Like
+examples in `examples/`, they are named after their targets, without a hash
+(target names are unique within a kind).
 
-The `benches` check runs every benchmark once in test mode (`--test`), which
-executes each benchmark without measuring, like `cargo test --benches`:
+The `benches` check runs every benchmark once, like `cargo test --bench '*'`:
+without arguments, so that libtest and criterion run each benchmark once in
+test mode, without measuring:
 
 ```nix
 # crate2nix-config.nix
 {
   crates.my_lib.checks.benches.enable = true;
   # Like test.run: environment, packages and flags of the run, per target.
-  crates.my_lib.benches.run.parse = {
+  crates.my_lib.bench.run.parse = {
     env.PARSE_FIXTURES = "fixtures";
     flags = [ "--skip" "huge_input" ];
   };
@@ -120,22 +124,31 @@ executes each benchmark without measuring, like `cargo test --benches`:
 
 ## Options
 
-| Option                                  | Type           | Default           | Meaning                                                                                        |
-| :-------------------------------------- | :------------- | :---------------- | :--------------------------------------------------------------------------------------------- |
-| `checks.examples.enable`                | `null` or bool | `null` (disabled) | whether the member has the `examples` check                                                    |
-| `checks.benches.enable`                 | `null` or bool | `null` (disabled) | whether the member has the `benches` check                                                     |
-| `examples.build`                        | settings       | `{ }`             | settings of a layer (`buildInputs`, `env`, …) only for `examplesBuild`, like `test.build`      |
-| `benches.build`                         | settings       | `{ }`             | the same, only for `benchesBuild`                                                              |
-| `examples.targets.<name>.enable`        | bool           | `true`            | whether the example is built                                                                   |
-| `benches.targets.<name>.enable`         | bool           | `true`            | whether the benchmark is built (and so run by the check)                                       |
-| `benches.run.<name>`, `benches.run."*"` | run options    | as in `test.run`  | `env`, `flags`, `inputs`, `preRun`, `postRun` of the `benches` check, per benchmark or for all |
+| Option                              | Type           | Default           | Meaning                                                                                        |
+| :---------------------------------- | :------------- | :---------------- | :--------------------------------------------------------------------------------------------- |
+| `checks.examples.enable`            | `null` or bool | `null` (disabled) | whether the member has the `examples` check                                                    |
+| `checks.benches.enable`             | `null` or bool | `null` (disabled) | whether the member has the `benches` check                                                     |
+| `example.build`                     | settings       | `{ }`             | settings of a layer (`buildInputs`, `env`, …) only for compiling the member's examples         |
+| `bench.build`                       | settings       | `{ }`             | the same, only for compiling the member's benchmarks                                           |
+| `example.targets.<name>.enable`     | bool           | `true`            | whether the example is built                                                                   |
+| `bench.targets.<name>.enable`       | bool           | `true`            | whether the benchmark is built (and so run by the check)                                       |
+| `bench.run.<name>`, `bench.run."*"` | run options    | as in `test.run`  | `env`, `flags`, `inputs`, `preRun`, `postRun` of the `benches` check, per benchmark or for all |
 
 Like the other checks, `examples` and `benches` exist for workspace members
 only, are derivations of their own, and are in
 `workspaceMembers.<member>.checks.<check>` and `cargoNix.checks."<member>-<check>"`.
 The [flake-parts module](/crate2nix/30_building/30_flakes/#with-flake-parts) adds
 them with `crate2nix.checks.enable = true`. Enabling them for all members is
-`localCrates.checks.examples.enable = true;`.
+`localCrates.checks.examples.enable = true;` and
+`localCrates.checks.benches.enable = true;`.
+
+The options are singular like `test.build` and `test.run` (and cargo's
+`[[example]]` and `[[bench]]`); the checks are plural like `tests`.
+`example.build` and `bench.build` only apply to the member's own examples and
+benchmarks, not to its dependencies; in `localCrates` they apply to each
+member, in `dependencyCrates` they have no effect, with a warning, as checks
+there. `bench.run` has no `enable` and no `runner`: to leave a benchmark out,
+use `bench.targets.<name>.enable = false`.
 
 ## Semantics
 
@@ -144,26 +157,29 @@ them with `crate2nix.checks.enable = true`. Enabling them for all members is
   `[[example]]` and `[[bench]]` sections, including `path`, `crate-type` and
   `required-features`) in `Cargo.nix`, like it does for binaries today.
   `autoexamples = false` and `autobenches = false` are honoured. A `Cargo.nix`
-  generated by an older crate2nix has none, so `examplesBuild` builds an empty
-  `examples/`, with a warning to regenerate it.
+  generated by a crate2nix before this feature has none: `examplesBuild` and
+  `benchesBuild` build an empty output and the checks succeed, with a warning
+  to regenerate it.
 * A member without examples or benchmarks gets an empty `examples/` or
-  `benches/`; its checks succeed. A name in `examples.targets`,
-  `benches.targets` or `benches.run` that the crate doesn't have is an error.
+  `benches/`; its checks succeed. A name in `example.targets`,
+  `bench.targets` or `bench.run` that the crate doesn't have is an error.
 * Like tests, examples and benchmarks can use the crate's `dev-dependencies`,
-  and they link against the crate's own library. They are built with the same
-  feature set and the `test.build` settings as the test build, plus
-  `examples.build` or `benches.build`, so with
-  [`featureUnification = "workspace"`](/crate2nix/32_configuring/20_feature_unification/)
-  they share the dependency builds of all members' tests.
-* The library that examples and benchmarks link against is built without
-  `--test` and without the dev-dependencies, as with cargo, and shared with the
-  normal build: `examplesBuild` doesn't rebuild the library.
+  and they link against the crate's own library, which is built without
+  `--test`, as with cargo.
+* Features: as with cargo, the features that the dev-dependencies enable are
+  unified in (the feature set of the test build). Where that is the same as
+  `build`'s, `examplesBuild` reuses `build`'s library and dependencies; where
+  it isn't, it builds them again with these features, as cargo does.
+* [Profiles](/crate2nix/32_configuring/60_profiles/): `examplesBuild` uses the profile of `build`, `benchesBuild` the
+  `bench` profile, as cargo does. So `benchesBuild` shares the library and the
+  dependencies with `build` only if both profiles compile them the same way,
+  and neither shares them with the test builds, which use `testCargoProfile`.
+* `test.build` doesn't apply to examples and benchmarks; `example.build` and
+  `bench.build` do.
 * Examples with `crate-type = ["cdylib"]` or `["staticlib"]` end up in
   `examples/` as libraries.
 * Only the examples and benchmarks of workspace members are built, not those of
   their dependencies.
-* With [profiles](/crate2nix/32_configuring/60_profiles/), `benchesBuild` uses
-  the `bench` profile, `examplesBuild` the profile of `build`, as cargo does.
 * Cross-compilation: the executables are built for the host platform. The
   `benches` check doesn't exist if the build platform can't run them, like
   `tests`; `examples` always exists.
@@ -186,13 +202,13 @@ them with `crate2nix.checks.enable = true`. Enabling them for all members is
   `build` stays the release build, the settings live in one place
   (crate2nixConfig) and are shared by every import of the `Cargo.nix`, and
   nothing re-instantiates the member.
-* Should the `tests` check (or `baseConfig = "0.16"`'s next version) also build
+* Should the `tests` check (or a later base config, e.g. `"0.17"`) also build
   the examples, like `cargo test` does? That would catch broken examples in
   existing checks but makes them slower. A separate `examples` check that a
   future base config enables keeps them apart.
-* Should `test.build` apply to examples and benchmarks, too? They are built like
-  the tests (dev-dependencies, test feature set), so settings that the tests
-  need to compile usually apply; the alternative is that only
-  `examples.build`/`benches.build` do.
+* Should `test.build` apply to examples and benchmarks, too? They are built
+  with the dev-dependencies like the tests, so settings that the tests need to
+  compile often apply; this proposal keeps them apart, so that `test.build`
+  never changes `examplesBuild`.
 * Should the flake-parts module also add `packages.<member>-examples` with
   `crate2nix.packages.enable`?
