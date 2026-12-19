@@ -79,6 +79,12 @@ pub struct ResolvedCrate {
     /// The integration tests of a workspace member (`tests/`, `[[test]]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub test_targets: Vec<TestTarget>,
+    /// The examples of a workspace member (`examples/`, `[[example]]`).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub examples: Vec<ExampleTarget>,
+    /// The benchmarks of a workspace member (`benches/`, `[[bench]]`).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub benches: Vec<BenchTarget>,
     /// Library crate types (e.g. \["lib"\], \["cdylib", "rlib"\]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lib_crate_types: Vec<String>,
@@ -185,6 +191,46 @@ pub struct TestTarget {
     /// The features that must be enabled for the test to be built.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub required_features: Vec<String>,
+}
+
+/// An example target.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExampleTarget {
+    /// Example name.
+    pub name: String,
+    /// Source path relative to crate root.
+    pub path: String,
+    /// The crate types, if not `["bin"]`, e.g. `["cdylib"]`.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub crate_type: Vec<String>,
+    /// The features that must be enabled for the example to be built.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub required_features: Vec<String>,
+}
+
+/// A benchmark target.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchTarget {
+    /// Benchmark name.
+    pub name: String,
+    /// Source path relative to crate root.
+    pub path: String,
+    /// Whether it uses libtest's harness (`harness` in Cargo.toml).
+    #[serde(skip_serializing_if = "is_true", default = "default_true")]
+    pub harness: bool,
+    /// The features that must be enabled for the benchmark to be built.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub required_features: Vec<String>,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Normalize a crate name (hyphens → underscores) as Cargo does.
@@ -430,6 +476,30 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                     .map(|t| TestTarget {
                         name: t.name.clone(),
                         path: t.src_path.to_string_lossy().to_string(),
+                        required_features: t.required_features.clone(),
+                    })
+                    .collect(),
+                examples: crate_deriv
+                    .examples
+                    .iter()
+                    .map(|t| ExampleTarget {
+                        name: t.name.clone(),
+                        path: t.src_path.to_string_lossy().to_string(),
+                        crate_type: if t.crate_types == ["bin"] {
+                            vec![]
+                        } else {
+                            t.crate_types.clone()
+                        },
+                        required_features: t.required_features.clone(),
+                    })
+                    .collect(),
+                benches: crate_deriv
+                    .benches
+                    .iter()
+                    .map(|t| BenchTarget {
+                        name: t.name.clone(),
+                        path: t.src_path.to_string_lossy().to_string(),
+                        harness: t.harness,
                         required_features: t.required_features.clone(),
                     })
                     .collect(),

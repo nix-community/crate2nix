@@ -586,6 +586,8 @@ let
             requiredFeatures = [ ];
           }
         ];
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [
           "src/lib.rs"
           "src/main.rs"

@@ -353,6 +353,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         dependencies = [

@@ -169,6 +169,8 @@ let
         version = "0.1.0";
         edition = "2021";
         hasLib = true;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/crates/greeting";
         features = {
@@ -187,6 +189,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/main.rs" ];
         localCrate = "";
         nestedCrates = [ "/crates/greeting" ];

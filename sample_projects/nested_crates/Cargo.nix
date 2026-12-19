@@ -170,6 +170,8 @@ let
         version = "0.1.0";
         edition = "2021";
         hasLib = true;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/inner/deeper";
 
@@ -179,6 +181,8 @@ let
         version = "0.1.0";
         edition = "2021";
         hasLib = true;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [ "src/lib.rs" ];
         localCrate = "/inner";
         nestedCrates = [ "/deeper" ];
@@ -199,6 +203,8 @@ let
           }
         ];
         hasLib = false;
+        examples = [ ];
+        benches = [ ];
         sourceRoots = [
           "build.rs"
           "src/main.rs"
