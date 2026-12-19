@@ -165,8 +165,14 @@ xdg-open result/share/doc/index.html
   its `name`) works, building or evaluating its derivation is an error that
   explains how to switch.
 * The [flake-parts module](/crate2nix/30_building/30_flakes/#with-flake-parts)
-  adds the `"<member>-doc"` packages, but not this one: add it yourself, as
-  above. A flake package for the workspace tree could follow.
+  adds it as the package `doc` with `crate2nix.packages.enable = true`
+  (`nix build .#doc`), next to the `"<member>-doc"` packages: only with
+  crate2nix's `buildRustCrate` and if any member has something to document,
+  like these. It is added for a workspace with a single member, too, where
+  it documents the same crates as `"<member>-doc"`, so that `.#doc` is the
+  docs of the workspace in every flake. A workspace member named `doc` keeps
+  its package; the tree is then only in
+  `config.crate2nix.cargoNixResult.allWorkspaceMembersDoc`.
 
 ## Configuring the docs
 
@@ -392,6 +398,15 @@ result/share/doc/
   other members dangling, an error would make the tree unusable for most
   workspaces with this setting.
 
+* The flake-parts module's package for `allWorkspaceMembersDoc` is `doc`:
+  short, like `nix build .#doc` for `cargo doc --workspace`, and it can't
+  clash with the generated packages (`default`, `"<member>-examples"`,
+  `"<member>-benches"`, `"<member>-doc"`), only with a member named `doc`,
+  which keeps its package, as for the other generated packages. It is added
+  for a single member, too, although it then duplicates `"<member>-doc"`:
+  that keeps the rule simple (any member with docs) and `.#doc` the same in
+  every workspace; an unused package costs nothing to evaluate.
+
 ## Open questions / possible later additions
 
 * Caching: `docWithDependencies` rebuilds the docs of all dependencies when
@@ -400,6 +415,3 @@ result/share/doc/
   cheaply, but they need nightly or `RUSTC_BOOTSTRAP`.
 * Should `doc` live on the crate derivation (`build.doc`, a passthru
   attribute) instead of next to `build`?
-* Should the flake-parts module also add a package for
-  `allWorkspaceMembersDoc`, the docs of the whole workspace, next to the
-  `"<member>-doc"` packages?
