@@ -1,9 +1,9 @@
 ---
-title: Checks (tests, doctests, clippy and rustfmt)
+title: Checks (tests, doctests, clippy, rustfmt and docs)
 ---
 
 A check is a derivation that looks at one workspace member and either succeeds
-or fails the build. crate2nix has eight built-in checks:
+or fails the build. crate2nix has nine built-in checks:
 
 | Check         | Like cargo's                         | Does                                                                                             |
 | :------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------- |
@@ -15,6 +15,7 @@ or fails the build. crate2nix has eight built-in checks:
 | `fmt`         | `cargo fmt --check`                  | checks that the sources of all targets are formatted with rustfmt                                |
 | `examples`    | `cargo build --examples`             | builds the examples                                                                              |
 | `benches`     | `cargo test --bench '*'`             | builds the benchmarks and runs each once in test mode                                            |
+| `docs`        | `RUSTDOCFLAGS=-Dwarnings cargo doc`  | documents the library and the binaries and fails on rustdoc's warnings, see [API docs](/crate2nix/30_building/50_api_docs/) |
 
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) module. No
@@ -253,7 +254,7 @@ benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
 
 ## Semantics
 
-* `doctests`, `clippy`, `clippyTests`, `examples` and `benches` need [crate2nix's
+* `doctests`, `clippy`, `clippyTests`, `examples`, `benches` and `docs` need [crate2nix's
   `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/), as in the
   example above. With nixpkgs' one, evaluating them is an error that says how to
   switch. `tests` works with both.
@@ -279,7 +280,7 @@ benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
   can't run executables of the host platform, except those of proc-macros, which
   are [built for the build
   platform](/crate2nix/32_configuring/40_build_platform_crates/#proc-macro-workspace-members).
-  The clippy, `fmt` and `examples` checks always exist.
+  The clippy, `fmt`, `examples` and `docs` checks always exist.
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
   (`lib/build-from-json.nix`) has no checks. It accepts these options but
   ignores them, with a warning. It has `examplesBuild` and `benchesBuild`.

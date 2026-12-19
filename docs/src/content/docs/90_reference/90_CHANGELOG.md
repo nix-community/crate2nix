@@ -106,6 +106,7 @@ Before enabling filtering, check whether any [parent crates read nested files](#
 [v016-known-limitations]: https://nix-community.github.io/crate2nix/0.16/30_building/90_build_rust_crate/#known-limitations
 [v016-proc-macro-workspace-members]: https://nix-community.github.io/crate2nix/0.16/32_configuring/40_build_platform_crates/#proc-macro-workspace-members
 [v016-private-registries]: https://nix-community.github.io/crate2nix/0.16/32_configuring/80_private_registries/
+[v016-api-docs]: https://nix-community.github.io/crate2nix/0.16/30_building/50_api_docs/
 
 ### Breaking changes
 
@@ -181,6 +182,17 @@ The [0.16 base config][v016-base-configs-baseconfig] enables Cargo profiles and 
   * **Test execution** with workspace members' `runTests` and `testRunner`,
     and test selection through `build.override`'s `runTests` list.
 
+* [Issue #115](https://github.com/nix-community/crate2nix/issues/115): API docs
+  with rustdoc. Workspace members have `doc` (like `cargo doc --no-deps`) and
+  `docWithDependencies` (like `cargo doc`), with the HTML in `share/doc`, and
+  the `docs` check (`checks.docs.enable`, with `checks.docs.args`, by default
+  `-Dwarnings`) fails on rustdoc's warnings. crate2nixConfig's `doc` block
+  sets `rustdocFlags`, `includeInDependents` and `features` (`"build"`,
+  `"all"` or a list). The `rustdocflags` of `.cargo/config.toml` apply to the
+  docs and the doctests. They need crate2nix's `buildRustCrate`, which got
+  the `rustdocOf` argument. For them, `Cargo.nix` records `doc = false` of
+  libraries and binaries, and all features of local crates. See [API
+  documentation][v016-api-docs].
 * [Issue #449](https://github.com/nix-community/crate2nix/issues/449) by [@jrobsonchase]: The `fmt`
   check (`checks.fmt.enable`): `rustfmt --check` on the sources of all targets
   of a workspace member and the modules they declare, like

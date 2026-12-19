@@ -41,11 +41,16 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
+| `checks.docs.args`                                                      | list of strings                        | replaced by a definition, concatenated                       |
+| `doc.rustdocFlags`                                                      | list of strings                        | appended                                                     |
+| `doc.includeInDependents`                                               | bool, default `true`                   | single value                                                 |
+| `doc.features`                                                          | `"build"`, `"all"` or list of strings  | single value; only for workspace members                     |
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging). The options that
 only `crates.<key>` has can't be set in `buildPlatform`, `targetPlatform` and
-`test.build`.
+`test.build`, and neither can `doc`, see [API
+documentation](/crate2nix/30_building/50_api_docs/#options).
 
 `lints`: `"cargo"` takes the `[lints]` of the crate's `Cargo.toml` (with
 `lints.workspace = true` resolved from the workspace), which `crate2nix
