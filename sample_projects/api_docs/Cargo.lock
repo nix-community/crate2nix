@@ -21,8 +21,13 @@ dependencies = [
  "api_docs_dep",
  "api_docs_hidden",
  "api_docs_macro",
+ "api_docs_shadow",
 ]
 
 [[package]]
 name = "api_docs_macro"
 version = "0.1.0"
+
+[[package]]
+name = "api_docs_shadow"
+version = "0.2.0"

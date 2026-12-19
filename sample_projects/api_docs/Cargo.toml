@@ -8,4 +8,7 @@ members = [
     "api_docs_macro",
     "api_docs_hidden",
 ]
+# Not a member: a dependency with the library name of the member
+# `api_docs_broken`.
+exclude = ["api_docs_shadow"]
 resolver = "2"

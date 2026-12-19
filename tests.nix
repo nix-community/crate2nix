@@ -3154,6 +3154,13 @@ in
         withNixpkgsBuilder = pkgs.callPackage generated { crate2nixConfig = env; };
         fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # `allWorkspaceMembersDoc`, with the base config "0.16"
+        # (featureUnification = "workspace") or with "package".
+        tree = config: (withBase config).allWorkspaceMembersDoc;
+        packageTree = config: (withConfig ({ featureUnification = "package"; } // config)).allWorkspaceMembersDoc;
+        # The derivation that documents the crate `name` in the docs `drv`.
+        rustdocDrvOf = drv: name:
+          drvPath (lib.findFirst (d: d.name == "rust_${name}-0.1.0-rustdoc") (throw "no ${name}") drv.rustdocDerivations);
         # JSON mode, from Cargo.json.
         json = import ./lib/build-from-json.nix {
           inherit pkgs;
@@ -3215,6 +3222,39 @@ in
         "default"
       ];
       assert drvPath flakePackages.api_docs_lib-doc == drvPath default.docWithDependencies;
+      # `allWorkspaceMembersDoc` exists, but doesn't evaluate either.
+      assert withNixpkgsBuilder ? allWorkspaceMembersDoc;
+      assert withNixpkgsBuilder.allWorkspaceMembersDoc.name == "all-workspace-members-doc";
+      assert fails withNixpkgsBuilder.allWorkspaceMembersDoc.drvPath;
+      # `allWorkspaceMembersDoc`: the members in dependency order, a member
+      # instead of a dependency with its library name (api_docs_shadow).
+      # api_docs_hidden, whose library has `doc = false`, is run with its
+      # binaries only, of which it has none.
+      assert map (d: d.name) (tree { }).rustdocDerivations == [
+        "rust_api_docs_broken-0.1.0-rustdoc"
+        "rust_api_docs_dep-0.1.0-rustdoc"
+        "rust_api_docs_hidden-0.1.0-rustdoc"
+        "rust_api_docs_macro-0.1.0-rustdoc"
+        "rust_api_docs_lib-0.1.0-rustdoc"
+      ];
+      # With featureUnification = "workspace" and the features of `build`,
+      # the members' docs share the derivations of `build`.
+      assert lib.all (name: rustdocDrvOf (tree { }) name == rustdocDrvOf default.docWithDependencies name) [
+        "api_docs_lib"
+        "api_docs_dep"
+        "api_docs_macro"
+      ];
+      # The features are resolved once for all members: with "package",
+      # too, api_docs_dep, a member, has the feature that api_docs_lib
+      # enables for it ...
+      assert rustdocDrvOf (packageTree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_dep"
+        == rustdocDrvOf (withConfig { crates.api_docs_lib.doc.features = "all"; featureUnification = "package"; }).workspaceMembers.api_docs_lib.docWithDependencies "api_docs_dep";
+      # ... with doc.features, else that of `build`.
+      assert rustdocDrvOf (packageTree { }) "api_docs_dep"
+        == rustdocDrvOf (withConfig { featureUnification = "package"; }).workspaceMembers.api_docs_dep.doc "api_docs_dep";
+      # With featureUnification = "metadata", only the features of `build`.
+      assert fails (withConfig { featureUnification = "metadata"; crates.api_docs_lib.doc.features = "all"; }).allWorkspaceMembersDoc.drvPath;
+      assert !fails (withConfig { featureUnification = "metadata"; }).allWorkspaceMembersDoc.drvPath;
       pkgs.runCommand "api_docs" { } ''
         # `docWithDependencies`: the member, its binaries (not those with
         # `doc = false`) and its normal dependencies, with the code that the
@@ -3286,7 +3326,46 @@ in
         echo ${(lib' doctests).checks.doctests}
         grep -F 'without the rustdocflags of .cargo/config.toml' ${failure (lib' (doctests // { dotCargoConfig = false; })).checks.doctests}
 
+        # `allWorkspaceMembersDoc`: all members (also with
+        # `doc.includeInDependents = false`, not a library with `doc =
+        # false`), their binaries and their dependencies, with links between
+        # them.
+        ws=${tree { }}
+        ${has (tree { }) "api_docs_lib" "struct.Wrapper.html"}
+        ${has (tree { }) "api_docs_tool" "index.html"}
+        ${hasNot (tree { }) "undocumented_tool" "index.html"}
+        ${has (tree { }) "api_docs_dep" "struct.GeneratedType.html"}
+        ${has (tree { }) "api_docs_macro" "attr.documented.html"}
+        ${has (tree { }) "api_docs_broken" "index.html"}
+        ${hasNot (tree { }) "api_docs_hidden" "index.html"}
+        ${has (tree { crates.api_docs_dep.doc.includeInDependents = false; }) "api_docs_dep" "index.html"}
+        grep -qF '../api_docs_dep/struct.DepType.html' $ws/${docs}/api_docs_lib/struct.Wrapper.html
+        grep -qF api_docs_broken $ws/${docs}/crates.js
+        # The member, not the dependency with its library name.
+        grep -qF 'A library with a broken intra-doc link' $ws/${docs}/api_docs_broken/index.html
+        ! grep -qF 'The shadow' $ws/${docs}/api_docs_broken/index.html
+        # docWithDependencies documents the dependency.
+        grep -qF 'The shadow' ${default.docWithDependencies}/${docs}/api_docs_broken/index.html
+        # Without a root crate, index.html lists the members' docs.
+        grep -qF 'href="api_docs_lib/index.html"' $ws/${docs}/index.html
+        grep -qF 'href="api_docs_tool/index.html"' $ws/${docs}/index.html
+        grep -qF 'href="api_docs_macro/index.html"' $ws/${docs}/index.html
+        ! grep -qF 'api_docs_hidden' $ws/${docs}/index.html
+        # The features of `build`, or each member's `doc.features`, resolved
+        # together: api_docs_lib's `extra` enables `unified` of api_docs_dep.
+        ${hasNot (tree { }) "api_docs_lib" "fn.extra_item.html"}
+        ${hasNot (tree { }) "api_docs_dep" "struct.UnifiedItem.html"}
+        ${has (tree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_lib" "fn.extra_item.html"}
+        ${has (tree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_dep" "struct.UnifiedItem.html"}
+        ${has (packageTree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_dep" "struct.UnifiedItem.html"}
+        ${hasNot (withConfig { featureUnification = "package"; }).workspaceMembers.api_docs_dep.doc "api_docs_dep" "struct.UnifiedItem.html"}
+
         # JSON mode.
+        ${has json.allWorkspaceMembersDoc "api_docs_dep" "struct.GeneratedType.html"}
+        ${has json.allWorkspaceMembersDoc "api_docs_tool" "index.html"}
+        ${hasNot json.allWorkspaceMembersDoc "api_docs_hidden" "index.html"}
+        grep -qF 'A library with a broken intra-doc link' ${json.allWorkspaceMembersDoc}/${docs}/api_docs_broken/index.html
+        grep -qF 'href="api_docs_lib/index.html"' ${json.allWorkspaceMembersDoc}/${docs}/index.html
         ${has json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_dep" "struct.GeneratedType.html"}
         ${has json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_lib" "fn.cargo_config_item.html"}
         ${hasNot json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_hidden" "index.html"}

@@ -3,3 +3,7 @@ name = "api_docs_dep"
 version = "0.1.0"
 edition = "2021"
 build = "build.rs"
+
+[features]
+# Gates `UnifiedItem`; `api_docs_lib`'s feature `extra` enables it.
+unified = []

@@ -1,0 +1,8 @@
+[package]
+name = "api_docs_shadow"
+version = "0.2.0"
+edition = "2021"
+
+# The library name of the workspace member `api_docs_broken`.
+[lib]
+name = "api_docs_broken"

@@ -872,11 +872,12 @@ let
         }
     else { };
 
-  # The crates that the docs of the member `packageId` document, in
-  # dependency order: `[ { packageId; graph; isRoot; } ]`.
-  docCrates = { packageId, withDependencies }:
+  # The crates that the docs of the members `packageIds` document, in
+  # dependency order: `[ { packageId; graph; isRoot; } ]`. Each member is a
+  # root, documented with its binaries; of the crates with the same library
+  # name, a root wins (see `docCratesOfRoots` in the generated Cargo.nix).
+  docCrates = { packageIds, withDependencies }:
     let
-      graph = rootGraphOf packageId;
       # `dropDependencies`: as in `build`, without the dependencies.
       dropsDependencies = node: (docBuildSettingsOf node).dropDependencies or false;
       nodeOf = graph: packageId: {
@@ -895,13 +896,23 @@ let
         if acc.seen ? ${node.key} then acc
         else
           let
-            after = lib.foldl' visit (acc // { seen = acc.seen // { ${node.key} = true; }; }) (depsOf node);
+            after = lib.foldl' visit (acc // { seen = acc.seen // { ${node.key} = true; }; })
+              (lib.optionals withDependencies (depsOf node));
           in
           after // { order = after.order ++ [ node ]; };
-      root = nodeOf graph packageId;
-      ordered = if withDependencies then (visit { seen = { }; order = [ ]; } root).order else [ root ];
-      isRoot = node: node.key == root.key;
+      rootNodes = map (packageId: nodeOf (rootGraphOf packageId) packageId) packageIds;
+      rootKeys = lib.genAttrs (map (node: node.key) rootNodes) (_: true);
+      ordered = (lib.foldl' visit { seen = { }; order = [ ]; } rootNodes).order;
+      isRoot = node: rootKeys ? ${node.key};
       libNameOf = id: lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${id}.libName or resolved.crates.${id}.crateName);
+      # A root whose library has `doc = false` is documented with its
+      # binaries only, so its library name takes no part in the dedup.
+      dedupKeyOf =
+        node:
+        if isRoot node && !(resolved.crates.${node.packageId}.libDoc or true) then
+          "bins-only ${node.key}"
+        else
+          libNameOf node.packageId;
       documented = node:
         isRoot node
         || (resolved.crates.${node.packageId}.libDoc or true) && (docSettingsFor node.packageId).includeInDependents;
@@ -916,11 +927,11 @@ let
             roots = builtins.filter isRoot nodes;
             newer = a: b: builtins.compareVersions resolved.crates.${a.packageId}.version resolved.crates.${b.packageId}.version > 0;
           in
-          (if roots != [ ] then builtins.head roots else builtins.head (lib.sort newer nodes)).key)
-        (lib.groupBy (node: libNameOf node.packageId) candidates);
+          (builtins.head (lib.sort newer (if roots != [ ] then roots else nodes))).key)
+        (lib.groupBy dedupKeyOf candidates);
     in
     map (node: { inherit (node) packageId graph; isRoot = isRoot node; })
-      (builtins.filter (node: chosen.${libNameOf node.packageId} == node.key) candidates);
+      (builtins.filter (node: chosen.${dedupKeyOf node} == node.key) candidates);
 
   dotCargoConfigRustdocflags = dotCargoConfigLib.rustdocflags {
     inherit (dotCargoConfigResolved) settings;
@@ -929,10 +940,49 @@ let
 
   # The docs of the crates of `docCrates` in `share/doc`, see `docTree` in
   # the generated Cargo.nix.
-  docTree = { name, packageId, withDependencies }:
+  # `index.html` redirects to the docs of the library of `redirectTo` (a
+  # package id), if they exist, otherwise it lists those of the libraries
+  # and binaries of `listed` (package ids) that exist, if any.
+  docTree = { name, packageIds, withDependencies, redirectTo ? null, listed ? [ ] }:
     let
-      entries = docCrates { inherit packageId withDependencies; };
-      rootLibName = lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${packageId}.libName or resolved.crates.${packageId}.crateName);
+      entries = docCrates { inherit packageIds withDependencies; };
+      libNameOf = packageId: lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${packageId}.libName or resolved.crates.${packageId}.crateName);
+      binNamesOf = packageId:
+        map (lib.replaceStrings [ "-" ] [ "_" ])
+          ([ resolved.crates.${packageId}.crateName ]
+            ++ map (bin: bin.name) (builtins.filter (bin: bin ? name && bin.name != ",") (resolved.crates.${packageId}.crateBin or [ ])));
+      # Not the library with `doc = false` (another crate may have its name).
+      libDirsOf = packageId: lib.optional (resolved.crates.${packageId}.libDoc or true) (libNameOf packageId);
+      links = lib.unique (lib.concatMap (packageId: libDirsOf packageId ++ binNamesOf packageId) listed);
+      doc = "$out/share/doc";
+      list = ''
+        items=
+        for dir in ${lib.escapeShellArgs links}; do
+          if [ -e "${doc}/$dir/index.html" ]; then
+            items="$items<li><a href=\"$dir/index.html\">$dir</a></li>
+        "
+          fi
+        done
+        if [ -n "$items" ]; then
+          {
+            echo '<!DOCTYPE html>'
+            echo '<meta charset="utf-8"><title>Crates</title>'
+            echo '<h1>Crates</h1>'
+            echo '<ul>'
+            printf '%s' "$items"
+            echo '</ul>'
+          } > ${doc}/index.html
+        fi
+      '';
+      redirect = libName: ''
+        if [ -e ${doc}/${libName}/index.html ]; then
+          cat > ${doc}/index.html <<'EOF'
+        <!DOCTYPE html>
+        <meta http-equiv="refresh" content="0; url=${libName}/index.html">
+        <a href="${libName}/index.html">${libName}</a>
+        EOF
+        ${lib.optionalString (links != [ ]) "else\n${list}"}fi
+      '';
       settingsOf = docBuildSettingsOf;
       rustdocOf = entry:
         let
@@ -983,13 +1033,7 @@ let
     pkgs.buildPackages.runCommand name { passthru.documentedCrates = map (e: e.packageId) entries; } ''
       mkdir -p $out/share/doc
       ${lib.concatMapStrings commandOf entries}
-      if [ -e $out/share/doc/${rootLibName}/index.html ]; then
-        cat > $out/share/doc/index.html <<'EOF'
-      <!DOCTYPE html>
-      <meta http-equiv="refresh" content="0; url=${rootLibName}/index.html">
-      <a href="${rootLibName}/index.html">${rootLibName}</a>
-      EOF
-      fi
+      ${if redirectTo != null then redirect (builtins.head (libDirsOf redirectTo ++ binNamesOf redirectTo)) else list}
     '';
 
   # `doc` and `docWithDependencies` of a member.
@@ -999,8 +1043,8 @@ let
       checked = builtins.seq crate2nixConfigIgnoredChecked;
     in
     {
-      doc = checked (docTree { name = "${name}-doc"; inherit packageId; withDependencies = false; });
-      docWithDependencies = checked (docTree { name = "${name}-doc-with-dependencies"; inherit packageId; withDependencies = true; });
+      doc = checked (docTree { name = "${name}-doc"; packageIds = [ packageId ]; withDependencies = false; redirectTo = packageId; });
+      docWithDependencies = checked (docTree { name = "${name}-doc-with-dependencies"; packageIds = [ packageId ]; withDependencies = true; redirectTo = packageId; });
     };
 
 in
@@ -1041,6 +1085,21 @@ in
       paths = builtins.attrValues members;
       passthru = { inherit members; };
     };
+
+  # As in the generated Cargo.nix: the docs of all members and of their
+  # dependencies in one tree, like `cargo doc --workspace`, with the
+  # features that cargo resolved for all of them together.
+  allWorkspaceMembersDoc =
+    let
+      packageIds = builtins.attrValues resolved.workspaceMembers;
+    in
+    builtins.seq crate2nixConfigIgnoredChecked (docTree {
+      name = "all-workspace-members-doc";
+      inherit packageIds;
+      withDependencies = true;
+      redirectTo = if resolved.root != null && builtins.elem resolved.root packageIds then resolved.root else null;
+      listed = packageIds;
+    });
 
   # As in the generated Cargo.nix: the test builds of all members, linked by
   # name. They share the graph `builtCrates` anyway.

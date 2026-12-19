@@ -371,6 +371,21 @@ let
       in
       pkgs.linkFarm "all-workspace-members-test-build-only" members // { inherit members; };
 
+    # The API docs of all workspace members and of their normal
+    # dependencies in one tree, in share/doc, like `cargo doc --workspace`,
+    # e.g. `nix build -f Cargo.nix allWorkspaceMembersDoc`. The features are
+    # resolved once for all members, each with its `doc.features`; with
+    # featureUnification = "workspace" and the features of `build`, the
+    # docs share the crate derivations of `build`. Of the crates with the
+    # same library name, a member wins. `index.html` redirects to the docs
+    # of the root crate, if any, otherwise it lists the members. Needs
+    # crate2nix's buildRustCrate. See
+    # https://nix-community.github.io/crate2nix/30_building/50_api_docs/
+    allWorkspaceMembersDoc = internal.workspaceDoc {
+      packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
+      inherit rootPackageId;
+    };
+
     # The `config.json` of the alternative registries, by URL.
     registries = builtins.mapAttrs (
       url: sha256:
@@ -437,6 +452,7 @@ lib.optionalAttrs (rootPackageId != null) {
     checks
     allWorkspaceMembersChecks
     allWorkspaceMembersTestBuildOnly
+    allWorkspaceMembersDoc
     ;
 }
 // lib.optionalAttrs (registryHashes != null) {

@@ -517,10 +517,11 @@ let
       description = ''
         Flags for `rustdoc` when documenting the crate, e.g.
         `[ "--document-private-items" ]`: in `doc` and `docWithDependencies`
-        of the workspace members (also for the dependencies that they
-        document) and in the `docs` check. After the crate's lints and the
-        `rustdocflags` of `.cargo/config.toml`, so that they win; in the
-        check, before `checks.docs.args`. Not for the documentation tests
+        of the workspace members and in `allWorkspaceMembersDoc` (also for
+        the dependencies that they document) and in the `docs` check.
+        After the crate's lints and the `rustdocflags` of
+        `.cargo/config.toml`, so that they win; in the check, before
+        `checks.docs.args`. Not for the documentation tests
         (`test.run.doc."*".flags`). Appended.
       '';
     };
@@ -529,9 +530,10 @@ let
       default = true;
       description = ''
         Whether the crate is documented in the `docWithDependencies` of the
-        workspace members that depend on it, e.g. `false` for a dependency
-        whose docs don't build; links to it don't resolve then. A member's
-        own `doc` and `docWithDependencies` always document it. Different
+        workspace members that depend on it and in `allWorkspaceMembersDoc`,
+        e.g. `false` for a dependency whose docs don't build; links to it
+        don't resolve then. A member's own `doc` and `docWithDependencies`,
+        and `allWorkspaceMembersDoc`, always document it. Different
         values in the layers that apply to a crate are a conflict unless a
         priority (`lib.mkDefault`, `lib.mkForce`) decides.
       '';
@@ -554,7 +556,9 @@ let
         graph once more, as for the tests: the dependencies whose features
         change are built again for the docs, and `docWithDependencies`
         documents them with these features. With `featureUnification =
-        "metadata"`, only `"build"` works. Only for workspace members: in
+        "metadata"`, only `"build"` works. `allWorkspaceMembersDoc` resolves
+        the features once for all members, each with its `doc.features`,
+        like `cargo doc --workspace`. Only for workspace members: in
         `dependencyCrates`, or for a crate that isn't a member, it has no
         effect, with a warning. Different values in the layers that apply to
         a crate are a conflict unless a priority (`lib.mkDefault`,
