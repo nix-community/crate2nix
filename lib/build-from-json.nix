@@ -188,7 +188,9 @@ let
         ++ lib.optional (trueOrFails (testRunAsksFor layer.test.run)) "${layerName}.test.run"
         # Only the `benches` check, which JSON mode doesn't have, runs the
         # benchmarks.
-        ++ lib.optional (trueOrFails (benchRunAsksFor layer.bench.run)) "${layerName}.bench.run";
+        ++ lib.optional (trueOrFails (benchRunAsksFor layer.bench.run)) "${layerName}.bench.run"
+        # Cargo resolved the features: the docs have those of `build`.
+        ++ lib.optional (trueOrFails (layer.doc.features != defaults.doc.features)) "${layerName}.doc.features";
       benchRunDefaults = { inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; };
       benchRunAsksFor = run:
         lib.any (settings: lib.any (name: settings.${name} != benchRunDefaults.${name}) (builtins.attrNames benchRunDefaults))
@@ -210,11 +212,13 @@ let
         (builtins.attrNames crate2nixConfigIgnoredDefaults);
       features = lib.intersectLists [ "rootFeatures" "featureUnification" "resolverVersion" ] ignored;
       layerSettings = crate2nixConfigIgnoredLayerSettings;
+      docFeatures = builtins.filter (lib.hasSuffix ".doc.features") layerSettings;
     in
     lib.optional (ignored ++ layerSettings != [ ])
       ("crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " (ignored ++ layerSettings)}."
         + lib.optionalString (features != [ ]) " Pass the features to `crate2nix generate --format json`."
-        + lib.optionalString (layerSettings != [ ]) " Checks and test runs need a generated Cargo.nix.");
+        + lib.optionalString (layerSettings != docFeatures) " Checks and test runs need a generated Cargo.nix."
+        + lib.optionalString (docFeatures != [ ]) " The docs have the features of `build`; other features need a generated Cargo.nix.");
 
   # Warns once, when the config is first used or inspected.
   crate2nixConfigIgnoredChecked =
@@ -574,6 +578,7 @@ let
         # Whether these crates run during the build (crate2nixConfig's
         # `buildPlatform`).
         inherit forBuildPlatform;
+        pkgs = cratePkgs;
       };
     in
     self;
@@ -846,6 +851,150 @@ let
     )
     resolved.crates;
 
+  # The API docs, as in the generated Cargo.nix (see `docCrates`, `docTree`
+  # and `memberDocsIn` there), with the features of `build`: cargo resolved
+  # them, so `doc.features` is ignored, with a warning.
+  docSettingsFor = packageId:
+    {
+      rustdocFlags = [ ];
+      includeInDependents = true;
+    }
+    // lib.optionalAttrs crate2nixConfigUsed (crate2nixConfigResolved.docFor packageId);
+
+  # The crates that the docs of the member `packageId` document, in
+  # dependency order: `[ { packageId; graph; isRoot; } ]`.
+  docCrates = { packageId, withDependencies }:
+    let
+      graph = rootGraphOf packageId;
+      nodeOf = graph: packageId: {
+        key = "${if graph.forBuildPlatform then "host" else "target"} ${packageId}";
+        inherit graph packageId;
+      };
+      depsOf = node:
+        map
+          (dep:
+            nodeOf
+              (if resolved.crates.${dep.packageId}.procMacro or false then node.graph.build else node.graph)
+              dep.packageId)
+          (filterDeps (resolved.crates.${node.packageId}.dependencies or [ ]) node.graph.pkgs.stdenv.hostPlatform);
+      visit = acc: node:
+        if acc.seen ? ${node.key} then acc
+        else
+          let
+            after = lib.foldl' visit (acc // { seen = acc.seen // { ${node.key} = true; }; }) (depsOf node);
+          in
+          after // { order = after.order ++ [ node ]; };
+      root = nodeOf graph packageId;
+      ordered = if withDependencies then (visit { seen = { }; order = [ ]; } root).order else [ root ];
+      isRoot = node: node.key == root.key;
+      libNameOf = id: lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${id}.libName or resolved.crates.${id}.crateName);
+      documented = node:
+        isRoot node
+        || (resolved.crates.${node.packageId}.libDoc or true) && (docSettingsFor node.packageId).includeInDependents;
+      inTargetGraph = builtins.listToAttrs
+        (map (node: lib.nameValuePair node.packageId true) (builtins.filter (node: !node.graph.forBuildPlatform) ordered));
+      candidates = builtins.filter
+        (node: documented node && (!node.graph.forBuildPlatform || !(inTargetGraph ? ${node.packageId})))
+        ordered;
+      chosen = lib.mapAttrs
+        (_: nodes:
+          let
+            roots = builtins.filter isRoot nodes;
+            newer = a: b: builtins.compareVersions resolved.crates.${a.packageId}.version resolved.crates.${b.packageId}.version > 0;
+          in
+          (if roots != [ ] then builtins.head roots else builtins.head (lib.sort newer nodes)).key)
+        (lib.groupBy (node: libNameOf node.packageId) candidates);
+    in
+    map (node: { inherit (node) packageId graph; isRoot = isRoot node; })
+      (builtins.filter (node: chosen.${libNameOf node.packageId} == node.key) candidates);
+
+  dotCargoConfigRustdocflags = dotCargoConfigLib.rustdocflags {
+    inherit (dotCargoConfigResolved) settings;
+    triple = stdenv.hostPlatform.rust.rustcTarget;
+  };
+
+  # The docs of the crates of `docCrates` in `share/doc`, see `docTree` in
+  # the generated Cargo.nix.
+  docTree = { name, packageId, withDependencies }:
+    let
+      entries = docCrates { inherit packageId withDependencies; };
+      rootLibName = lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${packageId}.libName or resolved.crates.${packageId}.crateName);
+      settingsOf = entry:
+        if crate2nixConfigUsed then
+          crate2nixConfigResolved.settingsFor
+            {
+              inherit (entry) packageId;
+              variant = if entry.graph.forBuildPlatform then "buildPlatform" else "normal";
+              usesBuildPackages = entry.graph.forBuildPlatform && isCrossCompiling;
+            }
+        else { };
+      rustdocOf = entry:
+        let
+          drv = entry.graph.crates.${entry.packageId};
+          marker = drv.crate2nix or { };
+          cargoLints = resolved.crates.${entry.packageId}.lints or { };
+          extraLints = lib.optionalAttrs
+            (entry.isRoot && (settingsOf entry).lints or null == "cargo" && cargoLints ? rustdoc)
+            { inherit (cargoLints) rustdoc; };
+        in
+        if (marker.builder or null) == "crate2nix" && builtins.elem "rustdoc" (marker.features or [ ]) then
+          (drv.override (args: { rustdocOf = drv; }
+            // lib.optionalAttrs (extraLints != { }) { lints = (args.lints or { }) // extraLints; })).overrideAttrs
+            (_: {
+              postBuild = "";
+              preInstall = "";
+              postInstall = "";
+              preFixup = "";
+              postFixup = "";
+            })
+        else
+          throw ''
+            crate2nix: documenting crates (`doc`, `docWithDependencies`) needs crate2nix's buildRustCrate.
+            Use crate2nix's, e.g. by passing
+              buildRustCrateForPkgs = crate2nix.tools.''${system}.buildRustCrateForPkgs;
+            See https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/
+          '';
+      dotCargoConfigEnv = dotCargoConfigResolved.env.vars;
+      envScript = pkgs.buildPackages.writeText "crate2nix-cargo-config-env.sh" (dotCargoConfigLib.envHookScript dotCargoConfigEnv);
+      envValue = v: if builtins.isBool v then (if v then "1" else "") else toString v;
+      commandOf = entry:
+        let
+          flags =
+            lib.optionals (entry.graph.pkgs.stdenv.hostPlatform.config == stdenv.hostPlatform.config) dotCargoConfigRustdocflags
+            ++ (docSettingsFor entry.packageId).rustdocFlags;
+          env = lib.mapAttrs (_: envValue) ((settingsOf entry).env or { });
+          libDoc = resolved.crates.${entry.packageId}.libDoc or true;
+          targets = if !entry.isRoot then [ "--lib" "--cap-lints" "allow" ] else lib.optional libDoc "--lib" ++ [ "--bins" ];
+        in
+        ''
+          (
+            ${lib.concatStrings (lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n  ") env)}${lib.optionalString (dotCargoConfigEnv != { }) "source ${envScript}; crate2nixSetCargoConfigEnv\n  "}exec ${rustdocOf entry}/bin/run-rustdoc --out-dir "$out/share/doc" ${lib.escapeShellArgs targets} -- ${lib.escapeShellArgs flags}
+          )
+        '';
+    in
+    pkgs.buildPackages.runCommand name { passthru.documentedCrates = map (e: e.packageId) entries; } ''
+      mkdir -p $out/share/doc
+      ${lib.concatMapStrings commandOf entries}
+      if [ -e $out/share/doc/${rootLibName}/index.html ]; then
+        cat > $out/share/doc/index.html <<'EOF'
+      <!DOCTYPE html>
+      <meta http-equiv="refresh" content="0; url=${rootLibName}/index.html">
+      <a href="${rootLibName}/index.html">${rootLibName}</a>
+      EOF
+      fi
+    '';
+
+  # `doc` and `docWithDependencies` of a member.
+  memberDocs = packageId:
+    let
+      name = (rootGraphOf packageId).crates.${packageId}.name or resolved.crates.${packageId}.crateName;
+      checked = builtins.seq crate2nixConfigIgnoredChecked;
+    in
+    {
+      doc = checked (docTree { name = "${name}-doc"; inherit packageId; withDependencies = false; });
+      docWithDependencies = checked (docTree { name = "${name}-doc-with-dependencies"; inherit packageId; withDependencies = true; });
+    };
+
 in
 {
   workspaceMembers = lib.mapAttrs
@@ -856,6 +1005,7 @@ in
         testBuildOnly = testBuildOnlyFor packageId;
         examplesBuild = targetsBuildFor "example" packageId;
         benchesBuild = targetsBuildFor "bench" packageId;
+        inherit (memberDocs packageId) doc docWithDependencies;
       }
     )
     resolved.workspaceMembers;
@@ -868,6 +1018,7 @@ in
         testBuildOnly = testBuildOnlyFor resolved.root;
         examplesBuild = targetsBuildFor "example" resolved.root;
         benchesBuild = targetsBuildFor "bench" resolved.root;
+        inherit (memberDocs resolved.root) doc docWithDependencies;
       }
     else
       null;
