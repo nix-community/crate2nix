@@ -7,33 +7,6 @@ description: A list of all major changes per version.
 
 ### Breaking changes
 
-* The directories of local crates inside the directory of another local
-  crate (e.g. workspace members below a root package) are no longer part
-  of the outer crate's source, in the generated `Cargo.nix` and in
-  `build-from-json.nix`, like `cargo package` leaves out subdirectories
-  with a `Cargo.toml`. Only crates that crate2nix builds from their own
-  sources count: `crate2nix generate` writes them as `nestedCrates` of the
-  crate (and in the JSON). Editing a nested crate no longer rebuilds the
-  crates around it and everything that depends on them, and the store
-  gets no second copy of them (in a workspace of 599 local crates, 87
-  have nested crates; all local sources take 168 instead of 251 MiB).
-  After regenerating, the crates with nested crates get new sources and
-  are built once more, with the crates that depend on them; all other
-  crates keep their sources and derivations, and `skipNestedCrates = false`
-  gives the derivations from before. A `localCratesFileset` function that
-  doesn't use `defaultLocalCratesFileset` keeps the nested crates.
-
-  A crate that reads files of a nested crate (e.g. with `include_str!`,
-  `#[path]` or in its build script) usually fails to build then, with a bare
-  `No such file or directory` from rustc or the build script. Code that
-  enumerates or probes directories changes behavior silently instead: a
-  build script that counts `plugins/*/Cargo.toml`, `include_dir!` or
-  rust-embed over a directory with a crate in it, `Path::exists` checks,
-  tests that iterate over member directories. Give that crate its whole
-  directory with the crate2nixConfig setting
-  `crates.<name>.skipNestedCrates = false` (the source from before), or set
-  `skipNestedCrates = false` for all crates (also in JSON mode), see
-  [nested crates](/crate2nix/32_configuring/50_source_filtering/#nested-crates).
 * `Cargo.nix` no longer takes a `crateConfig` argument, which 0.15 accepted
   and ignored: passing it is an error now. Settings for all crates are
   options of [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/),
@@ -139,6 +112,13 @@ description: A list of all major changes per version.
 
 ### New features
 
+* **[Nested crates](/crate2nix/32_configuring/50_source_filtering/#nested-crates)**
+  stay in the parent crate's source by default. Set `baseConfig = "0.16";`
+  or `skipNestedCrates = true;` to exclude them. This avoids duplicate
+  source copies and unnecessary rebuilds. In a workspace with 599 local
+  crates, filtering reduced local source storage from 251 MiB to 168 MiB.
+  If a parent crate reads nested files, set
+  `crates.<name>.skipNestedCrates = false;` for that parent.
 * [#640](https://github.com/nix-community/crate2nix/pull/640): `crate2nix
   generate --no-locked` doesn't pass `--locked` to `cargo metadata`, which may
   then create or update `Cargo.lock`. `--locked` stays the default; if both are

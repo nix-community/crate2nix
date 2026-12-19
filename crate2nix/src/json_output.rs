@@ -139,9 +139,9 @@ pub enum SourceInfo {
         path: String,
         /// The directories of the other local crates inside the crate
         /// directory, relative to it (e.g. `pallets/foo`); only the
-        /// outermost ones, and none reached through a symbolic link. They
-        /// are not part of the crate's source, like `cargo package` leaves
-        /// out subdirectories with a `Cargo.toml`. Like `path`, without a
+        /// outermost ones, and none reached through a symbolic link. With
+        /// `skipNestedCrates = true`, these directories are excluded from
+        /// the crate's source. Like `path`, without a
         /// leading `/`, unlike `nestedCrates` in `Cargo.nix`
         /// (`"/pallets/foo"`), which is appended to the crate's `src`.
         #[serde(

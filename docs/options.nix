@@ -34,12 +34,18 @@ let
   showValue = value: if value ? _docs then value._docs else code (lib.generators.toPretty { } value);
 
   # What the base configs set for the option at `loc`, as list items.
-  baseConfigItems = loc: lib.concatStrings (lib.mapAttrsToList
+  # Layer paths are relative. A whole-build setting such as skipNestedCrates
+  # must not appear as a definition of crates.<key>.skipNestedCrates.
+  baseConfigItems = layer: loc: lib.concatStrings (lib.mapAttrsToList
     (name: settings: lib.concatMapStrings
       (setting: "- With `baseConfig = \"${name}\"`: ${
         if setting.loc == loc then showValue setting.value
         else "${code "${showName setting} = ${lib.generators.toPretty { } setting.value}"}"}\n")
-      (builtins.filter (setting: setting.loc == loc || lib.drop 1 setting.loc == loc && lib.elem (lib.head setting.loc) layerNames) settings))
+      (builtins.filter
+        (setting:
+          if layer then isLayer setting && lib.drop 1 setting.loc == loc
+          else setting.loc == loc)
+        settings))
     baseConfigSettings);
 
   # The options of `crate2nixConfig`.
@@ -143,14 +149,14 @@ let
   normalize = text: lib.replaceStrings [ "\n." "\n " ] [ "." "\n" ] (lib.removeSuffix "\n" text);
 
   # The section of an option, named `name`.
-  optionSection = { name, option, note ? "", level ? "###" }: ''
+  optionSection = { name, option, note ? "", level ? "###", layer ? false }: ''
     ${level} ${code name}
 
     ${checkDescription name (linkDocs (normalize (option.description or "")))}
     ${lib.optionalString (note != "") "\n${note}\n"}
     - Type: ${wrap (code option.type)}
   '' + lib.optionalString (option ? default) (field "Default" option.default)
-  + baseConfigItems option.loc
+  + baseConfigItems layer option.loc
   + lib.optionalString (option ? example) (field "Example" option.example)
   + lib.optionalString (option.readOnly or false) ''
     - Read-only
@@ -168,6 +174,7 @@ let
   # `crates.<key>` has.
   layerSections = options: lib.concatMapStringsSep "\n"
     (option: optionSection {
+      layer = true;
       name = lib.optionalString (!lib.elem option.loc unkeyedLayerNames) "crates.<key>." + showName option;
       inherit option;
       note = lib.optionalString (!lib.elem option.loc unkeyedLayerNames)

@@ -53,6 +53,7 @@ The settings of `"0.16"`, which modules can change:
 - `localCrates.capLints`: `"warn"`
 - `localCrates.checks.tests.enable`: `true`
 - `localCrates.lints`: `"cargo"`
+- `skipNestedCrates`: `true`
 - `testCargoProfile`: `"test"`
 
 - Type: `null or (value "0.16" (singular enum))`
@@ -199,17 +200,17 @@ features.
 
 ### `skipNestedCrates`
 
-Whether the directories of other local crates inside the directory
-of a local crate are left out of its source (the default), like
-`cargo package` leaves out subdirectories with a `Cargo.toml`: they
-are built from their own sources. Only crates that crate2nix builds
-count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
-reads files of a crate nested in it, e.g. with `include_str!` or in
-its build script. See
+Whether to exclude the directories of nested local crates from a
+crate's source. Only crates that crate2nix builds from their own
+sources count (`nestedCrates` in Cargo.nix). The base config "0.16"
+enables this. If a crate reads files of a nested crate, e.g. with
+`include_str!` or in its build script, set
+`crates.<name>.skipNestedCrates = false` for the parent crate. See
 [source filtering](/crate2nix/32_configuring/50_source_filtering/#nested-crates)
 
 - Type: `boolean`
-- Default: `true`
+- Default: `false`
+- With `baseConfig = "0.16"`: `true`
 
 ### `targetFeatures`
 
@@ -522,8 +523,7 @@ Whether the directories of the local crates nested in the
 directory of this local crate are left out of its source, see
 the `skipNestedCrates` option of the whole build, which applies
 if this is `null` (the default). `false` gives the crate its
-whole directory, and so its source from before crate2nix left
-nested crates out, e.g. for a crate that reads their files.
+whole directory, e.g. for a crate that reads files of nested crates.
 
 Only in `crates.<key>`, not in `allCrates`, `localCrates` and `dependencyCrates`.
 
