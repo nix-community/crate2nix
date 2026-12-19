@@ -530,6 +530,39 @@ in
     };
   };
 
+  testWorkspaceMember = {
+    expr =
+      let
+        built = builtWith {
+          crates = crates // {
+            pkg_root = crates.pkg_root // { localCrate.relativePath = ""; };
+            pkg_pm = local "pm" { procMacro = true; localCrate.relativePath = "/nested/macros"; };
+          };
+          crate2nixConfigModules = [{
+            localCrates.src = /fake/workspace;
+            localCrates.workspaceMember = true;
+            crates.dep.targetPlatform.workspaceMember = "-other/dep";
+          }];
+        };
+      in
+      attrOf "workspace_member" built;
+    expected = {
+      root = ".";
+      pm = "nested/macros";
+      dep = "./-other/dep";
+      dep2 = "./-other/dep";
+      build_dep = null;
+    };
+  };
+
+  testInvalidWorkspaceMember = {
+    expr = map
+      (workspaceMember: fails (withModules [{
+        crates.dep.workspaceMember = workspaceMember;
+      }]).dep.workspace_member) [ true "" "/absolute" "../outside" "nested/../outside" "$var" ];
+    expected = [ true true true true true true ];
+  };
+
   # A git crate whose `src` crate2nixConfig replaces without setting
   # `workspace_member` gets `workspace_member = null`, so that
   # buildRustCrate searches the new `src`; an explicit one wins.
@@ -546,6 +579,7 @@ in
         pick = d: { inherit (d) src workspace_member; };
       in
       {
+        layer = pick (depWith { crates.dep = { src = /fake/new; workspaceMember = "other"; }; });
         src = pick (depWith { crates.dep.src = /fake/new; });
         override = pick (depWith { crates.dep.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/sub"; }; });
         explicit = pick (depWith {
@@ -554,6 +588,7 @@ in
         unchanged = pick (depWith { crates.dep.preBuild = "echo"; });
       };
     expected = {
+      layer = { src = /fake/new; workspace_member = "other"; };
       src = { src = /fake/new; workspace_member = null; };
       override = { src = "/fake/src/dep/sub"; workspace_member = null; };
       explicit = { src = "/fake/src/dep/sub"; workspace_member = "."; };

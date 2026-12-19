@@ -157,6 +157,12 @@ The [0.16 base config][v016-base-configs-baseconfig] enables Cargo profiles and 
 
 ### New features
 
+* [Build the standard library from source](/crate2nix/35_toolchains/40_build_std/)
+  with two new settings. `generateEnv` in `generatedCargoNix` and
+  `appliedCargoNix` sets environment variables during generation.
+  `workspaceMember` in `crate2nixConfig` layers selects the crate's directory
+  in `src`, either explicitly or from the local crate's recorded path.
+
 * [@kolloch] introduced [`crate2nixConfig`](https://github.com/nix-community/crate2nix/pull/588) and
   [base configs](https://github.com/nix-community/crate2nix/pull/591).
 * [@kolloch] added [Cargo profiles](https://github.com/nix-community/crate2nix/pull/567)

@@ -540,6 +540,18 @@ the layers that apply to a crate are a conflict unless a priority
 - Type: `null or absolute path`
 - Default: `null`
 
+### `workspaceMember`
+
+Directory of the crate inside `src`, passed to `buildRustCrate` as
+`workspace_member`. Use a relative path, e.g. `"crates/my-crate"`,
+or `"."` for the root. With `true`, use the local crate's path
+relative to the generated Cargo.nix. This lets `localCrates.src`
+supply a whole workspace, including files shared between crates.
+`null` leaves the usual source handling in place.
+
+- Type: `null or string or value true (singular enum)`
+- Default: `null`
+
 ### `buildPlatform`
 
 The settings above (except those that only `crates.<key>` has), for the crate where it

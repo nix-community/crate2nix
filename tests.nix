@@ -1869,6 +1869,12 @@ in
         shadowed = lib.intersectLists tools.internal.generationOnlyArgNames cargoNixArgNames;
         generationArgs = {
           name = "applied_cargo_nix_args";
+          # Check that the generator passes the literal value to cargo metadata.
+          generateEnv.CRATE2NIX_TEST = "a 'quoted' $value";
+          cargo = pkgs.writeShellScriptBin "cargo" ''
+            test "$CRATE2NIX_TEST" = ${lib.escapeShellArg "a 'quoted' $value"} || exit 1
+            exec ${pkgs.cargo}/bin/cargo "$@"
+          '';
           src = ./sample_projects;
           cargoToml = "bin_with_default_features/Cargo.toml";
         };
@@ -4427,6 +4433,9 @@ in
           crates.lib1.capLints = "warn";
         });
         checks = {
+          workspace_member = (argsOf {
+            localCrates = { inherit src; workspaceMember = true; };
+          }).builtCrates.crates.lib1.workspace_member == "lib1";
           layers = withLayers.builtCrates.crates.lib1.extraRustcOpts
             == [ "--cfg" "all" "--cfg" "target_platform" ];
           build_platform_graph = withLayers.builtCrates.build.crates.lib1.extraRustcOpts

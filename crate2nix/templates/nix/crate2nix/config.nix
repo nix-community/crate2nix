@@ -275,6 +275,18 @@ let
         (`lib.mkDefault`, `lib.mkForce`) decides.
       '';
     };
+    workspaceMember = mkOption {
+      type = types.nullOr (types.either types.str (types.enum [ true ]));
+      default = null;
+      description = ''
+        Directory of the crate inside `src`, passed to `buildRustCrate` as
+        `workspace_member`. Use a relative path, e.g. `"crates/my-crate"`,
+        or `"."` for the root. With `true`, use the local crate's path
+        relative to the generated Cargo.nix. This lets `localCrates.src`
+        supply a whole workspace, including files shared between crates.
+        `null` leaves the usual source handling in place.
+      '';
+    };
     preConfigure = mkOption {
       type = types.lines;
       default = "";
@@ -2171,6 +2183,7 @@ rec {
             hasCrateOverride packageId
             || lib.any (name: settings ? ${name}) [
               "src"
+              "workspaceMember"
               "patches"
               "preConfigure"
               "postConfigure"
@@ -2405,7 +2418,39 @@ rec {
             ) p.hooks
             # As attributes of the derivation, like crate overrides set them.
             // (if p.env != null then p.env else { })
-            // searchCrateInNewSrc attrs single;
+            // searchCrateInNewSrc attrs (
+              single
+              // lib.optionalAttrs ((p.settings.workspaceMember or null) != null) {
+                workspace_member = member;
+              }
+            );
+          # The builder interpolates the directory in a double-quoted cd.
+          member =
+            let
+              relative = crates.${packageId}.localCrate.relativePath or null;
+              path =
+                if p.settings.workspaceMember != true then
+                  p.settings.workspaceMember
+                else if relative == null then
+                  throw "crate2nix: workspaceMember = true requires a local crate with a relative path (${packageId})"
+                else if relative == "" then
+                  "."
+                else
+                  lib.removePrefix "/" relative;
+            in
+            assert lib.assertMsg (
+              path != ""
+              && !(lib.hasPrefix "/" path)
+              && !(lib.any (c: lib.hasInfix c path) [
+                "\""
+                "$"
+                "`"
+                "\\"
+                "\n"
+              ])
+              && !(lib.elem ".." (lib.splitString "/" path))
+            ) "crate2nix: invalid workspaceMember for ${packageId}: ${path}";
+            if lib.hasPrefix "-" path then "./${path}" else path;
           single =
             if (p.single.lints or null) == "cargo" then
               let
