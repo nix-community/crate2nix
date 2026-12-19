@@ -373,7 +373,9 @@ in
           dependencies = [{ name = "dup"; packageId = "dup1"; }];
         };
         dup0 = local "dup" { version = "0.5.0"; };
-        bins = local "bins" { libDoc = false; crateBin = [{ name = "bins-tool"; path = "src/main.rs"; }]; };
+        # With the library name of the dependency `pm_dep`, which is still
+        # documented.
+        bins = local "bins" { libDoc = false; libName = "pm_dep"; crateBin = [{ name = "bins-tool"; path = "src/main.rs"; }]; };
       };
       ids = [ "member" "other" "dup0" "bins" ];
       wsWith = args: crate2nixWith ({

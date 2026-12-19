@@ -905,6 +905,14 @@ let
       ordered = (lib.foldl' visit { seen = { }; order = [ ]; } rootNodes).order;
       isRoot = node: rootKeys ? ${node.key};
       libNameOf = id: lib.replaceStrings [ "-" ] [ "_" ] (resolved.crates.${id}.libName or resolved.crates.${id}.crateName);
+      # A root whose library has `doc = false` is documented with its
+      # binaries only, so its library name takes no part in the dedup.
+      dedupKeyOf =
+        node:
+        if isRoot node && !(resolved.crates.${node.packageId}.libDoc or true) then
+          "bins-only ${node.key}"
+        else
+          libNameOf node.packageId;
       documented = node:
         isRoot node
         || (resolved.crates.${node.packageId}.libDoc or true) && (docSettingsFor node.packageId).includeInDependents;
@@ -920,10 +928,10 @@ let
             newer = a: b: builtins.compareVersions resolved.crates.${a.packageId}.version resolved.crates.${b.packageId}.version > 0;
           in
           (builtins.head (lib.sort newer (if roots != [ ] then roots else nodes))).key)
-        (lib.groupBy (node: libNameOf node.packageId) candidates);
+        (lib.groupBy dedupKeyOf candidates);
     in
     map (node: { inherit (node) packageId graph; isRoot = isRoot node; })
-      (builtins.filter (node: chosen.${libNameOf node.packageId} == node.key) candidates);
+      (builtins.filter (node: chosen.${dedupKeyOf node} == node.key) candidates);
 
   dotCargoConfigRustdocflags = dotCargoConfigLib.rustdocflags {
     inherit (dotCargoConfigResolved) settings;
@@ -943,7 +951,9 @@ let
         map (lib.replaceStrings [ "-" ] [ "_" ])
           ([ resolved.crates.${packageId}.crateName ]
             ++ map (bin: bin.name) (builtins.filter (bin: bin ? name && bin.name != ",") (resolved.crates.${packageId}.crateBin or [ ])));
-      links = lib.unique (lib.concatMap (packageId: [ (libNameOf packageId) ] ++ binNamesOf packageId) listed);
+      # Not the library with `doc = false` (another crate may have its name).
+      libDirsOf = packageId: lib.optional (resolved.crates.${packageId}.libDoc or true) (libNameOf packageId);
+      links = lib.unique (lib.concatMap (packageId: libDirsOf packageId ++ binNamesOf packageId) listed);
       doc = "$out/share/doc";
       list = ''
         items=
@@ -1023,7 +1033,7 @@ let
     pkgs.buildPackages.runCommand name { passthru.documentedCrates = map (e: e.packageId) entries; } ''
       mkdir -p $out/share/doc
       ${lib.concatMapStrings commandOf entries}
-      ${if redirectTo != null then redirect (libNameOf redirectTo) else list}
+      ${if redirectTo != null then redirect (builtins.head (libDirsOf redirectTo ++ binNamesOf redirectTo)) else list}
     '';
 
   # `doc` and `docWithDependencies` of a member.

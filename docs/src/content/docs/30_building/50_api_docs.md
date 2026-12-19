@@ -125,7 +125,9 @@ xdg-open result/share/doc/index.html
   over the dependencies, also over a newer version; otherwise the newest
   version wins, as in `docWithDependencies` (and cargo's
   `remove_duplicate_doc`). Of several members with the same library name, the
-  newest version, otherwise the first by name.
+  newest version, otherwise the first in dependency order. The library of a
+  member with `doc = false` isn't documented, so it doesn't hide a
+  dependency with its name.
 * **Features**: as `cargo doc --workspace`, the features are resolved once
   for all members together, each member with its `doc.features`: with
   `"build"` those of `build` (`rootFeatures`), with `"all"` all of its
@@ -150,9 +152,10 @@ xdg-open result/share/doc/index.html
     the generation, and the tree uses the graph of `build`. `doc.features`
     other than `"build"` is an error, as for `doc`.
 * **`index.html`**: with a root crate (a package at the root of the
-  workspace), a redirect to its docs, like the `index.html` of
-  `docWithDependencies`; otherwise, or if the root crate has no library to
-  document, a list of the members' docs, of their libraries and binaries.
+  workspace), a redirect to its docs (those of its library, or of its binary
+  with the name of the crate), like the `index.html` of `docWithDependencies`;
+  otherwise, or if there are no such docs, a list of the members' docs, of
+  their libraries and binaries.
 * There is no `docs` check for the tree: the members' `docs` checks cover
   their docs.
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode) has
@@ -201,13 +204,13 @@ Flags for `rustdoc` go into `doc.rustdocFlags`, for all crates in
 
 ## Options
 
-| Option                    | Type                                  | Default            | Meaning                                                                                                                    |
-| :------------------------ | :------------------------------------ | :----------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `doc.rustdocFlags`        | list of strings                       | `[ ]`              | appended to the `rustdoc` command line of the crate's docs, also in the `docs` check                                       |
-| `doc.includeInDependents` | bool                                  | `true`             | whether the crate is documented in the `docWithDependencies` of the members that depend on it                              |
-| `doc.features`            | `"build"`, `"all"` or list of strings | `"build"`          | the features of the documented member: those of `build`, all of them, or these (with `"default"` for the default features) |
-| `checks.docs.enable`      | `null` or bool                        | `null` (disabled)  | whether the member has the `docs` check                                                                                    |
-| `checks.docs.args`        | list of strings                       | `[ "-Dwarnings" ]` | arguments for `rustdoc` in the check; definitions replace the default and concatenate                                      |
+| Option                    | Type                                  | Default            | Meaning                                                                                                                       |
+| :------------------------ | :------------------------------------ | :----------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| `doc.rustdocFlags`        | list of strings                       | `[ ]`              | appended to the `rustdoc` command line of the crate's docs, also in the `docs` check                                          |
+| `doc.includeInDependents` | bool                                  | `true`             | whether the crate is documented in the `docWithDependencies` of the members that depend on it and in `allWorkspaceMembersDoc` |
+| `doc.features`            | `"build"`, `"all"` or list of strings | `"build"`          | the features of the documented member: those of `build`, all of them, or these (with `"default"` for the default features)    |
+| `checks.docs.enable`      | `null` or bool                        | `null` (disabled)  | whether the member has the `docs` check                                                                                       |
+| `checks.docs.args`        | list of strings                       | `[ "-Dwarnings" ]` | arguments for `rustdoc` in the check; definitions replace the default and concatenate                                         |
 
 `doc` is a block of a layer, singular like `test` (and cargo's `[lib] doc = …`),
 the check plural like `tests`. They combine like the other settings of a
@@ -293,9 +296,9 @@ result/share/doc/
   `build`. `docWithDependencies` documents the dependencies with the features
   that this resolution gives them (`allWorkspaceMembersDoc` resolves the
   features of all members together, see [Documenting the
-  workspace](#documenting-the-workspace)). With `featureUnification = "workspace"`,
-  the other workspace members take part in the resolution with
-  `rootFeatures`, as for `build`; with `"metadata"`, every crate has the
+  workspace](#documenting-the-workspace)). With
+  `featureUnification = "workspace"`, the other workspace members take part
+  in the resolution with `rootFeatures`, as for `build`; with `"metadata"`, every crate has the
   features of the generation, so `doc.features` other than `"build"` is an
   error, as is `rootFeatures` there. The `docs` check uses `doc.features`,
   too.

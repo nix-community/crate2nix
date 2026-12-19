@@ -432,9 +432,10 @@ priority (`lib.mkDefault`, `lib.mkForce`) decides.
 Flags for `rustdoc` when documenting the crate, e.g.
 `[ "--document-private-items" ]`: in `doc` and `docWithDependencies`
 of the workspace members and in `allWorkspaceMembersDoc` (also for
-the dependencies that they document) and in the `docs` check. After the crate's lints and the
-`rustdocflags` of `.cargo/config.toml`, so that they win; in the
-check, before `checks.docs.args`. Not for the documentation tests
+the dependencies that they document) and in the `docs` check.
+After the crate's lints and the `rustdocflags` of
+`.cargo/config.toml`, so that they win; in the check, before
+`checks.docs.args`. Not for the documentation tests
 (`test.run.doc."*".flags`). Appended.
 
 - Type: `list of string`

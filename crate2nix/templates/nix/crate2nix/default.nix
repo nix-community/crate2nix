@@ -3181,6 +3181,14 @@ rec {
         } rootNodes).order;
       isRoot = node: rootKeys ? ${node.key};
       libNameOf = id: lib.replaceStrings [ "-" ] [ "_" ] (crates.${id}.libName or crates.${id}.crateName);
+      # A root whose library has `doc = false` is documented with its
+      # binaries only, so its library name takes no part in the dedup.
+      dedupKeyOf =
+        node:
+        if isRoot node && !(crates.${node.packageId}.libDoc or true) then
+          "bins-only ${node.key}"
+        else
+          libNameOf node.packageId;
       documented =
         node:
         isRoot node
@@ -3203,13 +3211,13 @@ rec {
             a: b: builtins.compareVersions crates.${a.packageId}.version crates.${b.packageId}.version > 0;
         in
         (builtins.head (lib.sort newer (if rootsOf != [ ] then rootsOf else nodes))).key
-      ) (lib.groupBy (node: libNameOf node.packageId) candidates);
+      ) (lib.groupBy dedupKeyOf candidates);
     in
     map (node: {
       inherit (node) packageId graph;
       drv = node.graph.crates.${node.packageId};
       isRoot = isRoot node;
-    }) (builtins.filter (node: chosen.${libNameOf node.packageId} == node.key) candidates);
+    }) (builtins.filter (node: chosen.${dedupKeyOf node} == node.key) candidates);
 
   /*
     The crate2nixConfig settings of the build of a crate that the docs
@@ -3512,7 +3520,9 @@ rec {
               test = runTests;
             };
             hostTarget = makeDefaultTarget stdenv.buildPlatform;
-            memberIds = packageIds;
+            # All members, as for `build`, and those of `packageIds` that
+            # aren't.
+            memberIds = lib.unique (workspaceMemberIds ++ packageIds);
             memberFeatures = ownFeatures;
           };
         }
@@ -3544,6 +3554,9 @@ rec {
         }) packageIds;
         withDependencies = true;
       };
+      # The directory of the docs of the library, unless it has `doc =
+      # false` (another crate may have its name).
+      libDirsOf = packageId: lib.optional (crates.${packageId}.libDoc or true) (docLibNameOf packageId);
       binNamesOf =
         packageId:
         let
@@ -3562,11 +3575,11 @@ rec {
       indexScript = docIndexScript {
         redirectTo =
           if rootPackageId != null && builtins.elem rootPackageId packageIds then
-            docLibNameOf rootPackageId
+            builtins.head (libDirsOf rootPackageId ++ binNamesOf rootPackageId)
           else
             null;
         links = lib.unique (
-          lib.concatMap (packageId: [ (docLibNameOf packageId) ] ++ binNamesOf packageId) packageIds
+          lib.concatMap (packageId: libDirsOf packageId ++ binNamesOf packageId) packageIds
         );
       };
     };
