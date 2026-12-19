@@ -70,7 +70,7 @@ let
     dotCargoConfig = null;
     # Whether the directories of nested local crates (`nestedCrates` in the
     # JSON) are left out of the source of the crate around them.
-    skipNestedCrates = true;
+    skipNestedCrates = false;
   };
   # The other argument options don't apply here (see
   # `crate2nixConfigIgnoredWarnings`), but modules shared with Cargo.nix may

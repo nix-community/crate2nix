@@ -1,6 +1,6 @@
 # A crate with other crates in its directory (`inner`, which contains
-# `deeper`): they are not part of its source, like `cargo package` leaves
-# them out. `fixtures/template` has a `Cargo.toml` but isn't a crate of the
+# `deeper`): `skipNestedCrates = true` leaves them out of its source, like
+# `cargo package`. `fixtures/template` has a `Cargo.toml` but isn't a crate of the
 # workspace, so it stays.
 [package]
 name = "nested_crates"

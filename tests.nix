@@ -890,8 +890,7 @@ let
       expectedOutput = "Hello from the alternative source, shouting!";
     }
 
-    # The directories of nested crates are not part of the source of the crate
-    # around them, see the `nested_crates_sources` check.
+    # See `nested_crates_sources` for builds with and without nested crates.
     {
       name = "nested_crates";
       src = ./sample_projects/nested_crates;
@@ -1918,11 +1917,9 @@ in
         touch $out
       '';
 
-    # The directories of nested local crates are not part of the source of
-    # the crate around them, with Cargo.nix (default filter, a source in the
-    # store, localCratesFileset) and build-from-json.nix; other directories
-    # with a Cargo.toml are. The sources of crates without nested crates are
-    # the same as before. `skipNestedCrates = false` keeps them.
+    # Nested local crates stay in their parent's source unless opted out
+    # with skipNestedCrates or the 0.16 base config. Other directories with
+    # a Cargo.toml always stay. Check Cargo.nix and JSON mode.
     nested_crates_sources =
       let
         src = ./sample_projects/nested_crates;
@@ -1935,27 +1932,33 @@ in
           resolvedJson = ./sample_projects/nested_crates/Cargo.json;
         } // args);
         cargoNix = withConfig { };
+        skip = { skipNestedCrates = true; };
+        base = { baseConfig = "0.16"; };
         variants = {
-          default = cargoNix;
-          store = withConfig { localCratesSrc = path: "${storeSrc}" + path; };
-          fileset = withConfig { localCratesFileset = cargoNix.defaultLocalCratesFileset; };
-          json = fromJson { };
-          json-store = fromJson { src = storeSrc; };
+          default = withConfig skip;
+          store = withConfig (skip // { localCratesSrc = path: "${storeSrc}" + path; });
+          fileset = withConfig (skip // { localCratesFileset = cargoNix.defaultLocalCratesFileset; });
+          json = fromJson { crate2nixConfig = skip; };
+          json-store = fromJson { src = storeSrc; crate2nixConfig = skip; };
+          base = withConfig base;
+          json-base = fromJson { crate2nixConfig = base; };
         };
         keep = withConfig { skipNestedCrates = false; };
         # Only the crate around `inner` keeps its nested crates, e.g. for its
         # build script that counts the crates beside it.
         perCrate = {
-          default = withConfig { crates.nested_crates.skipNestedCrates = false; };
+          default = withConfig (base // { crates.nested_crates.skipNestedCrates = false; });
           fileset = withConfig {
+            skipNestedCrates = true;
             localCratesFileset = cargoNix.defaultLocalCratesFileset;
             crates.nested_crates.skipNestedCrates = false;
           };
-          json = fromJson { crate2nixConfig.crates.nested_crates.skipNestedCrates = false; };
+          json = fromJson { crate2nixConfig = base // { crates.nested_crates.skipNestedCrates = false; }; };
         };
         # Every crate with nested crates keeps them: the same derivations as
         # `skipNestedCrates = false`.
         keepEach = withConfig {
+          skipNestedCrates = true;
           crates.nested_crates.skipNestedCrates = false;
           crates.inner.skipNestedCrates = false;
         };
@@ -1985,6 +1988,11 @@ in
           test ! -e ${crateSrc cargoNix "inner"}/deeper
           ${run cargoNix} | grep -Fx 'Crates beside: 1'
         '';
+        checkKeep = cargoNix: ''
+          test -e ${crateSrc cargoNix "nested_crates"}/inner/deeper/src/lib.rs
+          test -e ${crateSrc cargoNix "inner"}/deeper/src/lib.rs
+          ${run cargoNix} | grep -Fx 'Crates beside: 1'
+        '';
         drvPath = cargoNix: cargoNix.workspaceMembers.nested_crates.build.drvPath;
       in
       assert lib.assertMsg ("${crateSrc variants.default "deeper"}" == "${oldSrc "/inner/deeper"}")
@@ -1995,13 +2003,16 @@ in
         "nested_crates_sources: skipNestedCrates = false doesn't keep the nested crates";
       assert lib.assertMsg ("${crateSrc perCrate.default "nested_crates"}" == "${oldSrc ""}")
         "nested_crates_sources: crates.nested_crates.skipNestedCrates = false doesn't give the old source";
+      assert lib.assertMsg (drvPath cargoNix == drvPath keep)
+        "nested_crates_sources: default build differs from skipNestedCrates = false";
       assert lib.assertMsg (drvPath keepEach == drvPath keep)
         "nested_crates_sources: crates.<name>.skipNestedCrates = false for each crate isn't skipNestedCrates = false";
       pkgs.runCommand "nested_crates_sources" { } ''
         ${lib.concatStrings (lib.mapAttrsToList check variants)}
-        echo "skipNestedCrates = false:"
-        test -e ${crateSrc keep "nested_crates"}/inner/deeper/src/lib.rs
-        ${run keep} | grep -Fx 'Crates beside: 1'
+        ${checkKeep cargoNix}
+        ${checkKeep (fromJson { })}
+        ${checkKeep (withConfig (base // { skipNestedCrates = false; }))}
+        ${checkKeep (fromJson { crate2nixConfig = base // { skipNestedCrates = false; }; })}
         ${lib.concatStrings (lib.mapAttrsToList checkPerCrate perCrate)}
         touch $out
       '';

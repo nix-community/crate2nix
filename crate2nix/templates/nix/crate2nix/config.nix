@@ -343,8 +343,7 @@ let
           directory of this local crate are left out of its source, see
           the `skipNestedCrates` option of the whole build, which applies
           if this is `null` (the default). `false` gives the crate its
-          whole directory, and so its source from before crate2nix left
-          nested crates out, e.g. for a crate that reads their files.
+          whole directory, e.g. for a crate that reads files of nested crates.
         '';
       };
     }
@@ -1041,15 +1040,14 @@ rec {
     };
     skipNestedCrates = mkOption {
       type = types.bool;
-      defaultText = lib.literalExpression "true";
+      defaultText = lib.literalExpression "false";
       description = ''
-        Whether the directories of other local crates inside the directory
-        of a local crate are left out of its source (the default), like
-        `cargo package` leaves out subdirectories with a `Cargo.toml`: they
-        are built from their own sources. Only crates that crate2nix builds
-        count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
-        reads files of a crate nested in it, e.g. with `include_str!` or in
-        its build script. See
+        Whether to exclude the directories of nested local crates from a
+        crate's source. Only crates that crate2nix builds from their own
+        sources count (`nestedCrates` in Cargo.nix). The base config "0.16"
+        enables this. If a crate reads files of a nested crate, e.g. with
+        `include_str!` or in its build script, set
+        `crates.<name>.skipNestedCrates = false` for the parent crate. See
         https://nix-community.github.io/crate2nix/32_configuring/50_source_filtering/#nested-crates
       '';
     };
@@ -1172,6 +1170,8 @@ rec {
         # profile the crates are built with.
         testCargoProfile = forCargoNix (base "test");
         dotCargoConfig = base true;
+        # Avoid copying nested local crates into the parent crate's source.
+        skipNestedCrates = base true;
         # One feature resolution for all workspace members, which also lets
         # them share one evaluation of their dependencies. The same as
         # "package" for a single package.

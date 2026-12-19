@@ -97,7 +97,7 @@ let
     dotCargoConfig = null;
     inherit localCratesSrc;
     localCratesFileset = null;
-    skipNestedCrates = true;
+    skipNestedCrates = false;
   };
 
   # The modules, and the arguments as definitions: passed arguments beat

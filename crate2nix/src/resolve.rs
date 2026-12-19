@@ -1069,8 +1069,8 @@ pub struct LocalDirectorySource {
     /// The directories of the other local crates inside this crate's
     /// directory, relative to it with a leading "/" (e.g. "/pallets/foo"),
     /// sorted. Only the outermost ones: a crate nested in a nested crate is
-    /// left out. These directories are not part of the crate's source, like
-    /// `cargo package` leaves out subdirectories with a `Cargo.toml`.
+    /// left out. With `skipNestedCrates = true`, these directories are excluded
+    /// from the crate's source.
     /// Filled by [`fill_nested_local_crates`].
     #[serde(default)]
     nested_crates: Vec<String>,

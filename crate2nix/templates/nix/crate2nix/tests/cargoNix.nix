@@ -69,7 +69,7 @@ in
       dep = crates.dep ? localCrate || crates.dep ? src;
     };
     expected = {
-      localCrate = { relativePath = "/app"; src = /fake/root/app; nestedCrates = [ "/nested" ]; };
+      localCrate = { relativePath = "/app"; src = /fake/root/app; };
       other = { relativePath = null; src = /abs/other; };
       dep = false;
     };
@@ -103,10 +103,10 @@ in
     expected = false;
   };
 
-  testSkipNestedCratesFalse = {
+  testSkipNestedCratesOverrideBase = {
     expr =
       let
-        c = (cargoNixForConfig { skipNestedCrates = false; } {
+        c = (cargoNixForConfig { baseConfig = "0.16"; skipNestedCrates = false; } {
           app = {
             crateName = "app";
             version = "0.1.0";
@@ -139,9 +139,9 @@ in
         nested = config: lib.mapAttrs (_: c: c.localCrate ? nestedCrates) (cargoNixForConfig config input).internal.crates;
       in
       {
-        keepApp = nested { crates.app.skipNestedCrates = false; };
-        onlyApp = nested { skipNestedCrates = false; crates.app.skipNestedCrates = true; };
-        keepAppSrc = (cargoNixForConfig { crates.app.skipNestedCrates = false; } input).internal.crates.app.localCrate;
+        keepApp = nested { baseConfig = "0.16"; crates.app.skipNestedCrates = false; };
+        onlyApp = nested { crates.app.skipNestedCrates = true; };
+        keepAppSrc = (cargoNixForConfig { skipNestedCrates = true; crates.app.skipNestedCrates = false; } input).internal.crates.app.localCrate;
       };
     expected = {
       keepApp = { app = false; other = true; };

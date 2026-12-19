@@ -170,6 +170,9 @@ a project opts into:
 | `null` (default) | none of the settings below                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `"0.16"`         | `applyCargoProfiles = true`, `cargoProfileDefaults = true`, `testCargoProfile = "test"` and `dotCargoConfig = true` (build like cargo); `featureUnification = "workspace"`; `localCrates.capLints = "warn"`; `localCrates.lints = "cargo"`; `localCrates.checks.tests.enable = true`; `buildRustCrateForPkgs` = [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/) (only without embedded library) |
 
+The 0.16 base config also sets `skipNestedCrates = true`. If a parent crate reads files
+from a nested crate, see [source filtering](/crate2nix/32_configuring/50_source_filtering/#nested-crates).
+
 `featureUnification = "workspace"` resolves the features of all workspace
 members together, like `cargo build --workspace`, which also lets them share
 one evaluation of their dependencies. For a single package, it is the same as

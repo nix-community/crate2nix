@@ -11,24 +11,23 @@ matter for a build and would only cause rebuilds:
 * editor and IDE files: `.idea`, `.vscode`, `*.iml`, backup files (`*~`,
   `*.bak`, `*.tmp`) and swap files
 * the generated `Cargo.nix` and `tests.nix`
-* the directories of other local crates inside the crate's directory, see
-  [nested crates](#nested-crates)
 
-Every other file of the crate's directory ends up in the source, so editing a
+The [0.16 base config](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig)
+also excludes [nested crates](#nested-crates). Editing a
 `README.md` or a CI configuration next to `Cargo.toml` rebuilds the crate.
 crate2nix doesn't look at `.gitignore`, and it ignores `include`/`exclude` in
 `Cargo.toml`, because they only apply to `cargo package`.
 
 ## Nested crates
 
-If the directory of a local crate contains other local crates, e.g. a root
-package with workspace members in `crates/`, or `polkadot/` with all of
-`polkadot/**`, these directories are not part of its source: they are built
-from their own sources anyway. Without this, the outer crate's source would
-contain all of them, so editing any nested crate would rebuild the outer crate
-and everything that depends on it, and the store would get another copy of
-all nested crates. `cargo package` also leaves out subdirectories with a
-`Cargo.toml`, so a crate that is published to a registry builds without them.
+By default, a local crate's source includes the directories of nested crates,
+such as workspace members in `crates/`. To exclude them, use
+`baseConfig = "0.16";` or set `skipNestedCrates = true;` on its own in
+`crate2nix-config.nix`.
+
+Filtering avoids copying the nested crates into the Nix store twice.
+Editing a nested crate then leaves the parent crate's source unchanged.
+The parent still rebuilds if it depends on the changed crate.
 
 crate2nix only leaves out the directories of crates in the generated
 `Cargo.nix` (or `Cargo.json`), i.e. workspace members and path dependencies,
@@ -43,7 +42,7 @@ directories are left out, and the link stays. Sources of crates without
 nested crates are the same as before. An existing `Cargo.nix` keeps its
 sources until it is regenerated.
 
-A crate that reads the files of a nested crate needs them back. Reading a
+Before enabling filtering, check whether a parent crate reads nested files. Reading a
 specific file, e.g. with `include_str!`, `#[path]` or `read_to_string` in a
 build script, usually fails to build with a bare `No such file or directory`
 from rustc or the build script. Code that enumerates or probes directories
@@ -52,31 +51,24 @@ silently behaves differently instead: a build script that counts
 contains a crate, `Path::exists` checks, or tests that iterate over the
 member directories (and pass with none).
 
-Give one crate its whole directory again with the setting
+To keep nested files for one parent crate, use
 [`crates.<name>.skipNestedCrates`](/crate2nix/90_reference/30_options/#crateskeyskipnestedcrates) of
 [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/), e.g. in
 `crate2nix-config.nix`:
 
 ```nix
 {
+  baseConfig = "0.16";
   crates.my-crate.skipNestedCrates = false;
 }
 ```
 
-This gives that crate exactly its source from before (with the default
-filter, `localCratesFileset` or `build-from-json.nix`), while all other crates
-leave their nested crates out. Turn it off for all crates with the
-`skipNestedCrates` option of the whole build:
+To keep nested files for all crates while using the other 0.16 defaults,
+set `skipNestedCrates = false;` alongside `baseConfig = "0.16";`.
 
-```nix
-{
-  skipNestedCrates = false;
-}
-```
-
-which gives the derivations from before. A crate's own setting wins over it,
-so `skipNestedCrates = false` with `crates.my-crate.skipNestedCrates = true`
-only leaves out the nested crates of `my-crate`.
+A per-crate setting takes precedence over the global setting. For example,
+without a base config, `crates.my-crate.skipNestedCrates = true;` excludes
+nested crates only from `my-crate`.
 
 With `localCratesFileset`, the attribute set describing the crate contains
 `nestedCrates` if they are left out, which `defaultLocalCratesFileset`
