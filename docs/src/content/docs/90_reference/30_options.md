@@ -1149,8 +1149,12 @@ Whether to enable a package for each workspace member (`packages.<member>`), and
 `packages.default` for the root crate or, in a workspace without
 one, all members. With crate2nix's buildRustCrate, also
 `packages."<member>-examples"` (`examplesBuild`) for each member
-with examples and `packages."<member>-benches"` (`benchesBuild`)
-for each member with benchmarks.
+with examples, `packages."<member>-benches"` (`benchesBuild`)
+for each member with benchmarks, and `packages."<member>-doc"`
+(`docWithDependencies`: the API docs of the member and of its
+dependencies, like `cargo doc`) for each member with a library or
+binary to document. A member with the name of one of these
+packages keeps its own.
 
 - Type: `boolean`
 - Default: `false`

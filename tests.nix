@@ -2133,8 +2133,9 @@ in
         drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
         fails = drv: !(builtins.tryEval drv.drvPath).success;
         nixpkgsBuilder = pkgs.callPackage ./sample_projects/examples_and_benches/Cargo.nix { };
-        # The packages of the flake-parts module: `<member>-examples` and
-        # `<member>-benches` only with crate2nix's buildRustCrate.
+        # The packages of the flake-parts module: `<member>-examples`,
+        # `<member>-benches` and `<member>-doc` only with crate2nix's
+        # buildRustCrate.
         flakePackages = args: builtins.attrNames (lib.evalModules {
           modules = [
             (import ./nix/flake-module.nix { }).perSystem
@@ -2152,7 +2153,7 @@ in
         }).config.packages;
       in
       assert flakePackages { inherit (tools) buildRustCrateForPkgs; }
-        == [ "default" "examples_and_benches" "examples_and_benches-benches" "examples_and_benches-examples" ];
+        == [ "default" "examples_and_benches" "examples_and_benches-benches" "examples_and_benches-doc" "examples_and_benches-examples" ];
       assert flakePackages { } == [ "default" "examples_and_benches" ];
       # The checks are `examplesBuild` and a run of `benchesBuild`, and
       # opt-in.
@@ -3161,6 +3162,22 @@ in
           inherit (tools) buildRustCrateForPkgs;
           crate2nixConfig = [ env { dotCargoConfig = true; } ];
         };
+        flakePackages = (lib.evalModules {
+          modules = [
+            (import ./nix/flake-module.nix { }).perSystem
+            { _module.args.pkgs = pkgs; }
+            { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            {
+              crate2nix = {
+                cargoNix = generated;
+                config.imports = [ env { baseConfig = "0.16"; } ];
+                packages.enable = true;
+                args = { inherit (tools) buildRustCrateForPkgs; };
+              };
+            }
+          ];
+        }).config.packages;
       in
       assert builtins.attrNames (withBase { localCrates.checks.docs.enable = true; }).checks == [
         "api_docs_broken-docs"
@@ -3183,6 +3200,21 @@ in
       ];
       # With pkgs.buildRustCrate, the docs don't evaluate.
       assert fails withNixpkgsBuilder.workspaceMembers.api_docs_lib.doc.drvPath;
+      # The flake-parts module's `"<member>-doc"` packages: none for
+      # `api_docs_hidden`, which has nothing to document.
+      assert builtins.attrNames flakePackages == [
+        "api_docs_broken"
+        "api_docs_broken-doc"
+        "api_docs_dep"
+        "api_docs_dep-doc"
+        "api_docs_hidden"
+        "api_docs_lib"
+        "api_docs_lib-doc"
+        "api_docs_macro"
+        "api_docs_macro-doc"
+        "default"
+      ];
+      assert drvPath flakePackages.api_docs_lib-doc == drvPath default.docWithDependencies;
       pkgs.runCommand "api_docs" { } ''
         # `docWithDependencies`: the member, its binaries (not those with
         # `doc = false`) and its normal dependencies, with the code that the
@@ -3213,6 +3245,9 @@ in
         ${has default.doc "api_docs_tool" "index.html"}
         ${hasNot default.doc "api_docs_dep" "index.html"}
         ${hasNot default.doc "api_docs_macro" "index.html"}
+        # A member without `[lints]`, with `lints = "cargo"` of the base
+        # config.
+        ${has (withBase { }).workspaceMembers.api_docs_dep.doc "api_docs_dep" "index.html"}
 
         # `doc.features`: all of them, or a list, also in the check.
         ${has (lib' { crates.api_docs_lib.doc.features = "all"; }).doc "api_docs_lib" "fn.extra_item.html"}

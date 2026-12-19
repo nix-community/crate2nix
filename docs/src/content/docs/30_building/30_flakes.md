@@ -103,7 +103,23 @@ perSystem = {
 
 `packages.<member>` is each workspace member's `build`; `packages.default`
 is the root crate's, or `allWorkspaceMembers` without a `rootCrate` (in a
-workspace with several members).
+workspace with several members). If the crates are built with [crate2nix's
+`buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/), as with
+`baseConfig = "0.16"` and a `Cargo.nix` generated with `--no-embed-lib`,
+there are also:
+
+| Package               | Is the member's                                                                                   | For members with                                        |
+| :-------------------- | :------------------------------------------------------------------------------------------------ | :------------------------------------------------------ |
+| `"<member>-examples"` | [`examplesBuild`](/crate2nix/37_testing/40_examples_and_benches/) (like `cargo build --examples`) | examples                                                |
+| `"<member>-benches"`  | [`benchesBuild`](/crate2nix/37_testing/40_examples_and_benches/) (like `cargo bench --no-run`)    | benchmarks                                              |
+| `"<member>-doc"`      | [`docWithDependencies`](/crate2nix/30_building/50_api_docs/) (like `cargo doc`)                   | a library or binary to document (without `doc = false`) |
+
+E.g. `nix build .#my_lib-doc` and then open
+`result/share/doc/my_lib/index.html`. With nixpkgs' `buildRustCrate`, which
+can't build them, these packages are left out, so that the flake's packages
+still evaluate. A workspace member with the name of such a package (e.g. a
+member `foo-doc` next to `foo`) keeps its own package.
+
 `crate2nix.checks.enable = true` fills the flake's `checks` with
 `cargoNix.checks`, the [checks](#checks-in-a-flake) that `config` enables
 (e.g. the tests with `baseConfig = "0.16"`), also off by default.

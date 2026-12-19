@@ -60,6 +60,36 @@ in
 }
 ```
 
+With the [flake-parts
+module](/crate2nix/30_building/30_flakes/#with-flake-parts),
+`crate2nix.packages.enable = true` adds the package `"<member>-doc"`, the
+member's `docWithDependencies`, for each workspace member:
+
+```bash
+nix build .#my_lib-doc
+xdg-open result/share/doc/my_lib/index.html
+```
+
+* Only if the crates are built with crate2nix's `buildRustCrate`: with
+  nixpkgs' one, there are no `"<member>-doc"` packages, so that the flake's
+  packages still evaluate.
+* Not for members with nothing to document: a library with `doc = false`
+  (or none) and no binary without `doc = false`. The `requiredFeatures` of the
+  binaries aren't considered: a member whose only documented binary lacks
+  its required features gets a package without docs.
+* A workspace member that is itself named `"<member>-doc"` (e.g. `foo-doc`
+  next to `foo`) keeps its package; the docs of `foo` are then only in
+  `cargoNixResult.workspaceMembers.foo.docWithDependencies`.
+* It is `docWithDependencies` rather than `doc`, as `cargo doc` (without
+  `--no-deps`) is what one builds to browse the docs: the types of the
+  dependencies in signatures are links, and the search covers them. In `doc`,
+  they aren't links (unless a dependency sets `html_root_url`). It costs a
+  rustdoc run for each dependency; with the default
+  `doc.features = "build"`, the dependencies aren't compiled again, as the
+  docs reuse their builds. For the docs of the member only, e.g. to publish
+  them next to those on docs.rs, use
+  `config.crate2nix.cargoNixResult.workspaceMembers.<member>.doc`.
+
 ## Configuring the docs
 
 By default, the docs document the crates with the features of `build`, as
@@ -278,6 +308,6 @@ result/share/doc/
   one tree, as `cargo doc --workspace` does, like
   `allWorkspaceMembersTestBuildOnly`? That's probably the most common use case
   for publishing docs. As each member can have its own `doc.features`, the
-  members would need one feature set for it.
-* Should the flake-parts module also add `packages.<member>-doc` with
-  `crate2nix.packages.enable`?
+  members would need one feature set for it. The flake-parts module could
+  then add a package with the docs of the whole workspace, next to the
+  `"<member>-doc"` packages.
