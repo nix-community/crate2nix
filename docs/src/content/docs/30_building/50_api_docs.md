@@ -96,13 +96,13 @@ Flags for `rustdoc` go into `doc.rustdocFlags`, for all crates in
 
 ## Options
 
-| Option                    | Type            | Default            | Meaning                                                                                       |
-| :------------------------ | :-------------- | :----------------- | :-------------------------------------------------------------------------------------------- |
-| `doc.rustdocFlags`        | list of strings | `[ ]`              | appended to the `rustdoc` command line of the crate's docs, also in the `docs` check          |
-| `doc.includeInDependents` | bool            | `true`             | whether the crate is documented in the `docWithDependencies` of the members that depend on it |
-| `doc.features`            | `"build"`, `"all"` or list of strings | `"build"` | the features of the documented member: those of `build`, all of them, or these (with `"default"` for the default features) |
-| `checks.docs.enable`      | `null` or bool  | `null` (disabled)  | whether the member has the `docs` check                                                       |
-| `checks.docs.args`        | list of strings | `[ "-Dwarnings" ]` | arguments for `rustdoc` in the check; definitions replace the default and concatenate         |
+| Option                    | Type                                  | Default            | Meaning                                                                                                                    |
+| :------------------------ | :------------------------------------ | :----------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `doc.rustdocFlags`        | list of strings                       | `[ ]`              | appended to the `rustdoc` command line of the crate's docs, also in the `docs` check                                       |
+| `doc.includeInDependents` | bool                                  | `true`             | whether the crate is documented in the `docWithDependencies` of the members that depend on it                              |
+| `doc.features`            | `"build"`, `"all"` or list of strings | `"build"`          | the features of the documented member: those of `build`, all of them, or these (with `"default"` for the default features) |
+| `checks.docs.enable`      | `null` or bool                        | `null` (disabled)  | whether the member has the `docs` check                                                                                    |
+| `checks.docs.args`        | list of strings                       | `[ "-Dwarnings" ]` | arguments for `rustdoc` in the check; definitions replace the default and concatenate                                      |
 
 `doc` is a block of a layer, singular like `test` (and cargo's `[lib] doc = …`),
 the check plural like `tests`. They combine like the other settings of a
@@ -171,7 +171,8 @@ result/share/doc/
   (`CARGO_*`, `OUT_DIR`, those of `cargo:rustc-env` of the build script), the
   `env` of crate2nixConfig and the `[env]` of `.cargo/config.toml`, so that
   `env!` expands as when compiling the library. Variables that only crate
-  overrides set aren't passed on: set them in `env` of crate2nixConfig. The [doctests](/crate2nix/37_testing/20_tests/#doctests) don't get
+  overrides set aren't passed on: set them in `env` of crate2nixConfig. The
+  [doctests](/crate2nix/37_testing/20_tests/#doctests) don't get
   `env`, as they run in the test check, where `test.run.doc."*".env` sets it.
 * Features: the dev-dependencies aren't involved, as with `cargo doc`. With
   `doc.features = "build"` (the default), the docs use `build`'s feature

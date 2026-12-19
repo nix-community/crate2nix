@@ -127,15 +127,15 @@ Not read, because the build must not depend on the machine that builds it:
 
 ## Supported settings
 
-| Setting                     | Effect                                                                               |
-| :-------------------------- | :----------------------------------------------------------------------------------- |
-| `build.rustflags`           | appended to the `rustc` flags of every crate built for the host platform             |
-| `target.<triple>.rustflags` | as above, only for crates built for that target                                      |
-| `target.'cfg(…)'.rustflags` | as above, only for targets matching the `cfg` expression                             |
-| `build.rustdocflags`        | `rustdoc` flags for the [API docs](/crate2nix/30_building/50_api_docs/) and the doctests of crates built for the host platform |
-| `target.<triple>.rustdocflags` | as above, instead of `build.rustdocflags`, for that target                        |
-| `[env]`                     | environment variables for all crate builds (including build scripts)                 |
-| `[profile.*]`               | merged into the [profiles](/crate2nix/32_configuring/60_profiles/) from `Cargo.toml` |
+| Setting                        | Effect                                                                                                                         |
+| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `build.rustflags`              | appended to the `rustc` flags of every crate built for the host platform                                                       |
+| `target.<triple>.rustflags`    | as above, only for crates built for that target                                                                                |
+| `target.'cfg(…)'.rustflags`    | as above, only for targets matching the `cfg` expression                                                                       |
+| `build.rustdocflags`           | `rustdoc` flags for the [API docs](/crate2nix/30_building/50_api_docs/) and the doctests of crates built for the host platform |
+| `target.<triple>.rustdocflags` | as above, instead of `build.rustdocflags`, for that target                                                                     |
+| `[env]`                        | environment variables for all crate builds (including build scripts)                                                           |
+| `[profile.*]`                  | merged into the [profiles](/crate2nix/32_configuring/60_profiles/) from `Cargo.toml`                                           |
 
 Settings that cargo already uses while `crate2nix generate` runs
 `cargo metadata` work as before: `[source]` replacements and vendoring,

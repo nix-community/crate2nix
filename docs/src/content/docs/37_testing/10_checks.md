@@ -5,16 +5,16 @@ title: Checks (tests, doctests, clippy, rustfmt and docs)
 A check is a derivation that looks at one workspace member and either succeeds
 or fails the build. crate2nix has nine built-in checks:
 
-| Check         | Like cargo's                         | Does                                                                                             |
-| :------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------- |
-| `tests`       | `cargo test --lib --bins --test '*'` | runs the unit tests of the library and of the binaries, and the integration tests                |
-| `testTargets` | `cargo test --test <target>`, …      | the same as `tests`, with a derivation for each test target                                      |
-| `doctests`    | `cargo test --doc`                   | runs the documentation tests of the library                                                      |
-| `clippy`      | `cargo clippy`                       | lints the library and the binaries                                                               |
-| `clippyTests` | `cargo clippy --tests`               | lints the library and the binaries compiled as tests (`#[cfg(test)]`), and the integration tests |
-| `fmt`         | `cargo fmt --check`                  | checks that the sources of all targets are formatted with rustfmt                                |
-| `examples`    | `cargo build --examples`             | builds the examples                                                                              |
-| `benches`     | `cargo test --bench '*'`             | builds the benchmarks and runs each once in test mode                                            |
+| Check         | Like cargo's                                  | Does                                                                                                                        |
+| :------------ | :-------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `tests`       | `cargo test --lib --bins --test '*'`          | runs the unit tests of the library and of the binaries, and the integration tests                                           |
+| `testTargets` | `cargo test --test <target>`, …               | the same as `tests`, with a derivation for each test target                                                                 |
+| `doctests`    | `cargo test --doc`                            | runs the documentation tests of the library                                                                                 |
+| `clippy`      | `cargo clippy`                                | lints the library and the binaries                                                                                          |
+| `clippyTests` | `cargo clippy --tests`                        | lints the library and the binaries compiled as tests (`#[cfg(test)]`), and the integration tests                            |
+| `fmt`         | `cargo fmt --check`                           | checks that the sources of all targets are formatted with rustfmt                                                           |
+| `examples`    | `cargo build --examples`                      | builds the examples                                                                                                         |
+| `benches`     | `cargo test --bench '*'`                      | builds the benchmarks and runs each once in test mode                                                                       |
 | `docs`        | `RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps` | documents the library and the binaries and fails on rustdoc's warnings, see [API docs](/crate2nix/30_building/50_api_docs/) |
 
 You enable them in a
