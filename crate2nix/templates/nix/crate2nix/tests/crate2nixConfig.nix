@@ -273,11 +273,11 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        local = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        dependency = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        byKey = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        otherLocal = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        none = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        local = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        dependency = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        byKey = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        otherLocal = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
       };
     };
 
@@ -981,7 +981,7 @@ in
       };
       expected = {
         together = [
-          "`allCrates.foo` (in `<unknown-file>`) is not an option. Did you mean `allCrates.env`, `allCrates.src`?"
+          "`allCrates.foo` (in `<unknown-file>`) is not an option. Did you mean `allCrates.doc`, `allCrates.env`, `allCrates.src`?"
           "`allCrates.extraRustcOpts` sets `opt-level`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.opt-level`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/"
         ];
         colon = [ "`crates.\"dep:1.2.3\"`: use `@` between name and version, e.g. `crates.\"dep@1.2.3\"`." ];

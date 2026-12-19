@@ -291,6 +291,12 @@ let
     # The benchmark executables of the crate, not run, in benches/, like
     # `cargo bench --no-run`, with the profile of `benchCargoProfile`.
     benchesBuild = internal.memberBenchesBuild packageId;
+    # The API docs of the crate, generated with rustdoc into share/doc, like
+    # `cargo doc --no-deps` (`doc`) and `cargo doc` (`docWithDependencies`,
+    # also those of its normal dependencies), with the `doc` settings of
+    # crate2nixConfig. Need crate2nix's buildRustCrate.
+    doc = internal.memberDoc packageId;
+    docWithDependencies = internal.memberDocWithDependencies packageId;
     # The checks that crate2nixConfig enables (`checks.<name>.enable`), e.g.
     # `checks.tests`: derivations of their own, never part of `build`.
     checks = internal.memberChecks packageId;
