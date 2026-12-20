@@ -3,6 +3,8 @@ title: CHANGELOG
 description: A list of all major changes per version.
 ---
 
+## Unreleased
+
 ## 0.16.0 (2026-12-20)
 
 crate2nix 0.16.0
