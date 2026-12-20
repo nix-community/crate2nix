@@ -2134,7 +2134,7 @@ in
         fails = drv: !(builtins.tryEval drv.drvPath).success;
         nixpkgsBuilder = pkgs.callPackage ./sample_projects/examples_and_benches/Cargo.nix { };
         # The packages of the flake-parts module: `<member>-examples`,
-        # `<member>-benches` and `<member>-doc` only with crate2nix's
+        # `<member>-benches`, `<member>-doc` and `doc` only with crate2nix's
         # buildRustCrate.
         flakePackages = args: builtins.attrNames (lib.evalModules {
           modules = [
@@ -2153,7 +2153,7 @@ in
         }).config.packages;
       in
       assert flakePackages { inherit (tools) buildRustCrateForPkgs; }
-        == [ "default" "examples_and_benches" "examples_and_benches-benches" "examples_and_benches-doc" "examples_and_benches-examples" ];
+        == [ "default" "doc" "examples_and_benches" "examples_and_benches-benches" "examples_and_benches-doc" "examples_and_benches-examples" ];
       assert flakePackages { } == [ "default" "examples_and_benches" ];
       # The checks are `examplesBuild` and a run of `benchesBuild`, and
       # opt-in.
@@ -3208,7 +3208,8 @@ in
       # With pkgs.buildRustCrate, the docs don't evaluate.
       assert fails withNixpkgsBuilder.workspaceMembers.api_docs_lib.doc.drvPath;
       # The flake-parts module's `"<member>-doc"` packages: none for
-      # `api_docs_hidden`, which has nothing to document.
+      # `api_docs_hidden`, which has nothing to document; and `doc`, the
+      # docs of the workspace.
       assert builtins.attrNames flakePackages == [
         "api_docs_broken"
         "api_docs_broken-doc"
@@ -3220,8 +3221,10 @@ in
         "api_docs_macro"
         "api_docs_macro-doc"
         "default"
+        "doc"
       ];
       assert drvPath flakePackages.api_docs_lib-doc == drvPath default.docWithDependencies;
+      assert drvPath flakePackages.doc == drvPath (tree { });
       # `allWorkspaceMembersDoc` exists, but doesn't evaluate either.
       assert withNixpkgsBuilder ? allWorkspaceMembersDoc;
       assert withNixpkgsBuilder.allWorkspaceMembersDoc.name == "all-workspace-members-doc";
@@ -3351,6 +3354,8 @@ in
         grep -qF 'href="api_docs_tool/index.html"' $ws/${docs}/index.html
         grep -qF 'href="api_docs_macro/index.html"' $ws/${docs}/index.html
         ! grep -qF 'api_docs_hidden' $ws/${docs}/index.html
+        # The flake-parts module's `doc` package.
+        grep -qF 'href="api_docs_lib/index.html"' ${flakePackages.doc}/${docs}/index.html
         # The features of `build`, or each member's `doc.features`, resolved
         # together: api_docs_lib's `extra` enables `unified` of api_docs_dep.
         ${hasNot (tree { }) "api_docs_lib" "fn.extra_item.html"}

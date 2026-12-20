@@ -1157,8 +1157,11 @@ with examples, `packages."<member>-benches"` (`benchesBuild`)
 for each member with benchmarks, and `packages."<member>-doc"`
 (`docWithDependencies`: the API docs of the member and of its
 dependencies, like `cargo doc`) for each member with a library or
-binary to document. A member with the name of one of these
-packages keeps its own.
+binary to document, and `packages.doc` (`allWorkspaceMembersDoc`:
+the API docs of all members and their dependencies in one tree,
+like `cargo doc --workspace`) if any member has docs, also in a
+workspace with a single member. A member with the name of one of
+these packages keeps its own.
 
 - Type: `boolean`
 - Default: `false`

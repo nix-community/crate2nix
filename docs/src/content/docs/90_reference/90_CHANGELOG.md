@@ -199,7 +199,8 @@ The [0.16 base config][v016-base-configs-baseconfig] enables Cargo profiles and 
   dependencies in one tree, like `cargo doc --workspace`, with the features
   resolved once for all members, each with its `doc.features`; with
   `featureUnification = "workspace"` and the features of `build`, it shares
-  the crates of `build`. Also in JSON mode. See [Documenting the
+  the crates of `build`. Also in JSON mode. The flake-parts module adds it
+  as the package `doc` with `crate2nix.packages.enable`. See [Documenting the
   workspace][v016-api-docs-workspace].
 * [Issue #449](https://github.com/nix-community/crate2nix/issues/449) by [@jrobsonchase]: The `fmt`
   check (`checks.fmt.enable`): `rustfmt --check` on the sources of all targets
