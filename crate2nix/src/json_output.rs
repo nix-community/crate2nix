@@ -73,12 +73,21 @@ pub struct ResolvedCrate {
     /// Library name, if different from crate name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lib_name: Option<String>,
+    /// Whether the library is documented (`doc` in `[lib]`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub lib_doc: bool,
     /// Binary targets.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub crate_bin: Vec<BinTarget>,
     /// The integration tests of a workspace member (`tests/`, `[[test]]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub test_targets: Vec<TestTarget>,
+    /// The examples of a workspace member (`examples/`, `[[example]]`).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub examples: Vec<ExampleTarget>,
+    /// The benchmarks of a workspace member (`benches/`, `[[bench]]`).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub benches: Vec<BenchTarget>,
     /// Library crate types (e.g. \["lib"\], \["cdylib", "rlib"\]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lib_crate_types: Vec<String>,
@@ -139,9 +148,9 @@ pub enum SourceInfo {
         path: String,
         /// The directories of the other local crates inside the crate
         /// directory, relative to it (e.g. `pallets/foo`); only the
-        /// outermost ones, and none reached through a symbolic link. They
-        /// are not part of the crate's source, like `cargo package` leaves
-        /// out subdirectories with a `Cargo.toml`. Like `path`, without a
+        /// outermost ones, and none reached through a symbolic link. With
+        /// `skipNestedCrates = true`, these directories are excluded from
+        /// the crate's source. Like `path`, without a
         /// leading `/`, unlike `nestedCrates` in `Cargo.nix`
         /// (`"/pallets/foo"`), which is appended to the crate's `src`.
         #[serde(
@@ -172,6 +181,9 @@ pub struct BinTarget {
     pub name: String,
     /// Source path relative to crate root.
     pub path: String,
+    /// Whether the binary is documented (`doc` in `[[bin]]`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub doc: bool,
 }
 
 /// An integration test target.
@@ -185,6 +197,46 @@ pub struct TestTarget {
     /// The features that must be enabled for the test to be built.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub required_features: Vec<String>,
+}
+
+/// An example target.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExampleTarget {
+    /// Example name.
+    pub name: String,
+    /// Source path relative to crate root.
+    pub path: String,
+    /// The crate types, if not `["bin"]`, e.g. `["cdylib"]`.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub crate_type: Vec<String>,
+    /// The features that must be enabled for the example to be built.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub required_features: Vec<String>,
+}
+
+/// A benchmark target.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchTarget {
+    /// Benchmark name.
+    pub name: String,
+    /// Source path relative to crate root.
+    pub path: String,
+    /// Whether it uses libtest's harness (`harness` in Cargo.toml).
+    #[serde(skip_serializing_if = "is_true", default = "default_true")]
+    pub harness: bool,
+    /// The features that must be enabled for the benchmark to be built.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub required_features: Vec<String>,
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Normalize a crate name (hyphens → underscores) as Cargo does.
@@ -412,6 +464,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                         Some(n.clone())
                     }
                 }),
+                lib_doc: crate_deriv.lib.as_ref().is_none_or(|l| l.doc),
                 crate_bin: if crate_deriv.is_root_or_workspace_member {
                     crate_deriv
                         .binaries
@@ -419,6 +472,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                         .map(|b| BinTarget {
                             name: b.name.clone(),
                             path: b.src_path.to_string_lossy().to_string(),
+                            doc: b.doc,
                         })
                         .collect()
                 } else {
@@ -430,6 +484,30 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                     .map(|t| TestTarget {
                         name: t.name.clone(),
                         path: t.src_path.to_string_lossy().to_string(),
+                        required_features: t.required_features.clone(),
+                    })
+                    .collect(),
+                examples: crate_deriv
+                    .examples
+                    .iter()
+                    .map(|t| ExampleTarget {
+                        name: t.name.clone(),
+                        path: t.src_path.to_string_lossy().to_string(),
+                        crate_type: if t.crate_types == ["bin"] {
+                            vec![]
+                        } else {
+                            t.crate_types.clone()
+                        },
+                        required_features: t.required_features.clone(),
+                    })
+                    .collect(),
+                benches: crate_deriv
+                    .benches
+                    .iter()
+                    .map(|t| BenchTarget {
+                        name: t.name.clone(),
+                        path: t.src_path.to_string_lossy().to_string(),
+                        harness: t.harness,
                         required_features: t.required_features.clone(),
                     })
                     .collect(),
@@ -519,6 +597,24 @@ mod tests {
         };
         assert_eq!(json(Some("lib1"))["path"], "lib1");
         assert!(json(None).get("path").is_none());
+    }
+
+    #[test]
+    fn bin_doc_is_only_serialized_if_false() {
+        let bin = |doc| {
+            serde_json::to_value(BinTarget {
+                name: "b".to_string(),
+                path: "src/main.rs".to_string(),
+                doc,
+            })
+            .unwrap()
+        };
+        assert!(bin(true).get("doc").is_none());
+        assert_eq!(bin(false)["doc"], false);
+        let parsed: BinTarget =
+            serde_json::from_value(serde_json::json!({ "name": "b", "path": "src/main.rs" }))
+                .unwrap();
+        assert!(parsed.doc);
     }
 
     #[test]

@@ -377,6 +377,26 @@ lib.makeOverridable
       # can depend on the crate or run it. Not with `buildDoctests`.
       # Default: false
       checkOnly,
+      # The targets to build besides the library, as a list of "bins" (the
+      # binaries), "examples" (the examples of `crateExamples`, into
+      # `$out/examples`) and "benches" (the benchmarks of `crateBenches`,
+      # into `$out/benches`), like cargo's `--bins`, `--examples` and
+      # `--benches`. The library, if there is one, is always built: the
+      # other targets link it. Examples and benchmarks are built with the
+      # `devDependencies`, like with cargo. `null` builds the binaries. Not
+      # with `buildTests` or `checkOnly`.
+      # Default: null
+      buildTargets,
+      # A build of this crate with the same arguments, i.e. the derivation
+      # of buildRustCrate without `rustdocOf`. If set, the derivation
+      # doesn't compile the crate but installs what is needed to document it
+      # with rustdoc later, like `cargo doc`, see install-rustdoc.sh: the
+      # program `bin/run-rustdoc`, the sources and links to the
+      # dependencies. The build script doesn't run again: its output (the
+      # `--cfg`s, `cargo:rustc-env` variables and `OUT_DIR`) is that of the
+      # build, whose library the binaries are documented against.
+      # Default: null
+      rustdocOf,
       # Passed to stdenv.mkDerivation.
       preUnpack,
       # Passed to stdenv.mkDerivation.
@@ -430,6 +450,10 @@ lib.makeOverridable
         "buildDoctests"
         "testKinds"
         "checkOnly"
+        "buildTargets"
+        "crateExamples"
+        "crateBenches"
+        "rustdocOf"
         "codegenUnits"
         "targetCfgFromRustc"
         "links"
@@ -462,6 +486,31 @@ lib.makeOverridable
           testKinds
         else
           throw "buildRustCrate: testKinds of ${crate.crateName} must be null or a list of \"lib\", \"bin\" and \"test\"";
+      buildTargets_ =
+        let
+          targets = [
+            "bins"
+            "examples"
+            "benches"
+          ];
+        in
+        if buildTargets == null then
+          null
+        else if !(builtins.isList buildTargets && lib.all (t: lib.elem t targets) buildTargets) then
+          throw "buildRustCrate: buildTargets of ${crate.crateName} must be null or a list of \"bins\", \"examples\" and \"benches\""
+        else if buildTests || checkOnly then
+          throw "buildRustCrate: buildTargets of ${crate.crateName} doesn't work with buildTests or checkOnly"
+        else
+          buildTargets;
+      # Whether the examples or benchmarks are built, which use the
+      # dev-dependencies.
+      buildsExamplesOrBenches =
+        buildTargets_ != null && (lib.elem "examples" buildTargets_ || lib.elem "benches" buildTargets_);
+      # The examples and benchmarks, like `crateBin`: `{ name; path;
+      # requiredFeatures ? [ ]; }`, examples with `crateType` (default
+      # `[ "bin" ]`), benchmarks with `harness` (default `true`).
+      crateExamples = crate.crateExamples or [ ];
+      crateBenches = crate.crateBenches or [ ];
       procMacro = lib.attrByPath [ "procMacro" ] false crate;
       # For proc-macros, prefer the *ForProcMacro variant at each level
       # (crate attr, override arg) and fall back to extraRustcOpts.
@@ -483,6 +532,10 @@ lib.makeOverridable
       targetCfgFromRustc = crate.targetCfgFromRustc or defaultTargetCfgFromRustc;
       resolvedLints = crate.lints or lints;
       lintFlags = lintsToRustcFlags resolvedLints;
+      # Like cargo, rustdoc gets the lints of rustc and of rustdoc.
+      rustdocLintFlags = lintsToRustcFlags (
+        lib.filterAttrs (tool: _: tool == "rust" || tool == "rustdoc") resolvedLints
+      );
       resolvedCapLints =
         let
           requested = crate.capLints or capLints;
@@ -531,7 +584,10 @@ lib.makeOverridable
           ;
 
         src = crate.src or (fetchCrate { inherit (crate) crateName version sha256; });
-        name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}";
+        name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}${
+          lib.optionalString (buildTargets_ != null) (lib.concatMapStrings (t: "-${t}") buildTargets_)
+          + lib.optionalString (rustdocOf != null) "-rustdoc"
+        }";
         version = crate.version;
         depsBuildBuild = [ pkgsBuildBuild.stdenv.cc ];
         nativeBuildInputs = [
@@ -552,7 +608,9 @@ lib.makeOverridable
         # Dev-dependencies are only linked when building tests, mirroring
         # Cargo. When buildTests is false this is a no-op, so the metadata
         # hash and store path of normal lib/bin builds are unchanged.
-        dependencies = map lib.getLib (dependencies_ ++ lib.optionals buildTests_ devDependencies_);
+        dependencies = map lib.getLib (
+          dependencies_ ++ lib.optionals (buildTests_ || buildsExamplesOrBenches) devDependencies_
+        );
         buildDependencies = map lib.getLib buildDependencies_;
 
         completeDeps = uniqueDrvs (dependencies ++ lib.concatMap (dep: dep.completeDeps) dependencies);
@@ -776,6 +834,7 @@ lib.makeOverridable
             verbose
             colors
             codegenUnits
+            rustdocOf
             ;
         };
         buildPhase = buildCrate {
@@ -804,15 +863,26 @@ lib.makeOverridable
           buildDoctests = buildDoctests_;
           testKinds = testKinds_;
           inherit checkOnly;
+          buildTargets = buildTargets_;
+          inherit crateExamples crateBenches;
+          inherit rustdocOf rustdocLintFlags;
         };
-        # checkOnly: nothing to strip in the metadata.
-        dontStrip = !release || checkOnly;
+        # checkOnly: nothing to strip in the metadata; rustdocOf: nothing
+        # compiled.
+        dontStrip = !release || checkOnly || rustdocOf != null;
 
         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
         stripExclude = [ "*.rlib" ];
 
         installPhase =
-          if checkOnly then
+          if rustdocOf != null then
+            ''
+              runHook preInstall
+              source ${./install-rustdoc.sh}
+              install_rustdoc
+              runHook postInstall
+            ''
+          else if checkOnly then
             ''
               runHook preInstall
               # checkOnly: the metadata of the crate's targets, see build-crate.nix.
@@ -826,14 +896,14 @@ lib.makeOverridable
               runHook postInstall
             ''
           else
-            installCrate crateName metadata buildTests buildDoctests_;
+            installCrate crateName metadata buildTests buildDoctests_ buildTargets_;
 
         # depending on the test setting we are either producing something with bins
         # and libs or just test binaries. With `buildDoctests`, the `doctest`
         # output has what is needed to run the library's documentation tests
         # later, see install-doctest.sh.
         outputs =
-          if checkOnly then
+          if checkOnly || rustdocOf != null then
             [ "out" ]
           else if buildTests then
             [ "out" ] ++ lib.optional buildDoctests_ "doctest"
@@ -842,7 +912,7 @@ lib.makeOverridable
               "out"
               "lib"
             ];
-        outputDev = if buildTests || checkOnly then [ "out" ] else [ "lib" ];
+        outputDev = if buildTests || checkOnly || rustdocOf != null then [ "out" ] else [ "lib" ];
 
         meta = {
           mainProgram = crateName;
@@ -890,4 +960,6 @@ lib.makeOverridable
     buildDoctests = crate_.buildDoctests or false;
     testKinds = crate_.testKinds or null;
     checkOnly = crate_.checkOnly or false;
+    buildTargets = crate_.buildTargets or null;
+    rustdocOf = crate_.rustdocOf or null;
   }

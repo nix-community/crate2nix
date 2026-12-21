@@ -1,18 +1,21 @@
 ---
-title: Checks (tests, doctests, clippy and rustfmt)
+title: Checks (tests, doctests, clippy, rustfmt and docs)
 ---
 
 A check is a derivation that looks at one workspace member and either succeeds
-or fails the build. crate2nix has six built-in checks:
+or fails the build. crate2nix has nine built-in checks:
 
-| Check         | Like cargo's                         | Does                                                                                             |
-| :------------ | :----------------------------------- | :----------------------------------------------------------------------------------------------- |
-| `tests`       | `cargo test --lib --bins --test '*'` | runs the unit tests of the library and of the binaries, and the integration tests                |
-| `testTargets` | `cargo test --test <target>`, …      | the same as `tests`, with a derivation for each test target                                      |
-| `doctests`    | `cargo test --doc`                   | runs the documentation tests of the library                                                      |
-| `clippy`      | `cargo clippy`                       | lints the library and the binaries                                                               |
-| `clippyTests` | `cargo clippy --tests`               | lints the library and the binaries compiled as tests (`#[cfg(test)]`), and the integration tests |
-| `fmt`         | `cargo fmt --check`                  | checks that the sources of all targets are formatted with rustfmt                                |
+| Check         | Like cargo's                                  | Does                                                                                                                        |
+| :------------ | :-------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `tests`       | `cargo test --lib --bins --test '*'`          | runs the unit tests of the library and of the binaries, and the integration tests                                           |
+| `testTargets` | `cargo test --test <target>`, …               | the same as `tests`, with a derivation for each test target                                                                 |
+| `doctests`    | `cargo test --doc`                            | runs the documentation tests of the library                                                                                 |
+| `clippy`      | `cargo clippy`                                | lints the library and the binaries                                                                                          |
+| `clippyTests` | `cargo clippy --tests`                        | lints the library and the binaries compiled as tests (`#[cfg(test)]`), and the integration tests                            |
+| `fmt`         | `cargo fmt --check`                           | checks that the sources of all targets are formatted with rustfmt                                                           |
+| `examples`    | `cargo build --examples`                      | builds the examples                                                                                                         |
+| `benches`     | `cargo test --bench '*'`                      | builds the benchmarks and runs each once in test mode                                                                       |
+| `docs`        | `RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps` | documents the library and the binaries and fails on rustdoc's warnings, see [API docs](/crate2nix/30_building/50_api_docs/) |
 
 You enable them in a
 [`crate2nixConfig`](/crate2nix/30_building/20_crate2nix_config/) module. No
@@ -78,6 +81,8 @@ The [option reference](/crate2nix/90_reference/30_options/#checks) describes the
 | `checks.clippy.tests`       | bool            | `false`                                                               | with `clippy.enable`, whether the member also has the `clippyTests` check      |
 | `checks.clippy.args`        | list of strings | `[ "-Dwarnings" ]`                                                    | arguments for `clippy-driver`; definitions replace the default and concatenate |
 | `checks.fmt.enable`         | `null` or bool  | `null` (disabled)                                                     | whether the member has the `fmt` check                                         |
+| `checks.examples.enable`    | `null` or bool  | `null` (disabled)                                                     | whether the member has the `examples` check                                    |
+| `checks.benches.enable`     | `null` or bool  | `null` (disabled)                                                     | whether the member has the `benches` check                                     |
 
 The enabled checks are available as
 
@@ -200,7 +205,7 @@ generating code.
 the settings of the test build (e.g. `test.build` and the test profile). Lints in
 code under `#[cfg(test)]` or in `tests/` only fail `clippyTests`, not `clippy`.
 Both together cover the targets of `cargo clippy --all-targets` except for build
-scripts, and for examples and benchmarks, which crate2nix doesn't build.
+scripts, examples and benchmarks, which they don't lint.
 
 ## Rustfmt
 
@@ -239,9 +244,17 @@ checks. A file that isn't formatted fails the check with rustfmt's diff:
   source, e.g. because a source filter leaves out `tests/`, isn't checked, with
   a message in the log.
 
+## Examples and benchmarks
+
+`examples` builds the examples of the member: it is the member's
+`examplesBuild`. `benches` builds the benchmarks (`benchesBuild`) and runs each
+once, without measuring, with the settings of `bench.run`. Neither is part of
+`tests` or of a base config. See [Examples and
+benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
+
 ## Semantics
 
-* `doctests`, `clippy` and `clippyTests` need [crate2nix's
+* `doctests`, `clippy`, `clippyTests`, `examples`, `benches` and `docs` need [crate2nix's
   `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/), as in the
   example above. With nixpkgs' one, evaluating them is an error that says how to
   switch. `tests` works with both.
@@ -263,14 +276,14 @@ checks. A file that isn't formatted fails the check with rustfmt's diff:
     };
   ```
 
-* Cross-compilation: `tests` and `doctests` don't exist if the build platform
+* Cross-compilation: `tests`, `doctests` and `benches` don't exist if the build platform
   can't run executables of the host platform, except those of proc-macros, which
   are [built for the build
   platform](/crate2nix/32_configuring/40_build_platform_crates/#proc-macro-workspace-members).
-  The clippy and `fmt` checks always exist.
+  The clippy, `fmt`, `examples` and `docs` checks always exist.
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
   (`lib/build-from-json.nix`) has no checks. It accepts these options but
-  ignores them, with a warning.
+  ignores them, with a warning. It has `examplesBuild` and `benchesBuild`.
 
 ## Your own checks
 

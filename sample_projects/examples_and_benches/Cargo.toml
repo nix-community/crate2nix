@@ -1,0 +1,26 @@
+[package]
+name = "examples_and_benches"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+extra = []
+
+[dev-dependencies]
+dev_helper = { path = "dev_helper" }
+
+# Auto-discovered: examples/simple.rs, benches/harnessed.rs.
+
+[[example]]
+name = "needs_extra"
+required-features = ["extra"]
+
+[[example]]
+name = "plugin"
+path = "examples/plugin/main.rs"
+crate-type = ["cdylib"]
+
+[[bench]]
+name = "plain"
+harness = false

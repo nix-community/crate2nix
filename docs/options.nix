@@ -34,12 +34,18 @@ let
   showValue = value: if value ? _docs then value._docs else code (lib.generators.toPretty { } value);
 
   # What the base configs set for the option at `loc`, as list items.
-  baseConfigItems = loc: lib.concatStrings (lib.mapAttrsToList
+  # Layer paths are relative. A whole-build setting such as skipNestedCrates
+  # must not appear as a definition of crates.<key>.skipNestedCrates.
+  baseConfigItems = layer: loc: lib.concatStrings (lib.mapAttrsToList
     (name: settings: lib.concatMapStrings
       (setting: "- With `baseConfig = \"${name}\"`: ${
         if setting.loc == loc then showValue setting.value
         else "${code "${showName setting} = ${lib.generators.toPretty { } setting.value}"}"}\n")
-      (builtins.filter (setting: setting.loc == loc || lib.drop 1 setting.loc == loc && lib.elem (lib.head setting.loc) layerNames) settings))
+      (builtins.filter
+        (setting:
+          if layer then isLayer setting && lib.drop 1 setting.loc == loc
+          else setting.loc == loc)
+        settings))
     baseConfigSettings);
 
   # The options of `crate2nixConfig`.
@@ -78,7 +84,7 @@ let
   unkeyedLayerNames = map (option: option.loc) (under [ "allCrates" ] configDocs);
 
   hasPrefix = prefixes: option: lib.any (prefix: lib.take (builtins.length prefix) option.loc == prefix) prefixes;
-  nestedBuildOptions = [ [ "buildPlatform" ] [ "targetPlatform" ] [ "test" ] [ "checks" ] ];
+  nestedBuildOptions = [ [ "buildPlatform" ] [ "targetPlatform" ] [ "test" ] [ "checks" ] [ "example" ] [ "bench" ] ];
 
   # Markdown
 
@@ -143,14 +149,14 @@ let
   normalize = text: lib.replaceStrings [ "\n." "\n " ] [ "." "\n" ] (lib.removeSuffix "\n" text);
 
   # The section of an option, named `name`.
-  optionSection = { name, option, note ? "", level ? "###" }: ''
+  optionSection = { name, option, note ? "", level ? "###", layer ? false }: ''
     ${level} ${code name}
 
     ${checkDescription name (linkDocs (normalize (option.description or "")))}
     ${lib.optionalString (note != "") "\n${note}\n"}
     - Type: ${wrap (code option.type)}
   '' + lib.optionalString (option ? default) (field "Default" option.default)
-  + baseConfigItems option.loc
+  + baseConfigItems layer option.loc
   + lib.optionalString (option ? example) (field "Example" option.example)
   + lib.optionalString (option.readOnly or false) ''
     - Read-only
@@ -168,6 +174,7 @@ let
   # `crates.<key>` has.
   layerSections = options: lib.concatMapStringsSep "\n"
     (option: optionSection {
+      layer = true;
       name = lib.optionalString (!lib.elem option.loc unkeyedLayerNames) "crates.<key>." + showName option;
       inherit option;
       note = lib.optionalString (!lib.elem option.loc unkeyedLayerNames)
@@ -190,6 +197,10 @@ let
       && !(builtins.length option.loc > 4 && lib.take 2 option.loc == [ "test" "run" ]))
     testDocs;
   checkDocs = builtins.filter (hasPrefix [ [ "checks" ] ]) layerDocs;
+  targetDocs = builtins.filter
+    (option: hasPrefix [ [ "example" ] [ "bench" ] ] option
+      && !(hasPrefix [ [ "example" "build" ] [ "bench" "build" ] ] option))
+    layerDocs;
 in
 ''
   ---
@@ -277,6 +288,20 @@ in
     inherit option;
     level = "####";
   }) runDocs}
+  ## Examples and benchmarks
+
+  Options of a layer, for the examples and benchmarks of the workspace members among its
+  crates, see [Examples and benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
+
+  ### `example.build`, `bench.build`
+
+  The settings of a layer (except those that only `crates.<key>` has), for compiling the
+  member's examples (`examplesBuild` and the `examples` check) or benchmarks
+  (`benchesBuild` and the `benches` check) only, never for `build` or the tests. Merged
+  with the other settings; `test.build` doesn't apply. No `buildPlatform` or
+  `targetPlatform` of their own.
+
+  ${layerSections targetDocs}
   ## Checks
 
   Options of a layer, for the checks of the workspace members among its crates, see

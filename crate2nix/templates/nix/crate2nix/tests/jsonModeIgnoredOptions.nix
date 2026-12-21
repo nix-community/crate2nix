@@ -65,6 +65,26 @@ in
     ];
   };
 
+  # The checks `examples` and `benches` and `bench.run`, which only the
+  # `benches` check uses, are ignored; `benchCargoProfile` too. The builds
+  # of the examples and benchmarks (`example.build`, `bench.targets`, ...)
+  # aren't, JSON mode has `examplesBuild` and `benchesBuild`.
+  testWarnsForExamplesAndBenches = {
+    expr = map warningsOf [
+      { localCrates.checks.examples.enable = true; }
+      { crates.nested_crates.checks.benches.enable = true; }
+      { allCrates.bench.run."*".flags = [ "a" ]; }
+      { crates.nested_crates.bench.run.some.env.A = "1"; }
+      { localCrates.example.build.capLints = "warn"; localCrates.bench.targets.some.enable = false; }
+    ];
+    expected = map warning [
+      "localCrates.checks.examples"
+      "crates.\"nested_crates\".checks.benches"
+      "allCrates.bench.run"
+      "crates.\"nested_crates\".bench.run"
+    ] ++ [ [ ] ];
+  };
+
   # One warning for everything that is ignored.
   testOneWarning = {
     expr = warningsOf {
@@ -76,6 +96,21 @@ in
       ("crate2nix: JSON mode ignores these crate2nixConfig options: rootFeatures, localCrates.checks.tests, localCrates.test.run."
         + " Pass the features to `crate2nix generate --format json`."
         + " Checks and test runs need a generated Cargo.nix.")
+    ];
+  };
+
+  # Cargo resolved the features: the docs have those of `build`. The other
+  # `doc` options apply.
+  testWarnsForDocFeatures = {
+    expr = map warningsOf [
+      { crates.nested_crates.doc.features = "all"; }
+      { localCrates.doc.features = [ "default" ]; localCrates.checks.docs.enable = true; }
+      { allCrates.doc = { rustdocFlags = [ "-x" ]; includeInDependents = false; features = "build"; }; }
+    ];
+    expected = [
+      [ "crate2nix: JSON mode ignores these crate2nixConfig options: crates.\"nested_crates\".doc.features. The docs have the features of `build`; other features need a generated Cargo.nix." ]
+      [ "crate2nix: JSON mode ignores these crate2nixConfig options: localCrates.checks.docs, localCrates.doc.features. Checks and test runs need a generated Cargo.nix. The docs have the features of `build`; other features need a generated Cargo.nix." ]
+      [ ]
     ];
   };
 

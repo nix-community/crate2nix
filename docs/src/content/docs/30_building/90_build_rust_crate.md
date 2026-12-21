@@ -41,6 +41,10 @@ You need it for:
   [crate2nixConfig](/crate2nix/30_building/30_flakes/#checks-in-a-flake)
   (and `"doc"` in `runTests`),
 * the [`clippy` and `clippyTests` checks](/crate2nix/37_testing/10_checks/#clippy),
+* [examples and benchmarks](/crate2nix/37_testing/40_examples_and_benches/):
+  `examplesBuild`, `benchesBuild` and the `examples` and `benches` checks,
+* the [API docs](/crate2nix/30_building/50_api_docs/): `doc`,
+  `docWithDependencies` and the `docs` check,
 * [`CARGO_CFG_TARGET_HAS_ATOMIC` and `CARGO_CFG_TARGET_FEATURE` in build
   scripts](#build-scripts-target-atomics-and-features).
 
@@ -177,7 +181,9 @@ notice these differences:
 * **`passthru`**: every derivation has a `crate2nix` attribute, the
   [marker](/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
   A crate override that sets `passthru` replaces it, and then e.g. the doctest
-  and clippy checks fail for that crate as if it was built with nixpkgs'.
+  and clippy checks fail for that crate as if it was built with nixpkgs', and
+  so do the API docs of the crate and of the members that depend on it
+  (`docWithDependencies`); `doc.includeInDependents = false` leaves it out.
 * **The nixpkgs revision of `buildRustCrate` is pinned**: changes to it in your
   nixpkgs (also your own patches or overlays of `pkgs.buildRustCrate`) have no
   effect.
@@ -245,7 +251,9 @@ Both `buildRustCrate` functions have these:
 * **Only the crate's own source** is available during its build, not e.g.
   other directories of the workspace. See [Known
   Restrictions](/crate2nix/90_reference/20_known_restrictions/) for a workaround.
-* **Examples and benchmarks** are [not built](/crate2nix/45_proposals/10_examples_and_benches/).
+* **Examples and benchmarks** are never built by `build`, only by
+  [`examplesBuild` and `benchesBuild`](/crate2nix/37_testing/40_examples_and_benches/),
+  which need crate2nix's.
 
 ## Contributing
 

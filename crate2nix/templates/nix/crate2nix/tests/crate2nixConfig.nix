@@ -273,11 +273,11 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        local = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        dependency = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        byKey = { tests = false; doctests = false; clippy = false; fmt = false; testTargets = false; };
-        otherLocal = { tests = true; doctests = false; clippy = false; fmt = false; testTargets = false; };
+        none = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        local = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        dependency = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        byKey = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        otherLocal = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
       };
     };
 
@@ -433,7 +433,16 @@ in
         dep = byCrate."dep@1.2.3".normal;
       };
     expected = {
-      pm = { normal = "allow"; buildPlatform = "warn"; tests = "allow"; buildPlatformTests = "warn"; };
+      pm = {
+        normal = "allow";
+        buildPlatform = "warn";
+        tests = "allow";
+        buildPlatformTests = "warn";
+        examples = "allow";
+        buildPlatformExamples = "warn";
+        benches = "allow";
+        buildPlatformBenches = "warn";
+      };
       dep = { capLints = "allow"; };
     };
   };
@@ -530,6 +539,39 @@ in
     };
   };
 
+  testWorkspaceMember = {
+    expr =
+      let
+        built = builtWith {
+          crates = crates // {
+            pkg_root = crates.pkg_root // { localCrate.relativePath = ""; };
+            pkg_pm = local "pm" { procMacro = true; localCrate.relativePath = "/nested/macros"; };
+          };
+          crate2nixConfigModules = [{
+            localCrates.src = /fake/workspace;
+            localCrates.workspaceMember = true;
+            crates.dep.targetPlatform.workspaceMember = "-other/dep";
+          }];
+        };
+      in
+      attrOf "workspace_member" built;
+    expected = {
+      root = ".";
+      pm = "nested/macros";
+      dep = "./-other/dep";
+      dep2 = "./-other/dep";
+      build_dep = null;
+    };
+  };
+
+  testInvalidWorkspaceMember = {
+    expr = map
+      (workspaceMember: fails (withModules [{
+        crates.dep.workspaceMember = workspaceMember;
+      }]).dep.workspace_member) [ true "" "/absolute" "../outside" "nested/../outside" "$var" ];
+    expected = [ true true true true true true ];
+  };
+
   # A git crate whose `src` crate2nixConfig replaces without setting
   # `workspace_member` gets `workspace_member = null`, so that
   # buildRustCrate searches the new `src`; an explicit one wins.
@@ -546,6 +588,7 @@ in
         pick = d: { inherit (d) src workspace_member; };
       in
       {
+        layer = pick (depWith { crates.dep = { src = /fake/new; workspaceMember = "other"; }; });
         src = pick (depWith { crates.dep.src = /fake/new; });
         override = pick (depWith { crates.dep.overrideBuildRustCrateArgs = attrs: { src = "${attrs.src}/sub"; }; });
         explicit = pick (depWith {
@@ -554,6 +597,7 @@ in
         unchanged = pick (depWith { crates.dep.preBuild = "echo"; });
       };
     expected = {
+      layer = { src = /fake/new; workspace_member = "other"; };
       src = { src = /fake/new; workspace_member = null; };
       override = { src = "/fake/src/dep/sub"; workspace_member = null; };
       explicit = { src = "/fake/src/dep/sub"; workspace_member = "."; };
@@ -937,7 +981,7 @@ in
       };
       expected = {
         together = [
-          "`allCrates.foo` (in `<unknown-file>`) is not an option. Did you mean `allCrates.env`, `allCrates.src`?"
+          "`allCrates.foo` (in `<unknown-file>`) is not an option. Did you mean `allCrates.doc`, `allCrates.env`, `allCrates.src`?"
           "`allCrates.extraRustcOpts` sets `opt-level`: use cargo profiles instead, e.g. `cargoProfiles.release.package.<name>.opt-level`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/"
         ];
         colon = [ "`crates.\"dep:1.2.3\"`: use `@` between name and version, e.g. `crates.\"dep@1.2.3\"`." ];
@@ -982,6 +1026,7 @@ in
                 featureUnification = "package";
                 applyCargoProfiles = null;
                 cargoProfileDefaults = false;
+                testCargoProfile = null;
                 dotCargoConfig = null;
               };
               inherit passed;
@@ -989,7 +1034,7 @@ in
           ];
         }).config;
         select = c: {
-          inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults dotCargoConfig;
+          inherit (c) featureUnification applyCargoProfiles cargoProfileDefaults testCargoProfile dotCargoConfig;
           # The layers are unmerged modules: evaluate `localCrates` on its own.
           capLints = (configLib.evaluateLayer pkgs c.localCrates).config.capLints;
         };
@@ -1002,6 +1047,7 @@ in
             ({ lib, ... }: {
               baseConfig = "0.16";
               featureUnification = lib.mkDefault "package";
+              testCargoProfile = lib.mkDefault null;
               localCrates.capLints = "deny";
             })
           ];
@@ -1016,6 +1062,7 @@ in
         featureUnification = "package";
         applyCargoProfiles = null;
         cargoProfileDefaults = false;
+        testCargoProfile = null;
         dotCargoConfig = null;
         capLints = null;
       }
@@ -1023,6 +1070,7 @@ in
         featureUnification = "workspace";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
+        testCargoProfile = "test";
         dotCargoConfig = true;
         capLints = "warn";
       }
@@ -1030,6 +1078,7 @@ in
         featureUnification = "package";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
+        testCargoProfile = null;
         dotCargoConfig = true;
         capLints = "deny";
       }
@@ -1039,6 +1088,7 @@ in
         featureUnification = "workspace";
         applyCargoProfiles = true;
         cargoProfileDefaults = true;
+        testCargoProfile = "test";
         dotCargoConfig = null;
         capLints = "warn";
       }
@@ -1084,6 +1134,7 @@ in
         summary = e:
           let localCrates = (configLib.evaluateLayer pkgs e.config.localCrates).config; in {
             profiles = e.options.applyCargoProfiles.isDefined;
+            testCargoProfile = e.options.testCargoProfile.isDefined;
             featureUnification = e.options.featureUnification.isDefined;
             dotCargoConfig = e.config.dotCargoConfig;
             inherit (localCrates) capLints;
@@ -1095,8 +1146,8 @@ in
         { baseConfig = "0.16"; format = "json"; }
       ];
     expected = [
-      { profiles = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; testsCheck = true; }
-      { profiles = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; testsCheck = null; }
+      { profiles = true; testCargoProfile = true; featureUnification = true; dotCargoConfig = true; capLints = "warn"; testsCheck = true; }
+      { profiles = false; testCargoProfile = false; featureUnification = false; dotCargoConfig = true; capLints = "warn"; testsCheck = null; }
     ];
   };
 
@@ -1190,5 +1241,21 @@ in
   testInterfaceVersion = {
     expr = configLib.interfaceVersion;
     expected = 1;
+  };
+
+  # Every option that isn't an argument of Cargo.nix (those get their
+  # value from `argumentsModule`) has a default. Newer releases of nixpkgs'
+  # `lib` give a `types.nullOr` option without `default` the value null;
+  # older ones (e.g. 25.11pre) fail when it is read ("was accessed but has
+  # no value defined"), e.g. `toolchain.package` with only `toolchain.file`.
+  testOptionsHaveDefaults = {
+    expr =
+      let
+        inherit (configLib.evaluate { modules = [ ]; inherit pkgs; }) options;
+        all = lib.collect lib.isOption (builtins.removeAttrs options [ "_module" ]);
+      in
+      map (o: lib.showOption o.loc)
+        (builtins.filter (o: !(o ? default) && !(configLib.argumentOptions ? ${lib.head o.loc})) all);
+    expected = [ ];
   };
 }

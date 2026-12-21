@@ -36,6 +36,8 @@ rec {
     default filter for local crates (see `defaultLocalCratesFileset`).
     cargoToml: Path to the Cargo.toml file relative to src, "Cargo.toml" by
     default.
+    generateEnv: Environment variables for `crate2nix generate` and its
+    subprocesses (e.g. cargo metadata), not for the generated crate builds.
     cargoLock: Optional path to a Cargo.lock file to use instead of the one in
     src, if any. It is copied next to `cargoToml` before generating, so
     `cargoToml` should be the workspace root. Useful for libraries without a
@@ -60,6 +62,7 @@ rec {
     , src
     , cargoToml ? "Cargo.toml"
     , additionalCargoNixArgs ? [ ]
+    , generateEnv ? { }
     , additionalCrateHashes ? internal.parseOptHashesFile
         (src + "/crate-hashes.json")
     , cargo ? pkgs.cargo
@@ -68,6 +71,15 @@ rec {
     , embedLib ? true
     }:
     let
+      # Scope these variables to the generator. Keep the command (and thus
+      # the derivation) unchanged when no variables were requested.
+      envArgs = lib.mapAttrsToList
+        (name: value:
+          assert lib.assertMsg (builtins.match "[a-zA-Z_][a-zA-Z0-9_]*" name != null)
+            "generatedCargoNix: invalid environment variable name '${name}'";
+          "${name}=${value}")
+        generateEnv;
+      envPrefix = lib.optionalString (envArgs != [ ]) "env ${lib.escapeShellArgs envArgs} ";
       crateDir = dirOf (src + "/${cargoToml}");
       vendor = internal.vendorSupport rec {
         inherit crateDir;
@@ -168,7 +180,7 @@ rec {
 
         set -x
 
-        crate2nix generate \
+        ${envPrefix}crate2nix generate \
           $crate2nix_options \
           -o "Cargo-generated.nix" \
           -h "$crate_hashes" \

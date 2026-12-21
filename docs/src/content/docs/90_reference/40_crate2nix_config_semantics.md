@@ -29,6 +29,7 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `capLints`                                                              | `null` or `"allow"` … `"forbid"`       | single value                                                 |
 | `lints`                                                                 | `null`, `"cargo"` or a `[lints]` table | single value; two tables merge by tool and lint              |
 | `src`                                                                   | `null` or a path                       | single value                                                 |
+| `workspaceMember`                                                       | `null`, `true` or a relative directory | single value                                                 |
 | `overrideBuildRustCrateArgs`                                            | function or list of functions          | all called, in layer order, last                             |
 | `dropDependencies`                                                      | bool (only `crates.<key>`)             | single value                                                 |
 | `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)   | single value; `null`: the option of the whole build          |
@@ -40,11 +41,16 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
+| `checks.docs.args`                                                      | list of strings                        | replaced by a definition, concatenated                       |
+| `doc.rustdocFlags`                                                      | list of strings                        | appended                                                     |
+| `doc.includeInDependents`                                               | bool, default `true`                   | single value                                                 |
+| `doc.features`                                                          | `"build"`, `"all"` or list of strings  | single value; only for workspace members                     |
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging). The options that
 only `crates.<key>` has can't be set in `buildPlatform`, `targetPlatform` and
-`test.build`.
+`test.build`, and neither can `doc`, see [API
+documentation](/crate2nix/30_building/50_api_docs/#options).
 
 `lints`: `"cargo"` takes the `[lints]` of the crate's `Cargo.toml` (with
 `lints.workspace = true` resolved from the workspace), which `crate2nix
@@ -87,16 +93,16 @@ which a definition with a higher priority replaces.
 
 Top level:
 
-| Option                                                                                                                                                                                                                                                                                                       | Content                                                                                                          |
-| :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `allCrates`                                                                                                                                                                                                                                                                                                  | every crate in `Cargo.nix`                                                                                       |
-| `localCrates`                                                                                                                                                                                                                                                                                                | workspace members and path dependencies                                                                          |
-| `dependencyCrates`                                                                                                                                                                                                                                                                                           | every crate that isn't local: registries and git                                                                 |
-| `crates`                                                                                                                                                                                                                                                                                                     | `crates.<name>` and `crates."<name>@<version>"`                                                                  |
-| `warnings`                                                                                                                                                                                                                                                                                                   | extra warnings, printed when the config is used                                                                  |
-| `baseConfig`                                                                                                                                                                                                                                                                                                 | pre-configured defaults, see [Base configs](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig) |
-| `toolchain`                                                                                                                                                                                                                                                                                                  | the Rust toolchain, see [Rust toolchain](/crate2nix/35_toolchains/10_choosing_a_toolchain/)                      |
-| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `skipNestedCrates`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](/crate2nix/30_building/20_crate2nix_config/#settings-of-the-whole-build)       |
+| Option                                                                                                                                                                                                                                                                                                                           | Content                                                                                                          |
+| :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `allCrates`                                                                                                                                                                                                                                                                                                                      | every crate in `Cargo.nix`                                                                                       |
+| `localCrates`                                                                                                                                                                                                                                                                                                                    | workspace members and path dependencies                                                                          |
+| `dependencyCrates`                                                                                                                                                                                                                                                                                                               | every crate that isn't local: registries and git                                                                 |
+| `crates`                                                                                                                                                                                                                                                                                                                         | `crates.<name>` and `crates."<name>@<version>"`                                                                  |
+| `warnings`                                                                                                                                                                                                                                                                                                                       | extra warnings, printed when the config is used                                                                  |
+| `baseConfig`                                                                                                                                                                                                                                                                                                                     | pre-configured defaults, see [Base configs](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig) |
+| `toolchain`                                                                                                                                                                                                                                                                                                                      | the Rust toolchain, see [Rust toolchain](/crate2nix/35_toolchains/10_choosing_a_toolchain/)                      |
+| `rootFeatures`, `featureUnification`, `resolverVersion`, `cargoProfile`, `testCargoProfile`, `cargoProfiles`, `applyCargoProfiles`, `cargoProfileDefaults`, `targetFeatures`, `extraTargetFlags`, `dotCargoConfig`, `localCratesSrc`, `localCratesFileset`, `skipNestedCrates`, `buildRustCrateForPkgs`, `defaultCrateOverrides` | see [Settings of the whole build](/crate2nix/30_building/20_crate2nix_config/#settings-of-the-whole-build)       |
 
 For inspection, `Cargo.nix` (and JSON mode) also has
 `crate2nixConfigCrates."<name>@<version>".<variant>`, the merged settings of
@@ -158,7 +164,7 @@ They merge like the definitions of a NixOS option, there is no implicit
   flags of more specific layers come later and win where `rustc` lets the
   last flag win. `lib.mkBefore`/`lib.mkAfter` order the definitions within a
   layer.
-* **Single values** (`capLints`, `src`, a lint, a variable of `env`):
+* **Single values** (`capLints`, `src`, `workspaceMember`, a lint, a variable of `env`):
   equal values agree; different values are a **conflict** unless a priority
   decides. Make the general setting a default, or force the specific one:
 
@@ -326,11 +332,15 @@ settings at once; conflicts and errors of the module system come separately:
   ```
 
   There is no warning for a target if a member's build may add tests to its
-  source: if the member has a crate override, or settings for `src`,
+  source: if the member has a crate override, or settings for `src`, `workspaceMember`,
   `patches`, `preConfigure`, `postConfigure`, `preBuild` or
   `overrideBuildRustCrateArgs`, or if `localCratesSrc` returns a derivation.
   (crate2nix doesn't see crate overrides that `buildRustCrateForPkgs` sets
   itself.)
+
+* `doc.features` in `dependencyCrates`, or in a `crates.<key>` that matches
+  no workspace member: only members are documented with features of their
+  own, see [API docs](/crate2nix/30_building/50_api_docs/#options).
 
 Neither errors nor warnings: settings with `enable = false`, which ask for
 nothing, and those that apply to some members only, e.g. a target in

@@ -90,13 +90,15 @@ let
     featureUnification = "package";
     inherit resolverVersion;
     cargoProfile = null;
+    testCargoProfile = null;
+    benchCargoProfile = "bench";
     cargoProfiles = { };
     applyCargoProfiles = null;
     cargoProfileDefaults = false;
     dotCargoConfig = null;
     inherit localCratesSrc;
     localCratesFileset = null;
-    skipNestedCrates = true;
+    skipNestedCrates = false;
   };
 
   # The modules, and the arguments as definitions: passed arguments beat
@@ -228,6 +230,8 @@ let
         targetFeatures
         extraTargetFlags
         cargoProfile
+        testCargoProfile
+        benchCargoProfile
         cargoProfiles
         applyCargoProfiles
         cargoProfileDefaults
@@ -279,6 +283,20 @@ let
       inherit packageId;
       buildTests = true;
     };
+    # The examples of the crate, built with its dev-dependencies, in
+    # examples/, like `cargo build --examples`. Needs crate2nix's
+    # buildRustCrate. See
+    # https://nix-community.github.io/crate2nix/37_testing/40_examples_and_benches/
+    examplesBuild = internal.memberExamplesBuild packageId;
+    # The benchmark executables of the crate, not run, in benches/, like
+    # `cargo bench --no-run`, with the profile of `benchCargoProfile`.
+    benchesBuild = internal.memberBenchesBuild packageId;
+    # The API docs of the crate, generated with rustdoc into share/doc, like
+    # `cargo doc --no-deps` (`doc`) and `cargo doc` (`docWithDependencies`,
+    # also those of its normal dependencies), with the `doc` settings of
+    # crate2nixConfig. Need crate2nix's buildRustCrate.
+    doc = internal.memberDoc packageId;
+    docWithDependencies = internal.memberDocWithDependencies packageId;
     # The checks that crate2nixConfig enables (`checks.<name>.enable`), e.g.
     # `checks.tests`: derivations of their own, never part of `build`.
     checks = internal.memberChecks packageId;
@@ -353,6 +371,21 @@ let
       in
       pkgs.linkFarm "all-workspace-members-test-build-only" members // { inherit members; };
 
+    # The API docs of all workspace members and of their normal
+    # dependencies in one tree, in share/doc, like `cargo doc --workspace`,
+    # e.g. `nix build -f Cargo.nix allWorkspaceMembersDoc`. The features are
+    # resolved once for all members, each with its `doc.features`; with
+    # featureUnification = "workspace" and the features of `build`, the
+    # docs share the crate derivations of `build`. Of the crates with the
+    # same library name, a member wins. `index.html` redirects to the docs
+    # of the root crate, if any, otherwise it lists the members. Needs
+    # crate2nix's buildRustCrate. See
+    # https://nix-community.github.io/crate2nix/30_building/50_api_docs/
+    allWorkspaceMembersDoc = internal.workspaceDoc {
+      packageIds = builtins.map (m: m.packageId) (builtins.attrValues workspaceMembers);
+      inherit rootPackageId;
+    };
+
     # The `config.json` of the alternative registries, by URL.
     registries = builtins.mapAttrs (
       url: sha256:
@@ -419,6 +452,7 @@ lib.optionalAttrs (rootPackageId != null) {
     checks
     allWorkspaceMembersChecks
     allWorkspaceMembersTestBuildOnly
+    allWorkspaceMembersDoc
     ;
 }
 // lib.optionalAttrs (registryHashes != null) {

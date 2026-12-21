@@ -127,13 +127,15 @@ Not read, because the build must not depend on the machine that builds it:
 
 ## Supported settings
 
-| Setting                     | Effect                                                                               |
-| :-------------------------- | :----------------------------------------------------------------------------------- |
-| `build.rustflags`           | appended to the `rustc` flags of every crate built for the host platform             |
-| `target.<triple>.rustflags` | as above, only for crates built for that target                                      |
-| `target.'cfg(…)'.rustflags` | as above, only for targets matching the `cfg` expression                             |
-| `[env]`                     | environment variables for all crate builds (including build scripts)                 |
-| `[profile.*]`               | merged into the [profiles](/crate2nix/32_configuring/60_profiles/) from `Cargo.toml` |
+| Setting                        | Effect                                                                                                                         |
+| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `build.rustflags`              | appended to the `rustc` flags of every crate built for the host platform                                                       |
+| `target.<triple>.rustflags`    | as above, only for crates built for that target                                                                                |
+| `target.'cfg(…)'.rustflags`    | as above, only for targets matching the `cfg` expression                                                                       |
+| `build.rustdocflags`           | `rustdoc` flags for the [API docs](/crate2nix/30_building/50_api_docs/) and the doctests of crates built for the host platform |
+| `target.<triple>.rustdocflags` | as above, instead of `build.rustdocflags`, for that target                                                                     |
+| `[env]`                        | environment variables for all crate builds (including build scripts)                                                           |
+| `[profile.*]`                  | merged into the [profiles](/crate2nix/32_configuring/60_profiles/) from `Cargo.toml`                                           |
 
 Settings that cargo already uses while `crate2nix generate` runs
 `cargo metadata` work as before: `[source]` replacements and vendoring,
@@ -188,8 +190,8 @@ These settings have no effect on crate2nix builds; with `dotCargoConfig = true`
   [crate overrides](/crate2nix/32_configuring/30_native_dependencies/).
 * `alias`, `build.jobs`, `build.target-dir`, `build.incremental`, `[term]`,
   `[http]`, `[install]`.
-* `build.rustdocflags` and `target.<triple>.rustdocflags`: crate2nix doesn't
-  apply them yet.
+* `target.'cfg(...)'.rustdocflags`: cargo doesn't apply them either, only
+  those of `target.<triple>` and `build`.
 
 Other settings, e.g. `[unstable]` or `build.rustc-wrapper`, are ignored
 without a warning.
@@ -232,8 +234,15 @@ pkgs.callPackage ./Cargo.nix {
   configured, so variables that the derivation already sets (e.g. through
   `env` of `crate2nixConfig` or a crate override) win unless `force = true`.
 * `targetFeatures` and `extraTargetFlags` are added in addition.
-* [Doctests](/crate2nix/37_testing/20_tests/#doctests): like cargo, rustdoc
-  gets the `[env]` variables, but not the rustflags.
+* `rustdocflags`: like cargo, those of `target.<triple>` of the host
+  platform, otherwise those of `build`, go to rustdoc, for the [API
+  docs](/crate2nix/30_building/50_api_docs/) and the
+  [doctests](/crate2nix/37_testing/20_tests/#doctests), before
+  `doc.rustdocFlags` of crate2nixConfig. When cross-compiling, crates built
+  for the build platform don't get them, as cargo with `--target`.
+* [Doctests](/crate2nix/37_testing/20_tests/#doctests) and the API docs: like
+  cargo, rustdoc gets the `[env]` variables and the rustdocflags, but not
+  the rustflags.
 * `-C prefer-dynamic` and other flags that change how crates link work as
   long as `buildRustCrate` can handle the result; crate2nix doesn't check
   that.

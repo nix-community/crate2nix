@@ -213,8 +213,9 @@ output of `rustdoc --test` is its log.
 * As with cargo, which passes `RUSTDOCFLAGS` rather than `RUSTFLAGS` to
   rustdoc, the library's `extraRustcOpts`, including the rustflags of
   [`.cargo/config.toml`](/crate2nix/32_configuring/70_cargo_config/), are not
-  passed to rustdoc. `build.rustdocflags` isn't applied (yet). The `[env]`
-  variables of `.cargo/config.toml` are set for rustdoc, as with cargo.
+  passed to rustdoc, but its `rustdocflags` are (with `dotCargoConfig`). The
+  `[env]` variables of `.cargo/config.toml` are set for rustdoc, as with
+  cargo.
 * The doctests run in a read-only copy of the crate's directory, so the tests
   are named like with cargo, e.g. `src/lib.rs - parse (line 12)`. They get
   the environment variables that cargo sets (`OUT_DIR`, `CARGO_MANIFEST_DIR`

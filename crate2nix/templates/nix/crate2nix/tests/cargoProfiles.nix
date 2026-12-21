@@ -155,6 +155,100 @@ in
     expected = releaseOpts ++ noBitcode;
   };
 
+  # `testCargoProfile` chooses the profile of the tests, "dev" meaning
+  # "test" as for `cargoProfile`; the build keeps `cargoProfile`.
+  testTestCargoProfile = {
+    expr = lib.genAttrs [ "test" "dev" ] (testCargoProfile: {
+      test = (opts { inherit testCargoProfile; runTests = true; profiles.test.opt-level = 1; }).dep;
+      build = (opts { inherit testCargoProfile; profiles.test.opt-level = 1; }).dep;
+    });
+    expected = lib.genAttrs [ "test" "dev" ] (_: {
+      test = [ "-C opt-level=1" "-C debuginfo=2" "-C debug-assertions=on" "-C overflow-checks=on" "-C embed-bitcode=no" ];
+      build = releaseOpts ++ noBitcode;
+    });
+  };
+
+  # `testCargoProfile` with the `cargoProfile` option, and a test build that
+  # chooses its profile itself (`builtWith`'s `cargoProfile`).
+  testTestCargoProfileWithCargoProfile = {
+    expr =
+      let
+        depOpts = runTests: ((crate2nixWith { cargoProfile = "dev"; testCargoProfile = "release"; }).builtRustCratesWithFeatures {
+          packageId = "pkg_root";
+          features = [ "default" ];
+          inherit buildRustCrateForPkgsFunc runTests;
+        }).crates.pkg_dep.extraRustcOpts;
+      in
+      {
+        test = depOpts true;
+        build = depOpts false;
+        override = (opts { testCargoProfile = "dev"; cargoProfile = "release"; runTests = true; }).dep;
+      };
+    expected = {
+      test = releaseOpts ++ noBitcode;
+      build = devOpts ++ noBitcode;
+      override = releaseOpts ++ noBitcode;
+    };
+  };
+
+  # The test graphs of several roots and of featureUnification = "workspace"
+  # use `testCargoProfile`, too.
+  testTestCargoProfileSharedGraphs = {
+    expr =
+      let
+        forRoots = runTests: builtins.head ((crate2nixWith { testCargoProfile = "test"; }).builtRustCratesForRoots {
+          packageIds = [ "pkg_root" ];
+          features = [ "default" ];
+          inherit buildRustCrateForPkgsFunc runTests;
+        }).pkg_root.extraRustcOpts;
+        workspace = crate2nixWith {
+          featureUnification = "workspace";
+          testCargoProfile = "test";
+          buildRustCrateForPkgs = buildRustCrateForPkgsFunc;
+        };
+        forWorkspace = runTests: builtins.head (
+          (workspace.builtRustCratesWithFeatures {
+            packageId = "pkg_root";
+            features = [ "default" ];
+            inherit runTests;
+          }).crates.pkg_dep.extraRustcOpts
+        );
+      in
+      {
+        rootsBuild = forRoots false;
+        rootsTest = forRoots true;
+        workspaceBuild = forWorkspace false;
+        workspaceTest = forWorkspace true;
+        workspaceShared = (workspace.builtRustCratesWithFeatures {
+          packageId = "pkg_root";
+          features = [ "default" ];
+          runTests = true;
+        }).crates.pkg_dep == workspace.workspaceBuiltRustCrates.test.crates.pkg_dep;
+      };
+    expected = {
+      rootsBuild = "-C opt-level=3";
+      rootsTest = "-C opt-level=0";
+      workspaceBuild = "-C opt-level=3";
+      workspaceTest = "-C opt-level=0";
+      workspaceShared = true;
+    };
+  };
+
+  # Without `applyCargoProfiles`, `testCargoProfile` applies the profiles to
+  # the test builds only.
+  testTestCargoProfileApplies = {
+    expr = {
+      test = profileAttrs (builtWith { applyCargoProfiles = null; testCargoProfile = "test"; runTests = true; }).dep;
+      build = profileAttrs (builtWith { applyCargoProfiles = null; testCargoProfile = "test"; }).dep;
+      notApplied = profileAttrs (builtWith { applyCargoProfiles = false; testCargoProfile = "test"; runTests = true; }).dep;
+    };
+    expected = {
+      test = { release = false; codegenUnits = 16; extraRustcOpts = devOpts ++ noBitcode; extraRustcOptsForBuildRs = buildScript devOpts; };
+      build = { release = true; codegenUnits = null; extraRustcOpts = [ ]; extraRustcOptsForBuildRs = null; };
+      notApplied = { release = false; codegenUnits = null; extraRustcOpts = [ ]; extraRustcOptsForBuildRs = null; };
+    };
+  };
+
   testCustomProfile = {
     expr = profileAttrs (builtWith {
       cargoProfile = "small";
@@ -224,6 +318,62 @@ in
       pm = "-C opt-level=2";
       build_dep = "-C opt-level=2";
     };
+  };
+
+  # `rustflags` (cargo's unstable `profile-rustflags`) go where cargo puts
+  # them, after `opt-level` and `debuginfo`. Lists of `package.<name>`,
+  # `package."*"` and `build-override` replace the profile's, as in cargo,
+  # with cargo's precedence: `package.<name>`, `package."*"`,
+  # `build-override`, the profile.
+  testRustflags = {
+    expr = lib.mapAttrs (_: c: { inherit (c) extraRustcOpts extraRustcOptsForBuildRs; }) (builtWith {
+      cargoProfileDefaults = false;
+      profiles.release = {
+        opt-level = 2;
+        rustflags = [ "--cfg" "profile" ];
+        package."*".rustflags = [ "--cfg" "star" ];
+        package.member_lib.rustflags = [ ];
+        build-override.rustflags = [ "--cfg" "build" ];
+      };
+    });
+    expected =
+      let
+        withFlags = flags: [ "-C opt-level=2" ] ++ flags ++ releaseChecks;
+        star = withFlags [ "--cfg" "star" ];
+        none = withFlags [ ];
+      in
+      {
+        root = { extraRustcOpts = withFlags [ "--cfg" "profile" ]; extraRustcOptsForBuildRs = withFlags [ "--cfg" "build" ]; };
+        member_lib = { extraRustcOpts = none; extraRustcOptsForBuildRs = none; };
+        dep = { extraRustcOpts = star; extraRustcOptsForBuildRs = star; };
+        pm = { extraRustcOpts = star; extraRustcOptsForBuildRs = star; };
+        build_dep = { extraRustcOpts = star; extraRustcOptsForBuildRs = star; };
+      };
+  };
+
+  # The profile `rustflags` of `.cargo/config.toml` replace those of
+  # Cargo.toml; `build.rustflags` come after the profile's flags, as with
+  # cargo.
+  testRustflagsFromDotCargoConfig = {
+    expr = (builtWith {
+      cargoProfileDefaults = false;
+      profiles.release.rustflags = [ "--cfg" "cargo_toml" ];
+      dotCargoConfig = {
+        profile.release.rustflags = [ "--cfg" "config_profile" ];
+        build.rustflags = [ "--cfg" "config_build" ];
+      };
+    }).root.extraRustcOpts;
+    expected = [ "--cfg" "config_profile" ] ++ releaseChecks ++ [ "--cfg" "config_build" ];
+  };
+
+  # Like cargo, profile `rustflags` must be a list of strings.
+  testRustflagsInvalid = {
+    expr = map (rustflags: (builtins.tryEval (builtWith { profiles.release = { inherit rustflags; }; }).root.extraRustcOpts).success) [
+      "--cfg x"
+      [ 1 ]
+      [ "--cfg" "x" ]
+    ];
+    expected = [ false false true ];
   };
 
   # `codegen-units` sets `codegenUnits`, which crate overrides can change.
@@ -835,4 +985,157 @@ in
     expr = map (cargoProfileDefaults: (opts { inherit cargoProfileDefaults; cargoProfile = "dev"; runTests = true; }).dep) [ false true ];
     expected = [ devChecks (devOpts ++ noBitcode) ];
   };
+
+  # Settings that crate2nix doesn't apply give a warning (#581), also in
+  # `build-override` and `package` sections, where `lto` and `panic` don't
+  # apply. `incremental` doesn't: Nix builds are never incremental.
+  testIgnoredSettingsWarnings = {
+    expr = (crate2nixWith { }).ignoredCargoProfileSettingsWarnings "release" {
+      opt-level = 3;
+      incremental = true;
+      trim-paths = true;
+      rustflags = [ "-Zfoo" ];
+      build-override = { opt-level = 0; trim-paths = "all"; };
+      package."*" = { debug = 1; lto = true; };
+      package.dep = { codegen-units = 4; panic = "abort"; };
+    };
+    expected = map (setting: "crate2nix: cargo profile setting profile.release.${setting} is not applied by crate2nix, ignored.") [
+      "trim-paths"
+      "build-override.trim-paths"
+      "package.\"*\".lto"
+      "package.\"dep\".panic"
+    ];
+  };
+
+  # Cargo's built-in profiles and settings give no warnings.
+  testNoWarningsForBuiltinProfiles = {
+    expr =
+      let c2n = crate2nixWith { profiles = lib.mapAttrs (_: s: s) builtinProfiles; };
+      in lib.mapAttrs c2n.ignoredCargoProfileSettingsWarnings c2n.resolvedCargoProfiles;
+    expected = lib.mapAttrs (_: _: [ ]) noProfiles;
+  };
+
+  # The warnings are for the resolved profiles, with the settings of
+  # Cargo.toml, .cargo/config.toml and `cargoProfiles`, and inherited ones.
+  testIgnoredSettingsFromAllSources = {
+    expr =
+      let
+        c2n = crate2nixWith {
+          profiles.release.trim-paths = true;
+          dotCargoConfig.profile.release.foo = 1;
+          cargoProfiles.small = { inherits = "release"; bar = 2; };
+        };
+      in
+      map (lib.removePrefix "crate2nix: cargo profile setting ")
+        (c2n.ignoredCargoProfileSettingsWarnings "small" c2n.resolvedCargoProfiles.small);
+    expected = map (setting: "profile.small.${setting} is not applied by crate2nix, ignored.") [ "bar" "foo" "trim-paths" ];
+  };
+
+  # Ignored settings don't change the flags, and don't break the build.
+  testIgnoredSettingsDontChangeFlags = {
+    expr = opts { profiles.release = { trim-paths = true; package.dep.foo = 1; }; };
+    expected = opts { };
+  };
+
+  # The settings in `cargoProfileCrateKeys` are the ones that crate2nix
+  # applies per crate: each changes the flags of the crate it is set for,
+  # in `build-override` (and then the build-time crates get their own graph)
+  # and in `package` sections. A sample value for each listed setting, which
+  # differs from the release defaults.
+  testCrateKeysChangeFlags =
+    let
+      samples = {
+        opt-level = 1;
+        debug = 2;
+        strip = "symbols";
+        split-debuginfo = "packed";
+        debug-assertions = true;
+        overflow-checks = true;
+        codegen-units = 7;
+        rpath = true;
+        rustflags = [ "-Zfoo" ];
+      };
+      keys = (crate2nixWith { }).cargoProfileCrateKeys;
+      separateHost = profiles:
+        let c2n = crate2nixWith { inherit profiles; };
+        in c2n.separateHostCargoProfile (c2n.graphCargoProfile { name = "release"; runTests = false; });
+      unchanged = builtWith { };
+      changes = key:
+        let
+          inBuildOverride = builtWith { profiles.release.build-override.${key} = samples.${key}; };
+          inPackage = builtWith { profiles.release.package.dep.${key} = samples.${key}; };
+        in
+        {
+          buildOverride = profileAttrs inBuildOverride.build_dep != profileAttrs unchanged.build_dep;
+          separateHost = separateHost { release.build-override.${key} = samples.${key}; };
+          package = profileAttrs inPackage.dep != profileAttrs unchanged.dep;
+        };
+    in
+    {
+      # A setting added to `cargoProfileCrateKeys` needs a sample here.
+      expr = {
+        keys = lib.sort lib.lessThan keys;
+        changes = lib.genAttrs keys changes;
+      };
+      expected = {
+        keys = builtins.attrNames samples;
+        changes = lib.genAttrs keys (_: { buildOverride = true; separateHost = true; package = true; });
+      };
+    };
+
+  # Settings that crate2nix ignores in `build-override` (with a warning, or
+  # `incremental` without) don't give the build-time crates their own graph,
+  # and they don't change any flags: the derivations stay the same.
+  testIgnoredBuildOverrideKeysShareGraph =
+    let
+      buildOverride = { trim-paths = true; incremental = false; lto = true; panic = "abort"; foo = 1; };
+      c2n = crate2nixWith { profiles.release.build-override = buildOverride; };
+    in
+    {
+      expr = {
+        separateHost = c2n.separateHostCargoProfile (c2n.graphCargoProfile { name = "release"; runTests = false; });
+        attrs = lib.mapAttrs (_: profileAttrs) (builtWith { profiles.release.build-override = buildOverride; });
+      };
+      expected = {
+        separateHost = false;
+        attrs = lib.mapAttrs (_: profileAttrs) (builtWith { });
+      };
+    };
+
+  # Only the applied settings reach the code that turns them into flags:
+  # the settings of the profile, also in its `build-override` and `package`
+  # sections, and the settings of each crate.
+  testProfileSettingsOnlyApplied =
+    let
+      c2n = crate2nixWith {
+        profiles.release = {
+          trim-paths = true;
+          incremental = false;
+          build-override = { opt-level = 0; trim-paths = true; lto = true; };
+          package."*" = { debug = 1; foo = 1; };
+          package.dep = { codegen-units = 4; panic = "abort"; };
+        };
+      };
+      profile = c2n.graphCargoProfile { name = "release"; runTests = false; };
+      crateKeys = forHost: packageId: builtins.attrNames (c2n.crateCargoProfileSettings {
+        inherit profile forHost packageId;
+        crateConfig = crates.${packageId};
+      });
+    in
+    {
+      expr = {
+        profile = builtins.attrNames profile.settings;
+        build-override = profile.settings.build-override;
+        package = profile.settings.package;
+        dep = crateKeys true "pkg_dep";
+        root = crateKeys false "pkg_root";
+      };
+      expected = {
+        profile = lib.sort lib.lessThan (builtins.attrNames builtinProfiles.release ++ [ "build-override" "package" ]);
+        build-override = { opt-level = 0; };
+        package = { "*" = { debug = 1; }; dep = { codegen-units = 4; }; };
+        dep = [ "codegen-units" "debug" "debug-assertions" "opt-level" "overflow-checks" "rpath" ];
+        root = [ "debug" "debug-assertions" "opt-level" "overflow-checks" "rpath" ];
+      };
+    };
 }

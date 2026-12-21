@@ -149,6 +149,24 @@ rec {
       );
 
   /*
+    The rustdocflags that cargo passes to rustdoc for the target `triple`
+    (for the docs and the documentation tests): `target.<triple>.rustdocflags`,
+    or `build.rustdocflags` if there are none. Unlike `rustflags`, cargo has
+    no `target.'cfg(...)'.rustdocflags`.
+  */
+  rustdocflags =
+    { settings, triple }:
+    let
+      targets = targetTables settings;
+    in
+    if targets ? ${triple}.rustdocflags then
+      flagList "target.${triple}.rustdocflags" targets.${triple}.rustdocflags
+    else
+      lib.optionals (tableOf "build" settings ? rustdocflags) (
+        flagList "build.rustdocflags" settings.build.rustdocflags
+      );
+
+  /*
     Escapes a rustc flag for `buildRustCrate`, which pastes the flags into its
     shell scripts, inside double quotes for the crate itself and without
     quotes for its build script: a backslash before `\`, `"`, `$` and a
@@ -251,7 +269,11 @@ rec {
       build = tableOf "build" settings;
       targets = targetTables settings;
       appliedTargetKeys = [ "rustflags" ];
-      notYetApplied = [ "rustdocflags" ];
+      # Of target triples only, see `rustdocflags`.
+      isAppliedTargetSetting =
+        key: setting:
+        builtins.elem setting appliedTargetKeys
+        || (setting == "rustdocflags" && !(lib.hasPrefix "cfg(" key));
       unsupported = [
         "linker"
         "runner"
@@ -262,17 +284,15 @@ rec {
           table = targets.${key};
           name = setting: "target.${showKey key}.${setting}";
         in
-        map
-          (
-            setting:
-            if builtins.elem setting unsupported then
-              "${name setting} has no effect: the linker and runner come from the stdenv."
-            else if builtins.elem setting notYetApplied then
-              "${name setting} is not applied by crate2nix."
-            else
-              "${name setting}: overrides of build scripts have no effect, use crate overrides instead."
-          )
-          (builtins.filter (setting: !(builtins.elem setting appliedTargetKeys)) (builtins.attrNames table));
+        map (
+          setting:
+          if builtins.elem setting unsupported then
+            "${name setting} has no effect: the linker and runner come from the stdenv."
+          else if setting == "rustdocflags" then
+            "${name setting} has no effect: cargo applies rustdocflags only from `target.<triple>` and `build`."
+          else
+            "${name setting}: overrides of build scripts have no effect, use crate overrides instead."
+        ) (builtins.filter (setting: !(isAppliedTargetSetting key setting)) (builtins.attrNames table));
       ignoredBuildKeys = builtins.filter (key: build ? ${key}) [
         "jobs"
         "target-dir"
@@ -290,8 +310,6 @@ rec {
     ) "build.target has no effect: use nixpkgs' cross-compilation (crossSystem, pkgsCross) instead."
     ++ map (key: "build.${key} has no effect on crate2nix builds.") ignoredBuildKeys
     ++ map (key: "[${key}] has no effect on crate2nix builds.") ignoredTables
-    # Hooks for settings that other crate2nix features will apply.
-    ++ lib.optional (build ? rustdocflags) "build.rustdocflags is not applied by crate2nix."
     ++ lib.optional (
       !appliesProfiles && settings ? profile
     ) "[profile.*] is not applied by crate2nix here."
@@ -336,7 +354,7 @@ rec {
       ) files;
       nullWarnings = lib.optional (filesWithAppliedSettings != [ ]) (
         "crate2nix: ${lib.concatMapStringsSep ", " (file: toString file.path) filesWithAppliedSettings} "
-        + "may have settings that crate2nix can apply (rustflags, [env]${lib.optionalString appliesProfiles ", [profile.*]"}), "
+        + "may have settings that crate2nix can apply (rustflags, rustdocflags, [env]${lib.optionalString appliesProfiles ", [profile.*]"}), "
         + "but they are not applied. Pass `dotCargoConfig = true` to Cargo.nix to apply them, "
         + "or `dotCargoConfig = false` to silence this warning. "
         + "A future release of crate2nix may apply them by default, as cargo does."
@@ -361,12 +379,11 @@ rec {
 
   /*
     Whether the text of a config file seems to have settings that crate2nix
-    applies (rustflags, `[env]`, and `[profile.*]` with `appliesProfiles`),
-    without parsing it: with `dotCargoConfig = null`, such a file causes a
-    warning.
+    applies (rustflags, rustdocflags, `[env]`, and `[profile.*]` with
+    `appliesProfiles`), without parsing it: with `dotCargoConfig = null`,
+    such a file causes a warning.
 
-    Extend this when crate2nix applies more settings (e.g.
-    `build.rustdocflags`).
+    Extend this when crate2nix applies more settings.
   */
   mayHaveAppliedSettings =
     {
@@ -378,6 +395,7 @@ rec {
       tablePattern = "(${lib.concatStringsSep "|" tables})";
     in
     lib.hasInfix "rustflags" text
+    || lib.hasInfix "rustdocflags" text
     || builtins.any (
       line:
       builtins.match "[[:space:]]*(\\[[[:space:]]*${tablePattern}[[:space:]]*[].]|${tablePattern}[[:space:]]*[.=]).*" line

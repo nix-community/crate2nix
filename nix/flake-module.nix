@@ -79,7 +79,17 @@
         packages.enable = lib.mkEnableOption ''
           a package for each workspace member (`packages.<member>`), and
           `packages.default` for the root crate or, in a workspace without
-          one, all members
+          one, all members. With crate2nix's buildRustCrate, also
+          `packages."<member>-examples"` (`examplesBuild`) for each member
+          with examples, `packages."<member>-benches"` (`benchesBuild`)
+          for each member with benchmarks, and `packages."<member>-doc"`
+          (`docWithDependencies`: the API docs of the member and of its
+          dependencies, like `cargo doc`) for each member with a library or
+          binary to document, and `packages.doc` (`allWorkspaceMembersDoc`:
+          the API docs of all members and their dependencies in one tree,
+          like `cargo doc --workspace`) if any member has docs, also in a
+          workspace with a single member. A member with the name of one of
+          these packages keeps its own
         '';
         checks.enable = lib.mkEnableOption ''
           the checks of `Cargo.nix` (`cargoNix.checks`, `"<member>-<check>"`,
@@ -135,10 +145,55 @@
           # `allWorkspaceMembers.members` share the derivations of their
           # common crates (older Cargo.nix files don't have them).
           members = cargoNix.allWorkspaceMembers.members or (lib.mapAttrs (_: member: member.build) (cargoNix.workspaceMembers or { }));
+          # `"<member>-examples"`, `"<member>-benches"` and `"<member>-doc"`:
+          # only for the members that have any (as Cargo.nix records them),
+          # and only with crate2nix's buildRustCrate, which can build them
+          # (and with a Cargo.nix of a crate2nix that has them), so that the
+          # flake's packages evaluate.
+          builtWith = name: feature:
+            let marker = members.${name}.crate2nix or { };
+            in (marker.builder or null) == "crate2nix"
+              && builtins.elem feature (marker.features or [ ]);
+          # The members whose docs crate2nix's buildRustCrate can build:
+          # with a library or a binary without `doc = false`.
+          documentedMembers = lib.filterAttrs
+            (name: member:
+              let crate = cargoNix.internal.crates.${member.packageId} or { };
+              in
+              member ? docWithDependencies && builtWith name "rustdoc"
+              && ((crate.hasLib or true) && (crate.libDoc or true)
+              || builtins.any (bin: bin.doc or true) (crate.crateBin or [ ])))
+            (cargoNix.workspaceMembers or { });
+          allTargetPackages = lib.concatMapAttrs
+            (name: member:
+              let
+                crate = cargoNix.internal.crates.${member.packageId} or { };
+                supported = member ? examplesBuild && builtWith name "examplesBenches";
+              in
+              lib.optionalAttrs (supported && crate.examples or [ ] != [ ]) { "${name}-examples" = member.examplesBuild; }
+                // lib.optionalAttrs (supported && crate.benches or [ ] != [ ]) { "${name}-benches" = member.benchesBuild; }
+                # `docWithDependencies`, like `cargo doc`: the docs that one
+                # browses, in which the types of the dependencies are links
+                # and which the search covers.
+                // lib.optionalAttrs (documentedMembers ? ${name}) {
+                "${name}-doc" = member.docWithDependencies;
+              })
+            (cargoNix.workspaceMembers or { })
+          # `doc`: the docs of the whole workspace in one tree, like `cargo
+          # doc --workspace`, if any member has docs, also for a single
+          # member (where it is that member's docs, too).
+          // lib.optionalAttrs (cargoNix ? allWorkspaceMembersDoc && documentedMembers != { }) {
+            doc = cargoNix.allWorkspaceMembersDoc;
+          };
+          # A member named like one of them (e.g. `foo-examples` or `foo-doc`
+          # next to `foo`, or `doc`) keeps its package; the generated one is
+          # left out.
+          targetPackages = removeAttrs allTargetPackages (builtins.attrNames members);
         in
         lib.mkIf (cfg.packages.enable && cargoNixExists) (
           lib.mapAttrs (_: lib.mkDefault) (
             members
+            // targetPackages
             // {
               default = if cargoNix ? rootCrate then cargoNix.rootCrate.build else cargoNix.allWorkspaceMembers;
             }

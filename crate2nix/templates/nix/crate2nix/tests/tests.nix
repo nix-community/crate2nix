@@ -4,6 +4,7 @@
 let
   crate2nix = pkgs.callPackage ./cargoNixInternal.nix { };
   testFiles = [
+    "argumentDefaults"
     "builtRustCratesForRoots"
     "cargoNix"
     "cargoProfiles"
@@ -14,8 +15,10 @@ let
     "dependencyDerivations"
     "dependencyFeatures"
     "diffDefaultPackageFeatures"
+    "docs"
     "dotCargoConfig"
     "enableFeatures"
+    "examplesAndBenches"
     "expandFeatures"
     "filterEnabledDependencies"
     "ignoredTestingSettings"

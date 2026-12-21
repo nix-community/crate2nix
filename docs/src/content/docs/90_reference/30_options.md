@@ -24,7 +24,8 @@ The options of `crate2nixConfig` that are also arguments of `Cargo.nix`
 Whether to build with the settings of the cargo profile: `null` (the
 default) applies the profile if `cargoProfile`, `cargoProfiles`, the
 `[profile.*]` settings of `dotCargoConfig` or
-`.override { cargoProfile = ...; }` of a build ask for it, and
+`.override { cargoProfile = ...; }` of a build ask for it (to the test
+builds also if `testCargoProfile` does), and
 otherwise builds like crate2nix without profile support (only the
 `release` argument of Cargo.nix matters). `true` and `false` turn it
 on and off. See
@@ -52,9 +53,25 @@ The settings of `"0.16"`, which modules can change:
 - `localCrates.capLints`: `"warn"`
 - `localCrates.checks.tests.enable`: `true`
 - `localCrates.lints`: `"cargo"`
+- `skipNestedCrates`: `true`
+- `testCargoProfile`: `"test"`
 
 - Type: `null or (value "0.16" (singular enum))`
 - Default: `null`
+
+### `benchCargoProfile`
+
+The cargo profile to build the benchmarks with (`benchesBuild` and
+the `benches` check), like `cargo bench --profile`: "bench" (the
+default, derived from "release"), like `cargo bench`, or another
+profile, e.g. a custom one from Cargo.toml. If null, the profile of
+`cargoProfile`, as `build` is built. A profile that isn't null applies
+the profiles to the benchmarks like `cargoProfile` (see
+`applyCargoProfiles`). See
+[profiles](/crate2nix/32_configuring/60_profiles/#the-profile-of-the-benchmarks)
+
+- Type: `null or string`
+- Default: `"bench"`
 
 ### `buildRustCrateForPkgs`
 
@@ -197,17 +214,17 @@ features.
 
 ### `skipNestedCrates`
 
-Whether the directories of other local crates inside the directory
-of a local crate are left out of its source (the default), like
-`cargo package` leaves out subdirectories with a `Cargo.toml`: they
-are built from their own sources. Only crates that crate2nix builds
-count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
-reads files of a crate nested in it, e.g. with `include_str!` or in
-its build script. See
+Whether to exclude the directories of nested local crates from a
+crate's source. Only crates that crate2nix builds from their own
+sources count (`nestedCrates` in Cargo.nix). The base config "0.16"
+enables this. If a crate reads files of a nested crate, e.g. with
+`include_str!` or in its build script, set
+`crates.<name>.skipNestedCrates = false` for the parent crate. See
 [source filtering](/crate2nix/32_configuring/50_source_filtering/#nested-crates)
 
 - Type: `boolean`
-- Default: `true`
+- Default: `false`
+- With `baseConfig = "0.16"`: `true`
 
 ### `targetFeatures`
 
@@ -215,6 +232,22 @@ Elements for the `-C target-feature=` argument of `rustc` (prefixed with `+`).
 
 - Type: `list of string`
 - Default: `[ ]`
+
+### `testCargoProfile`
+
+The cargo profile to build the tests with (`runTests`,
+`testBuildOnly` and the test checks), like `cargo test --profile`:
+"test" (or "dev", which tests use as "test") for unoptimized tests
+with debug assertions, like `cargo test`, "release" like
+`cargo test --release`, or a custom profile from Cargo.toml. If null
+(the default), the profile of `cargoProfile`. Choosing one applies
+the profiles to the test builds like `cargoProfile` (see
+`applyCargoProfiles`). See
+[profiles](/crate2nix/32_configuring/60_profiles/#the-profile-of-the-tests)
+
+- Type: `null or string`
+- Default: `null`
+- With `baseConfig = "0.16"`: `"test"`
 
 ### `warnings`
 
@@ -349,6 +382,71 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 - Type: `null or one of "allow", "warn", "deny", "forbid"`
 - Default: `null`
 - With `baseConfig = "0.16"`: `localCrates.capLints = "warn"`
+
+### `doc.features`
+
+The features that a workspace member is documented with (in `doc`,
+`docWithDependencies` and the `docs` check): `"build"`, those of
+`build` (`rootFeatures`), like `cargo doc`; `"all"`, all features of
+the member, like `cargo doc --all-features`; or a list of features,
+like `cargo doc --no-default-features --features ...`, with
+`"default"` for the default features, as in `rootFeatures`. Other
+features than `build`'s resolve the features of the member's crate
+graph once more, as for the tests: the dependencies whose features
+change are built again for the docs, and `docWithDependencies`
+documents them with these features. With `featureUnification =
+"metadata"`, only `"build"` works. `allWorkspaceMembersDoc` resolves
+the features once for all members, each with its `doc.features`,
+like `cargo doc --workspace`. Only for workspace members: in
+`dependencyCrates`, or for a crate that isn't a member, it has no
+effect, with a warning. Different values in the layers that apply to
+a crate are a conflict unless a priority (`lib.mkDefault`,
+`lib.mkForce`) decides.
+
+- Type: `"build", "all" or list of strings`
+- Default: `"build"`
+- Example:
+
+  ```nix
+  [
+    "default"
+    "serde"
+  ]
+  ```
+
+### `doc.includeInDependents`
+
+Whether the crate is documented in the `docWithDependencies` of the
+workspace members that depend on it and in `allWorkspaceMembersDoc`,
+e.g. `false` for a dependency whose docs don't build; links to it
+don't resolve then. A member's own `doc` and `docWithDependencies`,
+and `allWorkspaceMembersDoc`, always document it. Different
+values in the layers that apply to a crate are a conflict unless a
+priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `boolean`
+- Default: `true`
+
+### `doc.rustdocFlags`
+
+Flags for `rustdoc` when documenting the crate, e.g.
+`[ "--document-private-items" ]`: in `doc` and `docWithDependencies`
+of the workspace members and in `allWorkspaceMembersDoc` (also for
+the dependencies that they document) and in the `docs` check.
+After the crate's lints and the `rustdocflags` of
+`.cargo/config.toml`, so that they win; in the check, before
+`checks.docs.args`. Not for the documentation tests
+(`test.run.doc."*".flags`). Appended.
+
+- Type: `list of string`
+- Default: `[ ]`
+- Example:
+
+  ```nix
+  [
+    "--document-private-items"
+  ]
+  ```
 
 ### `crates.<key>.dropDependencies`
 
@@ -504,8 +602,7 @@ Whether the directories of the local crates nested in the
 directory of this local crate are left out of its source, see
 the `skipNestedCrates` option of the whole build, which applies
 if this is `null` (the default). `false` gives the crate its
-whole directory, and so its source from before crate2nix left
-nested crates out, e.g. for a crate that reads their files.
+whole directory, e.g. for a crate that reads files of nested crates.
 
 Only in `crates.<key>`, not in `allCrates`, `localCrates` and `dependencyCrates`.
 
@@ -520,6 +617,18 @@ the layers that apply to a crate are a conflict unless a priority
 (`lib.mkDefault`, `lib.mkForce`) decides.
 
 - Type: `null or absolute path`
+- Default: `null`
+
+### `workspaceMember`
+
+Directory of the crate inside `src`, passed to `buildRustCrate` as
+`workspace_member`. Use a relative path, e.g. `"crates/my-crate"`,
+or `"."` for the root. With `true`, use the local crate's path
+relative to the generated Cargo.nix. This lets `localCrates.src`
+supply a whole workspace, including files shared between crates.
+`null` leaves the usual source handling in place.
+
+- Type: `null or string or value true (singular enum)`
 - Default: `null`
 
 ### `buildPlatform`
@@ -696,10 +805,120 @@ decides.
 - Type: `null or (function that returns a derivation)`
 - Default: `null`
 
+## Examples and benchmarks
+
+Options of a layer, for the examples and benchmarks of the workspace members among its
+crates, see [Examples and benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
+
+### `example.build`, `bench.build`
+
+The settings of a layer (except those that only `crates.<key>` has), for compiling the
+member's examples (`examplesBuild` and the `examples` check) or benchmarks
+(`benchesBuild` and the `benches` check) only, never for `build` or the tests. Merged
+with the other settings; `test.build` doesn't apply. No `buildPlatform` or
+`targetPlatform` of their own.
+
+### `bench.run`
+
+How the `benches` check runs the benchmarks: `"*"` for all of them, or
+by target name. They run once, without arguments but the `flags`, so
+that libtest and criterion run each benchmark once in test mode. There
+is no `enable`: to leave a benchmark out, use
+`bench.targets.<name>.enable = false`.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+
+### `bench.run.<name>.env`
+
+Environment variables for running the benchmarks. Merged by name;
+the more specific setting wins.
+
+- Type: `attribute set of (string or absolute path or package or signed integer or boolean)`
+- Default: `{ }`
+
+### `bench.run.<name>.flags`
+
+Arguments for the benchmark executables, e.g. `[ "--skip" "huge" ]`.
+Appended.
+
+- Type: `list of string`
+- Default: `[ ]`
+
+### `bench.run.<name>.inputs`
+
+Packages for running the benchmarks: inputs of the derivation of the
+`benches` check, so setup hooks apply to all of them. Appended.
+
+- Type: `list of package`
+- Default: `[ ]`
+
+### `bench.run.<name>.postRun`
+
+Shell commands after each benchmark ran. Concatenated.
+
+- Type: `strings concatenated with "\n"`
+- Default: `""`
+
+### `bench.run.<name>.preRun`
+
+Shell commands before each benchmark runs. Concatenated.
+
+- Type: `strings concatenated with "\n"`
+- Default: `""`
+
+### `bench.targets`
+
+The benchmarks of the crate, by target name, as `cargo metadata` lists
+them (`[[bench]]` or the file name in `benches/`). A name that the
+crate doesn't have is an error in `crates.<key>`.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+
+### `bench.targets.<name>.enable`
+
+Whether the benchmark is built, by `benchesBuild` and the
+`benches` check.
+
+- Type: `boolean`
+- Default: `true`
+
+### `example.targets`
+
+The examples of the crate, by target name, as `cargo metadata` lists
+them (`[[example]]` or the file name in `examples/`). A name that the
+crate doesn't have is an error in `crates.<key>`.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+
+### `example.targets.<name>.enable`
+
+Whether the example is built, by `examplesBuild` and the
+`examples` check.
+
+- Type: `boolean`
+- Default: `true`
+
 ## Checks
 
 Options of a layer, for the checks of the workspace members among its crates, see
 [Checks](/crate2nix/37_testing/10_checks/).
+
+### `checks.benches.enable`
+
+Whether the crate, if it is a workspace member, has the `benches`
+check: it builds the crate's benchmarks (`benchesBuild`) and runs each once
+without measuring, like `cargo test --bench '*'`, with `bench.run`.
+Needs crate2nix's `buildRustCrate`. Only if the build platform can
+run them, like `tests`.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
 
 ### `checks.clippy.args`
 
@@ -746,10 +965,44 @@ Like `clippy`, it only checks them, without code generation, if
 the `buildRustCrate` supports it (`checkOnly`).
 Together, `clippy` and `clippyTests` lint the targets of
 `cargo clippy --all-targets` except for build scripts, examples and
-benchmarks.
+benchmarks, which they don't lint.
 
 - Type: `boolean`
 - Default: `false`
+
+### `checks.docs.args`
+
+The arguments for `rustdoc` in the `docs` check, e.g.
+`[ "-Dwarnings" "-Wrustdoc::missing_crate_level_docs" ]`, after the
+crate's lints, `rustdocflags` of `.cargo/config.toml` and
+`doc.rustdocFlags`, so that they override them. A definition
+replaces the default; several definitions are concatenated.
+
+- Type: `list of string`
+- Default:
+
+  ```nix
+  [
+    "-Dwarnings"
+  ]
+  ```
+
+### `checks.docs.enable`
+
+Whether the crate, if it is a workspace member, has the `docs`
+check: it documents the crate with `rustdoc` as its `doc` attribute does
+(like `cargo doc --no-deps`), with `doc.features`,
+`doc.rustdocFlags` and the `args`, and its lints never capped, so
+that with the default `args` (`-Dwarnings`) a warning of rustdoc,
+e.g. a broken intra-doc link, fails the check, never `build`. Not
+the documentation tests, see `doctests`. Needs crate2nix's
+`buildRustCrate`.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
 
 ### `checks.doctests.enable`
 
@@ -760,6 +1013,21 @@ crate2nix's `buildRustCrate` (`buildRustCrateForPkgs` of crate2nix's
 `tools.nix` or flake); with another one, evaluating the check is an
 error that says how to switch. With `tests`, both share one test
 build.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
+
+### `checks.examples.enable`
+
+Whether the crate, if it is a workspace member, has the `examples`
+check: it builds the crate's examples, like `cargo build --examples`: the
+derivation `examplesBuild` of the member. Needs crate2nix's
+`buildRustCrate`; with a Cargo.nix generated by a crate2nix before
+0.16.0, which doesn't record the examples, it builds none, with a
+warning.
 `null` (the default) is the same as `false`.
 Different values in the layers that apply to a crate are a conflict
 unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
@@ -883,7 +1151,17 @@ is in the store.
 
 Whether to enable a package for each workspace member (`packages.<member>`), and
 `packages.default` for the root crate or, in a workspace without
-one, all members.
+one, all members. With crate2nix's buildRustCrate, also
+`packages."<member>-examples"` (`examplesBuild`) for each member
+with examples, `packages."<member>-benches"` (`benchesBuild`)
+for each member with benchmarks, and `packages."<member>-doc"`
+(`docWithDependencies`: the API docs of the member and of its
+dependencies, like `cargo doc`) for each member with a library or
+binary to document, and `packages.doc` (`allWorkspaceMembersDoc`:
+the API docs of all members and their dependencies in one tree,
+like `cargo doc --workspace`) if any member has docs, also in a
+workspace with a single member. A member with the name of one of
+these packages keeps its own.
 
 - Type: `boolean`
 - Default: `false`

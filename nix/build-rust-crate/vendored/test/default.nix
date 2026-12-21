@@ -1635,6 +1635,170 @@ rec {
             ''
         );
 
+      # With `buildTargets`, the examples and the benchmarks are built, with
+      # the dev-dependencies, into `examples/` and `benches/`, named after
+      # their targets: examples as executables or (with another `crateType`)
+      # libraries, benchmarks with the default harness as test executables
+      # (`--test`), the others as plain executables. Those whose required
+      # features aren't enabled are left out, and so are the binaries, which
+      # aren't among the `buildTargets`.
+      inherit
+        (
+          let
+            sharedLibrary = stdenv.hostPlatform.extensions.sharedLibrary;
+            crate = mkHostCrate {
+              crateName = "targets";
+              features = [
+                "also"
+                "on"
+              ];
+              buildTargets = [
+                "examples"
+                "benches"
+              ];
+              devDependencies = [
+                (mkHostCrate {
+                  crateName = "targetsdevdep";
+                  src = mkLib "src/lib.rs";
+                })
+              ];
+              crateExamples = [
+                {
+                  name = "simple-example";
+                  path = "examples/simple.rs";
+                }
+                {
+                  name = "with_feature";
+                  path = "examples/with_feature.rs";
+                  # Not in the order of `features`.
+                  requiredFeatures = [
+                    "on"
+                    "also"
+                  ];
+                }
+                {
+                  name = "without_feature";
+                  path = "examples/without_feature.rs";
+                  requiredFeatures = [ "off" ];
+                }
+                {
+                  name = "plugin";
+                  path = "examples/plugin/main.rs";
+                  crateType = [ "cdylib" ];
+                }
+              ];
+              crateBenches = [
+                {
+                  name = "harnessed";
+                  path = "benches/harnessed.rs";
+                }
+                {
+                  name = "plain";
+                  path = "benches/plain.rs";
+                  harness = false;
+                }
+              ];
+              src = symlinkJoin {
+                name = "build-targets";
+                paths = [
+                  (mkFile "src/lib.rs" ''
+                    pub fn answer() -> i32 {
+                      42
+                    }
+                  '')
+                  (mkFile "src/main.rs" ''
+                    compile_error!("a binary was built");
+                  '')
+                  (mkFile "examples/simple.rs" ''
+                    fn main() {
+                      println!("example {} {}", targets::answer(), targetsdevdep::test());
+                    }
+                  '')
+                  (mkFile "examples/with_feature.rs" ''
+                    fn main() {}
+                  '')
+                  (mkFile "examples/without_feature.rs" ''
+                    compile_error!("an example without its required features was built");
+                  '')
+                  (mkFile "examples/plugin/main.rs" ''
+                    #[no_mangle]
+                    pub extern "C" fn plugin_answer() -> i32 {
+                      targets::answer()
+                    }
+                  '')
+                  (mkFile "benches/harnessed.rs" ''
+                    #[test]
+                    fn bench_answer() {
+                      assert_eq!(targets::answer(), 42);
+                    }
+                  '')
+                  (mkFile "benches/plain.rs" ''
+                    fn main() {
+                      println!("plain bench {}", targets::answer());
+                    }
+                  '')
+                ];
+              };
+            };
+          in
+          {
+            buildTargetsOutputs = assertOutputs {
+              name = "buildTargets";
+              mkCrate = _: crate;
+              crateArgs = { };
+              expectedFiles = [
+                "./benches/harnessed"
+                "./benches/plain"
+                "./examples/libplugin${sharedLibrary}"
+                "./examples/simple-example"
+                "./examples/with_feature"
+              ];
+            };
+            buildTargetsRun =
+              runCommand "run-buildRustCrate-build-targets"
+                {
+                  nativeBuildInputs = [ crate ];
+                }
+                (
+                  if stdenv.hostPlatform == stdenv.buildPlatform then
+                    ''
+                      ${crate}/examples/simple-example | grep -x 'example 42 23'
+                      ${crate}/benches/harnessed | grep 'test bench_answer ... ok'
+                      ${crate}/benches/plain | grep -x 'plain bench 42'
+                      touch $out
+                    ''
+                  else
+                    ''
+                      test -x ${crate}/examples/simple-example
+                      touch $out
+                    ''
+                );
+          }
+        )
+        buildTargetsOutputs
+        buildTargetsRun
+        ;
+      # Without examples, `examples/` is empty; the binaries are built with
+      # "bins".
+      buildTargetsEmpty =
+        let
+          crate = mkHostCrate {
+            crateName = "notargets";
+            buildTargets = [
+              "bins"
+              "examples"
+            ];
+            src = mkBin "src/main.rs";
+          };
+        in
+        runCommand "buildRustCrate-build-targets-empty" { } ''
+          test -d ${crate}/examples
+          test -z "$(ls -A ${crate}/examples)"
+          test ! -e ${crate}/benches
+          test -x ${crate}/bin/notargets
+          touch $out
+        '';
+
       # With `checkOnly`, the crate's targets are only checked, like with
       # `cargo check`: the output has only their metadata, no libraries,
       # executables or object files. The build script still runs, the
@@ -2141,6 +2305,119 @@ rec {
               touch $out
             ''
         );
+
+      # With `rustdocOf`, the derivation doesn't compile the crate but
+      # installs bin/run-rustdoc, which documents it like `cargo doc`, with
+      # the dependencies, features, edition and the output of the build
+      # script of the build (`--cfg`s, `cargo:rustc-env`, OUT_DIR), without
+      # running it again; the binaries against the library of the build,
+      # those with `doc = false` left out. Several crates documented into
+      # one directory link to each other.
+      rustdocOf =
+        let
+          dep = mkHostCrate {
+            crateName = "rustdoc-dep";
+            src = mkFile "src/lib.rs" ''
+              //! A dependency.
+
+              /// A type of the dependency.
+              pub struct DepType;
+            '';
+          };
+          procMacro = mkHostCrate {
+            crateName = "rustdoc-proc-macro";
+            procMacro = true;
+            edition = "2021";
+            src = mkFile "src/lib.rs" ''
+              //! A proc-macro.
+              use proc_macro::TokenStream;
+
+              /// Leaves the item as it is.
+              #[proc_macro_attribute]
+              pub fn nothing(_attr: TokenStream, item: TokenStream) -> TokenStream {
+                  item
+              }
+            '';
+          };
+          build = mkHostCrate {
+            crateName = "rustdoc-crate";
+            edition = "2021";
+            features = [ "foo" ];
+            dependencies = [
+              dep
+              procMacro
+            ];
+            crateBin = [
+              { name = "documented-bin"; }
+              {
+                name = "undocumented-bin";
+                doc = false;
+              }
+            ];
+            src = symlinkJoin {
+              name = "rustdoc-src";
+              paths = [
+                (mkFile "build.rs" ''
+                  fn main() {
+                      let out_dir = std::env::var("OUT_DIR").unwrap();
+                      std::fs::write(
+                          format!("{out_dir}/generated.rs"),
+                          "/// Generated by the build script.\npub fn generated() -> i32 { 42 }",
+                      )
+                      .unwrap();
+                      println!("cargo:rustc-cfg=has_generated");
+                      println!("cargo:rustc-env=GENERATED_RS={out_dir}/generated.rs");
+                  }
+                '')
+                (mkFile "src/lib.rs" ''
+                  //! The crate, see [`rustdoc_dep::DepType`].
+
+                  include!(env!("GENERATED_RS"));
+                  const _: &str = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
+
+                  /// Only with the build script's `--cfg`.
+                  #[cfg(has_generated)]
+                  pub fn with_cfg() {}
+
+                  /// Only with the feature.
+                  #[cfg(feature = "foo")]
+                  #[rustdoc_proc_macro::nothing]
+                  pub fn with_feature() {}
+
+                  /// Uses the dependency.
+                  pub fn dep() -> rustdoc_dep::DepType {
+                      rustdoc_dep::DepType
+                  }
+                '')
+                (mkFile "src/bin/documented-bin.rs" ''
+                  //! A binary.
+                  fn main() {
+                      rustdoc_crate::dep();
+                  }
+                '')
+                (mkFile "src/bin/undocumented-bin.rs" "fn main() {}")
+              ];
+            };
+          };
+          docs = c: c.override { rustdocOf = c; };
+        in
+        runCommand "run-buildRustCrate-rustdocOf" { } ''
+          ${docs dep}/bin/run-rustdoc --out-dir $out
+          ${docs procMacro}/bin/run-rustdoc --out-dir $out
+          ${docs build}/bin/run-rustdoc --out-dir $out -- -Dwarnings
+          test -e $out/rustdoc_dep/struct.DepType.html
+          test -e $out/rustdoc_proc_macro/attr.nothing.html
+          test -e $out/rustdoc_crate/fn.generated.html
+          test -e $out/rustdoc_crate/fn.with_cfg.html
+          test -e $out/rustdoc_crate/fn.with_feature.html
+          test -e $out/documented_bin/index.html
+          test ! -e $out/undocumented_bin
+          # The link to the dependency, documented into the same directory.
+          grep -q '../rustdoc_dep/struct.DepType.html' $out/rustdoc_crate/index.html
+          # The build isn't compiled again.
+          test ! -e ${docs build}/lib
+          test -x ${docs build}/bin/run-rustdoc
+        '';
 
       rcgenTest =
         let

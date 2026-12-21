@@ -139,8 +139,8 @@ let
   # * "public" attributes that we attempt to keep stable with new versions of
   #   crate2nix: `rootCrate` (if there is a root crate), `workspaceMembers`,
   #   `checks`, `allWorkspaceMembersChecks`,
-  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembers`,
-  #   `crateGraph`, `crateGraphJson`,
+  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDoc`,
+  #   `allWorkspaceMembers`, `crateGraph`, `crateGraphJson`,
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -257,6 +257,10 @@ let
             name = {{ bin.name }};
             path = {{ bin.src_path }};
             {{ bin.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+            {%- if bin.doc == false %}
+            {#- `doc = false` in `[[bin]]`: not documented. #}
+            doc = false;
+            {%- endif %}
           }
         {%- endfor %}
         ];
@@ -279,6 +283,38 @@ let
         ];
         {%- endif -%}
         {%- if crate.is_root_or_workspace_member %}
+        {%- if crate.examples|length > 0 %}
+        examples = [
+        {%- for example in crate.examples %}
+          {
+            name = {{ example.name }};
+            path = {{ example.src_path }};
+            {%- if example.crate_types|length != 1 or example.crate_types|first != "bin" %}
+            {{ example.crate_types | nix_binding(name="crateType", indent=12) | safe }}
+            {%- endif %}
+            {{ example.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+          }
+        {%- endfor %}
+        ];
+        {%- else %}
+        examples = [ ];
+        {%- endif -%}
+        {%- if crate.benches|length > 0 %}
+        benches = [
+        {%- for bench in crate.benches %}
+          {
+            name = {{ bench.name }};
+            path = {{ bench.src_path }};
+            {%- if not bench.harness %}
+            harness = false;
+            {%- endif %}
+            {{ bench.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
+          }
+        {%- endfor %}
+        ];
+        {%- else %}
+        benches = [ ];
+        {%- endif %}
         {{ crate.source_roots | nix_binding(name="sourceRoots", indent=8) | safe }}
         {%- endif -%}
 
@@ -319,7 +355,7 @@ let
         {%- endif %}
         {%- if crate.source.LocalDirectory.nested_crates|length > 0 %}
         {#- The directories of the local crates inside this one, relative to it:
-            not part of its source with `skipNestedCrates` (the default). #}
+            not part of its source with `skipNestedCrates = true`. #}
         {{ crate.source.LocalDirectory.nested_crates | nix_binding(name="nestedCrates", indent=8) | safe }}
         {%- endif %}
         {%- elif crate.source.Git %}
@@ -374,6 +410,11 @@ let
         {%- if crate.lib and crate.lib.doctest == false -%}
         {#- `doctest = false` in `[lib]`: no documentation tests. #}
         libDoctest = false;
+        {%- endif -%}
+
+        {%- if crate.lib and crate.lib.doc == false -%}
+        {#- `doc = false` in `[lib]`: not documented. #}
+        libDoc = false;
         {%- endif -%}
 
         {%- if not crate.proc_macro -%}
@@ -507,8 +548,9 @@ let
         {%- for feature, features in crate.features -%}
           {#- An empty `default` is kept: it tells `normalizeDefaultFeature` that the
               crate declares `default`, so `cfg(feature = "default")` is set when
-              it is requested, as cargo does. -#}
-          {% if features|length > 0 or feature == "default" %}
+              it is requested, as cargo does. Local crates keep all features, for
+              `doc.features = "all"`. -#}
+          {% if features|length > 0 or feature == "default" or crate.source.LocalDirectory?.path is string %}
           {{ features | nix_binding(name=feature, quote=true, indent=10) | safe }}
           {%- endif %}
         {%- endfor %}
@@ -536,6 +578,7 @@ in
     checks
     allWorkspaceMembersChecks
     allWorkspaceMembersTestBuildOnly
+    allWorkspaceMembersDoc
     ;
 {%- endif %}
 {%- if registries %}

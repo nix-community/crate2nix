@@ -1,0 +1,666 @@
+buildRustCrate: document a crate with rustdoc, like `cargo doc`
+
+buildRustCrate can't generate the API documentation of a crate: rustdoc
+needs the arguments of the library's build (the dependencies, features, the
+build script's `--cfg`s, `cargo:rustc-env` variables and OUT_DIR), some of
+which buildRustCrate only knows during the build. Several crates must be
+documented into one directory for the links between them and a shared
+search index, so a derivation per crate can't just run rustdoc.
+
+With the new argument `rustdocOf`, a build of the same crate (the
+derivation of buildRustCrate with the same arguments, without `rustdocOf`),
+the derivation doesn't compile the crate but installs, in `out`:
+
+- bin/run-rustdoc, which documents the library and the binaries with
+  rustdoc into the directory of `--out-dir`, like cargo into target/doc:
+  with the dependencies, features, edition, crate version, the lints of
+  rustc and rustdoc (`lints`), `--cap-lints` from `capLints` (`--cap-lints`
+  replaces it), the build script's `--cfg`s, the CARGO_* and
+  `cargo:rustc-env` variables and OUT_DIR. `--lib` and `--bins` select the
+  targets; further arguments go to rustdoc (e.g. `-Dwarnings`). The
+  binaries are documented against the library of the build, a binary with
+  the library's name only without `--lib`, and those with `doc = false` in
+  `crateBin` not at all, as with cargo.
+- src/ and deps/: the sources (of the whole `src`, for a crate in a
+  subdirectory) and links to the dependencies' libraries.
+
+The build script doesn't run again: configure takes its output from the
+`lib` output of the build, with OUT_DIR there; the paths into the build's
+OUT_DIR in it are rewritten. Like cargo, which passes RUSTDOCFLAGS rather
+than RUSTFLAGS to rustdoc, the library's `extraRustcOpts` are not passed on,
+and neither are link flags, as rustdoc doesn't link. Like
+install-doctest.sh (0001-doctests.patch), whose approach and argument
+filtering it follows, it relocates the paths into the crate's directory and
+drops other references to the build directory.
+
+Without `rustdocOf` (the default), the derivations don't change: the
+skipped lines of the configure script are wrapped with text appended to
+existing lines.
+
+Used by crate2nix for the `doc` and `docWithDependencies` attributes of
+workspace members and the `docs` check
+(https://github.com/nix-community/crate2nix/issues/115).
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -34,6 +34,8 @@
+   buildTargets ? null,
+   crateExamples ? [ ],
+   crateBenches ? [ ],
++  rustdocOf ? null,
++  rustdocLintFlags ? [ ],
+ }:
+ 
+ let
+@@ -384,6 +386,103 @@
+   # replace that of the library.
+   libTestFlags = lib.optionalString checkOnly ''EXTRA_RUSTC_FLAGS="-C extra-filename=-${metadata}-test $EXTRA_RUSTC_FLAGS" '';
+ 
++  # rustdocOf: the arguments of rustdoc for documenting the library and
++  # the binaries, like cargo passes them (see install-rustdoc.sh): those of
++  # the library's build without codegen and link options, and the lints of
++  # rustc and rustdoc.
++  rustdocOpts = lib.concatStringsSep " " (
++    [
++      (mkRustcDepArgs dependencies crateRenames)
++      (mkRustcFeatureArgs crateFeatures)
++      "--crate-version ${version}"
++    ]
++    ++ lib.optional (edition != null) "--edition ${edition}"
++    ++ lib.optionals (stdenv.hostPlatform != stdenv.buildPlatform) [
++      "--target"
++      stdenv.hostPlatform.rust.rustcTargetSpec
++    ]
++    ++ lib.optionals (needUnstableCLI dependencies) [
++      "-Z"
++      "unstable-options"
++    ]
++    ++ rustdocLintFlags
++  );
++  # Only for the library: rustdoc expands a proc-macro crate as one.
++  rustdocLibOpts = lib.optionalString (lib.elem "proc-macro" crateType) "--crate-type proc-macro --extern proc_macro";
++
++  # rustdocOf: the binaries to document, those that the build compiles,
++  # without those with `doc = false` in `crateBin`.
++  rustdocBins =
++    if lib.length crateBin > 0 then
++      lib.concatMapStringsSep "\n" (
++        bin:
++        lib.optionalString
++          (
++            (
++              !(bin ? requiredFeatures)
++              || lib.intersectLists bin.requiredFeatures crateFeatures == bin.requiredFeatures
++            )
++            && (bin.doc or true)
++          )
++          ''
++            BIN_NAME='${bin.name or crateName}'
++            ${
++              if !bin ? path then
++                ''
++                  BIN_PATH=""
++                  search_for_bin_path "$BIN_NAME"
++                ''
++              else
++                ''
++                  BIN_PATH='${bin.path}'
++                ''
++            }
++            RUSTDOC_BINS["$BIN_NAME"]="$BIN_PATH"
++          ''
++      ) crateBin
++    else if !hasCrateBin then
++      ''
++        if [[ -e src/main.rs ]]; then
++          RUSTDOC_BINS["${crateName}"]=src/main.rs
++        fi
++        for i in src/bin/*.rs; do #*/
++          [ -e "$i" ] || continue
++          RUSTDOC_BINS["$(basename $i .rs)"]="$i"
++        done
++      ''
++    else
++      "";
++
++  # rustdocOf: instead of compiling the crate, find out what install_rustdoc
++  # (install-rustdoc.sh) needs to document it.
++  rustdocBuildPhase = ''
++    runHook preBuild
++
++    # rustdocOf: what to document with rustdoc, see install-rustdoc.sh.
++    LIB_PATH="${libPath}"
++    LIB_NAME="${libName}"
++    LIB_EXT="${stdenv.hostPlatform.extensions.library}"
++    CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
++    RUSTDOC_LIB_SRC=""
++    if [[ -e "$LIB_PATH" ]]; then
++      RUSTDOC_LIB_SRC="$LIB_PATH"
++    elif [[ -e src/lib.rs ]]; then
++      RUSTDOC_LIB_SRC=src/lib.rs
++    fi
++    RUSTDOC_LIB_OPTS="${rustdocLibOpts}"
++    # The library of the build, for documenting the binaries.
++    RUSTDOC_LIB_DIR="${rustdocOf.lib}/lib"
++    RUSTDOC_METADATA="${rustdocOf.metadata}"
++    declare -gA RUSTDOC_BINS=()
++    ${rustdocBins}
++    RUSTDOC="${rustc}/bin/rustdoc"
++    RUSTDOC_SHELL="${stdenv.shell}"
++    RUSTDOC_OPTS="${rustdocOpts}"
++    RUSTDOC_CAP_LINTS="${capLints}"
++
++    runHook postBuild
++  '';
++
+   # Shell snippet that builds a binary target to target/cargo-bin-exe/
+   # so integration tests can exec it via CARGO_BIN_EXE_<name>.
+   buildBinForTests = bin: ''
+@@ -403,6 +502,9 @@
+     build_bin "$BIN_NAME" "$BIN_PATH" target/cargo-bin-exe
+   '';
+ in
++if rustdocOf != null then
++  rustdocBuildPhase
++else
+ ''
+   runHook preBuild
+ 
+diff -ruN a/configure-crate.nix b/configure-crate.nix
+--- a/configure-crate.nix
++++ b/configure-crate.nix
+@@ -37,6 +37,7 @@
+   release,
+   verbose,
+   workspace_member,
++  rustdocOf ? null,
+ }:
+ let
+   version_ = lib.splitString "-" crateVersion;
+@@ -134,6 +135,26 @@
+               printf "[ -n \"''${%s+x}\" ] || export %s=\047%s\047\n", names[j], names[j], values[names[j]]
+           }' >> target/env''
+   );
++  # rustdocOf: instead of compiling and running the build script, take its
++  # output from the build `rustdocOf`, with OUT_DIR in that build's `lib`
++  # output: paths into the OUT_DIR of that build (e.g. in `cargo:rustc-env`)
++  # are rewritten to it. That build ran in a build directory of the same
++  # layout, maybe under another $NIX_BUILD_TOP. Skips the lines from
++  # compiling the build script to running it, so that the script doesn't
++  # change without rustdocOf.
++  reuseBuildScriptOutput = lib.optionalString (rustdocOf != null) (
++    "\n"
++    + ''
++      # rustdocOf: the output of the build script of ${rustdocOf.name}.
++      buildOutDirHere=$OUT_DIR
++      export OUT_DIR=${rustdocOf.lib}/lib/${crateName}.out
++      BUILD_OUT_DIR="-L $OUT_DIR"
++      cp ${rustdocOf.lib}/lib/${crateName}.opt target/build/${crateName}.opt
++      chmod u+w target/build/${crateName}.opt
++      sed -i -e "s#[^[:space:]\"'=]*''${buildOutDirHere#"$NIX_BUILD_TOP"}#$OUT_DIR#g" target/build/${crateName}.opt
++      if false; then''
++  );
++  reuseBuildScriptOutputEnd = lib.optionalString (rustdocOf != null) "\nfi";
+ in
+ ''
+   ${echo_colored colors}
+@@ -271,7 +292,7 @@
+ 
+   # Compile and run the build script, when available.
+   if [[ ! -z "$BUILD" ]] ; then
+-     echo_build_heading "$BUILD" ${libName}
++     echo_build_heading "$BUILD" ${libName}${reuseBuildScriptOutput}
+      mkdir -p target/build/${crateName}
+      EXTRA_BUILD_FLAGS=""
+      if [ -e target/link.build ]; then
+@@ -293,7 +314,7 @@
+        # We use `env` instead of `export` because it's possible for a Cargo feature name to contain a character that Bash does
+        # not support for variables.
+        env ${envFeatures} target/build/${crateName}/build_script_build | tee target/build/${crateName}.opt
+-     )
++     )${reuseBuildScriptOutputEnd}
+ 
+      set +e
+      # We want to support the new prefix invocation syntax which uses two colons
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -387,6 +387,16 @@
+       # with `buildTests` or `checkOnly`.
+       # Default: null
+       buildTargets,
++      # A build of this crate with the same arguments, i.e. the derivation
++      # of buildRustCrate without `rustdocOf`. If set, the derivation
++      # doesn't compile the crate but installs what is needed to document it
++      # with rustdoc later, like `cargo doc`, see install-rustdoc.sh: the
++      # program `bin/run-rustdoc`, the sources and links to the
++      # dependencies. The build script doesn't run again: its output (the
++      # `--cfg`s, `cargo:rustc-env` variables and `OUT_DIR`) is that of the
++      # build, whose library the binaries are documented against.
++      # Default: null
++      rustdocOf,
+       # Passed to stdenv.mkDerivation.
+       preUnpack,
+       # Passed to stdenv.mkDerivation.
+@@ -443,6 +453,7 @@
+         "buildTargets"
+         "crateExamples"
+         "crateBenches"
++        "rustdocOf"
+         "codegenUnits"
+         "targetCfgFromRustc"
+         "links"
+@@ -521,6 +532,10 @@
+       targetCfgFromRustc = crate.targetCfgFromRustc or defaultTargetCfgFromRustc;
+       resolvedLints = crate.lints or lints;
+       lintFlags = lintsToRustcFlags resolvedLints;
++      # Like cargo, rustdoc gets the lints of rustc and of rustdoc.
++      rustdocLintFlags = lintsToRustcFlags (
++        lib.filterAttrs (tool: _: tool == "rust" || tool == "rustdoc") resolvedLints
++      );
+       resolvedCapLints =
+         let
+           requested = crate.capLints or capLints;
+@@ -571,6 +586,7 @@
+         src = crate.src or (fetchCrate { inherit (crate) crateName version sha256; });
+         name = "rust_${crate.crateName}-${crate.version}${lib.optionalString buildTests_ "-test"}${
+           lib.optionalString (buildTargets_ != null) (lib.concatMapStrings (t: "-${t}") buildTargets_)
++          + lib.optionalString (rustdocOf != null) "-rustdoc"
+         }";
+         version = crate.version;
+         depsBuildBuild = [ pkgsBuildBuild.stdenv.cc ];
+@@ -818,6 +834,7 @@
+             verbose
+             colors
+             codegenUnits
++            rustdocOf
+             ;
+         };
+         buildPhase = buildCrate {
+@@ -848,17 +865,26 @@
+           inherit checkOnly;
+           buildTargets = buildTargets_;
+           inherit crateExamples crateBenches;
++          inherit rustdocOf rustdocLintFlags;
+         };
+-        # checkOnly: nothing to strip in the metadata.
+-        dontStrip = !release || checkOnly;
++        # checkOnly: nothing to strip in the metadata; rustdocOf: nothing
++        # compiled.
++        dontStrip = !release || checkOnly || rustdocOf != null;
+ 
+         # We need to preserve metadata in .rlib, which might get stripped on macOS. See https://github.com/NixOS/nixpkgs/issues/218712
+         stripExclude = [ "*.rlib" ];
+ 
+         installPhase =
+-          if checkOnly then
++          if rustdocOf != null then
+             ''
+               runHook preInstall
++              source ${./install-rustdoc.sh}
++              install_rustdoc
++              runHook postInstall
++            ''
++          else if checkOnly then
++            ''
++              runHook preInstall
+               # checkOnly: the metadata of the crate's targets, see build-crate.nix.
+               mkdir -p $out
+               for dir in lib bin cargo-bin-exe; do
+@@ -877,7 +903,7 @@
+         # output has what is needed to run the library's documentation tests
+         # later, see install-doctest.sh.
+         outputs =
+-          if checkOnly then
++          if checkOnly || rustdocOf != null then
+             [ "out" ]
+           else if buildTests then
+             [ "out" ] ++ lib.optional buildDoctests_ "doctest"
+@@ -886,7 +912,7 @@
+               "out"
+               "lib"
+             ];
+-        outputDev = if buildTests || checkOnly then [ "out" ] else [ "lib" ];
++        outputDev = if buildTests || checkOnly || rustdocOf != null then [ "out" ] else [ "lib" ];
+ 
+         meta = {
+           mainProgram = crateName;
+@@ -935,4 +961,5 @@
+     testKinds = crate_.testKinds or null;
+     checkOnly = crate_.checkOnly or false;
+     buildTargets = crate_.buildTargets or null;
++    rustdocOf = crate_.rustdocOf or null;
+   }
+diff -ruN a/install-rustdoc.sh b/install-rustdoc.sh
+--- a/install-rustdoc.sh
++++ b/install-rustdoc.sh
+@@ -0,0 +1,203 @@
++# Installs what is needed to document the crate with rustdoc, like `cargo
++# doc`, into `$out` (only with `rustdocOf`, instead of compiling the crate):
++#
++# - bin/run-rustdoc: documents the library and the binaries with rustdoc,
++#   with the arguments of the library's build (dependencies, features, the
++#   `--cfg`s of the build script, edition, crate version, the lints of rustc
++#   and rustdoc), the environment variables that cargo sets for rustdoc
++#   (CARGO_*, `cargo:rustc-env`, OUT_DIR) and the library of the build
++#   (`rustdocOf`) for the binaries. Paths into the crate's source refer to
++#   the copy below. Other environment variables of the build are not passed
++#   on. Usage:
++#
++#     run-rustdoc --out-dir DIR [--lib] [--bins] [--cap-lints LEVEL] [--] [RUSTDOC_ARGS...]
++#
++#   documents the library (`--lib`) and/or the binaries (`--bins`; both
++#   without either) into DIR, as `cargo doc` does into target/doc: several
++#   crates documented into the same directory link to each other and share
++#   the search index. A binary with the name of the library isn't
++#   documented with the library, as with cargo. `--cap-lints` replaces the
++#   crate's `capLints`. RUSTDOC_ARGS are passed to every rustdoc call, after
++#   the others, e.g. `-Dwarnings`. rustdoc runs in the copy of the crate's
++#   directory, like cargo runs it in the crate's directory.
++# - src/: the sources (of the whole source of the crate, e.g. a git
++#   repository with the crate in a subdirectory).
++# - deps/: links to the libraries of the dependencies.
++#
++# Like the documentation tests (install-doctest.sh), the library's
++# `extraRustcOpts` are not passed on, and neither are link flags: rustdoc
++# doesn't link.
++install_rustdoc() {
++  local dir="$out"
++  mkdir -p "$dir/bin" "$dir/deps" "$dir/src"
++  cp -P target/deps/* "$dir/deps/" 2>/dev/null || true
++
++  # The whole source, so that e.g. `include_str!("../README.md")` works in a
++  # crate in a subdirectory, without the build's target/.
++  local crate_dir="$PWD" top="$NIX_BUILD_TOP/${sourceRoot:-}" rel=""
++  if [[ -n "${sourceRoot:-}" && ("$crate_dir" == "$top" || "$crate_dir" == "$top/"*) ]]; then
++    rel="${crate_dir#"$top"}"
++  else
++    top="$crate_dir"
++  fi
++  (cd "$top" && tar -c --exclude="./${rel#/}${rel:+/}target" .) | tar -x -C "$dir/src"
++  # Links into target/ that were not copied.
++  find "$dir/src" -xtype l -delete
++  chmod -R u+w "$dir/src"
++
++  relocate() {
++    local s="$1"
++    s="${s//"$top/"/"$dir/src/"}"
++    if [[ "$s" == *"$top" ]]; then
++      s="${s%"$top"}$dir/src"
++    fi
++    printf '%s' "$s"
++  }
++
++  # The library of the build, for the binaries.
++  local lib_file="" f
++  if [[ -n "$RUSTDOC_LIB_SRC" ]]; then
++    for f in "lib$CRATE_NAME-$RUSTDOC_METADATA.rlib" "lib$CRATE_NAME-$RUSTDOC_METADATA$LIB_EXT"; do
++      if [[ -e "$RUSTDOC_LIB_DIR/$f" ]]; then
++        lib_file="$RUSTDOC_LIB_DIR/$f"
++        break
++      fi
++    done
++  fi
++
++  # The flags of the build that rustdoc gets.
++  local -a words args=()
++  local w last
++  set -f
++  words=($RUSTDOC_OPTS ${EXTRA_FEATURES:-})
++  set +f
++  for w in "${words[@]}"; do
++    w="$(relocate "$w")"
++    if [[ "$w" == *"$NIX_BUILD_TOP"* ]]; then
++      # Also drop the option that this is the value of.
++      last=""
++      if [[ ${#args[@]} -gt 0 ]]; then
++        last="${args[${#args[@]}-1]}"
++      fi
++      case "$last" in
++        -L | -C | --cfg | --check-cfg | --extern | --edition | --target)
++          unset 'args[${#args[@]}-1]'
++          echo "install_rustdoc: dropping '$last $w', which refers to the build directory" >&2
++          ;;
++        *)
++          echo "install_rustdoc: dropping '$w', which refers to the build directory" >&2
++          ;;
++      esac
++    else
++      args+=("$w")
++    fi
++  done
++  local -a lib_args=()
++  set -f
++  lib_args=($RUSTDOC_LIB_OPTS)
++  set +f
++
++  # Prints `export NAME=VALUE` for an environment variable of the build.
++  export_var() {
++    local name="$1" value
++    [[ -n "${!name+set}" ]] || return 0
++    value="$(relocate "${!name}")"
++    if [[ "$value" == *"$NIX_BUILD_TOP"* ]]; then
++      echo "install_rustdoc: not passing $name, which refers to the build directory" >&2
++      return 0
++    fi
++    printf 'export %s=%q\n' "$name" "$value"
++  }
++
++  local runner="$dir/bin/run-rustdoc" v name src bin_crate
++  {
++    echo "#!$RUSTDOC_SHELL"
++    echo "# Documents $CRATE_NAME with rustdoc, like cargo doc:"
++    echo "#   run-rustdoc --out-dir DIR [--lib] [--bins] [--cap-lints LEVEL] [--] [RUSTDOC_ARGS...]"
++    echo "set -eu"
++    printf 'cap_lints=%q\n' "$RUSTDOC_CAP_LINTS"
++    cat <<'EOF'
++out_dir="" lib="" bins=""
++while [ $# -gt 0 ]; do
++  case "$1" in
++    --out-dir) out_dir=$2; shift 2 ;;
++    --lib) lib=1; shift ;;
++    --bins) bins=1; shift ;;
++    --cap-lints) cap_lints=$2; shift 2 ;;
++    --) shift; break ;;
++    *) break ;;
++  esac
++done
++if [ -z "$lib$bins" ]; then
++  lib=1
++  bins=1
++fi
++if [ -z "$out_dir" ]; then
++  echo "run-rustdoc: --out-dir is missing" >&2
++  exit 1
++fi
++mkdir -p "$out_dir"
++out_dir=$(cd "$out_dir" && pwd)
++EOF
++    # The environment of the build as cargo sets it for rustdoc: CARGO_*
++    # (except the build script's CARGO_CFG_*) and the variables that the
++    # build script sets with cargo:rustc-env.
++    for v in "${!CARGO_@}"; do
++      [[ "$v" != CARGO_CFG_* && "$v" != CARGO_MANIFEST_DIR ]] || continue
++      [[ "$(declare -p "$v")" == "declare -x "* ]] || continue
++      export_var "$v"
++    done
++    if [[ -e "target/build/$crateName.opt" ]]; then
++      for v in $(sed -n "s/^cargo::\{0,1\}rustc-env=\([^=]*\)=.*/\1/p" "target/build/$crateName.opt"); do
++        [[ "$v" != CARGO_* ]] || continue
++        export_var "$v"
++      done
++    fi
++    printf 'export CARGO_MANIFEST_DIR=%q\n' "$(relocate "$crate_dir")"
++    # Only with a build script, like cargo: the OUT_DIR of the build.
++    if [[ -d "${OUT_DIR:-}" && "$OUT_DIR" != *"$NIX_BUILD_TOP"* ]]; then
++      printf 'export OUT_DIR=%q\n' "$OUT_DIR"
++    fi
++    printf 'cd %q\n' "$(relocate "$crate_dir")"
++    printf 'args=('
++    if [[ ${#args[@]} -gt 0 ]]; then
++      printf ' %q' "${args[@]}"
++    fi
++    printf ' )\n'
++    if [[ -n "$RUSTDOC_LIB_SRC" ]]; then
++      printf 'if [ -n "$lib" ]; then\n'
++      printf '  echo %q >&2\n' "run-rustdoc: documenting $CRATE_NAME ($RUSTDOC_LIB_SRC)"
++      printf '  %q %q --crate-name %q -o "$out_dir" -L dependency=%q --cap-lints "$cap_lints"' \
++        "$RUSTDOC" "$RUSTDOC_LIB_SRC" "$CRATE_NAME" "$dir/deps"
++      if [[ ${#lib_args[@]} -gt 0 ]]; then
++        printf ' %q' "${lib_args[@]}"
++      fi
++      printf ' "${args[@]}" "$@"\n'
++      printf 'fi\n'
++    fi
++    local -a bin_names=()
++    if [[ ${#RUSTDOC_BINS[@]} -gt 0 ]]; then
++      mapfile -t bin_names < <(printf '%s\n' "${!RUSTDOC_BINS[@]}" | sort)
++    fi
++    for name in "${bin_names[@]}"; do
++      src="${RUSTDOC_BINS[$name]}"
++      bin_crate="${name//-/_}"
++      printf 'if [ -n "$bins" ]'
++      if [[ -n "$RUSTDOC_LIB_SRC" && "$bin_crate" == "$CRATE_NAME" ]]; then
++        # Like cargo: the library's docs win.
++        printf ' && [ -z "$lib" ]'
++      fi
++      printf '; then\n'
++      printf '  echo %q >&2\n' "run-rustdoc: documenting $name ($src)"
++      printf '  %q %q --crate-name %q --crate-type bin -o "$out_dir" -L dependency=%q --cap-lints "$cap_lints"' \
++        "$RUSTDOC" "$src" "$bin_crate" "$dir/deps"
++      if [[ -n "$lib_file" ]]; then
++        printf ' --extern %q' "$CRATE_NAME=$lib_file"
++      fi
++      printf ' "${args[@]}" "$@"\n'
++      printf 'fi\n'
++    done
++  } > "$runner"
++  chmod +x "$runner"
++  unset -f relocate export_var
++}
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -2306,6 +2306,119 @@
+             ''
+         );
+ 
++      # With `rustdocOf`, the derivation doesn't compile the crate but
++      # installs bin/run-rustdoc, which documents it like `cargo doc`, with
++      # the dependencies, features, edition and the output of the build
++      # script of the build (`--cfg`s, `cargo:rustc-env`, OUT_DIR), without
++      # running it again; the binaries against the library of the build,
++      # those with `doc = false` left out. Several crates documented into
++      # one directory link to each other.
++      rustdocOf =
++        let
++          dep = mkHostCrate {
++            crateName = "rustdoc-dep";
++            src = mkFile "src/lib.rs" ''
++              //! A dependency.
++
++              /// A type of the dependency.
++              pub struct DepType;
++            '';
++          };
++          procMacro = mkHostCrate {
++            crateName = "rustdoc-proc-macro";
++            procMacro = true;
++            edition = "2021";
++            src = mkFile "src/lib.rs" ''
++              //! A proc-macro.
++              use proc_macro::TokenStream;
++
++              /// Leaves the item as it is.
++              #[proc_macro_attribute]
++              pub fn nothing(_attr: TokenStream, item: TokenStream) -> TokenStream {
++                  item
++              }
++            '';
++          };
++          build = mkHostCrate {
++            crateName = "rustdoc-crate";
++            edition = "2021";
++            features = [ "foo" ];
++            dependencies = [
++              dep
++              procMacro
++            ];
++            crateBin = [
++              { name = "documented-bin"; }
++              {
++                name = "undocumented-bin";
++                doc = false;
++              }
++            ];
++            src = symlinkJoin {
++              name = "rustdoc-src";
++              paths = [
++                (mkFile "build.rs" ''
++                  fn main() {
++                      let out_dir = std::env::var("OUT_DIR").unwrap();
++                      std::fs::write(
++                          format!("{out_dir}/generated.rs"),
++                          "/// Generated by the build script.\npub fn generated() -> i32 { 42 }",
++                      )
++                      .unwrap();
++                      println!("cargo:rustc-cfg=has_generated");
++                      println!("cargo:rustc-env=GENERATED_RS={out_dir}/generated.rs");
++                  }
++                '')
++                (mkFile "src/lib.rs" ''
++                  //! The crate, see [`rustdoc_dep::DepType`].
++
++                  include!(env!("GENERATED_RS"));
++                  const _: &str = include_str!(concat!(env!("OUT_DIR"), "/generated.rs"));
++
++                  /// Only with the build script's `--cfg`.
++                  #[cfg(has_generated)]
++                  pub fn with_cfg() {}
++
++                  /// Only with the feature.
++                  #[cfg(feature = "foo")]
++                  #[rustdoc_proc_macro::nothing]
++                  pub fn with_feature() {}
++
++                  /// Uses the dependency.
++                  pub fn dep() -> rustdoc_dep::DepType {
++                      rustdoc_dep::DepType
++                  }
++                '')
++                (mkFile "src/bin/documented-bin.rs" ''
++                  //! A binary.
++                  fn main() {
++                      rustdoc_crate::dep();
++                  }
++                '')
++                (mkFile "src/bin/undocumented-bin.rs" "fn main() {}")
++              ];
++            };
++          };
++          docs = c: c.override { rustdocOf = c; };
++        in
++        runCommand "run-buildRustCrate-rustdocOf" { } ''
++          ${docs dep}/bin/run-rustdoc --out-dir $out
++          ${docs procMacro}/bin/run-rustdoc --out-dir $out
++          ${docs build}/bin/run-rustdoc --out-dir $out -- -Dwarnings
++          test -e $out/rustdoc_dep/struct.DepType.html
++          test -e $out/rustdoc_proc_macro/attr.nothing.html
++          test -e $out/rustdoc_crate/fn.generated.html
++          test -e $out/rustdoc_crate/fn.with_cfg.html
++          test -e $out/rustdoc_crate/fn.with_feature.html
++          test -e $out/documented_bin/index.html
++          test ! -e $out/undocumented_bin
++          # The link to the dependency, documented into the same directory.
++          grep -q '../rustdoc_dep/struct.DepType.html' $out/rustdoc_crate/index.html
++          # The build isn't compiled again.
++          test ! -e ${docs build}/lib
++          test -x ${docs build}/bin/run-rustdoc
++        '';
++
+       rcgenTest =
+         let
+           pkg = rcgenCrates.rootCrate.build;

@@ -17,6 +17,12 @@ There are two commands in the `tools.nix` file:
   * `cargoToml`: optional. The name and path relative to the `src` root of the
     `Cargo.toml` to use. Default to `Cargo.toml`.
   * `additionalCargoNixArgs`: optional, additional argument for `crate2nix`, in a list
+  * `generateEnv`: environment variables for `crate2nix generate` and its
+    subprocesses, including `cargo metadata`. For example,
+    `generateEnv.RUSTC_BOOTSTRAP = "1";` enables unstable Cargo features
+    when [generating for Rust's library workspace](/crate2nix/35_toolchains/40_build_std/).
+    Use strings for the values. They appear in the Nix store and build log.
+    For the crate builds themselves, use `crate2nixConfig.allCrates.env`.
   * `cargoLock`: optional. A `Cargo.lock` file to use instead of the one in `src`,
     if any. It is put next to `cargoToml`, which should therefore be the
     workspace root. See [Using another Cargo.lock](#using-another-cargolock).

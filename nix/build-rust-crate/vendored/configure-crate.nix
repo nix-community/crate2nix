@@ -37,6 +37,7 @@
   release,
   verbose,
   workspace_member,
+  rustdocOf ? null,
 }:
 let
   version_ = lib.splitString "-" crateVersion;
@@ -134,6 +135,26 @@ let
               printf "[ -n \"''${%s+x}\" ] || export %s=\047%s\047\n", names[j], names[j], values[names[j]]
           }' >> target/env''
   );
+  # rustdocOf: instead of compiling and running the build script, take its
+  # output from the build `rustdocOf`, with OUT_DIR in that build's `lib`
+  # output: paths into the OUT_DIR of that build (e.g. in `cargo:rustc-env`)
+  # are rewritten to it. That build ran in a build directory of the same
+  # layout, maybe under another $NIX_BUILD_TOP. Skips the lines from
+  # compiling the build script to running it, so that the script doesn't
+  # change without rustdocOf.
+  reuseBuildScriptOutput = lib.optionalString (rustdocOf != null) (
+    "\n"
+    + ''
+      # rustdocOf: the output of the build script of ${rustdocOf.name}.
+      buildOutDirHere=$OUT_DIR
+      export OUT_DIR=${rustdocOf.lib}/lib/${crateName}.out
+      BUILD_OUT_DIR="-L $OUT_DIR"
+      cp ${rustdocOf.lib}/lib/${crateName}.opt target/build/${crateName}.opt
+      chmod u+w target/build/${crateName}.opt
+      sed -i -e "s#[^[:space:]\"'=]*''${buildOutDirHere#"$NIX_BUILD_TOP"}#$OUT_DIR#g" target/build/${crateName}.opt
+      if false; then''
+  );
+  reuseBuildScriptOutputEnd = lib.optionalString (rustdocOf != null) "\nfi";
 in
 ''
   ${echo_colored colors}
@@ -271,7 +292,7 @@ in
 
   # Compile and run the build script, when available.
   if [[ ! -z "$BUILD" ]] ; then
-     echo_build_heading "$BUILD" ${libName}
+     echo_build_heading "$BUILD" ${libName}${reuseBuildScriptOutput}
      mkdir -p target/build/${crateName}
      EXTRA_BUILD_FLAGS=""
      if [ -e target/link.build ]; then
@@ -293,7 +314,7 @@ in
        # We use `env` instead of `export` because it's possible for a Cargo feature name to contain a character that Bash does
        # not support for variables.
        env ${envFeatures} target/build/${crateName}/build_script_build | tee target/build/${crateName}.opt
-     )
+     )${reuseBuildScriptOutputEnd}
 
      set +e
      # We want to support the new prefix invocation syntax which uses two colons

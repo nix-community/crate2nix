@@ -564,7 +564,7 @@ let
     {
       name = "cargo_profiles_not_applied";
       src = ./sample_projects/cargo_profiles;
-      expectedOutput = "main: debug_assertions=false panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=false shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedOutput = "main: debug_assertions=false panic=unwind rustflags=false; shared: debug_assertions=false panic=unwind rustflags=false; build script: debug_assertions=false rustflags=false shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
     }
 
     # The `[profile.*]` sections of Cargo.toml: `package."*"` and
@@ -573,7 +573,7 @@ let
       name = "cargo_profiles";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-apply.nix";
-      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedOutput = "main: debug_assertions=true panic=unwind rustflags=false; shared: debug_assertions=false panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
     }
 
     # `-C lto` for one crate works with profiles applied without
@@ -582,7 +582,7 @@ let
       name = "cargo_profiles_lto_override";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-lto-override.nix";
-      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=false panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedOutput = "main: debug_assertions=true panic=unwind rustflags=false; shared: debug_assertions=false panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
     }
 
     # A custom profile with `panic = "abort"` and LTO: the crate needed by the
@@ -591,15 +591,28 @@ let
       name = "cargo_profiles_release_abort";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-release-abort.nix";
-      expectedOutput = "main: debug_assertions=true panic=abort; shared: debug_assertions=false panic=abort; build script: debug_assertions=true shared=\\[debug_assertions=false panic=unwind\\] PROFILE=release";
+      expectedOutput = "main: debug_assertions=true panic=abort rustflags=false; shared: debug_assertions=false panic=abort rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
       expectedTestOutputs = [ "test tests::unwinds - should panic ... ok" ];
+    }
+
+    # `testCargoProfile`: the tests are built with the `test` profile, like
+    # `cargo test`. It turns profiles on only for the tests: the binary is
+    # built as without profiles.
+    {
+      name = "cargo_profiles_test_profile";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-test-profile.nix";
+      expectedOutput = "main: debug_assertions=false panic=unwind rustflags=false; shared: debug_assertions=false panic=unwind rustflags=false; build script: debug_assertions=false rustflags=false shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
+      expectedTestOutputs = [
+        "tests: debug_assertions=true; shared: debug_assertions=true panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=true panic=unwind rustflags=false\\] PROFILE=debug"
+      ];
     }
 
     {
       name = "cargo_profiles_dev";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-dev.nix";
-      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug";
+      expectedOutput = "main: debug_assertions=true panic=unwind rustflags=false; shared: debug_assertions=true panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=true panic=unwind rustflags=false\\] PROFILE=debug";
     }
 
     # The profile as an option of crate2nixConfig instead of for one build.
@@ -607,14 +620,21 @@ let
       name = "cargo_profiles_dev_crate2nix_config";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-dev-crate2nix-config.nix";
-      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=debug";
+      expectedOutput = "main: debug_assertions=true panic=unwind rustflags=false; shared: debug_assertions=true panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=true panic=unwind rustflags=false\\] PROFILE=debug";
     }
 
     {
       name = "cargo_profiles_from_nix";
       src = ./sample_projects/cargo_profiles;
       customBuild = "sample_projects/cargo_profiles/test-cargo-profiles.nix";
-      expectedOutput = "main: debug_assertions=true panic=unwind; shared: debug_assertions=true panic=unwind; build script: debug_assertions=true shared=\\[debug_assertions=true panic=unwind\\] PROFILE=release";
+      expectedOutput = "main: debug_assertions=true panic=unwind rustflags=false; shared: debug_assertions=true panic=unwind rustflags=false; build script: debug_assertions=true rustflags=false shared=\\[debug_assertions=true panic=unwind rustflags=false\\] PROFILE=release";
+    }
+
+    {
+      name = "cargo_profiles_rustflags";
+      src = ./sample_projects/cargo_profiles;
+      customBuild = "sample_projects/cargo_profiles/test-rustflags.nix";
+      expectedOutput = "main: debug_assertions=true panic=unwind rustflags=true; shared: debug_assertions=false panic=unwind rustflags=false; build script: debug_assertions=true rustflags=true shared=\\[debug_assertions=false panic=unwind rustflags=false\\] PROFILE=release";
     }
 
     # `lints = "cargo"` applies the `[lints]` of Cargo.toml.
@@ -870,8 +890,7 @@ let
       expectedOutput = "Hello from the alternative source, shouting!";
     }
 
-    # The directories of nested crates are not part of the source of the crate
-    # around them, see the `nested_crates_sources` check.
+    # See `nested_crates_sources` for builds with and without nested crates.
     {
       name = "nested_crates";
       src = ./sample_projects/nested_crates;
@@ -912,10 +931,29 @@ let
       ];
     }
 
+    # A cdylib for wasm32-unknown-unknown with wasm-bindgen, made into
+    # JavaScript bindings by the wasm-bindgen command line and run with node,
+    # in place of wasm-pack (#25).
+    {
+      name = "wasm_bindgen";
+      src = ./sample_projects/wasm_bindgen;
+      customBuild = "sample_projects/wasm_bindgen/default.nix";
+      expectedOutput = "Hello, crate2nix, from Rust compiled to wasm!";
+    }
+
     {
       name = "cross_compile_build_dependencies";
       src = ./sample_projects/cross_compile_build_dependencies;
       customBuild = "sample_projects/cross_compile_build_dependencies/default.nix";
+    }
+
+    # #404: crate2nix-config.nix sets environment variables of crates built
+    # for the target and for the build platform, cross-compiled, with the
+    # toolchain of `toolchain.file`.
+    {
+      name = "cross_crate_config";
+      src = ./sample_projects/cross_crate_config;
+      customBuild = "sample_projects/cross_crate_config/default.nix";
     }
 
     # Each dependency compiles only for its `target_env` (#402), so this
@@ -1082,6 +1120,14 @@ let
       name = "aliased_dependencies";
       src = ./sample_projects/aliased-dependencies;
       expectedOutput = "Hello World !\nHello World !";
+    }
+
+    # A library with examples and benchmarks, see the check
+    # `examples_and_benches`. `build` doesn't build them.
+    {
+      name = "examples_and_benches";
+      src = ./sample_projects/examples_and_benches;
+      pregeneratedBuild = "sample_projects/examples_and_benches/Cargo.nix";
     }
   ];
   # Builds sample_projects/<name> from its Cargo.json with build-from-json.nix,
@@ -1831,6 +1877,12 @@ in
         shadowed = lib.intersectLists tools.internal.generationOnlyArgNames cargoNixArgNames;
         generationArgs = {
           name = "applied_cargo_nix_args";
+          # Check that the generator passes the literal value to cargo metadata.
+          generateEnv.CRATE2NIX_TEST = "a 'quoted' $value";
+          cargo = pkgs.writeShellScriptBin "cargo" ''
+            test "$CRATE2NIX_TEST" = ${lib.escapeShellArg "a 'quoted' $value"} || exit 1
+            exec ${pkgs.cargo}/bin/cargo "$@"
+          '';
           src = ./sample_projects;
           cargoToml = "bin_with_default_features/Cargo.toml";
         };
@@ -1879,11 +1931,9 @@ in
         touch $out
       '';
 
-    # The directories of nested local crates are not part of the source of
-    # the crate around them, with Cargo.nix (default filter, a source in the
-    # store, localCratesFileset) and build-from-json.nix; other directories
-    # with a Cargo.toml are. The sources of crates without nested crates are
-    # the same as before. `skipNestedCrates = false` keeps them.
+    # Nested local crates stay in their parent's source unless opted out
+    # with skipNestedCrates or the 0.16 base config. Other directories with
+    # a Cargo.toml always stay. Check Cargo.nix and JSON mode.
     nested_crates_sources =
       let
         src = ./sample_projects/nested_crates;
@@ -1896,27 +1946,33 @@ in
           resolvedJson = ./sample_projects/nested_crates/Cargo.json;
         } // args);
         cargoNix = withConfig { };
+        skip = { skipNestedCrates = true; };
+        base = { baseConfig = "0.16"; };
         variants = {
-          default = cargoNix;
-          store = withConfig { localCratesSrc = path: "${storeSrc}" + path; };
-          fileset = withConfig { localCratesFileset = cargoNix.defaultLocalCratesFileset; };
-          json = fromJson { };
-          json-store = fromJson { src = storeSrc; };
+          default = withConfig skip;
+          store = withConfig (skip // { localCratesSrc = path: "${storeSrc}" + path; });
+          fileset = withConfig (skip // { localCratesFileset = cargoNix.defaultLocalCratesFileset; });
+          json = fromJson { crate2nixConfig = skip; };
+          json-store = fromJson { src = storeSrc; crate2nixConfig = skip; };
+          base = withConfig base;
+          json-base = fromJson { crate2nixConfig = base; };
         };
         keep = withConfig { skipNestedCrates = false; };
         # Only the crate around `inner` keeps its nested crates, e.g. for its
         # build script that counts the crates beside it.
         perCrate = {
-          default = withConfig { crates.nested_crates.skipNestedCrates = false; };
+          default = withConfig (base // { crates.nested_crates.skipNestedCrates = false; });
           fileset = withConfig {
+            skipNestedCrates = true;
             localCratesFileset = cargoNix.defaultLocalCratesFileset;
             crates.nested_crates.skipNestedCrates = false;
           };
-          json = fromJson { crate2nixConfig.crates.nested_crates.skipNestedCrates = false; };
+          json = fromJson { crate2nixConfig = base // { crates.nested_crates.skipNestedCrates = false; }; };
         };
         # Every crate with nested crates keeps them: the same derivations as
         # `skipNestedCrates = false`.
         keepEach = withConfig {
+          skipNestedCrates = true;
           crates.nested_crates.skipNestedCrates = false;
           crates.inner.skipNestedCrates = false;
         };
@@ -1946,6 +2002,11 @@ in
           test ! -e ${crateSrc cargoNix "inner"}/deeper
           ${run cargoNix} | grep -Fx 'Crates beside: 1'
         '';
+        checkKeep = cargoNix: ''
+          test -e ${crateSrc cargoNix "nested_crates"}/inner/deeper/src/lib.rs
+          test -e ${crateSrc cargoNix "inner"}/deeper/src/lib.rs
+          ${run cargoNix} | grep -Fx 'Crates beside: 1'
+        '';
         drvPath = cargoNix: cargoNix.workspaceMembers.nested_crates.build.drvPath;
       in
       assert lib.assertMsg ("${crateSrc variants.default "deeper"}" == "${oldSrc "/inner/deeper"}")
@@ -1956,13 +2017,16 @@ in
         "nested_crates_sources: skipNestedCrates = false doesn't keep the nested crates";
       assert lib.assertMsg ("${crateSrc perCrate.default "nested_crates"}" == "${oldSrc ""}")
         "nested_crates_sources: crates.nested_crates.skipNestedCrates = false doesn't give the old source";
+      assert lib.assertMsg (drvPath cargoNix == drvPath keep)
+        "nested_crates_sources: default build differs from skipNestedCrates = false";
       assert lib.assertMsg (drvPath keepEach == drvPath keep)
         "nested_crates_sources: crates.<name>.skipNestedCrates = false for each crate isn't skipNestedCrates = false";
       pkgs.runCommand "nested_crates_sources" { } ''
         ${lib.concatStrings (lib.mapAttrsToList check variants)}
-        echo "skipNestedCrates = false:"
-        test -e ${crateSrc keep "nested_crates"}/inner/deeper/src/lib.rs
-        ${run keep} | grep -Fx 'Crates beside: 1'
+        ${checkKeep cargoNix}
+        ${checkKeep (fromJson { })}
+        ${checkKeep (withConfig (base // { skipNestedCrates = false; }))}
+        ${checkKeep (fromJson { crate2nixConfig = base // { skipNestedCrates = false; }; })}
         ${lib.concatStrings (lib.mapAttrsToList checkPerCrate perCrate)}
         touch $out
       '';
@@ -2033,6 +2097,104 @@ in
       assert lib.all (check viaCargoNix) expected;
       assert lib.all (check viaJson) expected;
       pkgs.runCommand "cfg_target_env_dependencies" { } "touch $out";
+
+    # `examplesBuild` and `benchesBuild` of the workspace members, and the
+    # checks `examples` and `benches` of crate2nixConfig: the examples and
+    # benchmarks built with the dev-dependencies (`dev_helper`), an example
+    # with required features only with them, a cdylib example as a library,
+    # a benchmark with libtest's harness and one without, each run once by
+    # the `benches` check, with the settings of `bench.run`. The same
+    # builds in JSON mode, without the checks.
+    examples_and_benches_targets =
+      let
+        src = ./sample_projects/examples_and_benches;
+        cargoNix = config: pkgs.callPackage ./sample_projects/examples_and_benches/Cargo.nix {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        };
+        fromJson = config: import ./lib/build-from-json.nix {
+          inherit pkgs src;
+          inherit (tools) buildRustCrateForPkgs;
+          resolvedJson = ./sample_projects/examples_and_benches/Cargo.json;
+          crate2nixConfig = config;
+        };
+        checked = cargoNix {
+          localCrates.checks.examples.enable = true;
+          localCrates.checks.benches.enable = true;
+          localCrates.bench.run."*".env.BENCH_LABEL = "all";
+          crates.examples_and_benches.bench.run.plain.env.BENCH_LABEL = "plain";
+        };
+        member = checked.rootCrate;
+        withExtra = (cargoNix {
+          rootFeatures = [ "default" "extra" ];
+          crates.examples_and_benches.example.targets.plugin.enable = false;
+        }).rootCrate.examplesBuild;
+        json = (fromJson { crates.examples_and_benches.example.targets.plugin.enable = false; }).rootCrate;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        fails = drv: !(builtins.tryEval drv.drvPath).success;
+        nixpkgsBuilder = pkgs.callPackage ./sample_projects/examples_and_benches/Cargo.nix { };
+        # The packages of the flake-parts module: `<member>-examples`,
+        # `<member>-benches`, `<member>-doc` and `doc` only with crate2nix's
+        # buildRustCrate.
+        flakePackages = args: builtins.attrNames (lib.evalModules {
+          modules = [
+            (import ./nix/flake-module.nix { }).perSystem
+            { _module.args.pkgs = pkgs; }
+            { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            {
+              crate2nix = {
+                cargoNix = ./sample_projects/examples_and_benches/Cargo.nix;
+                packages.enable = true;
+                inherit args;
+              };
+            }
+          ];
+        }).config.packages;
+      in
+      assert flakePackages { inherit (tools) buildRustCrateForPkgs; }
+        == [ "default" "doc" "examples_and_benches" "examples_and_benches-benches" "examples_and_benches-doc" "examples_and_benches-examples" ];
+      assert flakePackages { } == [ "default" "examples_and_benches" ];
+      # The checks are `examplesBuild` and a run of `benchesBuild`, and
+      # opt-in.
+      assert drvPath member.checks.examples == drvPath member.examplesBuild;
+      assert builtins.attrNames checked.checks == [ "examples_and_benches-benches" "examples_and_benches-examples" ];
+      assert (cargoNix { localCrates.checks.tests.enable = true; }).checks ? examples_and_benches-tests;
+      assert !((cargoNix { baseConfig = "0.16"; }).checks ? examples_and_benches-examples);
+      # They don't change `build`.
+      assert drvPath member.build == drvPath (cargoNix { }).rootCrate.build;
+      # Unknown names are errors; nixpkgs' buildRustCrate can't build them.
+      assert fails (cargoNix { crates.examples_and_benches.example.targets.nope.enable = false; }).rootCrate.examplesBuild;
+      assert fails (fromJson { crates.examples_and_benches.example.targets.nope.enable = false; }).rootCrate.examplesBuild;
+      assert fails (fromJson { crates.examples_and_benches.bench.targets.nope.enable = false; }).rootCrate.benchesBuild;
+      assert fails nixpkgsBuilder.rootCrate.examplesBuild;
+      assert fails nixpkgsBuilder.rootCrate.benchesBuild;
+      # But they aren't derivations then, so that the member's attributes
+      # can be built and inspected (e.g. `nix-build -A rootCrate`).
+      assert !lib.isDerivation nixpkgsBuilder.rootCrate.examplesBuild;
+      assert lib.isDerivation member.examplesBuild;
+      assert !lib.isDerivation (import ./lib/build-from-json.nix {
+        inherit pkgs src;
+        resolvedJson = ./sample_projects/examples_and_benches/Cargo.json;
+      }).rootCrate.benchesBuild;
+      pkgs.runCommand "examples_and_benches_targets" { } ''
+        examples=${member.examplesBuild}/examples
+        $examples/simple | grep -x 'simple example: 42 hello from dev_helper'
+        [ ! -e $examples/needs_extra ]
+        ls $examples | grep '^libplugin\.'
+        [ "$(ls ${member.benchesBuild}/benches)" = "$(printf 'harnessed\nplain')" ]
+        log=${member.checks.benches}
+        grep 'test bench_answer ... ok' $log
+        grep -x 'plain bench: answer 42 measure false label plain' $log
+
+        ${withExtra}/examples/needs_extra | grep -x 'needs_extra example: 42'
+        ! ls ${withExtra}/examples | grep plugin
+
+        ${json.examplesBuild}/examples/simple | grep -x 'simple example: 42 hello from dev_helper'
+        ! ls ${json.examplesBuild}/examples | grep plugin
+        [ -x ${json.benchesBuild}/benches/plain ]
+        touch $out
+      '';
 
     # crate2nixConfig's `tests` check: all test executables of a member, run
     # in the `checkPhase` of a derivation of its own, which setup hooks can
@@ -2271,7 +2433,9 @@ in
         # for `nix-build -A workspaceMembers.snapshots`, but a runner that
         # fails with the reason.
         cross = (pkgs.pkgsCross.riscv64.callPackage generated { }).workspaceMembers.snapshots;
-        crossDrvPaths = map (d: d.drvPath) (builtins.filter lib.isDerivation (builtins.attrValues cross));
+        # (The docs need crate2nix's buildRustCrate.)
+        crossDrvPaths = map (d: d.drvPath) (builtins.filter lib.isDerivation
+          (builtins.attrValues (removeAttrs cross [ "doc" "docWithDependencies" ])));
       in
       assert builtins.length crossDrvPaths == 3 && builtins.all builtins.isString crossDrvPaths;
       pkgs.runCommand "test_runner" { } ''
@@ -2955,6 +3119,263 @@ in
           # (`! pipeline` doesn't stop the script under `set -e`.)
           test -z "$(find $check -type f ! -name '*.rmeta')"
         done
+        touch $out
+      '';
+
+    # The API docs: `doc` (like `cargo doc --no-deps`), `docWithDependencies`
+    # (like `cargo doc`) and the `docs` check, with crate2nixConfig's `doc`
+    # options, the rustdocflags of .cargo/config.toml and the `rustdoc`
+    # lints of Cargo.toml. Needs crate2nix's buildRustCrate.
+    api_docs =
+      let
+        generated = tools.generatedCargoNix {
+          name = "api_docs";
+          src = ./sample_projects/api_docs;
+        };
+        # The library's docs use `env!("API_DOCS_ENV")`.
+        env = { crates.api_docs_lib.env.API_DOCS_ENV = "Set in crate2nixConfig."; };
+        withConfig = config: pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = [ env config ];
+        };
+        withBase = config: withConfig ({ baseConfig = "0.16"; } // config);
+        lib' = config: (withBase config).workspaceMembers.api_docs_lib;
+        broken = config: (withConfig config).workspaceMembers.api_docs_broken;
+        default = lib' { };
+        docs = "share/doc";
+        # The docs of the crate `crate` in `drv`.
+        has = drv: crate: file: "test -e ${drv}/${docs}/${crate}/${file}";
+        hasNot = drv: crate: file: "test ! -e ${drv}/${docs}/${crate}/${file}";
+        failure = drv: "${pkgs.testers.testBuildFailure drv}/testBuildFailure.log";
+        doctests = {
+          localCrates.checks.doctests.enable = true;
+          crates.api_docs_lib.test.run.doc."*".env.API_DOCS_ENV = "Set in test.run.";
+        };
+        withNixpkgsBuilder = pkgs.callPackage generated { crate2nixConfig = env; };
+        fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        # `allWorkspaceMembersDoc`, with the base config "0.16"
+        # (featureUnification = "workspace") or with "package".
+        tree = config: (withBase config).allWorkspaceMembersDoc;
+        packageTree = config: (withConfig ({ featureUnification = "package"; } // config)).allWorkspaceMembersDoc;
+        # The derivation that documents the crate `name` in the docs `drv`.
+        rustdocDrvOf = drv: name:
+          drvPath (lib.findFirst (d: d.name == "rust_${name}-0.1.0-rustdoc") (throw "no ${name}") drv.rustdocDerivations);
+        # JSON mode, from Cargo.json.
+        json = import ./lib/build-from-json.nix {
+          inherit pkgs;
+          src = ./sample_projects/api_docs;
+          resolvedJson = ./sample_projects/api_docs/Cargo.json;
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = [ env { dotCargoConfig = true; } ];
+        };
+        flakePackages = (lib.evalModules {
+          modules = [
+            (import ./nix/flake-module.nix { }).perSystem
+            { _module.args.pkgs = pkgs; }
+            { options.packages = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            { options.checks = lib.mkOption { type = lib.types.lazyAttrsOf lib.types.raw; default = { }; }; }
+            {
+              crate2nix = {
+                cargoNix = generated;
+                config.imports = [ env { baseConfig = "0.16"; } ];
+                packages.enable = true;
+                args = { inherit (tools) buildRustCrateForPkgs; };
+              };
+            }
+          ];
+        }).config.packages;
+      in
+      assert builtins.attrNames (withBase { localCrates.checks.docs.enable = true; }).checks == [
+        "api_docs_broken-docs"
+        "api_docs_broken-tests"
+        "api_docs_dep-docs"
+        "api_docs_dep-tests"
+        "api_docs_hidden-docs"
+        "api_docs_hidden-tests"
+        "api_docs_lib-docs"
+        "api_docs_lib-tests"
+        "api_docs_macro-docs"
+        "api_docs_macro-tests"
+      ];
+      # The docs don't change `build`.
+      assert lib.all (config: drvPath (lib' config).build == drvPath default.build) [
+        { crates.api_docs_lib.doc.rustdocFlags = [ "-x" ]; }
+        { crates.api_docs_lib.doc.features = "all"; }
+        { crates.api_docs_dep.doc.includeInDependents = false; }
+        { localCrates.checks.docs.enable = true; }
+      ];
+      # With pkgs.buildRustCrate, the docs don't evaluate.
+      assert fails withNixpkgsBuilder.workspaceMembers.api_docs_lib.doc.drvPath;
+      # The flake-parts module's `"<member>-doc"` packages: none for
+      # `api_docs_hidden`, which has nothing to document; and `doc`, the
+      # docs of the workspace.
+      assert builtins.attrNames flakePackages == [
+        "api_docs_broken"
+        "api_docs_broken-doc"
+        "api_docs_dep"
+        "api_docs_dep-doc"
+        "api_docs_hidden"
+        "api_docs_lib"
+        "api_docs_lib-doc"
+        "api_docs_macro"
+        "api_docs_macro-doc"
+        "default"
+        "doc"
+      ];
+      assert drvPath flakePackages.api_docs_lib-doc == drvPath default.docWithDependencies;
+      assert drvPath flakePackages.doc == drvPath (tree { });
+      # `allWorkspaceMembersDoc` exists, but doesn't evaluate either.
+      assert withNixpkgsBuilder ? allWorkspaceMembersDoc;
+      assert withNixpkgsBuilder.allWorkspaceMembersDoc.name == "all-workspace-members-doc";
+      assert fails withNixpkgsBuilder.allWorkspaceMembersDoc.drvPath;
+      # `allWorkspaceMembersDoc`: the members in dependency order, a member
+      # instead of a dependency with its library name (api_docs_shadow).
+      # api_docs_hidden, whose library has `doc = false`, is run with its
+      # binaries only, of which it has none.
+      assert map (d: d.name) (tree { }).rustdocDerivations == [
+        "rust_api_docs_broken-0.1.0-rustdoc"
+        "rust_api_docs_dep-0.1.0-rustdoc"
+        "rust_api_docs_hidden-0.1.0-rustdoc"
+        "rust_api_docs_macro-0.1.0-rustdoc"
+        "rust_api_docs_lib-0.1.0-rustdoc"
+      ];
+      # With featureUnification = "workspace" and the features of `build`,
+      # the members' docs share the derivations of `build`.
+      assert lib.all (name: rustdocDrvOf (tree { }) name == rustdocDrvOf default.docWithDependencies name) [
+        "api_docs_lib"
+        "api_docs_dep"
+        "api_docs_macro"
+      ];
+      # The features are resolved once for all members: with "package",
+      # too, api_docs_dep, a member, has the feature that api_docs_lib
+      # enables for it ...
+      assert rustdocDrvOf (packageTree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_dep"
+        == rustdocDrvOf (withConfig { crates.api_docs_lib.doc.features = "all"; featureUnification = "package"; }).workspaceMembers.api_docs_lib.docWithDependencies "api_docs_dep";
+      # ... with doc.features, else that of `build`.
+      assert rustdocDrvOf (packageTree { }) "api_docs_dep"
+        == rustdocDrvOf (withConfig { featureUnification = "package"; }).workspaceMembers.api_docs_dep.doc "api_docs_dep";
+      # With featureUnification = "metadata", only the features of `build`.
+      assert fails (withConfig { featureUnification = "metadata"; crates.api_docs_lib.doc.features = "all"; }).allWorkspaceMembersDoc.drvPath;
+      assert !fails (withConfig { featureUnification = "metadata"; }).allWorkspaceMembersDoc.drvPath;
+      pkgs.runCommand "api_docs" { } ''
+        # `docWithDependencies`: the member, its binaries (not those with
+        # `doc = false`) and its normal dependencies, with the code that the
+        # build script generates, the proc-macro, but not a library with
+        # `doc = false`; links between them; the rustdocflags of
+        # .cargo/config.toml; the crate2nixConfig `env`.
+        all=${default.docWithDependencies}
+        ${has default.docWithDependencies "api_docs_lib" "struct.Wrapper.html"}
+        ${has default.docWithDependencies "api_docs_tool" "index.html"}
+        ${hasNot default.docWithDependencies "undocumented_tool" "index.html"}
+        ${has default.docWithDependencies "api_docs_dep" "struct.DepType.html"}
+        ${has default.docWithDependencies "api_docs_dep" "struct.GeneratedType.html"}
+        ${has default.docWithDependencies "api_docs_macro" "attr.documented.html"}
+        ${hasNot default.docWithDependencies "api_docs_hidden" "index.html"}
+        grep -F '../api_docs_dep/struct.DepType.html' $all/${docs}/api_docs_lib/struct.Wrapper.html
+        ${has default.docWithDependencies "api_docs_lib" "fn.cargo_config_item.html"}
+        grep -qF 'Set in crate2nixConfig.' $all/${docs}/api_docs_lib/struct.FromEnv.html
+        grep -F 'url=api_docs_lib/index.html' $all/${docs}/index.html
+        # Without the optional feature, `--cfg` or the flags of
+        # `doc.rustdocFlags`.
+        ${hasNot default.docWithDependencies "api_docs_lib" "fn.extra_item.html"}
+        ${hasNot default.docWithDependencies "api_docs_lib" "fn.flagged_item.html"}
+        # The search index covers all crates.
+        grep -F api_docs_dep $all/${docs}/crates.js
+
+        # `doc`: the member and its binaries only.
+        ${has default.doc "api_docs_lib" "struct.Wrapper.html"}
+        ${has default.doc "api_docs_tool" "index.html"}
+        ${hasNot default.doc "api_docs_dep" "index.html"}
+        ${hasNot default.doc "api_docs_macro" "index.html"}
+        # A member without `[lints]`, with `lints = "cargo"` of the base
+        # config.
+        ${has (withBase { }).workspaceMembers.api_docs_dep.doc "api_docs_dep" "index.html"}
+
+        # `doc.features`: all of them, or a list, also in the check.
+        ${has (lib' { crates.api_docs_lib.doc.features = "all"; }).doc "api_docs_lib" "fn.extra_item.html"}
+        ${has (lib' { localCrates.doc.features = [ "default" "extra" ]; }).docWithDependencies "api_docs_lib" "fn.extra_item.html"}
+        ${has (lib' { crates.api_docs_lib.doc.features = "all"; localCrates.checks.docs.enable = true; }).checks.docs "api_docs_lib" "fn.extra_item.html"}
+        ${hasNot (lib' { crates.api_docs_lib.doc.features = [ "default" ]; }).doc "api_docs_lib" "fn.extra_item.html"}
+
+        # `doc.rustdocFlags`.
+        ${has (lib' { crates.api_docs_lib.doc.rustdocFlags = [ "--cfg" "docs_flag" ]; }).doc "api_docs_lib" "fn.flagged_item.html"}
+
+        # `doc.includeInDependents = false`: left out of the docs of others.
+        ${hasNot (lib' { crates.api_docs_dep.doc.includeInDependents = false; }).docWithDependencies "api_docs_dep" "index.html"}
+        ${has (lib' { crates.api_docs_dep.doc.includeInDependents = false; }).docWithDependencies "api_docs_macro" "index.html"}
+
+        # The `docs` check: passes for the library, ...
+        ${has (lib' { localCrates.checks.docs.enable = true; }).checks.docs "api_docs_lib" "index.html"}
+        # ... fails on a broken intra-doc link (rustdoc's warning, with
+        # `-Dwarnings`), also with `capLints = "warn"`, which the base
+        # config sets: the check never caps lints ...
+        grep -F 'unresolved link to `NoSuchItem`' ${failure (broken { localCrates.checks.docs.enable = true; }).checks.docs}
+        grep -F 'unresolved link to `NoSuchItem`' ${failure (broken { baseConfig = "0.16"; localCrates.checks.docs.enable = true; }).checks.docs}
+        # ... and without `-Dwarnings` it's a warning.
+        ${has (broken { localCrates.checks.docs = { enable = true; args = [ ]; }; }).checks.docs "api_docs_broken" "index.html"}
+
+        # `[lints.rustdoc]` with `lints = "cargo"`: the link is denied in
+        # `doc`, unless `capLints` caps it, as with the base config.
+        grep -F 'unresolved link to `NoSuchItem`' ${failure (broken { localCrates.lints = "cargo"; }).doc}
+        ${has (broken { }).doc "api_docs_broken" "index.html"}
+        ${has (broken { baseConfig = "0.16"; }).doc "api_docs_broken" "index.html"}
+        # The dependencies' lints are capped: api_docs_dep denies its broken
+        # link itself.
+        ${has (lib' { localCrates.lints = "cargo"; localCrates.capLints = "forbid"; }).docWithDependencies "api_docs_dep" "index.html"}
+
+        # The doctests get the rustdocflags of .cargo/config.toml (and
+        # `env` only from `test.run`).
+        echo ${(lib' doctests).checks.doctests}
+        grep -F 'without the rustdocflags of .cargo/config.toml' ${failure (lib' (doctests // { dotCargoConfig = false; })).checks.doctests}
+
+        # `allWorkspaceMembersDoc`: all members (also with
+        # `doc.includeInDependents = false`, not a library with `doc =
+        # false`), their binaries and their dependencies, with links between
+        # them.
+        ws=${tree { }}
+        ${has (tree { }) "api_docs_lib" "struct.Wrapper.html"}
+        ${has (tree { }) "api_docs_tool" "index.html"}
+        ${hasNot (tree { }) "undocumented_tool" "index.html"}
+        ${has (tree { }) "api_docs_dep" "struct.GeneratedType.html"}
+        ${has (tree { }) "api_docs_macro" "attr.documented.html"}
+        ${has (tree { }) "api_docs_broken" "index.html"}
+        ${hasNot (tree { }) "api_docs_hidden" "index.html"}
+        ${has (tree { crates.api_docs_dep.doc.includeInDependents = false; }) "api_docs_dep" "index.html"}
+        grep -qF '../api_docs_dep/struct.DepType.html' $ws/${docs}/api_docs_lib/struct.Wrapper.html
+        grep -qF api_docs_broken $ws/${docs}/crates.js
+        # The member, not the dependency with its library name.
+        grep -qF 'A library with a broken intra-doc link' $ws/${docs}/api_docs_broken/index.html
+        ! grep -qF 'The shadow' $ws/${docs}/api_docs_broken/index.html
+        # docWithDependencies documents the dependency.
+        grep -qF 'The shadow' ${default.docWithDependencies}/${docs}/api_docs_broken/index.html
+        # Without a root crate, index.html lists the members' docs.
+        grep -qF 'href="api_docs_lib/index.html"' $ws/${docs}/index.html
+        grep -qF 'href="api_docs_tool/index.html"' $ws/${docs}/index.html
+        grep -qF 'href="api_docs_macro/index.html"' $ws/${docs}/index.html
+        ! grep -qF 'api_docs_hidden' $ws/${docs}/index.html
+        # The flake-parts module's `doc` package.
+        grep -qF 'href="api_docs_lib/index.html"' ${flakePackages.doc}/${docs}/index.html
+        # The features of `build`, or each member's `doc.features`, resolved
+        # together: api_docs_lib's `extra` enables `unified` of api_docs_dep.
+        ${hasNot (tree { }) "api_docs_lib" "fn.extra_item.html"}
+        ${hasNot (tree { }) "api_docs_dep" "struct.UnifiedItem.html"}
+        ${has (tree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_lib" "fn.extra_item.html"}
+        ${has (tree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_dep" "struct.UnifiedItem.html"}
+        ${has (packageTree { crates.api_docs_lib.doc.features = "all"; }) "api_docs_dep" "struct.UnifiedItem.html"}
+        ${hasNot (withConfig { featureUnification = "package"; }).workspaceMembers.api_docs_dep.doc "api_docs_dep" "struct.UnifiedItem.html"}
+
+        # JSON mode.
+        ${has json.allWorkspaceMembersDoc "api_docs_dep" "struct.GeneratedType.html"}
+        ${has json.allWorkspaceMembersDoc "api_docs_tool" "index.html"}
+        ${hasNot json.allWorkspaceMembersDoc "api_docs_hidden" "index.html"}
+        grep -qF 'A library with a broken intra-doc link' ${json.allWorkspaceMembersDoc}/${docs}/api_docs_broken/index.html
+        grep -qF 'href="api_docs_lib/index.html"' ${json.allWorkspaceMembersDoc}/${docs}/index.html
+        ${has json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_dep" "struct.GeneratedType.html"}
+        ${has json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_lib" "fn.cargo_config_item.html"}
+        ${hasNot json.workspaceMembers.api_docs_lib.docWithDependencies "api_docs_hidden" "index.html"}
+        ${hasNot json.workspaceMembers.api_docs_lib.doc "api_docs_dep" "index.html"}
+        grep -qF 'Set in crate2nixConfig.' ${json.workspaceMembers.api_docs_lib.doc}/${docs}/api_docs_lib/struct.FromEnv.html
         touch $out
       '';
 
@@ -4377,6 +4798,9 @@ in
           crates.lib1.capLints = "warn";
         });
         checks = {
+          workspace_member = (argsOf {
+            localCrates = { inherit src; workspaceMember = true; };
+          }).builtCrates.crates.lib1.workspace_member == "lib1";
           layers = withLayers.builtCrates.crates.lib1.extraRustcOpts
             == [ "--cfg" "all" "--cfg" "target_platform" ];
           build_platform_graph = withLayers.builtCrates.build.crates.lib1.extraRustcOpts

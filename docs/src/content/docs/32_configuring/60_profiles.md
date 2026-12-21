@@ -81,22 +81,84 @@ that build, and turns profiles on for it.
 
 Which profile is used for which kind of build follows cargo:
 
-| Build                         | Profile                                       |
-| :---------------------------- | :-------------------------------------------- |
-| `build`                       | the selected profile `P`                      |
-| `runTests`                    | `test` if `P` is `dev`, otherwise `P`         |
-| build scripts and proc-macros | `P` with its `build-override` section applied |
+| Build                                        | Profile                                                                            |
+| :------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `build`                                      | the selected profile `P`                                                           |
+| `runTests`, `testBuildOnly`, the test checks | `T`, the [profile of the tests](#the-profile-of-the-tests); `test` if `T` is `dev` |
+| build scripts and proc-macros                | `P` (`T` in the test builds) with its `build-override` section applied             |
+
+## The profile of the tests
+
+`cargo build` builds with `dev` and `cargo test` with `test` (which inherits
+from `dev`), unless you pass `--release` or `--profile`. crate2nix builds with
+`release` by default, and so far built the tests with the same profile as the
+crates, like `cargo test --release`.
+
+The option `testCargoProfile` chooses the profile of the test builds
+separately, like `cargo test --profile`:
+
+```nix
+# crate2nix-config.nix
+{
+  # Unoptimized tests with debug assertions and overflow checks, like
+  # `cargo test`; `build` stays `release`.
+  testCargoProfile = "test";
+}
+```
+
+It applies to everything built for the tests: `runTests`, `testBuildOnly`,
+the `tests`, `testTargets`, `doctests` and `clippy` (with `tests`) checks,
+and `allWorkspaceMembersTestBuildOnly`. `"dev"` means `test`, as for
+`cargoProfile`. The default `null` builds the tests with `cargoProfile`.
+[`baseConfig = "0.16"`](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig)
+sets `testCargoProfile = "test"`.
+
+Like `cargoProfile`, choosing a profile turns profiles on, but only for the
+test builds, unless [`applyCargoProfiles`](#applycargoprofiles) is set. A
+build that chooses its profile itself (`.override { cargoProfile = …; }`)
+uses it for its tests, too.
+
+The test builds then share no crates with `build`, since they are built with
+other flags: the dependencies of the tests are compiled a second time, as by
+cargo.
+
+## The profile of the benchmarks
+
+Like `cargo bench`, crate2nix builds the
+[benchmarks](/crate2nix/37_testing/40_examples_and_benches/) (`benchesBuild`
+and the `benches` check) with the `bench` profile, which inherits from
+`release`. The option `benchCargoProfile` chooses another one, like `cargo
+bench --profile`:
+
+```nix
+# crate2nix-config.nix
+{
+  # A custom profile from Cargo.toml, e.g. with debug info for profilers.
+  benchCargoProfile = "profiling";
+}
+```
+
+As with `testCargoProfile`, a profile turns profiles on for the benchmarks,
+also if they don't apply to `build` (see
+[`applyCargoProfiles`](#applycargoprofiles)). So by default, the benchmarks
+are built with the settings of the `bench` profile even if `build` is built
+without profiles, and share no crates with it. `null` builds them as
+`build`, with the profile of `cargoProfile`. Like cargo, the benchmarks
+ignore `panic`: they always unwind.
+
+The examples (`examplesBuild`) are built with the profile of `build`, as
+`cargo build --examples` does; `testCargoProfile` applies to neither.
 
 ## `applyCargoProfiles`
 
 The option `applyCargoProfiles` turns profiles on and off,
 i.e. decides whether crates are built with the settings of the profile:
 
-| `applyCargoProfiles`                                | Profiles apply                                                                                                                                                                                                                               |
-| :-------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` (default; `true` with `baseConfig = "0.16"`) | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }` |
-| `true`                                              | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                             |
-| `false`                                             | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                   |
+| `applyCargoProfiles`                                | Profiles apply                                                                                                                                                                                                                                                                                                                                                                                                               |
+| :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `null` (default; `true` with `baseConfig = "0.16"`) | if you set `cargoProfile` or a non-empty `cargoProfiles`, `.cargo/config.toml` has `[profile.*]` settings that [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/) applies, or for a build with `.override { cargoProfile = …; }`; for the test builds also if you set [`testCargoProfile`](#the-profile-of-the-tests); for the benchmarks unless [`benchCargoProfile`](#the-profile-of-the-benchmarks) is `null` |
+| `true`                                              | always, also to the `[profile.*]` sections of `Cargo.toml` alone                                                                                                                                                                                                                                                                                                                                                             |
+| `false`                                             | never: `cargoProfile` then only chooses between `release` and `dev` builds                                                                                                                                                                                                                                                                                                                                                   |
 
 When profiles don't apply, crates are built as by crate2nix versions without
 profile support: crate2nix passes only `release` (from `release`, or from
@@ -322,6 +384,7 @@ regenerate `Cargo.nix`.
 | `panic`            | `-C panic=…`; see below                                                                                                                                                                                                                                                                                                   |
 | `codegen-units`    | `codegenUnits` of `buildRustCrate`, and `-C codegen-units=…` for build scripts                                                                                                                                                                                                                                            |
 | `rpath`            | `-C rpath`                                                                                                                                                                                                                                                                                                                |
+| `rustflags`        | added to the `rustc` flags where cargo adds them: after `opt-level` and `debug`, before `debug-assertions` and `overflow-checks`. Cargo needs its unstable `profile-rustflags` feature for them; crate2nix applies them without checking that it is enabled                                                               |
 | `incremental`      | ignored: Nix builds are never incremental                                                                                                                                                                                                                                                                                 |
 | `build-override`   | applied to build scripts, proc-macros and their dependencies                                                                                                                                                                                                                                                              |
 | `package.<name>`   | applied to the crate `<name>` (also `<name>@<version>` or `<name>:<version>`); `package."*"` to all non-workspace crates                                                                                                                                                                                                  |
@@ -365,7 +428,7 @@ call, and `rustc` rejects `-C lto` when it builds an `rlib` together with a
 ### Panic strategy
 
 `panic = "abort"` applies to the crates of the build, but, like cargo,
-not to tests, build scripts and proc-macros, which always unwind.
+not to tests, benchmarks, build scripts and proc-macros, which always unwind.
 A crate that's needed both by a binary and by a build script is built twice,
 once per strategy.
 
@@ -442,7 +505,15 @@ the settings of the profile they inherit from, including your changes to it.
 * Conditional dependencies on `cfg(debug_assertions)` are resolved as if
   debug assertions were off, whatever the profile.
 * Profile settings that need cargo's unstable features (`-Z` flags,
-  `trim-paths`, `profile-rustflags`) aren't supported.
+  `trim-paths`) aren't supported, except `rustflags`. Neither are settings that aren't in the
+  [table above](#settings), and `lto` and `panic` in `build-override` and
+  `package` sections (cargo rejects them there). crate2nix ignores them with
+  a warning, e.g.
+  `crate2nix: cargo profile setting profile.release.trim-paths is not applied by crate2nix, ignored.`,
+  once per setting and profile, and only when profiles apply. The warning is
+  for the profile that the build uses, so a setting inherited from another
+  profile is named after the profile that inherits it. `incremental` is
+  ignored without a warning.
 * `CARGO_PROFILE_*` environment variables aren't read; use `cargoProfiles`
   instead. Profiles from `.cargo/config.toml` are merged in with
   [`dotCargoConfig`](/crate2nix/32_configuring/70_cargo_config/), before

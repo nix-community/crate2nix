@@ -1,0 +1,3 @@
+# Applied with `dotCargoConfig = true`: to the docs and the doctests.
+[build]
+rustdocflags = ["--cfg", "from_cargo_config"]

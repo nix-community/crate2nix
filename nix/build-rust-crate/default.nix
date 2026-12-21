@@ -38,6 +38,14 @@ let
       # (patches/0008-check-only.patch), for the `clippy` and `clippyTests`
       # checks.
       "checkOnly"
+      # `buildTargets`, `crateExamples` and `crateBenches`: the examples and
+      # benchmarks (patches/0011-examples-benches.patch), for `examplesBuild`,
+      # `benchesBuild` and the `examples` and `benches` checks.
+      "examplesBenches"
+      # `rustdocOf`: what is needed to document a crate with rustdoc
+      # (patches/0012-rustdoc.patch), for the `doc` and `docWithDependencies`
+      # attributes of the members and the `docs` check.
+      "rustdoc"
     ];
   };
 

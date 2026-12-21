@@ -37,6 +37,7 @@ let
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/";
     buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
     useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/37_testing/10_checks/";
+    doc = "a crate is documented once, for the platform it is built for: set `doc` in the layer itself, not in `buildPlatform`, `targetPlatform` or `test.build`, see https://nix-community.github.io/crate2nix/30_building/50_api_docs/";
   };
 
   # The arguments of `buildRustCrate` (nixpkgs' and crate2nix's), which
@@ -275,6 +276,18 @@ let
         (`lib.mkDefault`, `lib.mkForce`) decides.
       '';
     };
+    workspaceMember = mkOption {
+      type = types.nullOr (types.either types.str (types.enum [ true ]));
+      default = null;
+      description = ''
+        Directory of the crate inside `src`, passed to `buildRustCrate` as
+        `workspace_member`. Use a relative path, e.g. `"crates/my-crate"`,
+        or `"."` for the root. With `true`, use the local crate's path
+        relative to the generated Cargo.nix. This lets `localCrates.src`
+        supply a whole workspace, including files shared between crates.
+        `null` leaves the usual source handling in place.
+      '';
+    };
     preConfigure = mkOption {
       type = types.lines;
       default = "";
@@ -343,8 +356,7 @@ let
           directory of this local crate are left out of its source, see
           the `skipNestedCrates` option of the whole build, which applies
           if this is `null` (the default). `false` gives the crate its
-          whole directory, and so its source from before crate2nix left
-          nested crates out, e.g. for a crate that reads their files.
+          whole directory, e.g. for a crate that reads files of nested crates.
         '';
       };
     }
@@ -383,12 +395,194 @@ let
           '';
         };
       };
+      # The examples of the crate, if it is a workspace member
+      # (`examplesBuild` and the `examples` check).
+      example = {
+        # Settings for compiling the crate's examples only (`examplesBuild`
+        # and the `examples` check), never for `build`, the tests or the
+        # dependencies. Merged with the other settings; no `buildPlatform`
+        # or `targetPlatform` of its own.
+        build = buildOptions;
+        targets = targetsOption "example";
+      };
+      # The benchmarks of the crate, if it is a workspace member
+      # (`benchesBuild` and the `benches` check).
+      bench = {
+        # As `example.build`, for compiling the benchmarks.
+        build = buildOptions;
+        targets = targetsOption "bench";
+        # How the `benches` check runs the benchmarks.
+        run = benchRunOption;
+      };
+      # How the crate is documented with rustdoc (`doc` and
+      # `docWithDependencies` of the workspace members, the `docs` check).
+      # Nested options, merged per crate like the settings; not in
+      # `buildPlatform`, `targetPlatform` or `test.build`.
+      doc = docOptions;
       # The checks of the crate, if it is a workspace member: derivations of
       # their own (`workspaceMembers.<name>.checks.<check>` and
       # `cargoNix.checks`), never part of `build`. Nested options, merged
       # per crate like the settings.
       checks = checkOptions;
     };
+
+  # The examples (`kind = "example"`) or benchmarks (`"bench"`) by target
+  # name, `example.targets.<name>` and `bench.targets.<name>`.
+  targetsOption =
+    kind:
+    let
+      what = if kind == "example" then "example" else "benchmark";
+      attribute = if kind == "example" then "examplesBuild" else "benchesBuild";
+      check = if kind == "example" then "examples" else "benches";
+    in
+    mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options.enable = mkOption {
+            type = types.bool;
+            default = true;
+            description = ''
+              Whether the ${what} is built, by `${attribute}` and the
+              `${check}` check.
+            '';
+          };
+        }
+      );
+      default = { };
+      description = ''
+        The ${what}s of the crate, by target name, as `cargo metadata` lists
+        them (`[[${kind}]]` or the file name in `${check}/`). A name that the
+        crate doesn't have is an error in `crates.<key>`.
+      '';
+    };
+
+  # The options of how the `benches` check runs a benchmark, at
+  # `bench.run."*"` (all of them) and `bench.run.<name>`, which wins
+  # (`env`) or comes last (the others).
+  benchRunOptions = {
+    inputs = mkOption {
+      type = types.listOf types.package;
+      default = [ ];
+      description = ''
+        Packages for running the benchmarks: inputs of the derivation of the
+        `benches` check, so setup hooks apply to all of them. Appended.
+      '';
+    };
+    env = mkOption {
+      inherit (runOptions.env) type;
+      default = { };
+      description = ''
+        Environment variables for running the benchmarks. Merged by name;
+        the more specific setting wins.
+      '';
+    };
+    flags = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = ''
+        Arguments for the benchmark executables, e.g. `[ "--skip" "huge" ]`.
+        Appended.
+      '';
+    };
+    preRun = mkOption {
+      type = types.lines;
+      default = "";
+      description = "Shell commands before each benchmark runs. Concatenated.";
+    };
+    postRun = mkOption {
+      type = types.lines;
+      default = "";
+      description = "Shell commands after each benchmark ran. Concatenated.";
+    };
+  };
+
+  benchRunOption = mkOption {
+    type = types.attrsOf (types.submodule { options = benchRunOptions; });
+    default = { };
+    description = ''
+      How the `benches` check runs the benchmarks: `"*"` for all of them, or
+      by target name. They run once, without arguments but the `flags`, so
+      that libtest and criterion run each benchmark once in test mode. There
+      is no `enable`: to leave a benchmark out, use
+      `bench.targets.<name>.enable = false`.
+    '';
+  };
+
+  # The options of `doc`.
+  docOptions = {
+    rustdocFlags = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "--document-private-items" ];
+      description = ''
+        Flags for `rustdoc` when documenting the crate, e.g.
+        `[ "--document-private-items" ]`: in `doc` and `docWithDependencies`
+        of the workspace members and in `allWorkspaceMembersDoc` (also for
+        the dependencies that they document) and in the `docs` check.
+        After the crate's lints and the `rustdocflags` of
+        `.cargo/config.toml`, so that they win; in the check, before
+        `checks.docs.args`. Not for the documentation tests
+        (`test.run.doc."*".flags`). Appended.
+      '';
+    };
+    includeInDependents = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Whether the crate is documented in the `docWithDependencies` of the
+        workspace members that depend on it and in `allWorkspaceMembersDoc`,
+        e.g. `false` for a dependency whose docs don't build; links to it
+        don't resolve then. A member's own `doc` and `docWithDependencies`,
+        and `allWorkspaceMembersDoc`, always document it. Different
+        values in the layers that apply to a crate are a conflict unless a
+        priority (`lib.mkDefault`, `lib.mkForce`) decides.
+      '';
+    };
+    features = mkOption {
+      type = docFeaturesType;
+      default = "build";
+      example = [
+        "default"
+        "serde"
+      ];
+      description = ''
+        The features that a workspace member is documented with (in `doc`,
+        `docWithDependencies` and the `docs` check): `"build"`, those of
+        `build` (`rootFeatures`), like `cargo doc`; `"all"`, all features of
+        the member, like `cargo doc --all-features`; or a list of features,
+        like `cargo doc --no-default-features --features ...`, with
+        `"default"` for the default features, as in `rootFeatures`. Other
+        features than `build`'s resolve the features of the member's crate
+        graph once more, as for the tests: the dependencies whose features
+        change are built again for the docs, and `docWithDependencies`
+        documents them with these features. With `featureUnification =
+        "metadata"`, only `"build"` works. `allWorkspaceMembersDoc` resolves
+        the features once for all members, each with its `doc.features`,
+        like `cargo doc --workspace`. Only for workspace members: in
+        `dependencyCrates`, or for a crate that isn't a member, it has no
+        effect, with a warning. Different values in the layers that apply to
+        a crate are a conflict unless a priority (`lib.mkDefault`,
+        `lib.mkForce`) decides.
+      '';
+    };
+  };
+
+  # `"build"`, `"all"` or a list of features. One value: unlike lists of
+  # other options, two lists of features in different layers are a
+  # conflict, not concatenated.
+  docFeaturesType = lib.mkOptionType {
+    name = "docFeatures";
+    description = "\"build\", \"all\" or list of strings";
+    descriptionClass = "noun";
+    check =
+      value:
+      builtins.elem value [
+        "build"
+        "all"
+      ]
+      || builtins.isList value && builtins.all builtins.isString value;
+    merge = lib.mergeEqualOption;
+  };
 
   # The options of how tests run, at `test.run."*"`, `test.run.<kind>."*"`
   # and `test.run.<kind>.<target>`. Where several apply to a target, the
@@ -548,6 +742,17 @@ let
 
   # The options of checks beyond `enable`.
   extraCheckOptions = {
+    docs.args = mkOption {
+      type = types.listOf types.str;
+      default = [ "-Dwarnings" ];
+      description = ''
+        The arguments for `rustdoc` in the `docs` check, e.g.
+        `[ "-Dwarnings" "-Wrustdoc::missing_crate_level_docs" ]`, after the
+        crate's lints, `rustdocflags` of `.cargo/config.toml` and
+        `doc.rustdocFlags`, so that they override them. A definition
+        replaces the default; several definitions are concatenated.
+      '';
+    };
     clippy.args = mkOption {
       type = types.listOf types.str;
       default = [ "-Dwarnings" ];
@@ -571,7 +776,7 @@ let
         the `buildRustCrate` supports it (`checkOnly`).
         Together, `clippy` and `clippyTests` lint the targets of
         `cargo clippy --all-targets` except for build scripts, examples and
-        benchmarks.
+        benchmarks, which they don't lint.
       '';
     };
   };
@@ -609,6 +814,28 @@ let
       generated by crate2nix 0.16.0 or later. A file that isn't formatted
       fails the check, never `build`. `rustfmt` is that of `toolchain`, or
       nixpkgs'.
+    '';
+    examples = ''
+      it builds the crate's examples, like `cargo build --examples`: the
+      derivation `examplesBuild` of the member. Needs crate2nix's
+      `buildRustCrate`; with a Cargo.nix generated by a crate2nix before
+      0.16.0, which doesn't record the examples, it builds none, with a
+      warning.
+    '';
+    benches = ''
+      it builds the crate's benchmarks (`benchesBuild`) and runs each once
+      without measuring, like `cargo test --bench '*'`, with `bench.run`.
+      Needs crate2nix's `buildRustCrate`. Only if the build platform can
+      run them, like `tests`.
+    '';
+    docs = ''
+      it documents the crate with `rustdoc` as its `doc` attribute does
+      (like `cargo doc --no-deps`), with `doc.features`,
+      `doc.rustdocFlags` and the `args`, and its lints never capped, so
+      that with the default `args` (`-Dwarnings`) a warning of rustdoc,
+      e.g. a broken intra-doc link, fails the check, never `build`. Not
+      the documentation tests, see `doctests`. Needs crate2nix's
+      `buildRustCrate`.
     '';
     testTargets = ''
       each of its test targets runs in a derivation of its own, as the
@@ -706,6 +933,7 @@ rec {
     package = mkOption {
       # A plain package gets an error that says what to write.
       type = types.nullOr (types.either types.package (types.functionTo types.package));
+      default = null;
       apply =
         package:
         if package == null || lib.isFunction package then
@@ -936,6 +1164,35 @@ rec {
         https://nix-community.github.io/crate2nix/32_configuring/60_profiles/
       '';
     };
+    testCargoProfile = mkOption {
+      type = types.nullOr types.str;
+      defaultText = lib.literalExpression "null";
+      description = ''
+        The cargo profile to build the tests with (`runTests`,
+        `testBuildOnly` and the test checks), like `cargo test --profile`:
+        "test" (or "dev", which tests use as "test") for unoptimized tests
+        with debug assertions, like `cargo test`, "release" like
+        `cargo test --release`, or a custom profile from Cargo.toml. If null
+        (the default), the profile of `cargoProfile`. Choosing one applies
+        the profiles to the test builds like `cargoProfile` (see
+        `applyCargoProfiles`). See
+        https://nix-community.github.io/crate2nix/32_configuring/60_profiles/#the-profile-of-the-tests
+      '';
+    };
+    benchCargoProfile = mkOption {
+      type = types.nullOr types.str;
+      defaultText = lib.literalExpression "\"bench\"";
+      description = ''
+        The cargo profile to build the benchmarks with (`benchesBuild` and
+        the `benches` check), like `cargo bench --profile`: "bench" (the
+        default, derived from "release"), like `cargo bench`, or another
+        profile, e.g. a custom one from Cargo.toml. If null, the profile of
+        `cargoProfile`, as `build` is built. A profile that isn't null applies
+        the profiles to the benchmarks like `cargoProfile` (see
+        `applyCargoProfiles`). See
+        https://nix-community.github.io/crate2nix/32_configuring/60_profiles/#the-profile-of-the-benchmarks
+      '';
+    };
     cargoProfiles = mkOption {
       type = types.attrsOf types.anything;
       defaultText = lib.literalExpression "{ }";
@@ -953,7 +1210,8 @@ rec {
         Whether to build with the settings of the cargo profile: `null` (the
         default) applies the profile if `cargoProfile`, `cargoProfiles`, the
         `[profile.*]` settings of `dotCargoConfig` or
-        `.override { cargoProfile = ...; }` of a build ask for it, and
+        `.override { cargoProfile = ...; }` of a build ask for it (to the test
+        builds also if `testCargoProfile` does), and
         otherwise builds like crate2nix without profile support (only the
         `release` argument of Cargo.nix matters). `true` and `false` turn it
         on and off. See
@@ -1024,15 +1282,14 @@ rec {
     };
     skipNestedCrates = mkOption {
       type = types.bool;
-      defaultText = lib.literalExpression "true";
+      defaultText = lib.literalExpression "false";
       description = ''
-        Whether the directories of other local crates inside the directory
-        of a local crate are left out of its source (the default), like
-        `cargo package` leaves out subdirectories with a `Cargo.toml`: they
-        are built from their own sources. Only crates that crate2nix builds
-        count (`nestedCrates` in Cargo.nix). Set it to `false` if a crate
-        reads files of a crate nested in it, e.g. with `include_str!` or in
-        its build script. See
+        Whether to exclude the directories of nested local crates from a
+        crate's source. Only crates that crate2nix builds from their own
+        sources count (`nestedCrates` in Cargo.nix). The base config "0.16"
+        enables this. If a crate reads files of a nested crate, e.g. with
+        `include_str!` or in its build script, set
+        `crates.<name>.skipNestedCrates = false` for the parent crate. See
         https://nix-community.github.io/crate2nix/32_configuring/50_source_filtering/#nested-crates
       '';
     };
@@ -1151,7 +1408,12 @@ rec {
         # with the settings of .cargo/config.toml, like cargo.
         applyCargoProfiles = forCargoNix (base true);
         cargoProfileDefaults = forCargoNix (base true);
+        # Tests in the `test` profile, as `cargo test` builds them, whatever
+        # profile the crates are built with.
+        testCargoProfile = forCargoNix (base "test");
         dotCargoConfig = base true;
+        # Avoid copying nested local crates into the parent crate's source.
+        skipNestedCrates = base true;
         # One feature resolution for all workspace members, which also lets
         # them share one evaluation of their dependencies. The same as
         # "package" for a single package.
@@ -1437,15 +1699,35 @@ rec {
           builtins.filter (name: runs run.${kind}.${name}) (valueOr [ ] (builtins.attrNames run.${kind}))
         )
       ) runKinds;
+      # The settings of the examples and benchmarks, which only workspace
+      # members have, too.
+      targetPaths = lib.concatMap (
+        kind:
+        let
+          options = evaluation.options.${kind};
+        in
+        lib.optional (lib.any (name: isSetByUser options.build.${name}) (
+          builtins.filter (name: options.build ? ${name}) settingNames
+        )) "${kind}.build"
+        ++ lib.optional (isSetByUser options.targets) "${kind}.targets"
+        ++ lib.optional (options ? run && isSetByUser options.run) "${kind}.run"
+      ) targetKinds;
     in
     {
       paths =
         map (check: "checks.${check}") checks
         ++ lib.optional (
           runSet && (runs run."*" || lib.any (n: n != [ ]) (builtins.attrValues names))
-        ) "test.run";
+        ) "test.run"
+        ++ targetPaths;
       targets = lib.mapAttrs (_: builtins.filter (name: name != "*")) names;
     };
+
+  # The kinds of the targets of `example` and `bench`.
+  targetKinds = [
+    "example"
+    "bench"
+  ];
 
   /*
     The blocks of an evaluated layer that apply in a variant, as
@@ -1485,6 +1767,11 @@ rec {
       inherit name;
       block = ".test.build";
       options = options.test.build;
+    }
+    ++ lib.optional (variant.forTargets != null) {
+      inherit name;
+      block = ".${variant.forTargets}.build";
+      options = options.${variant.forTargets}.build;
     };
 
   /*
@@ -1534,20 +1821,26 @@ rec {
       ) names
     );
 
+  # `forTargets`: "example" or "bench" for a workspace member's examples or
+  # benchmarks (`examplesBuild`, `benchesBuild`), with `example.build` or
+  # `bench.build`.
   variants = {
     normal = {
       forBuildPlatform = false;
       forTests = false;
+      forTargets = null;
       loc = [ ];
     };
     buildPlatform = {
       forBuildPlatform = true;
       forTests = false;
+      forTargets = null;
       loc = [ "buildPlatform" ];
     };
     tests = {
       forBuildPlatform = false;
       forTests = true;
+      forTargets = null;
       loc = [
         "test"
         "build"
@@ -1556,9 +1849,48 @@ rec {
     buildPlatformTests = {
       forBuildPlatform = true;
       forTests = true;
+      forTargets = null;
       loc = [
         "buildPlatform"
         "test"
+        "build"
+      ];
+    };
+    examples = {
+      forBuildPlatform = false;
+      forTests = false;
+      forTargets = "example";
+      loc = [
+        "example"
+        "build"
+      ];
+    };
+    buildPlatformExamples = {
+      forBuildPlatform = true;
+      forTests = false;
+      forTargets = "example";
+      loc = [
+        "buildPlatform"
+        "example"
+        "build"
+      ];
+    };
+    benches = {
+      forBuildPlatform = false;
+      forTests = false;
+      forTargets = "bench";
+      loc = [
+        "bench"
+        "build"
+      ];
+    };
+    buildPlatformBenches = {
+      forBuildPlatform = true;
+      forTests = false;
+      forTargets = "bench";
+      loc = [
+        "buildPlatform"
+        "bench"
         "build"
       ];
     };
@@ -1663,6 +1995,23 @@ rec {
           ++ lib.concatMap builtins.attrValues (map (kind: run.${kind}) (builtins.attrNames runKinds))
         )
     ) (lib.optional (testRun ? run) testRun.run);
+
+  # Forces the merged `example` or `bench` settings `targetSettings` (see
+  # `mergeVariants`) so that conflicts and unknown names show up:
+  # everything but the derivations of `inputs`.
+  forceTargetSettings =
+    targetSettings:
+    builtins.deepSeq (targetSettings.targets or { }) (
+      lib.all (
+        options:
+        builtins.deepSeq [
+          options.flags
+          options.preRun
+          options.postRun
+          (map (v: if lib.isDerivation v then null else v) (builtins.attrValues options.env))
+        ] (lib.all (input: builtins.seq input true) options.inputs)
+      ) (builtins.attrValues (targetSettings.run or { }))
+    );
 
   /*
     Resolves the evaluated config for the crates of Cargo.nix:
@@ -1810,6 +2159,39 @@ rec {
                   options = layer.evaluation.options.test;
                 }) applying
               );
+              # The examples and benchmarks: `{ example = { targets = ...; };
+              # bench = { targets = ...; run = ...; }; }`, without those
+              # that no layer sets.
+              targetSettings = lib.genAttrs targetKinds (
+                kind:
+                mergeOptions
+                  (
+                    if kind == "bench" then
+                      [
+                        "targets"
+                        "run"
+                      ]
+                    else
+                      [ "targets" ]
+                  )
+                  (loc ++ [ kind ])
+                  (
+                    map (layer: {
+                      inherit (layer) name;
+                      block = ".${kind}";
+                      options = layer.evaluation.options.${kind};
+                    }) applying
+                  )
+              );
+              # How the crate is documented, without the options that no
+              # layer sets.
+              doc = mergeOptions (builtins.attrNames docOptions) (loc ++ [ "doc" ]) (
+                map (layer: {
+                  inherit (layer) name;
+                  block = ".doc";
+                  options = layer.evaluation.options.doc;
+                }) applying
+              );
             };
           defaultLayers = isLocal: [
             layers.allCrates
@@ -1831,6 +2213,24 @@ rec {
               labels.${packageId}
             ] (defaultLayers (crate ? localCrate) ++ map (k: layers.crates.${k.key}) keys)
             // {
+              # See `targetNamesFor`.
+              targetNames = lib.genAttrs targetKinds (
+                kind:
+                lib.zipAttrs (
+                  map (
+                    k:
+                    let
+                      layer = layers.crates.${k.key};
+                      config = layer.evaluation.config.${kind};
+                      names = valueOr [ ] (
+                        builtins.attrNames config.targets
+                        ++ lib.optionals (kind == "bench") (builtins.filter (n: n != "*") (builtins.attrNames config.run))
+                      );
+                    in
+                    lib.genAttrs names (_: layer.name)
+                  ) keys
+                )
+              );
               # See `testTargetsFor`.
               testTargets =
                 let
@@ -1869,8 +2269,16 @@ rec {
 
       # The name of the variant (see `variants`) of a crate.
       variantName =
-        { forBuildPlatform, forTests }:
-        if forBuildPlatform && forTests then
+        {
+          forBuildPlatform,
+          forTests,
+          forTargets ? null,
+        }:
+        if forTargets == "example" then
+          (if forBuildPlatform then "buildPlatformExamples" else "examples")
+        else if forTargets == "bench" then
+          (if forBuildPlatform then "buildPlatformBenches" else "benches")
+        else if forBuildPlatform && forTests then
           "buildPlatformTests"
         else if forBuildPlatform then
           "buildPlatform"
@@ -1949,6 +2357,45 @@ rec {
         in
         table.crates.${packageId}.testTargets or (lib.mapAttrs (_: _: { }) runKinds);
 
+      # The settings of the examples (`kind = "example"`) or benchmarks
+      # (`"bench"`) of the crate `packageId`: `{ targets = { <name> = {
+      # enable; }; }; run = { "*" = { inputs; env; flags; preRun; postRun;
+      # }; <name> = ...; }; }` (`run` for benchmarks only, `"*"` always).
+      targetSettingsFor =
+        kind: packageId:
+        let
+          # As in `testRunFor`.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
+          entry =
+            table.crates.${packageId}
+              or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+          settings = entry.targetSettings.${kind};
+        in
+        builtins.seq checked (
+          {
+            targets = settings.targets or { };
+          }
+          // lib.optionalAttrs (kind == "bench") {
+            run = {
+              "*" = lib.mapAttrs (_: o: o.default) benchRunOptions;
+            }
+            // (settings.run or { });
+          }
+        );
+
+      # The names of the examples (`kind = "example"`) or benchmarks
+      # (`"bench"`) that the `crates.<key>` layers of the crate `packageId`
+      # have settings for, with the names of these layers: `{ gui_demo = [
+      # "crates.\"my_lib\"" ]; }`. A name the crate doesn't have is an error
+      # there; the other layers are for several crates.
+      targetNamesFor =
+        kind: packageId:
+        let
+          # As in `testRunFor`.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
+        in
+        (table.crates.${packageId}.targetNames or { }).${kind} or { };
+
       # The crate's `skipNestedCrates` (`crates.<key>.skipNestedCrates`), or
       # `null` if no layer sets it.
       skipNestedCratesFor =
@@ -1957,6 +2404,18 @@ rec {
           inherit packageId;
           variant = "normal";
         }).skipNestedCrates or null;
+
+      # How the crate `packageId` is documented: its `doc` settings, `{
+      # rustdocFlags; includeInDependents; features; }`. The same for every
+      # role of the crate: it is documented once.
+      docFor =
+        packageId:
+        let
+          entry =
+            tables.target.crates.${packageId}
+              or tables.target.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+        in
+        builtins.seq checked (lib.mapAttrs (name: option: entry.doc.${name} or option.default) docOptions);
 
       # The crate's `test.manifestDirInStore`.
       testManifestDirInStoreFor =
@@ -2017,7 +2476,14 @@ rec {
                 option = "`${name}${settingPath}.${unknown}`${where}";
                 found = suggestions unknown;
               in
-              if rejectedHints ? ${unknown} && path != [ "test" ] then
+              if
+                rejectedHints ? ${unknown}
+                && !(lib.elem path [
+                  [ "test" ]
+                  [ "example" ]
+                  [ "bench" ]
+                ])
+              then
                 "${option} is not an option: ${rejectedHints.${unknown}}"
               else
                 "${option} is not an option."
@@ -2042,7 +2508,11 @@ rec {
               label = "${name}.test.build";
               settings = evaluation.config.test.build;
             }
-          ];
+          ]
+          ++ map (kind: {
+            label = "${name}.${kind}.build";
+            settings = evaluation.config.${kind}.build;
+          }) targetKinds;
           unknown = lib.concatMap unknownAt (
             [
               [ ]
@@ -2054,7 +2524,15 @@ rec {
                 "build"
               ]
               [ "checks" ]
+              [ "doc" ]
             ]
+            ++ lib.concatMap (kind: [
+              [ kind ]
+              [
+                kind
+                "build"
+              ]
+            ]) targetKinds
             ++ map (check: [
               "checks"
               check
@@ -2108,7 +2586,7 @@ rec {
           lib.optional (paths != [ ] && isValid && !(lib.any matches members) && matching != [ ])
             "${
               lib.concatMapStringsSep ", " (path: "`${layer.name}.${path}`") paths
-            }${definedIn layer.files}: only workspace members have checks and test runs, but the key matches only ${
+            }${definedIn layer.files}: only workspace members have checks, test runs, examples and benchmarks, but the key matches only ${
               lib.concatMapStringsSep ", " (id: "`${labels.${id}}`") matching
             }."
         ) targetLayers.crates
@@ -2151,6 +2629,7 @@ rec {
             hasCrateOverride packageId
             || lib.any (name: settings ? ${name}) [
               "src"
+              "workspaceMember"
               "patches"
               "preConfigure"
               "postConfigure"
@@ -2208,7 +2687,7 @@ rec {
               [
                 "${
                   lib.concatMapStringsSep ", " (path: "`${layer.name}.${path}`") asked.paths
-                }${definedIn layer.files}: only workspace members have checks and test runs, and none of them is${inLayer}."
+                }${definedIn layer.files}: only workspace members have checks, test runs, examples and benchmarks, and none of them is${inLayer}."
               ]
             else
               lib.concatMap unknownTargets (builtins.attrNames runKinds);
@@ -2222,6 +2701,38 @@ rec {
           + lib.concatMapStrings (w: "\n  * ${w}") unused
         );
 
+      # A warning for `doc.features` where it can't apply: it chooses the
+      # features of a documented workspace member, so it has no effect in
+      # `dependencyCrates` and in a `crates.<key>` that matches no member.
+      unusedDocFeaturesWarnings =
+        let
+          setIn = layer: valueOr false (isSetByUser layer.evaluation.options.doc.features);
+          isMember = id: builtins.elem id members;
+          matchesMember =
+            key:
+            let
+              parsed = parseKey key;
+            in
+            lib.any (
+              id:
+              crates.${id}.crateName == parsed.name
+              && (parsed.version == null || versionMatches parsed.version crates.${id}.version)
+            ) (builtins.filter isMember (builtins.attrNames crates));
+          unused =
+            lib.optional (setIn targetLayers.dependencyCrates) "`dependencyCrates.doc.features`${definedIn targetLayers.dependencyCrates.files}: the dependencies are documented with the features that the docs of the members give them."
+            ++ lib.concatLists (
+              lib.mapAttrsToList (
+                key: layer:
+                lib.optional (setIn layer && !(matchesMember key))
+                  "`${layer.name}.doc.features`${definedIn layer.files}: only workspace members are documented with features of their own, but the key matches none."
+              ) targetLayers.crates
+            );
+        in
+        lib.optional (unused != [ ]) (
+          "crate2nix: these settings of crate2nixConfig have no effect:"
+          + lib.concatMapStrings (w: "\n  * ${w}") unused
+        );
+
       # Merges every combination up front, so that conflicts show up before
       # any crate is built, also in variants that a crate isn't built in.
       # The normal variant first, the one that most crates are built in.
@@ -2229,14 +2740,11 @@ rec {
         lib.all
           (
             perVariant:
-            lib.all (variant: forceSettings perVariant.${variant}.settings) [
-              "normal"
-              "tests"
-              "buildPlatform"
-              "buildPlatformTests"
-            ]
+            lib.all (variant: forceSettings perVariant.${variant}.settings) (builtins.attrNames variants)
             && builtins.deepSeq perVariant.checks true
+            && builtins.deepSeq perVariant.doc true
             && forceTestRun perVariant.testRun
+            && lib.all (kind: forceTargetSettings perVariant.targetSettings.${kind}) targetKinds
           )
           (
             lib.concatMap (table: builtins.attrValues table.defaults ++ builtins.attrValues table.crates) (
@@ -2278,7 +2786,7 @@ rec {
 
       warnings =
         config.warnings
-        ++ lib.optionals (memberTargets != null) unusedTestingWarnings
+        ++ lib.optionals (memberTargets != null) (unusedTestingWarnings ++ unusedDocFeaturesWarnings)
         ++ lib.optional (isCross && withTargetSpecificFlags != [ ]) ''
           crate2nix: crates built to run on the build platform get CPU-specific flags
           (`-C target-cpu` or `-C target-feature`) from crate2nixConfig when cross-compiling:
@@ -2385,7 +2893,39 @@ rec {
             ) p.hooks
             # As attributes of the derivation, like crate overrides set them.
             // (if p.env != null then p.env else { })
-            // searchCrateInNewSrc attrs single;
+            // searchCrateInNewSrc attrs (
+              single
+              // lib.optionalAttrs ((p.settings.workspaceMember or null) != null) {
+                workspace_member = member;
+              }
+            );
+          # The builder interpolates the directory in a double-quoted cd.
+          member =
+            let
+              relative = crates.${packageId}.localCrate.relativePath or null;
+              path =
+                if p.settings.workspaceMember != true then
+                  p.settings.workspaceMember
+                else if relative == null then
+                  throw "crate2nix: workspaceMember = true requires a local crate with a relative path (${packageId})"
+                else if relative == "" then
+                  "."
+                else
+                  lib.removePrefix "/" relative;
+            in
+            assert lib.assertMsg (
+              path != ""
+              && !(lib.hasPrefix "/" path)
+              && !(lib.any (c: lib.hasInfix c path) [
+                "\""
+                "$"
+                "`"
+                "\\"
+                "\n"
+              ])
+              && !(lib.elem ".." (lib.splitString "/" path))
+            ) "crate2nix: invalid workspaceMember for ${packageId}: ${path}";
+            if lib.hasPrefix "-" path then "./${path}" else path;
           single =
             if (p.single.lints or null) == "cargo" then
               let
@@ -2432,6 +2972,9 @@ rec {
         checksFor
         testRunFor
         testTargetsFor
+        targetSettingsFor
+        targetNamesFor
+        docFor
         skipNestedCratesFor
         testManifestDirInStoreFor
         byCrate
@@ -2448,12 +2991,13 @@ rec {
           packageId,
           forBuildPlatform,
           forTests,
+          forTargets ? null,
           usesBuildPackages ? false,
           listsAsArguments ? [ ],
         }:
         attrs:
         let
-          variant = variantName { inherit forBuildPlatform forTests; };
+          variant = variantName { inherit forBuildPlatform forTests forTargets; };
           prepared = preparedFor { inherit packageId variant usesBuildPackages; };
         in
         builtins.seq checked (
@@ -2469,13 +3013,14 @@ rec {
           packageId,
           forBuildPlatform,
           forTests,
+          forTargets ? null,
           usesBuildPackages ? false,
         }:
         builtins.seq checked (
           builtins.intersectAttrs argumentLists
             (preparedFor {
               inherit packageId usesBuildPackages;
-              variant = variantName { inherit forBuildPlatform forTests; };
+              variant = variantName { inherit forBuildPlatform forTests forTargets; };
             }).lists
         );
     };

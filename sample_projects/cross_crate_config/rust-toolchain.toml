@@ -1,0 +1,4 @@
+# Only for `toolchain.file` in default.nix, which hands it to a stand-in for
+# rust-overlay that returns nixpkgs' toolchain.
+[toolchain]
+channel = "stable"
