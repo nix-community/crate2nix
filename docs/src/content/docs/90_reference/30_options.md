@@ -310,6 +310,31 @@ The hash of the toolchain of `file`, which fenix needs
 - Type: `null or string`
 - Default: `null`
 
+## rust-analyzer
+
+Options of `rustProjectJson`, see
+[rust-analyzer](/crate2nix/30_building/70_rust_analyzer/).
+
+### `rustProject.check`
+
+The commands in `rustProjectJson` for checking a workspace member
+when you save a file, and for *Run* and *Run Test* in the editor:
+`"cargo"` runs `cargo check`, `cargo run` and `cargo test` with the
+`cargo` and `rustc` of the Nix build, `null` leaves them out.
+
+- Type: `null or value "cargo" (singular enum)`
+- Default: `"cargo"`
+
+### `rustProject.sysrootSrc`
+
+The source of the standard library for `rustProjectJson`: the
+directory with `core` and `std`. `null` takes the toolchain's
+`rust-src` or, for a `rustc` of nixpkgs, that of nixpkgs.
+
+- Type: `null or absolute path`
+- Default: `null`
+- Example: `"${rust-src}/lib/rustlib/src/rust/library"`
+
 ## Layers
 
 The layers configure crates. A crate gets the settings of all layers that apply to it,

@@ -165,6 +165,9 @@ nix build -f Cargo.nix crateGraphJson
 jq . result
 ```
 
+For rust-analyzer, there is
+[`rustProjectJson`](/crate2nix/30_building/70_rust_analyzer/) instead.
+
 Regenerate `Cargo.nix` with a version of crate2nix supporting the export and,
 for non-embedded files, use a library with this API.
 
