@@ -45,12 +45,17 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `doc.rustdocFlags`                                                      | list of strings                        | appended                                                     |
 | `doc.includeInDependents`                                               | bool, default `true`                   | single value                                                 |
 | `doc.features`                                                          | `"build"`, `"all"` or list of strings  | single value; only for workspace members                     |
+| `devInputs.enable`                                                      | bool, default `true`                   | single value                                                 |
+| `devInputs.inputs`                                                      | list of packages                       | appended                                                     |
+| `devInputs.env`                                                         | attribute set of values or `null`      | merged by name; `null` leaves a variable out                 |
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging). The options that
 only `crates.<key>` has can't be set in `buildPlatform`, `targetPlatform` and
 `test.build`, and neither can `doc`, see [API
-documentation](/crate2nix/30_building/50_api_docs/#options).
+documentation](/crate2nix/30_building/50_api_docs/#options). `test.build` has
+no `devInputs`, either: it changes no build, only the [development
+shell](/crate2nix/30_building/60_dev_shell/).
 
 `lints`: `"cargo"` takes the `[lints]` of the crate's `Cargo.toml` (with
 `lints.workspace = true` resolved from the workspace), which `crate2nix

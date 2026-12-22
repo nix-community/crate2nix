@@ -5,6 +5,15 @@ description: A list of all major changes per version.
 
 ## Unreleased
 
+### Development shells
+
+* `devInputs` of `rootCrate` and of the `workspaceMembers`, and
+  `allWorkspaceMembersDevInputs`, collect the toolchain, native libraries, tools and
+  environment variables of the crates for the `inputsFrom` of your `mkShell`, so that
+  cargo builds in the shell what Nix builds. `devInputs` in a layer of `crate2nixConfig`
+  changes only the shell. See [Development shell](/crate2nix/30_building/60_dev_shell/).
+  ([#111](https://github.com/nix-community/crate2nix/issues/111))
+
 ### Fixes
 
 * `CARGO_CRATE_NAME` is now right for all targets with [crate2nix's

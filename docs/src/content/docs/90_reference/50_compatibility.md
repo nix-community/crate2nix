@@ -44,6 +44,8 @@ with the same library, as similarly as feasible:
   `doc` and `docWithDependencies`, and the workspace `allWorkspaceMembersDoc`,
   with the `doc` options, but always with the features of `build`:
   `doc.features` is ignored, with a warning.
+* [`devInputs`](/crate2nix/30_building/60_dev_shell/) and
+  `allWorkspaceMembersDevInputs` are the same.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
   out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`, `skipNestedCrates`,
   `localCrates.capLints` and `localCrates.lints`, but neither the profile
