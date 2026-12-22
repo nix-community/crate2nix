@@ -61,15 +61,19 @@ Generate `Cargo.nix` again first if it is from crate2nix 0.16 or older.
 ## When to build it again
 
 The file describes the project at the time you built it. Editing Rust code
-needs no update, but these changes do. The editor usually loads the new file by
-itself. If not, run *rust-analyzer: Reload workspace*.
+needs no update, but these changes do. Editors that watch files for rust-analyzer
+load the new file by themselves. Otherwise, run *rust-analyzer: Reload workspace*.
 
-| Change                                             | Do                                              |
-| :------------------------------------------------- | :---------------------------------------------- |
-| dependencies, features or targets in `Cargo.toml`  | `crate2nix generate`, then build the file again |
-| `crate2nixConfig`, the toolchain or nixpkgs        | build the file again                            |
-| the `build.rs` of a member, or files that it reads | build the file again                            |
-| the code of a proc-macro member                    | build the file again to see the new expansion   |
+| Change                                             | Do                                                          |
+| :------------------------------------------------- | :---------------------------------------------------------- |
+| dependencies, features or targets in `Cargo.toml`  | `crate2nix generate --no-locked`, then build the file again |
+| `crate2nixConfig`, the toolchain or nixpkgs        | build the file again                                        |
+| the `build.rs` of a member, or files that it reads | build the file again                                        |
+| the code of a proc-macro member                    | build the file again to see the new expansion               |
+
+`--no-locked` also updates `Cargo.lock`. You don't need it if cargo has done that
+already, e.g. when it checked a file that you saved. An old file shows no error:
+rust-analyzer just doesn't find the names of a new dependency.
 
 If the build fails, e.g. since a proc-macro member doesn't compile, the old
 `rust-project.json` stays in place. Other members may be broken: they aren't
@@ -107,11 +111,13 @@ shell. cargo also needs the network or its cache, to download the dependencies
 once more.
 
 Start the editor in the workspace root or below it, as rust-analyzer runs the
-commands in the directory in which it was started.
+commands in the directory in which it was started. Above it, they fail with
+``could not find `Cargo.toml` ``.
 
 Saving a file checks only its own crate, not the members that use it, unlike
-rust-analyzer with cargo. In a workspace with 80 members, this took 1 second for
-a crate that many others use, and `cargo check --workspace` 18 to 29 seconds. To
+rust-analyzer with cargo. In one measurement, in a generated workspace with 80
+members, this took 1 second for a crate that many others use, and `cargo check
+--workspace` 19 to 29 seconds. To
 check more, or with clippy, set `rust-analyzer.check.overrideCommand` in your
 editor, which wins over this option:
 
@@ -128,6 +134,7 @@ That command uses the toolchain in your `PATH`. The setting
 
 *Run* is only there for members with exactly one binary, since rust-analyzer
 can't tell the command which one to run. Examples and benchmarks don't have it.
+*Run Test* is there for single tests, but not for whole modules or doctests.
 
 ## Options
 
@@ -185,7 +192,7 @@ Paths in the checkout, also `CARGO_MANIFEST_DIR` of a member, are relative to
 | Same settings as your Nix build   | no                   | in rust-analyzer, but not in checks                                      |
 | Changed dependencies or toolchain | seen by itself       | old state until you update                                               |
 | Checks after saving               | the whole workspace  | one crate                                                                |
-| *Run* and *Run Test* buttons      | yes                  | yes, except for members with several binaries                            |
+| *Run* and *Run Test* buttons      | yes                  | *Run*: members with one binary; *Run Test*: single tests                 |
 | clippy on save                    | with `check.command` | with `check.overrideCommand`                                             |
 | Disk                              | `target/`            | both `target/` and the Nix store                                         |
 
@@ -208,7 +215,7 @@ Paths in the checkout, also `CARGO_MANIFEST_DIR` of a member, are relative to
 ### Is the cache shared?
 
 Partly. Dependencies are shared where the editor and your builds need exactly the
-same ones. Your own crates never are.
+same ones. The checks and `nix build` never share your own crates.
 
 | Compiled code                   | Where                   | Shared with                                                                            |
 | :------------------------------ | :---------------------- | :------------------------------------------------------------------------------------- |
@@ -216,18 +223,30 @@ same ones. Your own crates never are.
 | dependencies that cargo checked | `target/`               | `cargo check`; `cargo build` and `cargo test` only reuse proc-macros and build scripts |
 | members, built by Nix           | Nix store, binary cache | `nix build` and CI, but not the checks                                                 |
 
-Nix builds some dependencies once more for the editor, since their features or
-their profile differ from those of your builds:
+With `featureUnification = "package"`, the default without a base config, Nix
+builds a dependency once more for the editor if your members enable different
+features of it. With `"workspace"`, as in `baseConfig = "0.16"`, it doesn't.
 
-* with `featureUnification = "package"`, the default without a base config,
-* where only tests enable a feature,
-* if tests have a profile of their own, as with `baseConfig = "0.16"`: your builds
-  and your tests then share no dependencies with each other either.
+Where only tests need a crate or a feature, the editor uses the dependencies of
+your test builds. With `baseConfig = "0.16"`, tests have a profile of their own,
+so they share no dependencies with the other builds.
 
 So build `rustProjectJson` in CI, too, if a fresh checkout should find everything
 in your binary cache. cargo compiles all dependencies on top of that, unless you
 set `check = null`. And `nix build` compiles a member that you changed, and those
 that use it, even if the editor has just checked them.
+
+### What does it cost?
+
+* **Building the file again** without changes takes about as long as evaluating the
+  build of a member, 1 second in a small workspace. After a change in a member with
+  a build script, it runs that script again.
+* **Compiling**: proc-macros, dependencies with a build script and the build scripts
+  of members, each with their own dependencies. For crate2nix itself, that is about
+  a third of its 87 external crates.
+* **Disk**: the sources of the dependencies and the results of their build scripts,
+  about 50 MB for crate2nix. The link also keeps the toolchain, almost 2 GB, which
+  your builds need anyway.
 
 ### Is it the same build?
 
@@ -252,12 +271,17 @@ Nix build, with these differences:
 
 * rust-analyzer finds `rust-project.json` only in the directory that you open
   and those above it. If you open another one, name the file in the setting
-  `rust-analyzer.linkedProjects`. It must be in the workspace root, also if your
-  `Cargo.nix` isn't (e.g. `nix/Cargo.nix`): its paths are relative to that.
-* With a `Cargo.nix` that is [generated while
-  building](/crate2nix/20_generating/20_auto_generating/), run `nix build` in the
-  workspace root yourself: Nix then only knows a copy of your checkout, so the
-  file uses each crate's path in the workspace.
+  `rust-analyzer.linkedProjects`. If that is above the workspace root, the check
+  on save, *Run* and *Run Test* don't work. For the checks, set
+  `check.overrideCommand` as [above](#checking-and-running-tests): rust-analyzer
+  runs that one in the workspace root.
+* The file must be in the workspace root, also if your `Cargo.nix` isn't (e.g.
+  `nix/Cargo.nix`) or is [generated while
+  building](/crate2nix/20_generating/20_auto_generating/): its paths are relative to
+  that.
+* `include!` and `include_str!` with `env!("CARGO_MANIFEST_DIR")` in a member show
+  an error in the editor, since that path is relative. Paths relative to the source
+  file work, and so do proc-macros that read files.
 * rust-analyzer's settings for the features and arguments of cargo, e.g.
   `cargo.features`, have no effect. Choose features with
   [`rootFeatures`](/crate2nix/90_reference/30_options/#rootfeatures). The
@@ -278,6 +302,11 @@ Nix build, with these differences:
 * [JSON mode](/crate2nix/90_reference/50_compatibility/#json-mode)
   (`lib/build-from-json.nix`) doesn't have `rustProjectJson`, and warns about
   the options in `rustProject`.
+
+This was tested on Linux and with the toolchain of nixpkgs, but not yet with
+toolchains of rust-overlay or fenix, on macOS, or in particular editors. rust-analyzer
+calls the format of the file provisional, so a new version can need a new crate2nix.
+Please [report](https://github.com/nix-community/crate2nix/issues) what doesn't work.
 
 A command that updates the file by itself, and checks without cargo, are
 [proposals](/crate2nix/45_proposals/50_rust_analyzer_without_cargo/).

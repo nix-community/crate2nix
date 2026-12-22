@@ -32,6 +32,11 @@
       "updating-automatically": "45_proposals/50_rust_analyzer_without_cargo/#updating-automatically",
       "checking-without-cargo": "45_proposals/50_rust_analyzer_without_cargo/#checking-without-cargo",
       "design": "45_proposals/50_rust_analyzer_without_cargo/#design",
+      "what-was-tried": "45_proposals/50_rust_analyzer_without_cargo/#what-was-tried",
+      "alternatives": "45_proposals/50_rust_analyzer_without_cargo/#alternatives",
+      "risks": "45_proposals/50_rust_analyzer_without_cargo/#risks",
+      "stages": "45_proposals/50_rust_analyzer_without_cargo/#design",
+      "costs": "30_building/70_rust_analyzer/#what-does-it-cost",
       "open-questions": "45_proposals/50_rust_analyzer_without_cargo/#open-questions"
     },
     "30_building/36_crate2nix_config/": {
