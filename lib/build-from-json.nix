@@ -689,8 +689,8 @@ let
         {
           # Environment variables that cargo sets but buildRustCrate does not.
           # As in the generated Cargo.nix: CARGO_CRATE_NAME is the library's
-          # name for all targets of the package, since buildRustCrate builds
-          # them in one derivation.
+          # name. nixpkgs' buildRustCrate uses it for all targets of the
+          # package, crate2nix's as the default, and sets it per target.
           CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] (crateInfo.libName or crateInfo.crateName);
           crateName = crateInfo.crateName;
           version = crateInfo.version;

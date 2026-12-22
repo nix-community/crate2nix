@@ -4872,6 +4872,38 @@ in
         touch $out
       '';
 
+    # With crate2nix's buildRustCrate, CARGO_CRATE_NAME is right for every
+    # target (#158), unless the crate config sets it. The builder's own test
+    # `cargoCrateName` (vendored/test) covers more kinds of targets.
+    cargo_env_vars_crate2nixBuildRustCrate =
+      let
+        generated = tools.generatedCargoNix {
+          name = "cargo_env_vars_crate2nixBuildRustCrate";
+          src = ./sample_projects/cargo_env_vars;
+        };
+        buildWith = crate2nixConfig: (pkgs.callPackage "${generated}/default.nix" {
+          inherit (tools) buildRustCrateForPkgs;
+          inherit crate2nixConfig;
+        }).rootCrate.build;
+        default = buildWith { };
+        explicit = buildWith { crates.cargo-env-vars.env.CARGO_CRATE_NAME = "set_explicitly"; };
+      in
+      pkgs.runCommand "cargo_env_vars_crate2nixBuildRustCrate" { } ''
+        ${default}/bin/cargo-env-vars | tee $out
+        grep -x 'all cargo env vars are set' $out
+        grep -x 'build script crate name: build_script_build' $out
+        ${default}/bin/extra-tool | tee -a $out
+        grep -x 'extra bin crate name: extra_tool' $out
+
+        # The unit tests of the binaries and the integration test.
+        cp ${(default.override { runTests = true; }).test} tests.log
+        cat tests.log | tee -a $out
+        grep -F 'test extra_bin_crate_name ... ok' tests.log
+        grep -F 'test crate_names ... ok' tests.log
+
+        ${explicit}/bin/extra-tool | grep -x 'extra bin crate name: set_explicitly'
+      '';
+
     # CARGO is the cargo that buildRustCrate uses, e.g. one from a Rust
     # toolchain overlay, not the default one.
     cargo_env_vars_custom_cargo =

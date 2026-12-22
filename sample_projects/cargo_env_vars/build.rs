@@ -11,4 +11,10 @@ fn main() {
     let version = String::from_utf8(output.stdout).unwrap();
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("cargo_version.txt");
     fs::write(out, version.trim()).unwrap();
+
+    // CARGO_CRATE_NAME when compiling the build script (#158).
+    println!(
+        "cargo:rustc-env=BUILD_RS_CRATE_NAME={}",
+        env!("CARGO_CRATE_NAME")
+    );
 }

@@ -4898,12 +4898,13 @@ rec {
 
     - `CARGO_CRATE_NAME`: the name of the crate being compiled, with `-`
       replaced by `_`. cargo sets it per target (the library, each binary,
-      each test, `build_script_build` for the build script), but
-      `buildRustCrate` compiles all targets of a package in one derivation
-      and gives us no way to set it per `rustc` call. So it is the library's
-      name for all targets: right for the library, its tests and binaries
-      named like the library (the default binary of a package), wrong for
-      other binaries, integration tests and the build script.
+      each test, `build_script_build` for the build script), and so does
+      crate2nix's `buildRustCrate`, which takes the library's name for the
+      default and keeps any other value for all targets. nixpkgs' compiles
+      all targets with the value given here, the library's name: right for
+      the library, its tests and binaries named like the library (the default
+      binary of a package), wrong for other binaries, integration tests and
+      the build script.
 
     `CARGO` is set by `cargoEnvHook` instead.
   */
