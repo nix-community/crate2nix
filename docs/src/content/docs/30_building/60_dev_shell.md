@@ -55,10 +55,11 @@ perSystem = { config, pkgs, ... }: {
 | :------------------------------------------- | :------------------------------------------------------------------------- |
 | `cargoNix.allWorkspaceMembersDevInputs`      | all workspace members and their dependencies                               |
 | `cargoNix.workspaceMembers.<name>.devInputs` | one member and its dependencies                                            |
-| `cargoNix.rootCrate.devInputs`               | the root crate and its dependencies, if the `Cargo.nix` has a `rootCrate` |
+| `cargoNix.rootCrate.devInputs`               | the root crate and its dependencies, if the `Cargo.nix` has a `rootCrate`  |
 
 Dependencies include build dependencies and, for the tests, the dev-dependencies of the
-members.
+members. For several members, use `allWorkspaceMembersDevInputs`: with several `devInputs`
+in one `inputsFrom`, the first value of a variable wins, without an error for conflicts.
 
 ## What it contains
 
@@ -82,6 +83,7 @@ Not included are:
   `RUSTFLAGS` or `.cargo/config.toml` for cargo.
 * [What tests need only to run](#what-tests-need-to-run) (`test.run`), and the settings
   of `example.build` and `bench.build`.
+* `propagatedNativeBuildInputs` and `depsBuildBuild` of a crate override.
 * Crate overrides inside of a custom `buildRustCrateForPkgs`, which crate2nix can't see.
   Use the
   [`defaultCrateOverrides`](/crate2nix/90_reference/30_options/#defaultcrateoverrides)
@@ -184,3 +186,11 @@ build scripts, proc-macros and their dependencies get inputs for the build platf
 other crates those for the target. cargo needs more than that, which `devInputs` doesn't
 set: `--target`, a toolchain with the target's standard library, and
 `CARGO_TARGET_<TRIPLE>_LINKER`.
+
+Two more things are missing in a `mkShell` with `inputsFrom`:
+
+* **The C compiler for build scripts and proc-macros**, without which they don't link. Add
+  it to your shell: `depsBuildBuild = [ pkgs.buildPackages.stdenv.cc ];`, with the `pkgs`
+  for cross-compiling.
+* **Native libraries of build dependencies**: the shell has them, but pkg-config doesn't
+  find them.

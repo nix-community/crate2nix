@@ -1674,7 +1674,11 @@ rec {
           );
           definedBy =
             var:
-            if override ? ${var} || override ? env.${var} then
+            # An override can also return the attributes that it gets.
+            if
+              override ? ${var} && override.${var} != configuredAttrs.${var} or null
+              || override ? env.${var} && override.env.${var} != configuredAttrs.env.${var} or null
+            then
               "its crate override"
             else if settings ? env.${var} && !(configuredAttrs ? env.${var}) then
               config.definedBy var
@@ -1789,7 +1793,8 @@ rec {
           ++ lib.concatMap (c: c.inputs) forShell
         );
       }
-      # The C compiler for the build scripts.
+      # The C compiler for the build scripts, if one enters this shell itself:
+      # `inputsFrom` doesn't take it over.
       // lib.optionalAttrs (forBuild != [ ]) { depsBuildBuild = builder.depsBuildBuild or [ ]; }
     );
 

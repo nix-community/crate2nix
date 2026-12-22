@@ -18,9 +18,10 @@ description: A list of all major changes per version.
 
 * `CARGO_CRATE_NAME` is now right for all targets with [crate2nix's
   `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/), which
-  `baseConfig = "0.16"` uses: also for binaries not named like the package,
-  integration tests, examples, benchmarks and build scripts, not only for the
-  library ([#158](https://github.com/nix-community/crate2nix/issues/158)). A
+  `baseConfig = "0.16"` uses if the `Cargo.nix` doesn't embed crate2nix's
+  library: also for binaries not named like the package, integration tests,
+  examples, benchmarks and build scripts, not only for the library
+  ([#158](https://github.com/nix-community/crate2nix/issues/158)). A
   value that you set yourself still applies to all targets. All crates built with
   crate2nix's `buildRustCrate` are rebuilt once. nixpkgs' still uses the library's
   name for all targets.

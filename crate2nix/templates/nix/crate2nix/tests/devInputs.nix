@@ -202,6 +202,15 @@ in
     });
     expected = { V_TEST = "test"; V_DEP = "test"; };
   };
+  testInputsOfTestBuild = {
+    expr = inputsOf (rootOf {
+      config = {
+        crates.app.test.build.buildInputs = [ (fake "fake-app-test") ];
+        crates.dep.test.build.nativeBuildInputs = [ (fake "fake-dep-test") ];
+      };
+    });
+    expected = { native = [ "fake-dep-test" ]; build = [ "fake-app-test" ]; };
+  };
 
   testShellVariablesWin = {
     expr = envOf (rootOf {
