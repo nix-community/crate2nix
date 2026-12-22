@@ -19,7 +19,7 @@ let
         imports = [ crate2nix.flakeModules.default ] ++ imports;
         inherit perSystem;
       };
-      self = outputs // { inherit outputs; inputs = { }; outPath = src; sourceInfo.outPath = src; };
+      self = outputs // { inherit outputs; inputs = { inherit nixpkgs; }; outPath = src; sourceInfo.outPath = src; };
     in
     outputs.devShells.${system};
 
