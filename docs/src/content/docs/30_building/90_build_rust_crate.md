@@ -251,7 +251,8 @@ Only nixpkgs' `buildRustCrate` has this one:
   [#158](https://github.com/nix-community/crate2nix/issues/158). crate2nix's sets
   it per target like cargo, unless you set another value than the library's
   name, e.g. with `env.CARGO_CRATE_NAME` in crate2nixConfig: that value applies
-  to all targets with both.
+  to all targets with both. If a crate override changes `libName`, all targets
+  still get the original library name, unless it sets `CARGO_CRATE_NAME`, too.
 
 Both `buildRustCrate` functions have these:
 

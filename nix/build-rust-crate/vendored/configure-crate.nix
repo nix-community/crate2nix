@@ -301,7 +301,7 @@ in
      fi
      # Like cargo, unless CARGO_CRATE_NAME was set explicitly, i.e. to another
      # value than the library's name (see setCargoCrateName in build-crate.nix).
-     local build_script_crate_name=build_script_build
+     build_script_crate_name=build_script_build
      if [[ "''${CARGO_CRATE_NAME-${libCrateName}}" != "${libCrateName}" ]]; then
        build_script_crate_name="$CARGO_CRATE_NAME"
      fi

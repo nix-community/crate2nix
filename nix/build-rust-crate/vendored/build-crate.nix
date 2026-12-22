@@ -459,6 +459,7 @@ let
   # crate override or `cargo:rustc-env`: CRATE_NAME_OVERRIDE keeps it for all
   # targets. Exported, since make runs build_bin in new shells.
   setCargoCrateName = ''
+    unset CRATE_NAME_OVERRIDE
     export CARGO_CRATE_NAME="''${CARGO_CRATE_NAME-$CRATE_NAME}"
     if [[ "$CARGO_CRATE_NAME" != "$CRATE_NAME" ]]; then
       export CRATE_NAME_OVERRIDE="$CARGO_CRATE_NAME"

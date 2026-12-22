@@ -8,7 +8,7 @@ of what is worth working on.
 
 :::note[buildRustCrate]
 `crate2nix` builds every crate with `buildRustCrate`, nixpkgs' or its own variant
-of it. Its limitations (e.g. `CARGO_CRATE_NAME`), which nixpkgs it needs and
+of it. Its limitations (e.g. `CARGO_CRATE_NAME` with nixpkgs'), which nixpkgs it needs and
 how the two differ are described in [buildRustCrate fork &
 nixpkgs](/crate2nix/30_building/90_build_rust_crate/).
 :::

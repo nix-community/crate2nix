@@ -33,7 +33,7 @@ diff -ruN a/build-crate.nix b/build-crate.nix
              --crate-name $crate_name_ \
              $main_file \
              "''${crate_types[@]}" \
-@@ -453,6 +453,18 @@
+@@ -453,6 +453,19 @@
      else
        "";
  
@@ -43,6 +43,7 @@ diff -ruN a/build-crate.nix b/build-crate.nix
 +  # crate override or `cargo:rustc-env`: CRATE_NAME_OVERRIDE keeps it for all
 +  # targets. Exported, since make runs build_bin in new shells.
 +  setCargoCrateName = ''
++    unset CRATE_NAME_OVERRIDE
 +    export CARGO_CRATE_NAME="''${CARGO_CRATE_NAME-$CRATE_NAME}"
 +    if [[ "$CARGO_CRATE_NAME" != "$CRATE_NAME" ]]; then
 +      export CRATE_NAME_OVERRIDE="$CARGO_CRATE_NAME"
@@ -52,7 +53,7 @@ diff -ruN a/build-crate.nix b/build-crate.nix
    # rustdocOf: instead of compiling the crate, find out what install_rustdoc
    # (install-rustdoc.sh) needs to document it.
    rustdocBuildPhase = ''
-@@ -463,6 +475,7 @@
+@@ -463,6 +476,7 @@
      LIB_NAME="${libName}"
      LIB_EXT="${stdenv.hostPlatform.extensions.library}"
      CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
@@ -60,7 +61,7 @@ diff -ruN a/build-crate.nix b/build-crate.nix
      RUSTDOC_LIB_SRC=""
      if [[ -e "$LIB_PATH" ]]; then
        RUSTDOC_LIB_SRC="$LIB_PATH"
-@@ -518,7 +531,7 @@
+@@ -518,7 +532,7 @@
    CAP_LINTS="${capLints}"
  
    CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
@@ -87,7 +88,7 @@ diff -ruN a/configure-crate.nix b/configure-crate.nix
 -     noisily rustc --crate-name build_script_build $BUILD --crate-type bin ${rustcOpts} \
 +     # Like cargo, unless CARGO_CRATE_NAME was set explicitly, i.e. to another
 +     # value than the library's name (see setCargoCrateName in build-crate.nix).
-+     local build_script_crate_name=build_script_build
++     build_script_crate_name=build_script_build
 +     if [[ "''${CARGO_CRATE_NAME-${libCrateName}}" != "${libCrateName}" ]]; then
 +       build_script_crate_name="$CARGO_CRATE_NAME"
 +     fi
