@@ -258,8 +258,10 @@ Only nixpkgs' `buildRustCrate` has these:
 * **The output of build scripts** is installed completely, in
   `lib/<crate>.opt`, and so is the `config.log` of autoconf's `configure`. Both
   often have temporary paths and times, so that e.g. `jemalloc-sys` isn't
-  reproducible. crate2nix's installs only the lines for cargo, and no
-  `config.log`. `nix log` shows the whole output with both. See
+  reproducible. crate2nix's installs only the lines that start with `cargo:`, and
+  an empty `config.log`. With both builders, `nix log` shows everything that the
+  build script printed. Outputs can still contain the path of the build directory,
+  which is always the same in the Linux sandbox. See
   [#114](https://github.com/nix-community/crate2nix/issues/114), also for a
   workaround.
 

@@ -2503,7 +2503,8 @@ rec {
         );
       # Of the output of a build script, only the lines for cargo are installed,
       # but all are in the build log. The log of autoconf's configure in OUT_DIR
-      # isn't installed. Both would make the build irreproducible.
+      # is emptied. Both would make the build irreproducible. Neither a read-only
+      # log, nor a link to one, nor a missing OUT_DIR is a problem.
       buildScriptReproducibleOutputs =
         let
           crate = mkHostCrate {
@@ -2512,7 +2513,7 @@ rec {
               name = "build-script-log-src";
               paths = [
                 (mkFile "build.rs" ''
-                  use std::{env, fs, path::PathBuf, time::SystemTime};
+                  use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, time::SystemTime};
 
                   fn main() {
                       let now = format!("{:?}", SystemTime::now());
@@ -2523,9 +2524,12 @@ rec {
                                     running configure, to aid debugging if configure makes a mistake.";
                       fs::write(out.join("build/config.log"), format!("{header}\n{now}\n")).unwrap();
                       fs::write(out.join("own/config.log"), "not of autoconf\n").unwrap();
+                      let log = out.join("build/config.log");
+                      fs::set_permissions(&log, fs::Permissions::from_mode(0o444)).unwrap();
+                      std::os::unix::fs::symlink("build/config.log", out.join("link.log")).unwrap();
                       println!("running at {now}");
                       println!("cargo:rustc-cfg=single_colon");
-                      println!("  cargo:not-for-cargo={now}");
+                      println!("  cargo:indented={now}");
                       println!("cargo::rustc-env=DOUBLE_COLON=yes");
                       println!("cargo:warning=a warning");
                       print!("last line");
@@ -2551,6 +2555,20 @@ rec {
             '';
           };
           lib' = "${crate.lib}/lib";
+          withoutOutDir = mkHostCrate {
+            crateName = "without-out-dir";
+            src = symlinkJoin {
+              name = "without-out-dir-src";
+              paths = [
+                (mkFile "build.rs" ''
+                  fn main() {
+                      std::fs::remove_dir(std::env::var("OUT_DIR").unwrap()).unwrap();
+                  }
+                '')
+                (mkFile "src/lib.rs" "")
+              ];
+            };
+          };
         in
         runCommand "run-buildRustCrate-buildScriptReproducibleOutputs" { } ''
           diff -u - ${lib'}/build-script-log.opt <<EOF
@@ -2558,9 +2576,11 @@ rec {
           cargo::rustc-env=DOUBLE_COLON=yes
           cargo:warning=a warning
           EOF
-          test ! -e ${lib'}/build-script-log.out/build/config.log
-          test -e ${lib'}/build-script-log.out/own/config.log
-          for line in "running at " "  cargo:not-for-cargo=" "cargo:rustc-cfg=single_colon" "last line"; do
+          test -e ${lib'}/build-script-log.out/link.log
+          test ! -s ${lib'}/build-script-log.out/build/config.log
+          test -s ${lib'}/build-script-log.out/own/config.log
+          test -e ${withoutOutDir}
+          for line in "running at " "  cargo:indented=" "cargo:rustc-cfg=single_colon" "last line"; do
             grep -F -- "$line" ${crate}/configure.log
           done
           touch $out

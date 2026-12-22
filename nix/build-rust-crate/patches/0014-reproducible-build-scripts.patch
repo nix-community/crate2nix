@@ -5,10 +5,15 @@ Build scripts that run autoconf's `configure` or a compiler print temporary
 paths and times, and config.log has them, too, so e.g. jemalloc-sys was not
 reproducible.
 
-Now only the lines for cargo (`cargo:`, also `cargo::`) of the output are kept,
-since nothing reads the others. The build log still has all of them. Files named
-config.log in OUT_DIR are deleted after the build script succeeded, if they
-have autoconf's header.
+Now only the lines that start with `cargo:` are kept of the output, the only
+ones that buildRustCrate reads. The build log still has all of them. Files
+named config.log in OUT_DIR are emptied after the build script succeeded, if
+they have autoconf's header. They are not deleted, so that links to them and
+crates that include them still work.
+
+Outputs can still contain the path of the build directory, e.g. in `cargo:`
+lines, so it must be the same, as in the Linux sandbox. Logs of other build
+systems, e.g. of CMake, are not changed.
 
 Changes the derivations of all crates, since the configure phase is part of
 their build scripts. The `-C metadata` hashes stay the same.
@@ -18,31 +23,34 @@ Upstream status: not proposed yet
 diff -ruN a/configure-crate.nix b/configure-crate.nix
 --- a/configure-crate.nix
 +++ b/configure-crate.nix
-@@ -321,7 +321,13 @@
+@@ -321,7 +321,15 @@
         # We use `env` instead of `export` because it's possible for a Cargo feature name to contain a character that Bash does
         # not support for variables.
         env ${envFeatures} target/build/${crateName}/build_script_build | tee target/build/${crateName}.opt
 -     )${reuseBuildScriptOutputEnd}
 +     )
-+     # Both are installed. For reproducible builds, keep only the lines for cargo
-+     # of the output, all of which is in the build log. Other lines often have
-+     # temporary paths and times, as does the log of autoconf's configure.
++     # Both the output and OUT_DIR are installed. For reproducible builds, keep
++     # only the lines of the output that are used below; the build log has all.
++     # Others often have temporary paths and times, as does the log of autoconf's
++     # configure. That is emptied, not deleted, in case something refers to it.
 +     sed -i '/^cargo:/!d' target/build/${crateName}.opt
 +     find "$OUT_DIR" -type f -name config.log \
-+       -exec grep -q "This file contains any messages produced by compilers while" {} \; -delete${reuseBuildScriptOutputEnd}
++       -exec grep -q "This file contains any messages produced by compilers while" {} \; \
++       -exec chmod u+w {} \; -exec truncate -s 0 {} \; || true${reuseBuildScriptOutputEnd}
  
       set +e
       # We want to support the new prefix invocation syntax which uses two colons
 diff -ruN a/test/default.nix b/test/default.nix
 --- a/test/default.nix
 +++ b/test/default.nix
-@@ -2501,6 +2501,70 @@
+@@ -2501,6 +2501,90 @@
            else
              "touch $out"
          );
 +      # Of the output of a build script, only the lines for cargo are installed,
 +      # but all are in the build log. The log of autoconf's configure in OUT_DIR
-+      # isn't installed. Both would make the build irreproducible.
++      # is emptied. Both would make the build irreproducible. Neither a read-only
++      # log, nor a link to one, nor a missing OUT_DIR is a problem.
 +      buildScriptReproducibleOutputs =
 +        let
 +          crate = mkHostCrate {
@@ -51,7 +59,7 @@ diff -ruN a/test/default.nix b/test/default.nix
 +              name = "build-script-log-src";
 +              paths = [
 +                (mkFile "build.rs" ''
-+                  use std::{env, fs, path::PathBuf, time::SystemTime};
++                  use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, time::SystemTime};
 +
 +                  fn main() {
 +                      let now = format!("{:?}", SystemTime::now());
@@ -62,9 +70,12 @@ diff -ruN a/test/default.nix b/test/default.nix
 +                                    running configure, to aid debugging if configure makes a mistake.";
 +                      fs::write(out.join("build/config.log"), format!("{header}\n{now}\n")).unwrap();
 +                      fs::write(out.join("own/config.log"), "not of autoconf\n").unwrap();
++                      let log = out.join("build/config.log");
++                      fs::set_permissions(&log, fs::Permissions::from_mode(0o444)).unwrap();
++                      std::os::unix::fs::symlink("build/config.log", out.join("link.log")).unwrap();
 +                      println!("running at {now}");
 +                      println!("cargo:rustc-cfg=single_colon");
-+                      println!("  cargo:not-for-cargo={now}");
++                      println!("  cargo:indented={now}");
 +                      println!("cargo::rustc-env=DOUBLE_COLON=yes");
 +                      println!("cargo:warning=a warning");
 +                      print!("last line");
@@ -90,6 +101,20 @@ diff -ruN a/test/default.nix b/test/default.nix
 +            '';
 +          };
 +          lib' = "${crate.lib}/lib";
++          withoutOutDir = mkHostCrate {
++            crateName = "without-out-dir";
++            src = symlinkJoin {
++              name = "without-out-dir-src";
++              paths = [
++                (mkFile "build.rs" ''
++                  fn main() {
++                      std::fs::remove_dir(std::env::var("OUT_DIR").unwrap()).unwrap();
++                  }
++                '')
++                (mkFile "src/lib.rs" "")
++              ];
++            };
++          };
 +        in
 +        runCommand "run-buildRustCrate-buildScriptReproducibleOutputs" { } ''
 +          diff -u - ${lib'}/build-script-log.opt <<EOF
@@ -97,9 +122,11 @@ diff -ruN a/test/default.nix b/test/default.nix
 +          cargo::rustc-env=DOUBLE_COLON=yes
 +          cargo:warning=a warning
 +          EOF
-+          test ! -e ${lib'}/build-script-log.out/build/config.log
-+          test -e ${lib'}/build-script-log.out/own/config.log
-+          for line in "running at " "  cargo:not-for-cargo=" "cargo:rustc-cfg=single_colon" "last line"; do
++          test -e ${lib'}/build-script-log.out/link.log
++          test ! -s ${lib'}/build-script-log.out/build/config.log
++          test -s ${lib'}/build-script-log.out/own/config.log
++          test -e ${withoutOutDir}
++          for line in "running at " "  cargo:indented=" "cargo:rustc-cfg=single_colon" "last line"; do
 +            grep -F -- "$line" ${crate}/configure.log
 +          done
 +          touch $out

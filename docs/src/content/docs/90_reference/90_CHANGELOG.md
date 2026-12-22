@@ -43,13 +43,13 @@ description: A list of all major changes per version.
   value that you set yourself still applies to all targets. All crates built with
   crate2nix's `buildRustCrate` are rebuilt once. nixpkgs' still uses the library's
   name for all targets.
-* Crates whose build script runs autoconf's `configure`, e.g. `jemalloc-sys`, are now
-  reproducible with [crate2nix's
-  `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/)
+* `jemalloc-sys` is now reproducible in the Linux sandbox with [crate2nix's
+  `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/), and so are other
+  crates that only differed in the logs of their build script
   ([#114](https://github.com/nix-community/crate2nix/issues/114)). Of the output of a
-  build script, `lib/<crate>.opt` in the `lib` output has only the lines for cargo now,
-  and autoconf's `config.log` isn't installed. The build log still shows the whole
-  output. This rebuilds all crates once, too.
+  build script, `<crate>.opt` has only the lines that start with `cargo:` now, and
+  autoconf's `config.log` is empty, also for hooks from `postConfigure` on. The build
+  log still shows the whole output. This rebuilds all crates once, too.
 
 ### Documentation
 

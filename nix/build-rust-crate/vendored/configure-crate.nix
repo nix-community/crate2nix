@@ -322,12 +322,14 @@ in
        # not support for variables.
        env ${envFeatures} target/build/${crateName}/build_script_build | tee target/build/${crateName}.opt
      )
-     # Both are installed. For reproducible builds, keep only the lines for cargo
-     # of the output, all of which is in the build log. Other lines often have
-     # temporary paths and times, as does the log of autoconf's configure.
+     # Both the output and OUT_DIR are installed. For reproducible builds, keep
+     # only the lines of the output that are used below; the build log has all.
+     # Others often have temporary paths and times, as does the log of autoconf's
+     # configure. That is emptied, not deleted, in case something refers to it.
      sed -i '/^cargo:/!d' target/build/${crateName}.opt
      find "$OUT_DIR" -type f -name config.log \
-       -exec grep -q "This file contains any messages produced by compilers while" {} \; -delete${reuseBuildScriptOutputEnd}
+       -exec grep -q "This file contains any messages produced by compilers while" {} \; \
+       -exec chmod u+w {} \; -exec truncate -s 0 {} \; || true${reuseBuildScriptOutputEnd}
 
      set +e
      # We want to support the new prefix invocation syntax which uses two colons
