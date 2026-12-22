@@ -5,6 +5,12 @@ description: A list of all major changes per version.
 
 ## Unreleased
 
+### Documentation
+
+* The [flake template](/crate2nix/10_getting_started/20_flake_template_new/) is no
+  longer marked experimental. Its page explains why its `flake.lock` has many
+  inputs. crate2nix's checks now also test the template in a workspace.
+
 ## 0.16.0 (2026-12-20)
 
 crate2nix 0.16.0
