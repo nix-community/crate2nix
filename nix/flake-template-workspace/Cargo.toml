@@ -1,0 +1,5 @@
+# A workspace without a root crate for nix/flake-template-test.nix, which adds
+# the flake.nix and the other files of the flake template.
+[workspace]
+members = ["greeting", "hello"]
+resolver = "2"

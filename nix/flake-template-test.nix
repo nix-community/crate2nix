@@ -1,6 +1,8 @@
-# Builds and tests the `flake-binary` template, and the two setups of the
-# "Recommended setup" page of the docs, with rust-overlay and with fenix, and the build-std recipe,
-# with this crate2nix. Returns an attribute set of checks.
+# Builds and tests the `flake-binary` template, for its stub and for a
+# workspace with two members (as after `nix flake init` in an existing
+# workspace), the two setups of the "Recommended setup" page of the docs, with
+# rust-overlay and with fenix, and the build-std recipe, with this crate2nix.
+# Returns an attribute set of checks.
 #
 # Calls each flake.nix with the inputs of crate2nix's flake, except for
 # rust-overlay, which comes from the template's flake.lock, and fenix, which is
@@ -8,9 +10,10 @@
 # (The other checks avoid `fetchTree`, see crate2nix/flake-module.nix.)
 #
 # So it doesn't test the other inputs in the template's flake.lock: after
-# updating that file, run `nix flake check` in a copy of the template. It also
-# doesn't test the nixpkgs version of the flakes, the shell commands of the
-# page and its section "Without flake-parts".
+# updating that file, run `nix flake init` with the template and the commands
+# of its welcome text in a new directory. It also doesn't test the nixpkgs
+# version of the flakes, the shell commands of the pages and the section
+# "Without flake-parts".
 { lib, system, crate2nix, nixpkgs, flake-parts }:
 let
   template = ../templates/flake-binary;
@@ -71,7 +74,30 @@ let
     ''}";
   };
 
-  testSetup = name: source: inputNames:
+  # The workspace of flake-template-workspace with the files of the template,
+  # as `nix flake init` adds them.
+  workspaceSetup = builtins.path {
+    name = "setup-workspace";
+    path = "${pkgs.runCommand "setup-workspace" { } ''
+      cp -r ${./flake-template-workspace} $out
+      chmod -R u+w $out
+      cp ${template}/{flake.nix,crate2nix-config.nix,rust-toolchain.toml} $out/
+    ''}";
+  };
+
+  # `crates`: the local crates, each with the packages `<crate>` and
+  # `<crate>-doc` and the checks `-clippy` and `-tests`. `main`: the package to check the toolchain of. `run`: a
+  # script that runs the packages and checks their output.
+  testSetup =
+    { name
+    , source
+    , inputNames
+    , crates ? [ "rustnix" ]
+    , main ? "rustnix"
+    , run ? packages: ''
+        ${lib.getExe packages.default} | grep 'Hello Nix flake!'
+      ''
+    }:
     let
       flakeOf = outPath:
         let
@@ -93,7 +119,7 @@ let
 
       # With the `Cargo.nix` that the documented command generates. (Without
       # network, with the vendored crates of `generatedCargoNix`.)
-      generated = crate2nix.tools.${system}.generatedCargoNix { inherit name; src = template; };
+      generated = crate2nix.tools.${system}.generatedCargoNix { inherit name; src = source; };
       project = pkgs.runCommand "${name}-with-cargo-nix" { } ''
         cp -r ${source} $out
         chmod -R u+w $out
@@ -108,7 +134,10 @@ let
       '';
       outputs = flakeOf project;
       checks = outputs.checks.${system};
-      package = outputs.packages.${system}.default;
+      packages = outputs.packages.${system};
+      package = packages.${main};
+      expectedChecks = [ "cargo-nix-up-to-date" ]
+        ++ lib.concatMap (crate: [ "${crate}-clippy" "${crate}-tests" ]) crates;
       channel = (lib.importTOML (source + "/rust-toolchain.toml")).toolchain.channel;
     in
     assert lib.assertMsg
@@ -116,13 +145,16 @@ let
       "${name} declares other inputs than expected: ${builtins.toJSON declared}";
     assert initial.checks.${system} == { };
     assert lib.assertMsg
-      (builtins.attrNames checks == [ "cargo-nix-up-to-date" "rustnix-clippy" "rustnix-tests" ])
+      (builtins.attrNames checks == lib.sort lib.lessThan expectedChecks)
       "${name} has other checks: ${toString (builtins.attrNames checks)}";
+    assert lib.assertMsg
+      (builtins.attrNames packages == lib.sort lib.lessThan (crates ++ map (crate: "${crate}-doc") crates ++ [ "default" "doc" ]))
+      "${name} has other packages: ${toString (builtins.attrNames packages)}";
     assert lib.assertMsg
       (lib.length toolchains == 1 && lib.elem (lib.head toolchains) package.nativeBuildInputs)
       "${name} does not build the crates with the toolchain of its dev shell.";
     pkgs.runCommand name { checks = builtins.attrValues checks; } ''
-      ${package}/bin/rustnix | grep 'Hello Nix flake!'
+      ${run packages}
       ${lib.head toolchains}/bin/rustc --version | grep -F 'rustc ${channel} '
       touch $out
     '';
@@ -161,9 +193,31 @@ in
       touch $out
     '';
 
-  flake-template = testSetup "flake-template" template [ "rust-overlay" ];
-  recommended-setup-rust-overlay =
-    testSetup "recommended-setup-rust-overlay" (setupFromPage "rust-overlay") [ "rust-overlay" ];
-  recommended-setup-fenix =
-    testSetup "recommended-setup-fenix" (setupFromPage "fenix") [ "fenix" ];
+  flake-template = testSetup {
+    name = "flake-template";
+    source = template;
+    inputNames = [ "rust-overlay" ];
+  };
+  # `nix run .#<member>` and `nix build` in a workspace without a root crate.
+  flake-template-workspace = testSetup {
+    name = "flake-template-workspace";
+    source = workspaceSetup;
+    inputNames = [ "rust-overlay" ];
+    crates = [ "greeting" "hello" ];
+    main = "hello";
+    run = packages: ''
+      ${lib.getExe packages.hello} | grep 'Hello Nix workspace!'
+      ${packages.default}/bin/hello | grep 'Hello Nix workspace!'
+    '';
+  };
+  recommended-setup-rust-overlay = testSetup {
+    name = "recommended-setup-rust-overlay";
+    source = setupFromPage "rust-overlay";
+    inputNames = [ "rust-overlay" ];
+  };
+  recommended-setup-fenix = testSetup {
+    name = "recommended-setup-fenix";
+    source = setupFromPage "fenix";
+    inputNames = [ "fenix" ];
+  };
 }

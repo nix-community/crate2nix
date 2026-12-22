@@ -1,8 +1,6 @@
 ---
 title: Rust Project via Flake Template
 description: How to create a new rust project using crate2nix via flakes.
-sidebar:
-  badge: { text: 'Experimental', variant: 'caution' }
 ---
 
 * *️⃣ Uses [nix flakes](https://zero-to-nix.com/concepts/flakes).
@@ -33,6 +31,19 @@ In an existing project:
 * If you had no `Cargo.lock`, run `nix develop -c cargo generate-lockfile` after the
   `git add .` below, since the one from the template is for the stub.
 * Add `/result*` to your `.gitignore`, the links that `nix build` creates.
+
+## The size of `flake.lock`
+
+Your `flake.lock` will have about 15 inputs, though `flake.nix` declares only four:
+it also locks the inputs of crate2nix's own flake, which are mostly for its
+development and tests (more versions of nixpkgs, devshell, git-hooks, cachix). Recent
+versions of Nix only download the inputs that your build evaluates, so this costs
+little beyond a long lock file to review. `nix flake archive` does download all of
+them.
+
+crate2nix's own nixpkgs builds the `crate2nix` of your dev shell. To use your
+nixpkgs for it instead, add `inputs.nixpkgs.follows = "nixpkgs";` to the `crate2nix`
+input, which also drops one nixpkgs from the lock.
 
 ## Recommended settings
 
