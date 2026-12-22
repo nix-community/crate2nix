@@ -21,6 +21,11 @@ let
   pkgs = nixpkgs.legacyPackages.${system};
 
   lock = builtins.fromJSON (builtins.readFile (template + "/flake.lock"));
+  # The commit of crate2nix that `nix flake init` gives users, and the latest
+  # release (see RELEASE.md).
+  templateCrate2nix = lock.nodes.${lock.nodes.${lock.root}.inputs.crate2nix}.locked;
+  ownLock = builtins.fromJSON (builtins.readFile ../flake.lock);
+  stableCrate2nix = ownLock.nodes.${ownLock.nodes.${ownLock.root}.inputs.crate2nix_stable}.locked;
   rustOverlaySource = builtins.fetchTree lock.nodes.${lock.nodes.${lock.root}.inputs.rust-overlay}.locked;
   rust-overlay = rustOverlaySource // (import "${rustOverlaySource}/flake.nix").outputs {
     self = rust-overlay;
@@ -192,6 +197,17 @@ in
       ${app}/bin/rustnix | grep -F 'Hello Nix flake!'
       touch $out
     '';
+
+  # Users of the template get the latest release, not some commit of master.
+  flake-template-locks-release =
+    pkgs.runCommand "flake-template-locks-release" { } (
+      if templateCrate2nix.rev == stableCrate2nix.rev then "touch $out" else ''
+        echo "templates/flake-binary/flake.lock locks crate2nix at ${templateCrate2nix.rev}," >&2
+        echo "but the input crate2nix_stable of flake.nix, the latest release, is at" >&2
+        echo "${stableCrate2nix.rev}. After a release, lock the template to it, see RELEASE.md." >&2
+        exit 1
+      ''
+    );
 
   flake-template = testSetup {
     name = "flake-template";
