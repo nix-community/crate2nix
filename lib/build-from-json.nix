@@ -212,13 +212,18 @@ let
         (builtins.attrNames crate2nixConfigIgnoredDefaults);
       features = lib.intersectLists [ "rootFeatures" "featureUnification" "resolverVersion" ] ignored;
       layerSettings = crate2nixConfigIgnoredLayerSettings;
+      # JSON mode has no `rustProjectJson`.
+      rustProject = map (name: "rustProject.${name}")
+        (builtins.filter (name: crate2nixConfigLib.isSet crate2nixConfigTargetEvaluation.options.rustProject.${name})
+          (builtins.attrNames crate2nixConfigLib.rustProjectOptions));
       docFeatures = builtins.filter (lib.hasSuffix ".doc.features") layerSettings;
     in
-    lib.optional (ignored ++ layerSettings != [ ])
-      ("crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " (ignored ++ layerSettings)}."
+    lib.optional (ignored ++ layerSettings ++ rustProject != [ ])
+      ("crate2nix: JSON mode ignores these crate2nixConfig options: ${lib.concatStringsSep ", " (ignored ++ layerSettings ++ rustProject)}."
         + lib.optionalString (features != [ ]) " Pass the features to `crate2nix generate --format json`."
         + lib.optionalString (layerSettings != docFeatures) " Checks and test runs need a generated Cargo.nix."
-        + lib.optionalString (docFeatures != [ ]) " The docs have the features of `build`; other features need a generated Cargo.nix.");
+        + lib.optionalString (docFeatures != [ ]) " The docs have the features of `build`; other features need a generated Cargo.nix."
+        + lib.optionalString (rustProject != [ ]) " `rustProjectJson` needs a generated Cargo.nix.");
 
   # Warns once, when the config is first used or inspected.
   crate2nixConfigIgnoredChecked =

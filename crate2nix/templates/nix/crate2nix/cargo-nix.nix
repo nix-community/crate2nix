@@ -483,6 +483,13 @@ lib.optionalAttrs (rootPackageId != null) {
   # The graph of all workspace members (and the root crate) as a JSON file.
   crateGraphJson = pkgs.writeText "crate-graph.json" (builtins.toJSON (crateGraph { }));
 
+  # The `rust-project.json` for rust-analyzer, as a derivation, e.g.
+  # `nix build -f Cargo.nix rustProjectJson -o rust-project.json` in the
+  # workspace root: the crate graph with the sources of the dependencies and
+  # the build script results and proc-macros that Nix built. See
+  # https://nix-community.github.io/crate2nix/30_building/70_rust_analyzer/
+  rustProjectJson = internal.rustProjectJsonFor { inherit localCratesSrc; };
+
   # The files of a local crate that are part of its source by default, as a
   # `lib.fileset`. Takes the same argument as `localCratesFileset`, e.g. to
   # extend it:

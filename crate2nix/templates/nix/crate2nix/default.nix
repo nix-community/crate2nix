@@ -317,6 +317,10 @@ rec {
       # Filter out nix-build result symlinks
       || (type == "symlink" && lib.hasPrefix "result" baseName)
 
+      # Filter out the project file for rust-analyzer: `nix build
+      # rustProjectJson -o rust-project.json` would change the sources
+      || baseName == "rust-project.json"
+
       # Filter out IDE config
       || (type == "directory" && (baseName == ".idea" || baseName == ".vscode"))
       || lib.hasSuffix ".iml" baseName
@@ -4739,6 +4743,875 @@ rec {
     };
 
   /*
+    The crates of `rustProjectJson` (`rust-project.json` for rust-analyzer),
+    as far as they are known without building anything: `{ crates; facts; }`.
+
+    * `crates`: the entries of `crates` in the file, each with two
+      attributes that the builder of `rustProjectJsonFor` uses and removes:
+      `packageId` and `isBuildScript`. Strings that start with
+      `rustProjectSrc` refer to the directory of the crate in its source in
+      the store.
+    * `facts`: by package id, what the builder adds from other derivations:
+      `{ crateName; dir; src; member; buildScript; procMacro; rustcOpts; }`.
+
+    The project has the crates that the workspace members need to build and
+    to test on this platform. Every crate appears once, with the features
+    that all members and their tests enable together, whatever
+    `featureUnification` the builds use, so that rust-analyzer sees one
+    consistent graph: uniting only the features of separately resolved
+    graphs misses optional dependencies. Also with cargo's resolver "2", the
+    crates built for the target and for the build platform aren't separate,
+    as with rust-analyzer and cargo.
+
+    `localCratesSrc` is that of Cargo.nix, not the option: the paths of the
+    local crates are those of the checkout, relative to the workspace root.
+  */
+  rustProjectCrates =
+    { localCratesSrc }:
+    let
+      # The graphs with featureUnification = "workspace". Also with another
+      # one, crates have the same derivations as in the builds where
+      # features and dependencies are the same.
+      graphs = workspaceBuiltRustCrates;
+
+      # The features of each crate, resolved together for the target and the
+      # build platform.
+      unitedFeatures =
+        if splitHostFeatures then
+          mergeWorkspaceFeatures {
+            runTests = true;
+            target = makeDefaultTarget stdenv.hostPlatform // {
+              test = true;
+            };
+          }
+        else
+          graphs.test.features;
+      featuresOf = lib.mapAttrs (
+        packageId: _:
+        sortedUnique (
+          unitedFeatures.${packageId} or [ ]
+          # What only the build platform enables (cross-compiling).
+          ++ graphs.test.features.${packageId} or [ ]
+          ++ graphs.test.build.features.${packageId} or [ ]
+        )
+      ) crates;
+
+      isLocal = packageId: crates.${packageId} ? localCrate;
+      isMember = lib.genAttrs workspaceMemberIds (_: true);
+      # Whether the crate has a library (known for workspace members).
+      hasLib = packageId: crates.${packageId}.hasLib or true;
+      libNameOf =
+        packageId:
+        lib.replaceStrings [ "-" ] [ "_" ] (crates.${packageId}.libName or crates.${packageId}.crateName);
+
+      # A crate in the graph for the target or for the build platform, with
+      # its dependencies: `normal`, and for the workspace members `dev` and
+      # `build`, as `{ name; packageId; graph; }`, `name` the name in the
+      # code.
+      nodeOf =
+        graph: packageId:
+        let
+          crateConfig = crates.${packageId};
+          member = isMember ? ${packageId};
+          enabled = enabledCrateDependencies {
+            crateConfigs = crates;
+            inherit packageId graph;
+            features = featuresOf.${packageId};
+            withDevDependencies = false;
+          };
+          drops = (docBuildSettingsOf { inherit graph packageId; }).dropDependencies or false;
+          edges =
+            forBuild:
+            map (dependency: {
+              name = lib.replaceStrings [ "-" ] [ "_" ] (dependency.rename or (libNameOf dependency.packageId));
+              inherit (dependency) packageId;
+              graph = if forBuild || isProcMacroDependency crates dependency then graph.build else graph;
+            });
+        in
+        {
+          key = "${if graph.forHost then "host" else "target"} ${packageId}";
+          inherit packageId graph;
+          normal = lib.optionals (!drops) (edges false enabled.dependencies);
+          dev = lib.optionals (member && !drops) (
+            edges false (filterEnabledDependencies {
+              dependencies = crateConfig.devDependencies or [ ];
+              features = featuresOf.${packageId};
+              inherit (graph) target;
+              featureMap = crateConfig.features or { };
+            })
+          );
+          build = lib.optionals (member && !drops) (edges true enabled.buildDependencies);
+        };
+      closure = builtins.genericClosure {
+        startSet = map (
+          packageId:
+          nodeOf (if crates.${packageId}.procMacro or false then graphs.test.build else graphs.test) packageId
+        ) workspaceMemberIds;
+        operator =
+          node:
+          map ({ graph, packageId, ... }: nodeOf graph packageId) (node.normal ++ node.dev ++ node.build);
+      };
+      # By package id: of a crate in both graphs, that for the target.
+      nodes = builtins.listToAttrs (
+        map (node: lib.nameValuePair node.packageId node) (
+          builtins.filter (node: !node.graph.forHost) closure
+          ++ builtins.filter (node: node.graph.forHost) closure
+        )
+      );
+      packageIds = lib.unique (map (node: node.packageId) closure);
+
+      # rust-analyzer needs a graph without cycles, and its crate for a
+      # library is also that of the unit tests, with the dev-dependencies.
+      # So leave out the dev-dependencies of a library that (also through
+      # other dev-dependencies) depend on it. Only local crates can, and
+      # those that depend on local ones (`[patch]`).
+      reachesLocal = lib.mapAttrs (
+        packageId: node: isLocal packageId || lib.any (dep: reachesLocal.${dep.packageId}) node.normal
+      ) nodes;
+      devDependenciesOfLibs =
+        let
+          reaches =
+            added: from: to:
+            lib.any ({ key }: key == to) (
+              builtins.genericClosure {
+                startSet = [ { key = from; } ];
+                operator =
+                  { key }:
+                  map (dep: { key = dep.packageId; }) (
+                    builtins.filter (dep: reachesLocal.${dep.packageId}) (nodes.${key}.normal ++ added.${key} or [ ])
+                  );
+              }
+            );
+          add =
+            added:
+            { from, dep }:
+            if reachesLocal.${dep.packageId} && reaches added dep.packageId from then
+              added
+            else
+              added // { ${from} = added.${from} or [ ] ++ [ dep ]; };
+        in
+        lib.foldl' add { } (
+          lib.concatMap (
+            packageId:
+            map (dep: {
+              from = packageId;
+              inherit dep;
+            }) nodes.${packageId}.dev
+          ) (builtins.filter hasLib workspaceMemberIds)
+        );
+
+      # The derivation whose proc-macro or build script results the project
+      # has: that of the builds, unless only the tests need the crate or
+      # features of it. Then that of the tests, maybe with their profile.
+      derivationOf =
+        packageId:
+        let
+          inherit (nodes.${packageId}) graph;
+          pick = graphs: if graph.forHost then graphs.build else graphs;
+          forBuild = pick graphs.build;
+          forTests = pick graphs.test;
+          sameFeatures =
+            forBuild.features ? ${packageId}
+            && forBuild.features.${packageId} == forTests.features.${packageId} or [ ];
+        in
+        (if sameFeatures then forBuild else forTests).crates.${packageId};
+
+      hasBuildScript = packageId: crates.${packageId}.hasBuildScript or false;
+
+      # The directory of the workspace root: that of the first
+      # `.cargo/config.toml`, else that of Cargo.nix.
+      workspaceRoot =
+        if dotCargoConfigDirs != [ ] then builtins.head dotCargoConfigDirs else localCratesSrc "";
+      # The directory of a crate: for a local one in the checkout, relative
+      # to the workspace root, otherwise `rustProjectSrc`.
+      dirOf =
+        packageId:
+        let
+          path = crates.${packageId}.localCrate.relativePath or null;
+        in
+        if !(isLocal packageId) then
+          rustProjectSrc
+        else if path != null then
+          relativePathFrom (toString workspaceRoot) (toString (localCratesSrc path))
+        # Generated with an absolute path.
+        else
+          toString crates.${packageId}.localCrate.src;
+      inDir = dir: path: if dir == "." then path else "${dir}/${path}";
+
+      # The `[env]` of .cargo/config.toml, by whether it wins over the `env`
+      # of the crate.
+      dotCargoConfigEnv =
+        force:
+        lib.mapAttrs (_: var: var.value) (
+          lib.filterAttrs (_: var: var.force == force) dotCargoConfigResolved.env.vars
+        );
+      # The names of the attributes that every crate derivation has.
+      commonAttrs = rustProjectToolchain.crate.drvAttrs or { };
+      envOf =
+        packageId:
+        let
+          crateConfig = crates.${packageId};
+          inherit (crateConfig) version;
+          withoutBuild = builtins.head (lib.splitString "+" version);
+          release = builtins.head (lib.splitString "-" withoutBuild);
+          numbers = lib.splitString "." release;
+          number = lib.elemAt (
+            numbers
+            ++ [
+              "0"
+              "0"
+            ]
+          );
+          drv = derivationOf packageId;
+        in
+        {
+          CARGO_MANIFEST_DIR = dirOf packageId;
+          CARGO_PKG_NAME = crateConfig.crateName;
+          CARGO_PKG_VERSION = version;
+          CARGO_PKG_VERSION_MAJOR = number 0;
+          CARGO_PKG_VERSION_MINOR = number 1;
+          CARGO_PKG_VERSION_PATCH = number 2;
+          CARGO_PKG_VERSION_PRE = lib.removePrefix "-" (lib.removePrefix release withoutBuild);
+          CARGO_PKG_AUTHORS = lib.concatStringsSep ":" (crateConfig.authors or [ ]);
+          CARGO_PKG_DESCRIPTION = crateConfig.description or "";
+          CARGO_PKG_HOMEPAGE = crateConfig.homepage or "";
+          CARGO_PKG_REPOSITORY = crateConfig.repository or "";
+          CARGO_PKG_LICENSE = crateConfig.license or "";
+          CARGO_PKG_LICENSE_FILE = "";
+          CARGO_PKG_README = crateConfig.readme or "";
+          CARGO_PKG_RUST_VERSION = "";
+        }
+        // dotCargoConfigEnv false
+        # Like the build: the `env` of crate2nixConfig, and the variables
+        # that crate overrides add. All attributes of the derivation that
+        # are neither those of every crate nor data of the crate.
+        // lib.mapAttrs (_: testRunEnvValue) (
+          lib.filterAttrs (_: value: value != null && !(builtins.isList value)) (
+            removeAttrs (lib.filterAttrs (
+              name: _:
+              crate2nixConfigLib.isEnvironmentVariable name
+              && !(commonAttrs ? ${name})
+              && !(crateConfig ? ${name})
+            ) (drv.drvAttrs or { })) [ "CARGO_CRATE_NAME" ]
+          )
+        )
+        // dotCargoConfigEnv true;
+
+      libIndex = builtins.listToAttrs (
+        lib.imap0 (index: packageId: lib.nameValuePair packageId index) libs
+      );
+      libs = builtins.filter hasLib packageIds;
+      depsTo =
+        dependencies:
+        map (
+          { name, packageId, ... }:
+          {
+            crate = libIndex.${packageId};
+            inherit name;
+          }
+        ) dependencies;
+      # Each name once: a dependency can be listed for several platforms or
+      # kinds.
+      uniqueByName =
+        dependencies:
+        builtins.attrValues (
+          builtins.listToAttrs (map (dep: lib.nameValuePair dep.name dep) (lib.reverseList dependencies))
+        );
+
+      crateEntry =
+        packageId:
+        {
+          name,
+          path,
+          kind,
+          dependencies,
+          env ? { },
+          isBuildScript ? false,
+        }:
+        let
+          crateConfig = crates.${packageId};
+          dir = dirOf packageId;
+          excluded =
+            if isLocal packageId then
+              [
+                "target"
+                ".git"
+                ".jj"
+                ".direnv"
+                "node_modules"
+              ]
+            # As rust-analyzer does for the dependencies of cargo packages.
+            else
+              [
+                "tests"
+                "examples"
+                "benches"
+              ];
+        in
+        {
+          inherit packageId isBuildScript;
+          display_name = name;
+          root_module = inDir dir path;
+          edition = crateConfig.edition or "2015";
+          inherit (crateConfig) version;
+          deps = depsTo (uniqueByName dependencies);
+          # As buildRustCrate: without `dep:<name>` and `<name>/<feature>`.
+          cfg = map (feature: "feature=${builtins.toJSON feature}") (
+            builtins.filter (
+              feature: !(lib.hasInfix "/" feature || lib.hasPrefix "dep:" feature)
+            ) featuresOf.${packageId}
+          );
+          env =
+            envOf packageId
+            // {
+              CARGO_CRATE_NAME = lib.replaceStrings [ "-" ] [ "_" ] name;
+            }
+            // env;
+          is_workspace_member = isLocal packageId;
+          source = {
+            include_dirs = [ dir ];
+            exclude_dirs = map (inDir dir) excluded;
+          };
+          is_proc_macro = kind == "proc-macro";
+          # Where cargo runs `rustc`, and so the proc-macros: a relative
+          # `CARGO_MANIFEST_DIR` starts here.
+          proc_macro_cwd = if isLocal packageId then "." else dir;
+        }
+        // lib.optionalAttrs (isCrossCompiling && !nodes.${packageId}.graph.forHost && !isBuildScript) {
+          target = stdenv.hostPlatform.rust.rustcTargetSpec;
+        }
+        // lib.optionalAttrs (isMember ? ${packageId}) {
+          build = {
+            # As cargo's package id specification, for the commands.
+            label = "${crateConfig.crateName}@${crateConfig.version}";
+            build_file = inDir dir "Cargo.toml";
+            # rust-analyzer shows a *Run* button for every `main` function,
+            # except in a "lib". So also those whose `main` isn't what
+            # `cargo run` runs are "lib".
+            target_kind =
+              if kind == "test" then
+                "test"
+              else if kind == "bin" && builtins.length (binsOf crateConfig) == 1 then
+                "bin"
+              else
+                "lib";
+          };
+        };
+
+      libEntry =
+        packageId:
+        crateEntry packageId {
+          name = libNameOf packageId;
+          path = crates.${packageId}.libPath or "src/lib.rs";
+          kind = if crates.${packageId}.procMacro or false then "proc-macro" else "lib";
+          dependencies = nodes.${packageId}.normal ++ devDependenciesOfLibs.${packageId} or [ ];
+        };
+
+      binsOf =
+        crateConfig:
+        builtins.filter (bin: bin ? path && (bin.name or "") != ",") (crateConfig.crateBin or [ ]);
+
+      # The other targets of a workspace member.
+      targetEntries =
+        packageId:
+        let
+          crateConfig = crates.${packageId};
+          node = nodes.${packageId};
+          dependencies =
+            lib.optional (hasLib packageId) {
+              name = libNameOf packageId;
+              inherit packageId;
+            }
+            ++ node.normal
+            ++ node.dev;
+          target =
+            kind: env:
+            { name, path, ... }:
+            crateEntry packageId {
+              inherit
+                name
+                path
+                kind
+                dependencies
+                env
+                ;
+            };
+          # Set by cargo for integration tests and benchmarks.
+          binExes = builtins.listToAttrs (
+            map (bin: lib.nameValuePair "CARGO_BIN_EXE_${bin.name}" "target/debug/${bin.name}") (
+              binsOf crateConfig
+            )
+          );
+          withBinName = kind: { name, ... }@t: target kind { CARGO_BIN_NAME = name; } t;
+        in
+        map (withBinName "bin") (binsOf crateConfig)
+        ++ map (target "test" binExes) (crateConfig.testTargets or [ ])
+        ++ map (withBinName "example") (crateConfig.examples or [ ])
+        ++ map (target "bench" binExes) (crateConfig.benches or [ ])
+        ++ lib.optional (hasBuildScript packageId) (
+          crateEntry packageId {
+            name = "build_script_build";
+            path = crateConfig.build or "build.rs";
+            kind = "build-script";
+            dependencies = node.build;
+            isBuildScript = true;
+          }
+        );
+
+      facts = lib.genAttrs packageIds (
+        packageId:
+        let
+          crateConfig = crates.${packageId};
+          drv = derivationOf packageId;
+          rustcOpts = drv.extraRustcOpts or [ ];
+        in
+        {
+          inherit (crateConfig) crateName;
+          dir = dirOf packageId;
+          rustcOpts = lib.optionals (lib.any (lib.hasInfix "--cfg") rustcOpts) rustcOpts;
+          buildScript =
+            if !(hasBuildScript packageId) then
+              null
+            # Not the whole crate, which may not compile while you edit it.
+            else if isLocal packageId then
+              buildScriptResults drv
+            else
+              lib.getLib drv;
+          procMacro = if crateConfig.procMacro or false then lib.getLib drv else null;
+        }
+        // lib.optionalAttrs (!(isLocal packageId)) {
+          src = patchedCrateSrc drv;
+          member = drv.workspace_member or ".";
+        }
+      );
+    in
+    {
+      crates = map libEntry libs ++ lib.concatMap targetEntries workspaceMemberIds;
+      inherit facts;
+    };
+
+  # Stands for the directory of a crate in its source in the store, see
+  # `rustProjectCrates`.
+  rustProjectSrc = "@crate2nix-src@";
+
+  # The path `to` relative to the directory `from`, both absolute.
+  relativePathFrom =
+    from: to:
+    let
+      segments = path: builtins.filter (segment: segment != "") (lib.splitString "/" path);
+      go =
+        from: to:
+        if from != [ ] && to != [ ] && builtins.head from == builtins.head to then
+          go (builtins.tail from) (builtins.tail to)
+        else
+          map (_: "..") from ++ to;
+      relative = go (segments from) (segments to);
+    in
+    if relative == [ ] then "." else lib.concatStringsSep "/" relative;
+
+  /*
+    The source of the crate `drv` (a crate derivation), unpacked and patched
+    as for its build, but without building its dependencies. If nothing
+    changes the source, the derivation only depends on it: then crates with
+    different features or toolchains share it, and a source that is a
+    directory (e.g. a git repository) isn't copied but linked.
+  */
+  patchedCrateSrc =
+    drv:
+    let
+      name = "${drv.crateName}-${drv.version}-src";
+      isSet =
+        attr:
+        !(builtins.elem (drv.${attr} or null) [
+          null
+          ""
+          [ ]
+        ]);
+      isChanged = lib.any isSet [
+        "preUnpack"
+        "postUnpack"
+        "unpackPhase"
+        "unpackCmd"
+        "sourceRoot"
+        "setSourceRoot"
+        "srcs"
+        "prePatch"
+        "patches"
+        "postPatch"
+        "patchPhase"
+      ];
+    in
+    if isChanged && drv ? overrideAttrs then
+      withoutCrateDependencies drv {
+        inherit name;
+        configurePhase = ":";
+        buildPhase = ":";
+        installPhase = ''cp -r . "$out"'';
+      }
+    else
+      pkgs.buildPackages.stdenvNoCC.mkDerivation {
+        inherit name;
+        inherit (drv) src;
+        preferLocalBuild = true;
+        buildCommand = ''
+          if [ -d "$src" ]; then
+            ln -s "$src" "$out"
+          else
+            unpackPhase
+            mv "$sourceRoot" "$out"
+          fi
+        '';
+      };
+
+  /*
+    The results of the build script of the crate `drv` (a crate derivation),
+    in the layout of its `lib` output: `lib/<crate>.out` (`OUT_DIR`) and
+    `lib/<crate>.opt` (what it printed), and `lib/<crate>.dir`, the
+    directory of the crate in the build. The crate itself isn't compiled.
+
+    Of its normal dependencies, only those with `links` are built, whose
+    variables (`DEP_<LINKS>_*`) the build script may read: so one broken
+    crate of the workspace doesn't affect those that depend on it.
+  */
+  buildScriptResults =
+    drv:
+    if drv ? override && drv ? overrideAttrs then
+      withoutCrateDependencies
+        (drv.override {
+          dependencies = builtins.filter (dep: (dep.crateLinks or "") != "") (drv.completeDeps or [ ]);
+        })
+        (old: {
+          name = "${old.name}-build-script";
+          # With what the build script needs.
+          inherit (old)
+            dependencies
+            completeDeps
+            buildDependencies
+            completeBuildDeps
+            buildInputs
+            completePropagatedBuildInputs
+            ;
+          buildPhase = ":";
+          installPhase = ''
+            mkdir -p $out/lib
+            for i in out opt; do
+              if [ -e "target/build/$crateName.$i" ]; then
+                cp -r "target/build/$crateName.$i" $out/lib
+              fi
+            done
+            pwd > "$out/lib/$crateName.dir"
+          '';
+        })
+    else
+      lib.getLib drv;
+
+  # The crate derivation `drv` with one output, without its dependencies,
+  # and with the attributes `attrs` (or a function of the old ones). For
+  # derivations that don't compile the crate.
+  withoutCrateDependencies =
+    drv: attrs:
+    drv.overrideAttrs (
+      old:
+      {
+        outputs = [ "out" ];
+        outputDev = [ "out" ];
+        dependencies = [ ];
+        completeDeps = [ ];
+        buildDependencies = [ ];
+        completeBuildDeps = [ ];
+        buildInputs = [ ];
+        completePropagatedBuildInputs = [ ];
+        dontFixup = true;
+      }
+      // (if lib.isFunction attrs then attrs old else attrs)
+    );
+
+  /*
+    The toolchain that the crates are built with, for `rustProjectJson`:
+    `{ crate; inputs; librarySrc; }`, `inputs` the packages with `rustc` and
+    `cargo`, and `librarySrc` the source of the standard library for a
+    `rustc` of nixpkgs, which doesn't contain it, otherwise null. Read from
+    `crate`, a crate with a name that has no crate override.
+  */
+  rustProjectToolchain =
+    let
+      crate = buildRustCrateForPkgs pkgs {
+        crateName = "crate2nix-rust-project";
+        version = "0.0.0";
+        src = null;
+        sha256 = "";
+      };
+      inputs = builtins.filter (input: (input.pname or null) != "jq" && !(input ? bintools)) (
+        crate.nativeBuildInputs or [ ]
+      );
+      # The wrapper of nixpkgs, `<target>-rustc` when cross-compiling.
+      rustc = lib.findFirst (
+        input: lib.hasSuffix "rustc" (input.pname or "") && input ? unwrapped && input ? src
+      ) null inputs;
+    in
+    {
+      inherit crate inputs;
+      librarySrc =
+        if rustc != null then
+          (pkgs.buildPackages.makeRustPlatform {
+            inherit rustc;
+            cargo = pkgs.buildPackages.cargo;
+          }).rustLibSrc
+        else
+          null;
+    };
+
+  # The options `rustProject` of crate2nixConfig.
+  rustProjectOptions =
+    if usesCrate2nixConfig then
+      builtins.seq crate2nixConfigResolved.validated crate2nixConfigResolved.config.rustProject
+    else
+      {
+        check = "cargo";
+        sysrootSrc = null;
+      };
+
+  /*
+    The `rust-project.json` of the workspace for rust-analyzer, see
+    `rustProjectCrates`. The results of the build scripts are only known
+    after the build, so the derivation adds them, rather than the evaluation:
+    no import from derivation.
+  */
+  rustProjectJsonFor =
+    { localCratesSrc }:
+    let
+      project = rustProjectCrates { inherit localCratesSrc; };
+      inherit (rustProjectOptions) check sysrootSrc;
+      toolchain = rustProjectToolchain;
+      optional = value: if value == null then "" else "${value}";
+      # The arguments of cargo after the subcommand.
+      targetArgs = lib.optionals isCrossCompiling [
+        "--target"
+        stdenv.hostPlatform.rust.rustcTargetSpec
+      ];
+      runnables = lib.optionals (check == "cargo") (
+        [
+          {
+            kind = "flycheck";
+            args = [
+              "check"
+              "-p"
+              "{label}"
+              "--all-targets"
+              "--keep-going"
+              "--message-format=json"
+            ]
+            ++ targetArgs;
+          }
+        ]
+        # They would run on this machine.
+        ++ lib.optionals (!isCrossCompiling) [
+          {
+            kind = "run";
+            args = [
+              "run"
+              "-p"
+              "{label}"
+            ];
+          }
+          {
+            kind = "testOne";
+            args = [
+              "test"
+              "-p"
+              "{label}"
+              "--"
+              "{test_id}"
+              "--exact"
+              "--show-output"
+            ];
+          }
+        ]
+      );
+      input = pkgs.buildPackages.writeText "rust-project-input.json" (
+        builtins.toJSON {
+          inherit (project) crates;
+          inherit runnables;
+        }
+      );
+      addFacts = lib.concatStrings (
+        lib.mapAttrsToList (
+          packageId: facts:
+          "addFacts "
+          + lib.escapeShellArgs [
+            packageId
+            facts.crateName
+            facts.dir
+            (optional (facts.src or null))
+            # Null if the crate has to be searched for.
+            (if facts ? member && facts.member == null then "" else facts.member or ".")
+            (optional facts.buildScript)
+            (optional facts.procMacro)
+            (toString facts.rustcOpts)
+          ]
+          + "\n"
+        ) project.facts
+      );
+    in
+    pkgs.buildPackages.runCommand "rust-project.json"
+      {
+        nativeBuildInputs = toolchain.inputs ++ [ pkgs.buildPackages.jq ];
+        preferLocalBuild = true;
+        passthru = { inherit project; };
+      }
+      ''
+        rustc=$(type -P rustc)
+        sysroot=$(rustc --print sysroot)
+
+        # The source of the standard library. The one of the toolchain can
+        # consist of links: rust-analyzer gets the directory they lead to.
+        sysroot_src=${lib.escapeShellArg (optional sysrootSrc)}
+        if [ -n "$sysroot_src" ]; then
+          if [ ! -e "$sysroot_src/core/src/lib.rs" ]; then
+            echo "error: rustProject.sysrootSrc of crate2nixConfig, $sysroot_src, isn't the source of the standard library:" >&2
+            echo "  it has no core/src/lib.rs. It must be the directory \`lib/rustlib/src/rust/library\` of rust-src." >&2
+            exit 1
+          fi
+        else
+          sysroot_src=${lib.escapeShellArg (optional toolchain.librarySrc)}
+          # In a toolchain that consists of links to its components, the
+          # sysroot can be only the component with rustc.
+          for directory in "$(dirname "$rustc")/.." "$sysroot"; do
+            library=$directory/lib/rustlib/src/rust/library
+            if [ -e "$library/core/src/lib.rs" ]; then
+              real=$(realpath "$library/core/src/lib.rs")
+              real=''${real%/core/src/lib.rs}
+              if [ -e "$real/std/src/lib.rs" ]; then
+                sysroot_src=$real
+              else
+                sysroot_src=$(realpath "$library")
+              fi
+            fi
+          done
+        fi
+        if [ -z "$sysroot_src" ]; then
+          echo "warning: the Rust toolchain has no source of the standard library, so rust-analyzer won't know \`std\`." >&2
+          echo "  Add the component \`rust-src\` to the toolchain, or set \`rustProject.sysrootSrc\` in crate2nixConfig." >&2
+        fi
+        if [ ! -e "$sysroot/libexec/rust-analyzer-proc-macro-srv" ]; then
+          echo "warning: the Rust toolchain has no \`rust-analyzer-proc-macro-srv\`: rust-analyzer may not expand proc-macros." >&2
+        fi
+
+        # Lines of `<package id> <kind> <value>`, separated by tabs.
+        facts=$NIX_BUILD_TOP/facts
+        touch "$facts"
+
+        # The directory of the crate $2 in $1 with its Cargo.toml.
+        searchCrate() {
+          local manifest
+          while IFS= read -r manifest; do
+            if sed -n '/^\[package\]/,/^\[[^p]/p' "$manifest" \
+              | grep -qE "^name[[:space:]]*=[[:space:]]*[\"']$2[\"']"; then
+              dirname "$manifest"
+              return
+            fi
+          done < <(find "$1/" -name Cargo.toml | sort)
+          echo "error: no Cargo.toml of the crate $2 in $1" >&2
+          return 1
+        }
+
+        addFacts() {
+          local id=$1 name=$2 dir=$3 src=$4 member=$5 script=$6 procMacro=$7 rustcOpts=$8 line
+          fact() { printf '%s\t%s\t%s\n' "$id" "$1" "$2" >> "$facts"; }
+
+          if [ -n "$src" ]; then
+            dir=$(realpath "$src")
+            if [ -z "$member" ]; then
+              dir=$(searchCrate "$dir" "$name")
+            elif [ "$member" != . ]; then
+              dir=$(realpath "$dir/$member")
+            fi
+            fact dir "$dir"
+          fi
+
+          if [ -n "$procMacro" ]; then
+            local dylib
+            dylib=$(find "$procMacro/lib" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dylib' \) | head -n 1)
+            if [ -z "$dylib" ]; then
+              echo "error: no library of the proc-macro $name in $procMacro/lib" >&2
+              exit 1
+            fi
+            fact dylib "$dylib"
+          fi
+
+          # `--cfg` in the flags for rustc, which are shell code for
+          # buildRustCrate.
+          if [ -n "$rustcOpts" ]; then
+            eval "set -- $rustcOpts"
+            while [ $# -gt 0 ]; do
+              case $1 in
+                --cfg) fact cfg "$2"; shift ;;
+                --cfg=*) fact cfg "''${1#--cfg=}" ;;
+              esac
+              shift
+            done
+          fi
+
+          # An override can turn the build script off: then there is no `.opt`.
+          if [ -n "$script" ] && [ -e "$script/lib/$name.opt" ]; then
+            local out=$script/lib/$name.out buildDir=/none
+            fact env "OUT_DIR=$out"
+            fact out "$out"
+            if [ -e "$script/lib/$name.dir" ]; then
+              buildDir=$(cat "$script/lib/$name.dir")
+            fi
+            # Paths in the build directory: of OUT_DIR, and of the source.
+            sed -n \
+              -e "s#[^[:space:]\"'=:]*/target/build/$name\.out#$out#g" \
+              -e "s#$buildDir\([/\"':[:space:]]\|\$\)#$dir\1#g" \
+              -e 's/^cargo::\{0,1\}rustc-\(cfg\|env\)=/\1\t/p' \
+              "$script/lib/$name.opt" \
+              | while IFS= read -r line; do
+                printf '%s\t%s\n' "$id" "$line"
+              done >> "$facts"
+          fi
+        }
+        ${addFacts}
+        jq --rawfile facts "$facts" \
+          --arg sysroot "$sysroot" \
+          --arg sysroot_src "$sysroot_src" \
+          --arg env "$(type -P env)" \
+          --arg rustc "$rustc" \
+          --arg rustdoc "$(type -P rustdoc || true)" \
+          --arg cargo "$(type -P cargo || echo cargo)" \
+          '
+          # The facts by package id and kind, as lists.
+          (reduce ($facts | split("\n")[] | select(. != "") | split("\t")) as $f ({ };
+            .[$f[0]][$f[1]] += [$f[2:] | join("\t")])) as $facts
+          | {
+            sysroot: $sysroot,
+            sysroot_src: (if $sysroot_src == "" then null else $sysroot_src end),
+            crates: [.crates[] | ($facts[.packageId] // { }) as $f | .isBuildScript as $isBuildScript
+              | del(.packageId, .isBuildScript)
+              | if $f.dir then
+                  walk(if type == "string" and startswith("${rustProjectSrc}")
+                    then $f.dir[0] + ltrimstr("${rustProjectSrc}") else . end)
+                else . end
+              | if .is_proc_macro then .proc_macro_dylib_path = $f.dylib[0] else . end
+              | if $isBuildScript then . else
+                  # rust-analyzer only reads `name` and `key="value"`.
+                  .cfg += ([($f.cfg // [ ])[] | sub("\\s*=\\s*\""; "=\"")
+                    | select(test("^[A-Za-z_][A-Za-z0-9_]*(=\".*\")?$"))] - .cfg | unique)
+                  | .env += ([($f.env // [ ])[] | capture("^(?<key>[^=]*)=(?<value>.*)$")] | from_entries)
+                  | .source.include_dirs += ($f.out // [ ])
+                end],
+            runnables: [.runnables[] | {
+              program: $env,
+              args: (["RUSTC=" + $rustc]
+                + (if $rustdoc == "" then [ ] else ["RUSTDOC=" + $rustdoc] end)
+                + [$cargo] + .args),
+              cwd: ".",
+              kind
+            }]
+          }' ${input} > $out
+      '';
+
+  /*
     JSON-compatible metadata, with functions omitted and paths/derivations
     represented by their paths, without adding build dependencies to an export.
   */
@@ -5127,6 +6000,8 @@ rec {
         # tests, for crate2nixConfig's `checks.testTargets`.
         "hasLib"
         "integrationTestNames"
+        # Whether the crate has a build script, for `rustProjectJson`.
+        "hasBuildScript"
         # The examples and benchmarks, see `targets`.
         "examples"
         "benches"

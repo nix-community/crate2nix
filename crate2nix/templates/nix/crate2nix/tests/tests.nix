@@ -28,6 +28,7 @@ let
     "metadataFeatures"
     "packageFeatures"
     "resolverVersion"
+    "rustProject"
     "searchCrateInOverriddenSrc"
     "sharedMemberChecks"
     "targetArch"
