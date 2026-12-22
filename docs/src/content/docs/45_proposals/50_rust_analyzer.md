@@ -27,7 +27,7 @@ shell are simpler, and see a changed `Cargo.toml` immediately:
 | Your situation                                                                          | Use                                                                     |
 | :-------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
 | cargo works in your shell                                                               | cargo                                                                   |
-| cargo only lacks native libraries, tools or variables                                   | cargo with [development inputs](/crate2nix/45_proposals/30_dev_shell/)  |
+| cargo only lacks native libraries, tools or variables                                   | cargo with [`devInputs`](/crate2nix/30_building/60_dev_shell/)          |
 | the dependencies take long to compile, and are in your Nix cache                        | `rustProjectJson`                                                       |
 | the Nix build patches, configures or generates dependencies in a way that cargo doesn't | `rustProjectJson`                                                       |
 | you don't want to use cargo in the shell at all                                         | `rustProjectJson` with [`check = "crate2nix"`](#checking-without-cargo) |
@@ -474,7 +474,7 @@ derivation.
 ### Alternatives
 
 * **Only cargo in a dev shell.** This is what the docs recommend, and what
-  `devInputs` for [#111](https://github.com/nix-community/crate2nix/issues/111)
+  [`devInputs`](/crate2nix/30_building/60_dev_shell/)
   improves. It stays the recommendation. The two don't depend on each other,
   but with `check = "cargo"`, the shell needs what `devInputs` collects. With
   `check = "crate2nix"`, it doesn't, as cargo compiles nothing.
