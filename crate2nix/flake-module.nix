@@ -76,6 +76,10 @@ in
           inherit lib system;
           inherit (inputs) nixpkgs flake-parts;
           crate2nix = self;
+        } // import ../nix/devshells-test.nix {
+          inherit lib system;
+          inherit (inputs) nixpkgs flake-parts devshell;
+          crate2nix = self;
         } // (pkgs.callPackage ../tests.nix {
           inherit (inputs) nixpkgs;
           nixTestRunnerSrc = inputs.nix-test-runner;
