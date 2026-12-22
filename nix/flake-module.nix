@@ -15,6 +15,8 @@
 #     # crate2nix.packages.enable = true;
 #     # And the checks of `Cargo.nix`, e.g. the tests with baseConfig "0.16":
 #     # crate2nix.checks.enable = true;
+#     # And the crates' inputs to a shell of devshell's flake-parts module:
+#     # crate2nix.addToDevshells = [ "default" ];
 #   };
 #
 # See
@@ -30,12 +32,14 @@
       # Without `Cargo.nix`, the flake has no packages and checks of it, but
       # e.g. a dev shell with crate2nix to generate it.
       cargoNixExists = lib.warnIf missing
-        "crate2nix: ${toString cfg.cargoNix} doesn't exist (or git doesn't track it), so its packages and checks are missing. Run `crate2nix generate` and `git add` the file."
+        "crate2nix: ${toString cfg.cargoNix} doesn't exist (or git doesn't track it), so its packages and checks, and what it adds to dev shells, are missing. Run `crate2nix generate` and `git add` the file."
         (!missing);
       missing = builtins.isPath cfg.cargoNix && !builtins.pathExists cfg.cargoNix;
       inherit (lib) mkOption types;
     in
     {
+      imports = [ (import ./devshells.nix { inherit cargoNixExists; }) ];
+
       options.crate2nix = {
         cargoNix = mkOption {
           type = types.nullOr (types.either types.path types.package);
@@ -97,6 +101,21 @@
           as the flake's `checks`. Which checks exist is decided by
           `config` (`checks.<name>.enable`, e.g. by the base config "0.16")
         '';
+        addToDevshells = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          example = [ "default" ];
+          description = ''
+            The names of the shells of [devshell's flake-parts
+            module](https://flake.parts/options/devshell.html)
+            (`devshells.<name>`) to which to add what the workspace needs for
+            development: the packages and environment variables of
+            `allWorkspaceMembersDevInputs`, see
+            https://nix-community.github.io/crate2nix/30_building/60_dev_shell/.
+            They merge with your settings of the shell, which win. Import
+            `inputs.devshell.flakeModule`, too.
+          '';
+        };
         upToDateCheck = {
           enable = lib.mkEnableOption ''
             the check `cargo-nix-up-to-date`, which fails if the checked-in

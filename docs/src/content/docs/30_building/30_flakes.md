@@ -135,3 +135,7 @@ next to `foo`, or a member `doc`) keeps its own package.
 Setting [`crate2nix.upToDateCheck.enable`](/crate2nix/90_reference/30_options/#crate2nixuptodatecheckenable)
 to `true` adds the check that [`Cargo.nix` is up to
 date](/crate2nix/20_generating/10_generating/#checking-that-cargonix-is-up-to-date).
+
+`crate2nix.addToDevshells = [ "default" ]` adds the libraries, tools and environment
+variables that the crates need to `devshells.default` of devshell's flake-parts module,
+see [Development shell](/crate2nix/30_building/60_dev_shell/#with-devshell).
