@@ -79,8 +79,8 @@ itself. If not, run *rust-analyzer: Reload workspace*.
 
 If the build fails, e.g. since a proc-macro member doesn't compile, the old
 `rust-project.json` stays in place. Other members may be broken: they aren't
-compiled for it, except where a build script or a proc-macro of the workspace
-needs them.
+compiled for it, except where a build script (also through `links`) or a
+proc-macro of the workspace needs them.
 
 ### Updating automatically
 
@@ -117,7 +117,8 @@ you saved a `Cargo.toml`, so that opening a file never changes `Cargo.lock` or
 | `--discover <arg>`                   | write rust-analyzer's messages to stdout instead of a file; report errors in the editor |
 
 The command also leaves a link to the build in `target/crate2nix-check`, which
-keeps the garbage collector from deleting what the project refers to. Before you
+keeps the garbage collector from deleting what the project refers to. Run the
+command again after `cargo clean`, which deletes the link. Before you
 use `nix build -o rust-project.json` again, delete the file that it wrote:
 `nix build` doesn't replace a regular file.
 
@@ -237,54 +238,61 @@ avoids both.
 
 ## Trade-offs
 
-You gain that the editor reuses what Nix built and sees your project as Nix
-builds it. You pay with an extra step after changing dependencies, and with
-narrower checks:
-
-|                                      | cargo in a dev shell     | `rustProjectJson`, `check = "cargo"`                                     | `rustProjectJson`, `check = "crate2nix"` |
-| :----------------------------------- | :----------------------- | :----------------------------------------------------------------------- | :--------------------------------------- |
-| Compiles dependencies for the editor | cargo, once per checkout | both: Nix the proc-macros and build scripts, cargo everything for checks | Nix only                                 |
-| Same `rustc` as your Nix build       | if your shell has it     | for proc-macros and build scripts; checks use your shell's               | yes, always                              |
-| Same settings as your Nix build      | no                       | in rust-analyzer; not in the checks                                      | yes, mostly                              |
-| Changed `Cargo.toml`                 | seen immediately         | after an update                                                          | after an update                          |
-| Checks after saving                  | the whole workspace      | one crate                                                                | one crate                                |
-| `clippy` on save                     | yes                      | no                                                                       | no                                       |
+|                                   | cargo in a dev shell | `rustProjectJson`, `check = "cargo"`                                     | `rustProjectJson`, `check = "crate2nix"` |
+| :-------------------------------- | :------------------- | :----------------------------------------------------------------------- | :--------------------------------------- |
+| Who compiles dependencies         | cargo                | both: Nix those with build scripts and proc-macros, cargo all for checks | Nix                                      |
+| Same `rustc` as your Nix build    | if your shell has it | checks: if your shell has it; the rest: yes                              | yes                                      |
+| Same settings as your Nix build   | no                   | in rust-analyzer, but not in checks                                      | yes, except for the sandbox              |
+| Changed dependencies or toolchain | seen by itself       | old state until you update                                               | old state until you update               |
+| Checks after saving               | the whole workspace  | one crate                                                                | one crate                                |
+| *Run* and *Run Test* buttons      | yes                  | yes, except for members with several binaries                            | no                                       |
+| clippy on save                    | with `check.command` | with `check.overrideCommand`                                             | only by running cargo                    |
+| Disk                              | `target/`            | both `target/` and the Nix store                                         | Nix store, and little in `target/`       |
 
 ### Is it the same toolchain?
 
-* **What Nix compiles**: yes. The dependencies, proc-macros and build scripts,
-  the standard library that rust-analyzer shows and the server that runs the
-  proc-macros all come from the toolchain of your `Cargo.nix`.
+* **What Nix compiles**: yes. The dependencies, proc-macros and build scripts, and
+  the server that runs the proc-macros, come from the toolchain of your
+  `Cargo.nix`. So does the source of the standard library, unless you set
+  `sysrootSrc`.
 * **`check = "crate2nix"`**: yes. It calls that toolchain's `rustc` by its store
   path, whatever is in `PATH`. It has to: `rustc` rejects libraries that another
   version compiled (`E0514`).
 * **`check = "cargo"`**, *Run* and *Run Test*: not guaranteed. They use the
-  `cargo` and `rustc` in `PATH`, so that they share `target/` with the cargo
-  commands in your terminal. With another version there, the editor can report
-  errors and lints that the Nix build doesn't have, or miss some. Put the same
-  toolchain into your shell, as the [recommended
-  setup](/crate2nix/10_getting_started/10_recommended_setup/) does.
-  `crate2nix rust-project` warns if the versions differ.
-* **rust-analyzer itself** can come from anywhere, but has its own idea of the
-  language. It must be recent enough for the toolchain's proc-macro server, so
-  take both from the same nixpkgs or the same toolchain where you can.
+  `cargo` and `rustc` in the `PATH` of your editor, like in your terminal. With
+  another version there, the editor can report errors and lints that the Nix build
+  doesn't have, or miss some. Put the same toolchain into your shell, as the
+  [recommended setup](/crate2nix/10_getting_started/10_recommended_setup/) does,
+  and start the editor from it. `crate2nix rust-project` warns if the versions
+  differ. `nix build` can't.
+* **rust-analyzer itself** can come from anywhere, but must be recent enough for
+  the toolchain's proc-macro server. Take both from the same nixpkgs or the same
+  toolchain where you can.
 
 ### Is the cache shared?
 
-Between Nix builds and the editor: the dependencies are, your own crates aren't.
+Partly. Dependencies are shared where the editor and your builds need exactly the
+same ones. Your own crates never are.
 
-| Compiled code                         | Where                    | Shared with                                          |
-| :------------------------------------ | :----------------------- | :--------------------------------------------------- |
-| dependencies that Nix built           | Nix store, binary cache  | `nix build`, other checkouts, CI and your team       |
-| dependencies that cargo built         | `target/`                | your `cargo` commands in this checkout, not with Nix |
-| members, checked by `crate2nix check` | `target/crate2nix-check` | nothing else                                         |
-| members, built by Nix                 | Nix store, binary cache  | `nix build` and CI, not with the checks              |
+| Compiled code                         | Where                    | Shared with                                                                            |
+| :------------------------------------ | :----------------------- | :------------------------------------------------------------------------------------- |
+| dependencies that Nix built           | Nix store, binary cache  | other checkouts, CI, your team and, where they are the same, `nix build`               |
+| dependencies that cargo checked       | `target/`                | `cargo check`; `cargo build` and `cargo test` only reuse proc-macros and build scripts |
+| members, checked by `crate2nix check` | `target/crate2nix-check` | nothing else                                                                           |
+| members, built by Nix                 | Nix store, binary cache  | `nix build` and CI, but not the checks                                                 |
 
-So with `check = "crate2nix"`, a fresh checkout can check right after
-downloading from your binary cache. With `check = "cargo"`, dependencies are
-compiled and stored twice, once by each. In both cases, `nix build` compiles
-your members again, each one from scratch, even if the editor has just checked
-them: checks don't generate code, and Nix can't use their results.
+Nix builds some dependencies once more for the editor, since their features or
+their profile differ from those of your builds:
+
+* with `featureUnification = "package"`, the default without a base config,
+* where only tests enable a feature,
+* if tests have a profile of their own, as with `baseConfig = "0.16"`: your builds
+  and your tests then share no dependencies with each other either.
+
+So build `rustProjectJson` in CI, too, if a fresh checkout should find everything
+in your binary cache. With `check = "cargo"`, cargo compiles all dependencies on
+top of that. And `nix build` compiles a member that you changed, and those that
+use it, even if the editor has just checked them.
 
 ### Is it the same build?
 
@@ -292,16 +300,17 @@ The editor sees the features, `cfg`s, environment variables and patches of the
 Nix build, with these differences:
 
 * **Features** are united over the workspace, see [What's in it](#whats-in-it).
-* **Profile**: dependencies and `cfg(debug_assertions)` follow the profile of your
-  Nix build, `release` by default. cargo checks with `dev`, so with
-  `check = "cargo"`, code behind `cfg(debug_assertions)` can be greyed out in the
-  editor and checked all the same.
-* **Sandbox**: checks run in your checkout, with access to files, the network and
-  variables that a Nix build doesn't have. A check that passes doesn't prove
-  that `nix build` passes, e.g. if a file isn't added to git.
-
-The Nix build stays the one that counts. Use the editor for fast feedback and
-`nix flake check` before you merge.
+  `cargo check -p <crate>` only enables those that this crate needs. So with
+  `check = "cargo"`, it can report errors that neither rust-analyzer nor a build
+  with `featureUnification = "workspace"` has.
+* **Profile**: dependencies that Nix built have the profile of your build,
+  `release` by default. But rust-analyzer always turns on `cfg(debug_assertions)`,
+  as `cargo check` does, unless you set `"rust-analyzer.cargo.cfgs": []`. So with
+  `check = "crate2nix"` and a `release` build, code behind it looks active, but
+  isn't checked.
+* **Sandbox**: checks run in your checkout, with files, network and variables that
+  a Nix build doesn't have. `nix build` can still fail after a check that passes,
+  e.g. if a file isn't added to git.
 
 ## Limitations
 
@@ -316,7 +325,9 @@ The Nix build stays the one that counts. Use the editor for fast feedback and
   file uses each crate's path in the workspace.
 * rust-analyzer's settings for the features and arguments of cargo, e.g.
   `cargo.features`, have no effect. Choose features with
-  [`rootFeatures`](/crate2nix/90_reference/30_options/#rootfeatures).
+  [`rootFeatures`](/crate2nix/90_reference/30_options/#rootfeatures). The
+  exception is `cargo.cfgs`, which [adds to those of the
+  file](#is-it-the-same-build).
 * If the dev-dependencies of a member depend on the member itself, that
   dev-dependency isn't resolved in the unit tests of its library.
   rust-analyzer has the same gap with cargo.
@@ -364,6 +375,10 @@ nixpkgs' rustc 1.99.1 and rust-analyzer 2026-12-14, and nixpkgs'
 | a script that calls `rustc` against the Nix-built dependencies                    | reported after 0.4 s, also as `check.overrideCommand`                                                                          |
 | `rustc` 1.100.0 checking against a library that Nix built with 1.99.1             | rejected: `E0514`, compiled by an incompatible version of rustc                                                                |
 | the same `rustc`, but with debug assertions for the checked crate only            | accepted                                                                                                                       |
+| `cfg(debug_assertions)`, which the file doesn't set                               | on, from rust-analyzer's default for `cargo.cfgs`; off with `[]`, unless the file sets it                                      |
+| `cargo check -p a` for a name behind a feature that only member `b` enables       | `E0425`, while `cargo check --workspace` passes                                                                                |
+| two stable versions of `rustc` in turn with the same `target/`                    | cargo compiles everything once for each, and nothing when switching back                                                       |
+| dependencies of `build` and `testBuildOnly` with `baseConfig = "0.16"`            | none of the 14 and 18 derivations are the same, because of the profile of the tests; without a base config, all 15 are         |
 | `"."` as the directory of a command                                               | it runs where rust-analyzer was started, not next to the file                                                                  |
 | `run` and `testOne` commands                                                      | rust-analyzer offers them with the right crate and test name                                                                   |
 | a member with a build script, or a binary, that doesn't compile                   | the file still builds, if only the build scripts of members are compiled                                                       |
@@ -386,8 +401,7 @@ the project with the missing features. An implementation should test with
 * workspaces with hundreds of members,
 * resolving the whole graph for `rustProjectJson` as with `"workspace"` when the
   builds use another `featureUnification`,
-* `cfg(debug_assertions)` from the profile of the Nix build, and the warning about
-  another toolchain in the shell,
+* the warning about another toolchain in the shell,
 * a derivation for a member's build script without its normal dependencies,
 * build script results of dependencies from their `lib` output: the prototype
   ran the build scripts again,
@@ -445,11 +459,12 @@ derivation.
   `cargo metadata` and `crate2nix generate` 0.2 s each, and Nix 2 s. The crate
   had been built before; with a new one, its download and build come on top.
   With cargo, rust-analyzer needs only the first of the three.
-* **Builds**: compiling proc-macros and build scripts, with their dependencies.
-  Many are the same derivations as for `build` or `testBuildOnly`, so a binary
-  cache may have them. Others are built once more: with another
-  `featureUnification` than `"workspace"`, or where tests enable more features.
-  `check = "crate2nix"` needs all dependencies compiled.
+* **Builds**: proc-macros, dependencies with a build script (since only a complete
+  build has its results in the `lib` output) and the build scripts of members,
+  each with their own dependencies. For crate2nix, that is about a third of its
+  87 external crates. [Not all of them](#is-the-cache-shared) are the same
+  derivations as for your builds. `check = "crate2nix"` needs all dependencies
+  compiled.
 * **Disk**: the unpacked sources, 51 MB with the build script results for
   crate2nix, as cargo has in `~/.cargo/registry`. The link also keeps the
   toolchain alive, 1.7 GB with LLVM, which your builds need anyway.
@@ -522,10 +537,16 @@ Each is useful without the next:
   the dependencies that this feature is meant to save. `null` would be more
   honest for a shell without cargo.
 * **Should `check = "cargo"` use the toolchain of the Nix build?** The file could
-  set `RUSTC` to its store path. Recommendation: no, but warn. cargo compiles
-  everything again when `rustc` changes, so the editor and your terminal would
-  keep discarding each other's results in `target/`. A `target/` of its own for
-  the editor avoids that, but is a third copy.
+  set `RUSTC` to its store path, so that checks never use another version. If the
+  shell has the same version, that costs nothing. Otherwise, cargo compiles and
+  stores everything once more for the editor, and the shell's `cargo` may not fit
+  that `rustc`. Recommendation: yes, if a test with rust-overlay and fenix works.
+* **Which profile do dependencies get that only tests need**, with a `test`
+  profile of its own? Recommendation: that of the tests, so that they are the
+  derivations of `testBuildOnly`, and that of the build for all others.
+* **Should the default check be `cargo check --workspace`?** It has the same
+  features as the editor and finds errors in dependents, but takes longer in large
+  workspaces. Recommendation: measure it in stage 1.
 * **Should a check include the members that use the saved one?** Recommendation:
   not by default, as it is slower with each dependent. Without it, errors in
   other members only show up when you save them or build.
