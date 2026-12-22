@@ -31,6 +31,8 @@ let
     perSystem = {
       crate2nix.cargoNix = generated;
       crate2nix.addToDevshells = [ "default" "own-values" ];
+      # A tool that stdenv has, too.
+      crate2nix.config.crates.tool.devInputs.inputs = [ pkgs.patchelf ];
       devshells = {
         # The user's packages are merged with those of the crates.
         default.packages = tools ++ [ pkgs.jq ];
@@ -99,6 +101,7 @@ in
         cargo run --offline -p tool | grep '^development$'
         # `devInputs.inputs`
         hello | grep 'Hello, world!'
+        patchelf --version
         # The C compiler finds headers and libraries without pkg-config.
         printf '%s\n' '#include <zlib.h>' 'int main(void) { return zlibVersion()[0] != ZLIB_VERSION[0]; }' > zlib.c
         cc zlib.c -lz -o zlib-test

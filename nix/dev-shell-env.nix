@@ -87,7 +87,13 @@ shell.overrideAttrs {
     # As in `PATH`, the first program with a name wins.
     IFS=: read -ra dirs <<< "$PATH"
     for dir in "''${dirs[@]}"; do
-      case ":''${baseline[PATH]}:" in *":$dir:"*) continue ;; esac
+      # Not the tools that stdenv has without any inputs, unless an input is one
+      # of them: then it is listed, or (if propagated) again later in `PATH`.
+      if [[ ":''${baseline[PATH]}:" == *":$dir:"*
+        && " $nativeBuildInputs $buildInputs " != *" ''${dir%/bin} "*
+        && ":''${PATH#*"$dir"}:" != *":$dir:"* ]]; then
+        continue
+      fi
       for program in "$dir"/*; do
         if [[ -e "$program" && ! -e "$out/bin/''${program##*/}" ]]; then
           ln -s "$program" $out/bin/
@@ -106,6 +112,16 @@ shell.overrideAttrs {
             if [[ -n "''${baseline[$name]+x}" && "''${baseline[$name]}" == "$value" ]]; then
               continue
             fi
+            ;;
+        esac
+        # Lists: without the entries in the build directory.
+        case "$name" in
+          ${pattern flagLists})
+            value=$(sed -E ":a; s@(^| )(-(I|L|F|B|isystem|idirafter|iquote|iframework|rpath|rpath-link) ?)?$NIX_BUILD_TOP(/[^ ]*)?( |\$)@ @; ta" <<< "$value")
+            ;;
+          ${pattern searchPaths})
+            value=$(sed -E ":a; s@(^|:)$NIX_BUILD_TOP(/[^:]*)?(:|\$)@:@; ta; s@^:+@@; s@:+\$@@" <<< "$value")
+            if [[ -z "$value" ]]; then continue; fi
             ;;
         esac
         # A path in it, but not e.g. `/nix/store/…/build` (it is often `/build`).

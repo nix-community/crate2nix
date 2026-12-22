@@ -77,11 +77,17 @@ variables that they set.
 * **Your settings win.** If a program is both in your `packages` and in the inputs of the
   crates, the shell has yours. A variable in the `env` of the shell wins over that of the
   crates, also with `unset = true`. Search paths and compiler flags, such as
-  `PKG_CONFIG_PATH`, are joined, with yours first.
-* **Startup steps** of the shell that need the crates' variables must run after
-  crate2nix's: `devshell.startup.<name>.deps = [ "crate2nix" ]`.
-* **Only programs and variables** are added. Shell functions of setup hooks, and
-  variables that refer to the directory of a build, are not.
+  `PKG_CONFIG_PATH`, are joined, with yours first. Values from outside of the shell
+  come after those of the crates, or after yours if the shell sets the variable.
+* **Startup steps** of the shell that use or set the crates' variables must run after
+  crate2nix's: `devshell.startup.<name>.deps = [ "crate2nix" ]`. This includes
+  `bash.extra`: set variables in `env` instead. An `env` entry with `eval` can't use the
+  crates' variables, as they are set later.
+* **Only programs and variables** are added. Shell functions of setup hooks, and values
+  that refer to the directory of a build, are not.
+* **Tools that every Nix build has**, such as `make` and `patch`, are not added, unlike
+  with `mkShell`. Add them to `packages` if a build script needs them.
+* **Check the names**: devshell creates a new shell for a name that you don't define.
 
 ## Which crates
 
