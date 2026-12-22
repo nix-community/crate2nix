@@ -92,9 +92,9 @@ in
     };
     expected = {
       ids = [ "app" "other 0.1.0" ];
-      members = lib.genAttrs [ "app" "other" ] (_: [ "benchesBuild" "build" "checks" "debug" "doc" "docWithDependencies" "examplesBuild" "packageId" "runTests" "testBuildOnly" "testRunner" ]);
+      members = lib.genAttrs [ "app" "other" ] (_: [ "benchesBuild" "build" "checks" "debug" "devInputs" "doc" "docWithDependencies" "examplesBuild" "packageId" "runTests" "testBuildOnly" "testRunner" ]);
       packageIds = { app = "app"; other = "other 0.1.0"; };
-      top = [ "allWorkspaceMembers" "allWorkspaceMembersChecks" "allWorkspaceMembersDoc" "allWorkspaceMembersTestBuildOnly" "checks" "crate2nixConfig" "crate2nixConfigCrates" "crate2nixConfigLayers" "crateGraph" "crateGraphJson" "defaultLocalCratesFileset" "internal" "workspaceMembers" ];
+      top = [ "allWorkspaceMembers" "allWorkspaceMembersChecks" "allWorkspaceMembersDevInputs" "allWorkspaceMembersDoc" "allWorkspaceMembersTestBuildOnly" "checks" "crate2nixConfig" "crate2nixConfigCrates" "crate2nixConfigLayers" "crateGraph" "crateGraphJson" "defaultLocalCratesFileset" "internal" "workspaceMembers" ];
     };
   };
 

@@ -309,6 +309,14 @@ let
     # directory in your checkout, e.g. to update snapshots:
     # `nix run .#…testRunner -- <test args>`.
     testRunner = internal.memberTestRunner packageId;
+    # For the `inputsFrom` of a dev shell (`mkShell`): the toolchain and the
+    # inputs and environment variables of the crate and of all its
+    # dependencies, with those of its tests, as they are built with. See
+    # https://nix-community.github.io/crate2nix/30_building/60_dev_shell/
+    devInputs = internal.devInputsOf {
+      name = "${internal.crates.${packageId}.crateName}-dev-inputs";
+      packageIds = [ packageId ];
+    };
     # Debug support which might change between releases. File a bug if you
     # depend on any for non-debug work!
     debug = internal.debugCrate { inherit packageId; };
@@ -370,6 +378,13 @@ let
         members = internal.sharedMemberTestBuilds (builtins.mapAttrs (_: m: m.packageId) workspaceMembers);
       in
       pkgs.linkFarm "all-workspace-members-test-build-only" members // { inherit members; };
+
+    # The `devInputs` of all workspace members together, for a dev shell for
+    # the whole workspace.
+    allWorkspaceMembersDevInputs = internal.devInputsOf {
+      name = "all-workspace-members-dev-inputs";
+      packageIds = workspaceMemberIds;
+    };
 
     # The API docs of all workspace members and of their normal
     # dependencies in one tree, in share/doc, like `cargo doc --workspace`,
@@ -452,6 +467,7 @@ lib.optionalAttrs (rootPackageId != null) {
     checks
     allWorkspaceMembersChecks
     allWorkspaceMembersTestBuildOnly
+    allWorkspaceMembersDevInputs
     allWorkspaceMembersDoc
     ;
 }

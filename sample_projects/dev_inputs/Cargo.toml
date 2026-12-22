@@ -1,0 +1,19 @@
+# `devInputs`, the inputs for dev shells: the crates need libraries, found
+# with pkg-config, and environment variables that only crate2nix-config.nix
+# sets. See tests.nix ("dev_inputs").
+[package]
+name = "dev_inputs"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+members = ["tool"]
+
+[dependencies]
+native_dep = { path = "native_dep" }
+
+[build-dependencies]
+codegen = { path = "codegen" }
+
+[dev-dependencies]
+dev_dep = { path = "dev_dep" }

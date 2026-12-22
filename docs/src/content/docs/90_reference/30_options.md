@@ -383,6 +383,50 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 - Default: `null`
 - With `baseConfig = "0.16"`: `localCrates.capLints = "warn"`
 
+### `devInputs.enable`
+
+Whether the inputs and environment variables of the crate are part
+of `devInputs`, the input for dev shells, see
+[dev shell](/crate2nix/30_building/60_dev_shell/).
+With `false`, the crate's `devInputs.inputs` and `devInputs.env`
+don't count, either. Different values in the layers that apply to a
+crate are a conflict unless a priority (`lib.mkDefault`,
+`lib.mkForce`) decides.
+
+- Type: `boolean`
+- Default: `true`
+
+### `devInputs.env`
+
+Environment variables for `devInputs`: they win over the variables
+that the crate is built with (its `env` and its crate override).
+`null` leaves the crate's variable out. Two crates that need
+different values of a variable are an error; setting it in
+`allCrates.devInputs.env` decides for all of them. Merged by name;
+different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `attribute set of (null or string or absolute path or package or signed integer or
+  boolean)`
+- Default: `{ }`
+- Example:
+
+  ```nix
+  {
+    DATABASE_URL = "postgres://localhost/my_server";
+    SQLX_OFFLINE = null;
+  }
+  ```
+
+### `devInputs.inputs`
+
+More packages for `devInputs`, that the build of the crate doesn't
+get. Appended.
+
+- Type: `list of package`
+- Default: `[ ]`
+- Example: `[ pkgs.postgresql ]`
+
 ### `doc.features`
 
 The features that a workspace member is documented with (in `doc`,

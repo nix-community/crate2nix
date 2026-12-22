@@ -37,6 +37,7 @@ let
     codegenUnits = "use cargo profiles, e.g. `cargoProfiles.release.package.<name>.codegen-units`, see https://nix-community.github.io/crate2nix/32_configuring/60_profiles/";
     buildTests = "test builds are separate attributes (`testBuildOnly` of the workspace members, `runTests`); configure them under `test.build`.";
     useClippy = "clippy isn't a setting of the build. It runs as a check of its own: set `checks.clippy.enable = true`, see https://nix-community.github.io/crate2nix/37_testing/10_checks/";
+    devInputs = "the inputs for dev shells aren't a setting of one kind of build: set `devInputs` in the layer itself or in its `buildPlatform` or `targetPlatform`, see https://nix-community.github.io/crate2nix/30_building/60_dev_shell/";
     doc = "a crate is documented once, for the platform it is built for: set `doc` in the layer itself, not in `buildPlatform`, `targetPlatform` or `test.build`, see https://nix-community.github.io/crate2nix/30_building/50_api_docs/";
   };
 
@@ -114,6 +115,55 @@ let
     "stdenv"
     "system"
   ];
+
+  # Whether an attribute `name` of a crate override (or a name in
+  # `devInputs.env`) is an environment variable for the dev shell: neither
+  # an argument of `buildRustCrate` nor an attribute that `mkDerivation` or
+  # its phases use, and a name that a shell can export.
+  isEnvironmentVariable =
+    name:
+    !(builtins.elem name buildRustCrateArguments)
+    && !(builtins.elem name derivationAttributes)
+    && !(builtins.elem name [
+      # Of `buildRustCrate`, too, but `env` accepts them.
+      "buildTargets"
+      "checkOnly"
+      "crateBenches"
+      "crateExamples"
+      "description"
+      "homepage"
+      "license"
+      "plugin"
+      "readme"
+      "repository"
+      "rustdocOf"
+      "testKinds"
+      # Of `mkDerivation`.
+      "allowSubstitutes"
+      "allowedReferences"
+      "allowedRequisites"
+      "disallowedReferences"
+      "disallowedRequisites"
+      "enableParallelBuilding"
+      "env"
+      "exportReferencesGraph"
+      "hardeningDisable"
+      "hardeningEnable"
+      "impureEnvVars"
+      "out"
+      "preferLocalBuild"
+      "requiredSystemFeatures"
+      "separateDebugInfo"
+      "shellHook"
+      "sourceRoot"
+      "srcs"
+      "strictDeps"
+      "unpackCmd"
+    ])
+    &&
+      builtins.match "(pre|post)[A-Z].*|dont[A-Z].*|do[A-Z].*|deps[A-Z].*|propagated[A-Z].*|outputHash.*|strip[A-Z].*|(configure|make|patch|build|check|install|cmake|meson)Flags(Array)?|.*Inputs|.*Phases?|__.*" name
+      == null
+    && builtins.match "[A-Za-z_][A-Za-z0-9_]*" name != null;
 
   # A `[lints]` table of Cargo.toml: lints by tool, each a level or
   # `{ level; priority; }`.
@@ -366,10 +416,14 @@ let
       # Merged with the settings for both roles. A nested set of options
       # rather than a submodule, so that the definitions of each option stay
       # reachable for merging them per crate.
-      buildPlatform = buildOptions;
+      buildPlatform = buildOptions // {
+        devInputs = devInputsOptions;
+      };
       # Settings for the crate where it is built for the target, i.e. isn't
       # built to run during the build: the counterpart of `buildPlatform`.
-      targetPlatform = buildOptions;
+      targetPlatform = buildOptions // {
+        devInputs = devInputsOptions;
+      };
       test = {
         # Settings for compiling the crate in the test graph only (the test
         # builds of `runTests` and `testBuildOnly`), never for `build`. Merged
@@ -419,6 +473,11 @@ let
       # Nested options, merged per crate like the settings; not in
       # `buildPlatform`, `targetPlatform` or `test.build`.
       doc = docOptions;
+      # What the crate adds to the `devInputs` of Cargo.nix, for dev shells,
+      # besides the inputs and variables it is built with. Nested options,
+      # merged per crate like the settings, also in `buildPlatform` and
+      # `targetPlatform`. They never change a build.
+      devInputs = devInputsOptions;
       # The checks of the crate, if it is a workspace member: derivations of
       # their own (`workspaceMembers.<name>.checks.<check>` and
       # `cargoNix.checks`), never part of `build`. Nested options, merged
@@ -506,6 +565,49 @@ let
       is no `enable`: to leave a benchmark out, use
       `bench.targets.<name>.enable = false`.
     '';
+  };
+
+  # The options of `devInputs`.
+  devInputsOptions = {
+    enable = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Whether the inputs and environment variables of the crate are part
+        of `devInputs`, the input for dev shells, see
+        https://nix-community.github.io/crate2nix/30_building/60_dev_shell/.
+        With `false`, the crate's `devInputs.inputs` and `devInputs.env`
+        don't count, either. Different values in the layers that apply to a
+        crate are a conflict unless a priority (`lib.mkDefault`,
+        `lib.mkForce`) decides.
+      '';
+    };
+    inputs = mkOption {
+      type = types.listOf types.package;
+      default = [ ];
+      example = lib.literalExpression "[ pkgs.postgresql ]";
+      description = ''
+        More packages for `devInputs`, that the build of the crate doesn't
+        get. Appended.
+      '';
+    };
+    env = mkOption {
+      type = types.attrsOf (types.nullOr buildOptions.env.type.nestedTypes.elemType);
+      default = { };
+      example = {
+        DATABASE_URL = "postgres://localhost/my_server";
+        SQLX_OFFLINE = null;
+      };
+      description = ''
+        Environment variables for `devInputs`: they win over the variables
+        that the crate is built with (its `env` and its crate override).
+        `null` leaves the crate's variable out. Two crates that need
+        different values of a variable are an error; setting it in
+        `allCrates.devInputs.env` decides for all of them. Merged by name;
+        different values in the layers that apply to a crate are a conflict
+        unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+      '';
+    };
   };
 
   # The options of `doc`.
@@ -1501,6 +1603,196 @@ rec {
       ++ modules;
     };
 
+  /*
+    `devInputs` of Cargo.nix and JSON mode, for the `inputsFrom` of a dev
+    shell: a `mkShell` derivation with the inputs and the environment
+    variables of `crates`, and the toolchain they are built with.
+
+    * `crates`: the crates, not empty, as `{ crate; attrs; ... }`:
+      * `crate`: `{ crateName; version; ... }`,
+      * `attrs`: its arguments for `buildRustCrate` without crate2nixConfig,
+      * `configuredAttrs`: these with crate2nixConfig applied, but without
+        its lists that are passed as arguments (`argumentListsFor`),
+      * `config`: what `devInputsFor` returns for it, or null without a
+        crate2nixConfig,
+      * `crateOverrides`: the crate overrides,
+      * `forBuildPlatform`: whether it is built to run during the build,
+      * `usesBuildPackages`: whether it is built with `pkgs.buildPackages`.
+    * `buildRustCrate`: that of `pkgs`, for the toolchain.
+
+    `inputsFrom` hands on the inputs of a derivation, but none of its
+    variables, so a setup hook sets them. It leaves variables alone that are
+    set already, so those of the user's `mkShell` win. The derivation also
+    has them itself, as attributes.
+  */
+  devInputs =
+    {
+      pkgs,
+      name,
+      crates,
+      buildRustCrate,
+    }:
+    let
+      # As `mkDerivation` turns attributes into variables.
+      envString =
+        value:
+        if builtins.isBool value then
+          lib.optionalString value "1"
+        else if builtins.isPath value then
+          "${value}"
+        else if builtins.isList value then
+          lib.concatMapStringsSep " " envString value
+        else
+          toString value;
+
+      collect =
+        crate:
+        let
+          inherit (crate) configuredAttrs;
+          config =
+            if crate.config != null then
+              crate.config
+            else
+              {
+                settings = { };
+                devInputs = lib.mapAttrs (_: option: option.default) devInputsOptions;
+              };
+          inherit (config) settings devInputs;
+          override = (crate.crateOverrides.${crate.crate.crateName} or (_: { })) configuredAttrs;
+          attrs = configuredAttrs // override;
+          # In place of the splicing of `mkDerivation`, for the inputs of
+          # the crates built with `pkgs.buildPackages`: the shell would take
+          # them for another platform.
+          spliced =
+            splice: input: if crate.usesBuildPackages then input.__spliced.${splice} or input else input;
+          inputs = splice: lists: map (spliced splice) (builtins.filter (i: i != null) (lib.flatten lists));
+          # The attributes that a crate override or `overrideBuildRustCrateArgs`
+          # adds, and `env` (of crate2nixConfig, or an attribute `env`).
+          added = lib.filterAttrs (n: _: !(crate.attrs ? ${n}) && isEnvironmentVariable n) attrs;
+          variables = lib.filterAttrs (n: value: value != null && isEnvironmentVariable n) (
+            builtins.intersectAttrs (settings.env or { }) attrs // added // attrs.env or { }
+          );
+          definedBy =
+            var:
+            if override ? ${var} || override ? env.${var} then
+              "its crate override"
+            else if settings ? env.${var} && !(configuredAttrs ? env.${var}) then
+              config.definedBy var
+            else
+              "its `overrideBuildRustCrateArgs`";
+        in
+        {
+          nativeBuildInputs = inputs "buildHost" [
+            (attrs.nativeBuildInputs or [ ])
+            (settings.nativeBuildInputs or [ ])
+          ];
+          buildInputs = inputs "hostTarget" [
+            (attrs.buildInputs or [ ])
+            (settings.buildInputs or [ ])
+            (attrs.propagatedBuildInputs or [ ])
+          ];
+          env =
+            lib.mapAttrs (var: value: {
+              value = envString value;
+              definedBy = definedBy var;
+            }) (removeAttrs variables (builtins.attrNames devInputs.env))
+            // lib.mapAttrs (var: value: {
+              value = envString value;
+              definedBy = config.devInputsDefinedBy var;
+            }) (lib.filterAttrs (_: value: value != null) devInputs.env);
+          label = "`${crate.crate.crateName}@${crate.crate.version}`${lib.optionalString crate.forBuildPlatform " (as built for the build platform)"}";
+          inherit (crate) usesBuildPackages;
+          inherit (devInputs) enable inputs;
+        };
+
+      collected = builtins.filter (c: c.enable) (map collect crates);
+      forShell = builtins.filter (c: !c.usesBuildPackages) collected;
+      forBuild = builtins.filter (c: c.usesBuildPackages) collected;
+
+      # The variables, by name: a list of `{ label; value; definedBy; }`.
+      definitions = lib.zipAttrs (
+        map (c: lib.mapAttrs (_: v: v // { inherit (c) label; }) c.env) collected
+      );
+      conflicts = lib.filterAttrs (
+        _: defs: lib.any (d: d.value != (builtins.head defs).value) defs
+      ) definitions;
+      conflictMessage =
+        var: defs:
+        let
+          # One crate for each value.
+          byValue = lib.foldl' (
+            acc: d: if lib.any (o: o.value == d.value) acc then acc else acc ++ [ d ]
+          ) [ ] defs;
+        in
+        "\n  * ${var}:"
+        + lib.concatMapStrings (
+          d: "\n      ${builtins.toJSON d.value} for ${d.label}, set by ${d.definedBy}"
+        ) byValue;
+      firstConflict = builtins.head (builtins.attrNames conflicts);
+      env =
+        if conflicts == { } then
+          lib.mapAttrs (_: defs: (builtins.head defs).value) definitions
+        else
+          throw (
+            "crate2nix: the crates of `${name}` set environment variables to different values:"
+            + lib.concatStrings (lib.mapAttrsToList conflictMessage conflicts)
+            + "\nChoose the value for the dev shell in crate2nixConfig, for all crates:\n"
+            + "  allCrates.devInputs.env.${firstConflict} = <value>;\n"
+            + "or leave out that of a crate:\n"
+            + "  crates.<name>.devInputs.env.${firstConflict} = null;"
+          );
+      envHook = pkgs.buildPackages.makeSetupHook { name = "crate2nix-dev-inputs-env-hook"; } (
+        pkgs.buildPackages.writeText "crate2nix-dev-inputs-env-hook.sh" (
+          lib.concatStrings (
+            lib.mapAttrsToList (var: value: ''
+              if [ -z "''${${var}+x}" ]; then
+                export ${var}=${lib.escapeShellArg value}
+              fi
+            '') env
+          )
+        )
+      );
+
+      # What `buildRustCrate` adds to each crate: rustc, cargo and the C
+      # compiler (and jq, which only its builder needs). Read from a crate
+      # with a name that has no crate override.
+      builder = buildRustCrate (
+        removeAttrs (builtins.head crates).attrs [
+          "buildInputs"
+          "nativeBuildInputs"
+          "propagatedBuildInputs"
+        ]
+        // {
+          crateName = "crate2nix-dev-inputs";
+          dependencies = [ ];
+          buildDependencies = [ ];
+        }
+      );
+      toolchain = builtins.filter (input: (input.pname or null) != "jq") (
+        builder.nativeBuildInputs or [ ]
+      );
+    in
+    pkgs.mkShell (
+      {
+        inherit name env;
+        nativeBuildInputs =
+          lib.optional (env != { }) envHook
+          ++ lib.unique (
+            toolchain
+            ++ lib.concatMap (c: c.nativeBuildInputs) collected
+            ++ lib.concatMap (c: c.buildInputs) forBuild
+            ++ lib.concatMap (c: c.inputs) forBuild
+          );
+        buildInputs = lib.unique (
+          (builder.buildInputs or [ ])
+          ++ lib.concatMap (c: c.buildInputs) forShell
+          ++ lib.concatMap (c: c.inputs) forShell
+        );
+      }
+      # The C compiler for the build scripts.
+      // lib.optionalAttrs (forBuild != [ ]) { depsBuildBuild = builder.depsBuildBuild or [ ]; }
+    );
+
   # `[ major minor patch pre ]` of a (partial) version, `null` for missing
   # parts, or null if it isn't a version.
   parseVersion =
@@ -1773,6 +2065,24 @@ rec {
       block = ".${variant.forTargets}.build";
       options = options.${variant.forTargets}.build;
     };
+
+  # The `devInputs` blocks of an evaluated layer that apply to a crate in the
+  # role `role`, "buildPlatform" or "targetPlatform", like `blocksOf`.
+  devInputsBlocksOf =
+    role:
+    { name, evaluation, ... }:
+    [
+      {
+        inherit name;
+        block = ".devInputs";
+        options = evaluation.options.devInputs;
+      }
+      {
+        inherit name;
+        block = ".${role}.devInputs";
+        options = evaluation.options.${role}.devInputs;
+      }
+    ];
 
   /*
     Where a definition of a block (see `blocksOf`) comes from, for error
@@ -2183,6 +2493,17 @@ rec {
                     }) applying
                   )
               );
+              # What the crate adds to `devInputs`, without the options that no
+              # layer sets, where it is built for the build platform and
+              # where not.
+              devInputs = lib.genAttrs [ "buildPlatform" "targetPlatform" ] (
+                role:
+                mergeOptions (builtins.attrNames devInputsOptions) (
+                  loc ++ lib.optional (role == "buildPlatform") role ++ [ "devInputs" ]
+                ) (lib.concatMap (devInputsBlocksOf role) applying)
+              );
+              # The layers that apply, for `devInputsFor`.
+              layers = applying;
               # How the crate is documented, without the options that no
               # layer sets.
               doc = mergeOptions (builtins.attrNames docOptions) (loc ++ [ "doc" ]) (
@@ -2261,11 +2582,16 @@ rec {
           variant,
           usesBuildPackages ? false,
         }:
+        (entryFor { inherit packageId usesBuildPackages; }).${variant};
+
+      # What `mergeVariants` returns for a crate.
+      entryFor =
+        { packageId, usesBuildPackages }:
         let
           table = if usesBuildPackages then tables.build else tables.target;
         in
-        table.crates.${packageId}.${variant}
-          or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"}.${variant};
+        table.crates.${packageId}
+          or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
 
       # The name of the variant (see `variants`) of a crate.
       variantName =
@@ -2417,6 +2743,47 @@ rec {
         in
         builtins.seq checked (lib.mapAttrs (name: option: entry.doc.${name} or option.default) docOptions);
 
+      # What `devInputs` (below, outside of `resolve`) needs of the config
+      # for the crate `packageId` in a variant: `{ settings; devInputs;
+      # definedBy; devInputsDefinedBy; }`, its merged settings, its
+      # `devInputs` settings (`{ enable; inputs; env; }`), and for error
+      # messages, functions from the name of an environment variable to where
+      # its `env` and `devInputs.env` set it: "`allCrates.env.FOO` (in
+      # `<file>`)".
+      devInputsFor =
+        {
+          packageId,
+          forBuildPlatform,
+          forTests,
+          usesBuildPackages ? false,
+        }:
+        let
+          entry = entryFor { inherit packageId usesBuildPackages; };
+          variant = variantName { inherit forBuildPlatform forTests; };
+          role = if forBuildPlatform then "buildPlatform" else "targetPlatform";
+          definedBy =
+            blocksOfLayer: var:
+            lib.concatStringsSep ", " (
+              lib.concatMap (
+                layer:
+                map ({ name, block, ... }: "`${name}${block}.env.${var}`${definedIn layer.files}") (
+                  builtins.filter (
+                    { options, ... }:
+                    isSet options.env && lib.any (def: def.value ? ${var}) options.env.definitionsWithLocations
+                  ) (blocksOfLayer layer)
+                )
+              ) entry.layers
+            );
+        in
+        builtins.seq checked {
+          inherit (entry.${variant}) settings;
+          devInputs = lib.mapAttrs (
+            name: option: entry.devInputs.${role}.${name} or option.default
+          ) devInputsOptions;
+          definedBy = definedBy (blocksOf variants.${variant});
+          devInputsDefinedBy = definedBy (devInputsBlocksOf role);
+        };
+
       # The crate's `test.manifestDirInStore`.
       testManifestDirInStoreFor =
         packageId:
@@ -2525,6 +2892,15 @@ rec {
               ]
               [ "checks" ]
               [ "doc" ]
+              [ "devInputs" ]
+              [
+                "buildPlatform"
+                "devInputs"
+              ]
+              [
+                "targetPlatform"
+                "devInputs"
+              ]
             ]
             ++ lib.concatMap (kind: [
               [ kind ]
@@ -2563,6 +2939,31 @@ rec {
               )
               (builtins.filter (name: builtins.elem name derivationAttributes) (builtins.attrNames settings.env))
         ) blocks
+        ++
+          lib.concatMap
+            (
+              { label, settings }:
+              map
+                (
+                  name:
+                  "`${label}.devInputs.env.${name}` is an attribute of a derivation, not an environment variable."
+                )
+                (builtins.filter (name: !(isEnvironmentVariable name)) (builtins.attrNames settings.devInputs.env))
+            )
+            [
+              {
+                label = name;
+                settings = evaluation.config;
+              }
+              {
+                label = "${name}.buildPlatform";
+                settings = evaluation.config.buildPlatform;
+              }
+              {
+                label = "${name}.targetPlatform";
+                settings = evaluation.config.targetPlatform;
+              }
+            ]
       ) allLayers;
 
       members = builtins.attrNames memberTargets;
@@ -2975,6 +3376,7 @@ rec {
         targetSettingsFor
         targetNamesFor
         docFor
+        devInputsFor
         skipNestedCratesFor
         testManifestDirInStoreFor
         byCrate
