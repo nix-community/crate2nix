@@ -14,6 +14,7 @@ let
     "defaultCrateOverrides"
     "dependencyDerivations"
     "dependencyFeatures"
+    "devInputs"
     "diffDefaultPackageFeatures"
     "docs"
     "dotCargoConfig"

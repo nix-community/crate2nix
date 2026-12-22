@@ -4308,6 +4308,11 @@ rec {
       # `build` and `defaultTestCargoProfile` for the tests.
       cargoProfile ? null,
       exportGraph ? false,
+      # Return the crates of all graphs as a list of `{ packageId; graph;
+      # attrs; }` instead, for `devInputs`: with `attrs`, what
+      # `buildCrateDerivation` returns with `attrsOnly`, not built. The roots
+      # come first.
+      exportCrates ? false,
     }@args:
     assert (builtins.isAttrs crateConfigs);
     assert (builtins.isList roots.build);
@@ -4370,7 +4375,8 @@ rec {
           profile = if runTests then profiles.test else profiles.build;
           # Export the roles separately even when they would share a
           # derivation: the graph describes their usage, not just their build.
-          separateHost = exportGraph || separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
+          separateHost =
+            exportGraph || exportCrates || separateHostCargoProfile profile || crate2nixConfigSplitsRoles;
           # Which graph the crates are in, as far as their derivations
           # differ (see `profileInputs`).
           # Only with roots in both graphs: otherwise, the test profile
@@ -4388,6 +4394,7 @@ rec {
             builtins.removeAttrs args [
               "roots"
               "exportGraph"
+              "exportCrates"
             ]
             // {
               packageId = rootPackageId;
@@ -4521,7 +4528,7 @@ rec {
         operator =
           node:
           let
-            edges = if exportGraph then exportedEdges node else node.edges;
+            edges = if exportGraph || exportCrates then exportedEdges node else node.edges;
           in
           map ({ graph, packageId }: graph.node false packageId) (
             edges.dependencies ++ edges.buildDependencies
@@ -4617,7 +4624,9 @@ rec {
           });
 
       # The derivation of the crate of `node` (see `node` of the graphs).
-      nodeDerivation =
+      nodeDerivation = nodeDerivationWith { attrsOnly = false; };
+      nodeDerivationWith =
+        args:
         {
           graph,
           packageId,
@@ -4626,6 +4635,7 @@ rec {
           ...
         }:
         buildCrateDerivation {
+          inherit (args) attrsOnly;
           inherit crateConfigs packageId enabled;
           inherit (graph) context profile forHost;
           isTestRoot = withDevDependencies;
@@ -4663,7 +4673,70 @@ rec {
         else
           graph.view;
     in
-    if exportGraph then exportedGraph else lib.mapAttrs (_: lib.mapAttrs (_: rootGraph)) graphs;
+    if exportGraph then
+      exportedGraph
+    else if exportCrates then
+      map (node: {
+        inherit (node) packageId graph;
+        attrs = nodeDerivationWith { attrsOnly = true; } node;
+      }) closure
+    else
+      lib.mapAttrs (_: lib.mapAttrs (_: rootGraph)) graphs;
+
+  /*
+    `devInputs` of the workspace members `packageIds`, see
+    `crate2nixConfigLib.devInputs`: the inputs and environment variables of
+    all crates in their test graphs, which have those of the builds and the
+    dev-dependencies.
+  */
+  devInputsOf =
+    { name, packageIds }:
+    crate2nixConfigLib.devInputs {
+      inherit pkgs name;
+      buildRustCrate = buildRustCrateForPkgs pkgs;
+      crates =
+        map
+          (
+            {
+              packageId,
+              graph,
+              attrs,
+            }:
+            let
+              forBuildPlatform = graph.forHost;
+              usesBuildPackages = forBuildPlatform && isCrossCompiling;
+            in
+            {
+              crate = crates.${packageId};
+              inherit (attrs) attrs configuredAttrs;
+              inherit forBuildPlatform usesBuildPackages;
+              config =
+                if usesCrate2nixConfig then
+                  crate2nixConfigResolved.devInputsFor {
+                    inherit packageId forBuildPlatform usesBuildPackages;
+                    forTests = true;
+                  }
+                else
+                  null;
+              # As `buildRustCrateForPkgsWithOverrides`: nixpkgs' are those
+              # of the package set that the crate is built with.
+              crateOverrides =
+                if isNixpkgsDefaultCrateOverrides defaultCrateOverrides then
+                  graph.pkgs.defaultCrateOverrides
+                else
+                  defaultCrateOverrides;
+            }
+          )
+          (sharedRootGraphs {
+            roots = {
+              build = [ ];
+              test = packageIds;
+            };
+            features = rootFeatures;
+            buildRustCrateForPkgsFunc = buildRustCrateForPkgsWithOverrides defaultCrateOverrides;
+            exportCrates = true;
+          });
+    };
 
   /*
     JSON-compatible metadata, with functions omitted and paths/derivations
@@ -5024,6 +5097,10 @@ rec {
       forHost,
       isTestRoot,
       targets ? null,
+      # Return the arguments for `buildRustCrate` instead: `{ attrs;
+      # configuredAttrs; }`, without crate2nixConfig, and with it but without
+      # its lists that are passed as arguments (`argumentListsFor`).
+      attrsOnly ? false,
     }:
     let
       inherit (context) pkgs;
@@ -5217,7 +5294,14 @@ rec {
         ) crateAttrs
       );
     in
-    if drv ? override then
+    if attrsOnly then
+      {
+        attrs = crateAttrs;
+        configuredAttrs = applyCrate2nixConfig (
+          configArgs // { listsAsArguments = builtins.attrNames argumentLists; }
+        ) crateAttrs;
+      }
+    else if drv ? override then
       drv.override (
         args:
         lib.mapAttrs (name: list: list ++ (args.${name} or [ ])) argumentLists

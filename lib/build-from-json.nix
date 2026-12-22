@@ -593,8 +593,12 @@ let
   # as `examplesBuild` and `benchesBuild` of the generated Cargo.nix, with
   # crate2nixConfig's `example.build` or `bench.build` and
   # `example.targets` or `bench.targets`.
-  buildCrateWithTargets =
-    targets: self: cratePkgs: buildRustCrate: isTestRoot: packageId:
+  buildCrateWithTargets = targets: buildCrateWith { inherit targets; };
+
+  # With `attrsOnly`, returns the arguments for buildRustCrate, as
+  # `buildCrateDerivation` in the generated Cargo.nix.
+  buildCrateWith =
+    { targets ? null, attrsOnly ? false }: self: cratePkgs: buildRustCrate: isTestRoot: packageId:
     let
       crateInfo = resolved.crates.${packageId};
       targetPlatform = cratePkgs.stdenv.hostPlatform;
@@ -765,7 +769,12 @@ let
         else { };
       drv = buildRustCrate (applyCrate2nixConfig (configArgs // { listsAsArguments = builtins.attrNames argumentLists; }) crateAttrs);
     in
-    if drv ? override then
+    if attrsOnly then
+      {
+        attrs = crateAttrs;
+        configuredAttrs = applyCrate2nixConfig (configArgs // { listsAsArguments = builtins.attrNames argumentLists; }) crateAttrs;
+      }
+    else if drv ? override then
       drv.override
         (args:
         lib.mapAttrs (name: list: list ++ (args.${name} or [ ])) argumentLists // {
@@ -824,6 +833,63 @@ let
     in
     if (marker.builder or null) == "crate2nix" && builtins.elem "examplesBenches" (marker.features or [ ]) then drv
     else unsupported;
+
+  # `devInputs` of workspace members, as in the generated Cargo.nix (see
+  # `devInputsOf` there): the inputs and environment variables of the test
+  # builds of the members and of all their dependencies. A member that
+  # another one depends on, too, counts as its test build only.
+  devInputsOf = { name, packageIds }:
+    let
+      nodeOf = isTestRoot: graph: packageId: {
+        key = "${if graph.forBuildPlatform then "host" else "target"} ${packageId}";
+        inherit graph packageId isTestRoot;
+      };
+      depsOf = { graph, packageId, isTestRoot, ... }:
+        let
+          crateInfo = resolved.crates.${packageId};
+          drops = (settingsOf { inherit graph packageId isTestRoot; }).settings.dropDependencies or false;
+          enabled = deps: filterDeps deps graph.pkgs.stdenv.hostPlatform;
+        in
+        lib.optionals (!drops) (
+          map
+            (dep: nodeOf false (if resolved.crates.${dep.packageId}.procMacro or false then graph.build else graph) dep.packageId)
+            (enabled ((crateInfo.dependencies or [ ]) ++ lib.optionals isTestRoot (crateInfo.devDependencies or [ ])))
+          ++ map (dep: nodeOf false graph.build dep.packageId) (enabled (crateInfo.buildDependencies or [ ]))
+        );
+      settingsOf = { graph, packageId, isTestRoot, ... }:
+        if crate2nixConfigUsed then
+          crate2nixConfigResolved.devInputsFor
+            {
+              inherit packageId;
+              inherit (graph) forBuildPlatform;
+              forTests = isTestRoot;
+              usesBuildPackages = graph.forBuildPlatform && isCrossCompiling;
+            }
+        else null;
+      nodes = builtins.genericClosure {
+        startSet = map (packageId: nodeOf true (rootGraphOf packageId) packageId) packageIds;
+        operator = depsOf;
+      };
+    in
+    crate2nixConfigLib.devInputs {
+      inherit pkgs name;
+      buildRustCrate = buildRustCrateForPkgs pkgs;
+      crates = map
+        ({ graph, packageId, isTestRoot, ... }@node:
+          {
+            crate = resolved.crates.${packageId};
+            inherit (buildCrateWith { attrsOnly = true; } graph graph.pkgs (buildRustCrateFor graph.pkgs) isTestRoot packageId) attrs configuredAttrs;
+            inherit (graph) forBuildPlatform;
+            usesBuildPackages = graph.forBuildPlatform && isCrossCompiling;
+            config = settingsOf node;
+            crateOverrides = if hasNixpkgsDefaultCrateOverrides then graph.pkgs.defaultCrateOverrides else defaultCrateOverrides;
+          })
+        nodes;
+    };
+  memberDevInputs = packageId: devInputsOf {
+    name = "${resolved.crates.${packageId}.crateName}-dev-inputs";
+    packageIds = [ packageId ];
+  };
 
   # The graph that a workspace member is built in: a proc-macro runs during
   # the build, so it is built for the build platform also if it is built
@@ -1058,6 +1124,7 @@ in
         examplesBuild = targetsBuildFor "example" packageId;
         benchesBuild = targetsBuildFor "bench" packageId;
         inherit (memberDocs packageId) doc docWithDependencies;
+        devInputs = memberDevInputs packageId;
       }
     )
     resolved.workspaceMembers;
@@ -1071,6 +1138,7 @@ in
         examplesBuild = targetsBuildFor "example" resolved.root;
         benchesBuild = targetsBuildFor "bench" resolved.root;
         inherit (memberDocs resolved.root) doc docWithDependencies;
+        devInputs = memberDevInputs resolved.root;
       }
     else
       null;
@@ -1108,6 +1176,12 @@ in
       members = lib.mapAttrs (_name: testBuildOnlyFor) resolved.workspaceMembers;
     in
     pkgs.linkFarm "all-workspace-members-test-build-only" members // { inherit members; };
+
+  # As in the generated Cargo.nix: the `devInputs` of all members together.
+  allWorkspaceMembersDevInputs = devInputsOf {
+    name = "all-workspace-members-dev-inputs";
+    packageIds = builtins.attrValues resolved.workspaceMembers;
+  };
 
   inherit resolved;
 

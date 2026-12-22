@@ -107,6 +107,7 @@ Each `allWorkspaceMembers.members.<name>` is the same derivation as
 | run one check of one member                             | `workspaceMembers.<name>.checks.<check>`                                                  |
 | run the checks of all (or most) members                 | `allWorkspaceMembersChecks.checks`                                                        |
 | build the test executables of all (or most) members     | `allWorkspaceMembersTestBuildOnly.members.<name>`                                         |
+| get the inputs of all members for a dev shell           | [`allWorkspaceMembersDevInputs`](/crate2nix/30_building/60_dev_shell/)                    |
 | document all members and their dependencies in one tree | [`allWorkspaceMembersDoc`](/crate2nix/30_building/50_api_docs/#documenting-the-workspace) |
 
 ### Checking all workspace members

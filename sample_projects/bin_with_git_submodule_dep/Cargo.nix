@@ -75,8 +75,9 @@ let
   # * "public" attributes that we attempt to keep stable with new versions of
   #   crate2nix: `rootCrate` (if there is a root crate), `workspaceMembers`,
   #   `checks`, `allWorkspaceMembersChecks`,
-  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDoc`,
-  #   `allWorkspaceMembers`, `crateGraph`, `crateGraphJson`,
+  #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDevInputs`,
+  #   `allWorkspaceMembersDoc`, `allWorkspaceMembers`, `crateGraph`,
+  #   `crateGraphJson`,
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -87,8 +88,10 @@ let
   #   `checks.tests`), `runTests` (runs selected tests of `testBuildOnly`,
   #   e.g. `runTests { kinds = [ "integration" ]; targets = [ "api" ]; }`),
   #   `testRunner` (runs the tests in the crate's directory in your
-  #   checkout, e.g. to update snapshots) and `debug` (debug support which
-  #   might change between releases).
+  #   checkout, e.g. to update snapshots), `devInputs` (the inputs and
+  #   environment variables of the crate and its dependencies, for
+  #   `inputsFrom` of your `mkShell`) and `debug` (debug support which might
+  #   change between releases).
   # * `internal`: "private" attributes that may change in every new version
   #   of crate2nix.
   cargoNix = cargoNixLib.cargoNix {
@@ -1676,6 +1679,7 @@ in
     checks
     allWorkspaceMembersChecks
     allWorkspaceMembersTestBuildOnly
+    allWorkspaceMembersDevInputs
     allWorkspaceMembersDoc
     ;
   inherit (cargoNix)

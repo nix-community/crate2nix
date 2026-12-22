@@ -38,7 +38,9 @@ Set what a crate needs in `crate2nix-config.nix`, next to `Cargo.nix`:
 * `allCrates`, `localCrates` and `dependencyCrates` set the same options for many
   crates, e.g. extra options for `rustc`.
 
-See [crate2nixConfig](/crate2nix/30_building/20_crate2nix_config/) for all options.
+See [crate2nixConfig](/crate2nix/30_building/20_crate2nix_config/) for all options. To
+get the same inputs and variables for cargo, see [Development
+shell](/crate2nix/30_building/60_dev_shell/).
 
 ## With crate overrides
 

@@ -2433,11 +2433,12 @@ in
         # for `nix-build -A workspaceMembers.snapshots`, but a runner that
         # fails with the reason.
         cross = (pkgs.pkgsCross.riscv64.callPackage generated { }).workspaceMembers.snapshots;
-        # (The docs need crate2nix's buildRustCrate.)
+        # The build, the tests, the runner and `devInputs`. (The docs need
+        # crate2nix's buildRustCrate.)
         crossDrvPaths = map (d: d.drvPath) (builtins.filter lib.isDerivation
           (builtins.attrValues (removeAttrs cross [ "doc" "docWithDependencies" ])));
       in
-      assert builtins.length crossDrvPaths == 3 && builtins.all builtins.isString crossDrvPaths;
+      assert builtins.length crossDrvPaths == 4 && builtins.all builtins.isString crossDrvPaths;
       pkgs.runCommand "test_runner" { } ''
         set -eo pipefail
         ${lib.concatStrings (lib.mapAttrsToList checkBuilder builders)}
@@ -3897,6 +3898,81 @@ in
       in
       assert lib.assertMsg (failed == [ ]) "JSON target_has_atomic checks failed: ${toString failed}";
       pkgs.runCommand "json_target_has_atomic" { } "touch $out";
+
+    # Issue #111: cargo builds and tests the workspace in a shell with
+    # `devInputs`, which has the libraries that the crates and their
+    # dev-dependencies find with pkg-config, and the environment variables of
+    # crate2nix-config.nix. Not without `devInputs`. The same in JSON mode.
+    dev_inputs =
+      let
+        src = ./sample_projects/dev_inputs;
+        generated = tools.generatedCargoNix { name = "dev_inputs"; inherit src; };
+        cargoNix = pkgs.callPackage generated { };
+        jsonCargoNix = import ./lib/build-from-json.nix {
+          inherit pkgs src;
+          resolvedJson = "${tools.generatedCargoNix {
+            name = "dev_inputs_json";
+            inherit src;
+            additionalCargoNixArgs = [ "--format" "json" ];
+          }}/crate/Cargo-generated.nix";
+        };
+        shell = args: script: pkgs.mkShell ({
+          # The shell's own variable wins.
+          APP_GREETING = "hello from the shell";
+          buildPhase = ''
+            cp -r --no-preserve=mode ${src} src
+            cd src
+            export HOME=$PWD CARGO_TARGET_DIR=$PWD/target
+            ${script}
+            touch $out
+          '';
+        } // args);
+        works = devInputs: shell { inputsFrom = [ devInputs ]; } ''
+          cargo test --offline --workspace
+          cargo run --offline -p dev_inputs | tee run.log
+          grep -F "it's \$generated, hello from the shell" run.log
+          cargo run --offline -p tool | grep '^development$'
+          # `devInputs.inputs`
+          hello
+        '';
+        fails = shell { packages = [ pkgs.cargo pkgs.rustc ]; } ''
+          expectFailure() {
+            if cargo build --offline -p "$1" 2> build.log; then
+              echo "$1 builds without devInputs" >&2
+              exit 1
+            fi
+            grep -F "$2" build.log
+          }
+          expectFailure native_dep "pkg-config not found"
+          expectFailure codegen "CODEGEN_TEMPLATE"
+        '';
+        # Without the shell's own APP_GREETING.
+        member = pkgs.runCommand "dev_inputs_member" { inherit (cargoNix.workspaceMembers.dev_inputs.devInputs) nativeBuildInputs buildInputs; } ''
+          test "$APP_GREETING" = "hello from the config"
+          test "$CODEGEN_TEMPLATE" = "it's \$generated"
+          # Of the other member.
+          test -z "''${TOOL_MODE+x}"
+          pkg-config --exists zlib liblz4
+          touch $out
+        '';
+      in
+      # JSON mode has the same shells.
+      assert lib.all lib.id
+        (lib.mapAttrsToList
+          (name: member: lib.assertMsg (member.devInputs.drvPath == jsonCargoNix.workspaceMembers.${name}.devInputs.drvPath)
+            "JSON mode: other devInputs of ${name}")
+          cargoNix.workspaceMembers);
+      pkgs.linkFarm "dev_inputs" {
+        workspace = works cargoNix.allWorkspaceMembersDevInputs;
+        json = works jsonCargoNix.allWorkspaceMembersDevInputs;
+        inherit fails member;
+        # The Nix build has the variables of the build, not those of the shell.
+        build = pkgs.runCommand "dev_inputs_build" { } ''
+          ${cargoNix.workspaceMembers.dev_inputs.build}/bin/dev_inputs | grep "hello from the config"
+          ${cargoNix.workspaceMembers.tool.build}/bin/tool | grep '^release$'
+          touch $out
+        '';
+      };
 
     # Issue #183: JSON mode evaluates cfg(target_arch = "...") like rustc.
     json_target_arch =
