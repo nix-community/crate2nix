@@ -2433,11 +2433,12 @@ in
         # for `nix-build -A workspaceMembers.snapshots`, but a runner that
         # fails with the reason.
         cross = (pkgs.pkgsCross.riscv64.callPackage generated { }).workspaceMembers.snapshots;
-        # (The docs need crate2nix's buildRustCrate.)
+        # The build, the tests, the runner and `devInputs`. (The docs need
+        # crate2nix's buildRustCrate.)
         crossDrvPaths = map (d: d.drvPath) (builtins.filter lib.isDerivation
           (builtins.attrValues (removeAttrs cross [ "doc" "docWithDependencies" ])));
       in
-      assert builtins.length crossDrvPaths == 3 && builtins.all builtins.isString crossDrvPaths;
+      assert builtins.length crossDrvPaths == 4 && builtins.all builtins.isString crossDrvPaths;
       pkgs.runCommand "test_runner" { } ''
         set -eo pipefail
         ${lib.concatStrings (lib.mapAttrsToList checkBuilder builders)}
