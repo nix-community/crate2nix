@@ -1,0 +1,12 @@
+[package]
+name = "generated"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+native = { path = "../native & c#" }
+# Doesn't matter for the build script.
+util = { path = "../util" }
+
+[build-dependencies]
+build_helper = { path = "../build_helper" }

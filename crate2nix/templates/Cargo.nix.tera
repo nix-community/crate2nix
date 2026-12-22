@@ -141,7 +141,7 @@ let
   #   `checks`, `allWorkspaceMembersChecks`,
   #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDevInputs`,
   #   `allWorkspaceMembersDoc`, `allWorkspaceMembers`, `crateGraph`,
-  #   `crateGraphJson`,
+  #   `crateGraphJson`, `rustProjectJson` (for rust-analyzer),
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -389,6 +389,11 @@ let
         procMacro = true;
         {%- endif -%}
 
+        {%- if crate.build?.src_path is string %}
+        {#- For `rustProjectJson`, not passed to buildRustCrate. #}
+        hasBuildScript = true;
+        {%- endif -%}
+
         {%- if crate.build?.src_path is string and crate.build.src_path != "build.rs" -%}
         {#- This defaults to "build.rs". #}
         build = {{crate.build.src_path}};
@@ -592,6 +597,7 @@ in
     allWorkspaceMembers
     crateGraph
     crateGraphJson
+    rustProjectJson
     defaultLocalCratesFileset
     crate2nixConfig
     crate2nixConfigCrates

@@ -20,6 +20,7 @@
     "45_proposals/20_api_docs/": "30_building/50_api_docs/",
     "30_building/70_dev_shell/": "30_building/60_dev_shell/",
     "45_proposals/30_dev_shell/": "30_building/60_dev_shell/",
+    "45_proposals/50_rust_analyzer/": "30_building/70_rust_analyzer/",
     "45_proposals/40_build_std/": "35_toolchains/40_build_std/",
     "35_toolchains/30_build_std/": "45_proposals/40_build_std/",
     "35_toolchains/10_custom_toolchains/": "35_toolchains/20_custom_toolchains/",
@@ -27,6 +28,17 @@
     "70_design/50_tools_nix/": "20_generating/20_auto_generating/#how-it-works"
   },
   "anchors": {
+    "45_proposals/50_rust_analyzer/": {
+      "updating-automatically": "45_proposals/50_rust_analyzer_without_cargo/#updating-automatically",
+      "checking-without-cargo": "45_proposals/50_rust_analyzer_without_cargo/#checking-without-cargo",
+      "design": "45_proposals/50_rust_analyzer_without_cargo/#design",
+      "what-was-tried": "45_proposals/50_rust_analyzer_without_cargo/#what-was-tried",
+      "alternatives": "45_proposals/50_rust_analyzer_without_cargo/#alternatives",
+      "risks": "45_proposals/50_rust_analyzer_without_cargo/#risks",
+      "stages": "45_proposals/50_rust_analyzer_without_cargo/#design",
+      "costs": "30_building/70_rust_analyzer/#what-does-it-cost",
+      "open-questions": "45_proposals/50_rust_analyzer_without_cargo/#open-questions"
+    },
     "30_building/36_crate2nix_config/": {
       "native-dependencies": "32_configuring/30_native_dependencies/",
       "settings-for-the-crates-that-run-during-the-build": "32_configuring/40_build_platform_crates/",

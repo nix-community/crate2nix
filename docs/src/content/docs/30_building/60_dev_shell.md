@@ -49,6 +49,9 @@ perSystem = { config, pkgs, ... }: {
 };
 ```
 
+If rust-analyzer should also use the build script results and proc-macros of the Nix
+build, see [rust-analyzer](/crate2nix/30_building/70_rust_analyzer/).
+
 ## With devshell
 
 If your flake defines its shells with [devshell](https://numtide.github.io/devshell/) and its

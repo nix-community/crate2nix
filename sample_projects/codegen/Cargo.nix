@@ -77,7 +77,7 @@ let
   #   `checks`, `allWorkspaceMembersChecks`,
   #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDevInputs`,
   #   `allWorkspaceMembersDoc`, `allWorkspaceMembers`, `crateGraph`,
-  #   `crateGraphJson`,
+  #   `crateGraphJson`, `rustProjectJson` (for rust-analyzer),
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -355,6 +355,7 @@ let
           "src/main.rs"
         ];
         localCrate = "";
+        hasBuildScript = true;
         authors = [ "Peter Kolloch <info@eigenvalue.net>" ];
         dependencies = [
           "dbus"
@@ -473,6 +474,7 @@ It is used to build the target `x86_64-unknown-hermit`.
         edition = "2015";
         readme = "README.md";
         sha256 = "1rsnma7hnw22w7jh9yqg43slddvfbnfzrvm3s7s4kinbj1jvzqqk";
+        hasBuildScript = true;
         description = "Raw FFI bindings to platform libraries like libc.
 ";
         license = "MIT OR Apache-2.0";
@@ -505,6 +507,7 @@ It is used to build the target `x86_64-unknown-hermit`.
           rev = "618262f5e3217cdd173d46d705bbac26c5141e21";
           sha256 = "0gvhz2knd1k799l7ssh4rdm5qw0vhazzr3bxpmlgq7fhy6hjazrs";
         };
+        hasBuildScript = true;
         description = "FFI bindings to libdbus.";
         license = "Apache-2.0/MIT";
         repository = "https://github.com/diwic/dbus-rs";
@@ -658,6 +661,7 @@ according to Unicode Standard Annex #11 rules.
         edition = "2015";
         readme = "README.md";
         sha256 = "06gl025x418lchw1wxj64ycr7gha83m44cjr5sarhynd9xkrm0sw";
+        hasBuildScript = true;
         description = "Raw FFI bindings for all of Windows API.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
@@ -694,6 +698,7 @@ according to Unicode Standard Annex #11 rules.
         version = "0.4.0";
         edition = "2015";
         sha256 = "1dmpa6mvcvzz16zg6d5vrfy4bxgg541wxrcip7cnshi06v38ffxc";
+        hasBuildScript = true;
         description = "Import libraries for the i686-pc-windows-gnu target. Please don't use this crate directly, depend on winapi instead.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
@@ -705,6 +710,7 @@ according to Unicode Standard Annex #11 rules.
         version = "0.4.0";
         edition = "2015";
         sha256 = "0gqq64czqb64kskjryj8isp62m2sgvx25yyj3kpc2myh85w24bki";
+        hasBuildScript = true;
         description = "Import libraries for the x86_64-pc-windows-gnu target. Please don't use this crate directly, depend on winapi instead.";
         license = "MIT/Apache-2.0";
         repository = "https://github.com/retep998/winapi-rs";
@@ -746,6 +752,7 @@ in
     allWorkspaceMembers
     crateGraph
     crateGraphJson
+    rustProjectJson
     defaultLocalCratesFileset
     crate2nixConfig
     crate2nixConfigCrates

@@ -46,6 +46,8 @@ with the same library, as similarly as feasible:
   `doc.features` is ignored, with a warning.
 * [`devInputs`](/crate2nix/30_building/60_dev_shell/) and
   `allWorkspaceMembersDevInputs` are the same.
+* There is no [`rustProjectJson`](/crate2nix/30_building/70_rust_analyzer/) for
+  rust-analyzer. Setting the options in `rustProject` warns.
 * **Base configs have JSON variants**: in JSON mode, a base config leaves
   out what JSON mode can't apply. `"0.16"` sets `dotCargoConfig`, `skipNestedCrates`,
   `localCrates.capLints` and `localCrates.lints`, but neither the profile

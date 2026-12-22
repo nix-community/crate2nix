@@ -972,6 +972,8 @@ let
   layerType = args: types.deferredModuleWith { staticModules = [ (layerModule args) ]; };
 in
 rec {
+  inherit isEnvironmentVariable;
+
   /*
     The version of this library's interface to Cargo.nix (`resolve`,
     `evaluate`, `argumentsModule`, ...). A Cargo.nix generated for a base
@@ -1026,8 +1028,33 @@ rec {
         description = "Warnings to print when the config is used.";
       };
       toolchain = toolchainOptions;
+      rustProject = rustProjectOptions;
     }
     // argumentOptions;
+  };
+
+  # The options of `rustProject`, for `rustProjectJson` of Cargo.nix.
+  rustProjectOptions = {
+    check = mkOption {
+      type = types.nullOr (types.enum [ "cargo" ]);
+      default = "cargo";
+      description = ''
+        The commands in `rustProjectJson` for checking a workspace member
+        when you save a file, and for *Run* and *Run Test* in the editor:
+        `"cargo"` runs `cargo check`, `cargo run` and `cargo test` with the
+        `cargo` and `rustc` of the Nix build, `null` leaves them out.
+      '';
+    };
+    sysrootSrc = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = lib.literalExpression "\"\${rust-src}/lib/rustlib/src/rust/library\"";
+      description = ''
+        The source of the standard library for `rustProjectJson`: the
+        directory with `core` and `std`. `null` takes the toolchain's
+        `rust-src` or, for a `rustc` of nixpkgs, that of nixpkgs.
+      '';
+    };
   };
 
   # The options of `toolchain`.

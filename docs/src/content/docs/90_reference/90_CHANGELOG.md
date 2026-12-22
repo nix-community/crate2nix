@@ -5,6 +5,19 @@ description: A list of all major changes per version.
 
 ## Unreleased
 
+### rust-analyzer
+
+* `rustProjectJson` is a `rust-project.json` for rust-analyzer, with the crate graph of
+  `Cargo.nix` and the sources, build script results and proc-macros of the Nix build.
+  `rustProject.check` in `crate2nixConfig` chooses the commands for checking and for
+  running tests, by default cargo with the toolchain of the build. Generate `Cargo.nix`
+  again to use it. See [rust-analyzer](/crate2nix/30_building/70_rust_analyzer/).
+  ([#268](https://github.com/nix-community/crate2nix/issues/268))
+* The default source filter ignores files named `rust-project.json`. Crates whose
+  source contains one are rebuilt once.
+* `Cargo.nix` records `hasBuildScript = true` for crates with a build script. It is in
+  `crateGraphJson`, too, and changes no builds.
+
 ### Development shells
 
 * `devInputs` of `rootCrate` and of the `workspaceMembers`, and

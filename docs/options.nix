@@ -186,6 +186,7 @@ let
   layerNames = [ "allCrates" "localCrates" "dependencyCrates" "crates" ];
   isLayer = option: lib.elem (lib.head option.loc) layerNames;
   toolchainDocs = builtins.filter (option: lib.head option.loc == "toolchain") configDocs;
+  rustProjectDocs = builtins.filter (option: lib.head option.loc == "rustProject") configDocs;
 
   buildDocs = builtins.filter (option: !hasPrefix nestedBuildOptions option) layerDocs;
   testDocs = builtins.filter (hasPrefix [ [ "test" ] ]) layerDocs;
@@ -235,6 +236,12 @@ in
   ## Toolchain
 
   ${sections toolchainDocs}
+  ## rust-analyzer
+
+  Options of `rustProjectJson`, see
+  [rust-analyzer](/crate2nix/30_building/70_rust_analyzer/).
+
+  ${sections rustProjectDocs}
   ## Layers
 
   The layers configure crates. A crate gets the settings of all layers that apply to it,

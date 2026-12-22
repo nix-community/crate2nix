@@ -7,7 +7,8 @@ copied into the Nix store. By default, crate2nix removes files that never
 matter for a build and would only cause rebuilds:
 
 * version control files: `.git`, `.gitignore`
-* build output: `target`, `result` symlinks, ...
+* build output: `target`, `result` symlinks,
+  [`rust-project.json`](/crate2nix/30_building/70_rust_analyzer/), ...
 * editor and IDE files: `.idea`, `.vscode`, `*.iml`, backup files (`*~`,
   `*.bak`, `*.tmp`) and swap files
 * the generated `Cargo.nix` and `tests.nix`

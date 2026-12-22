@@ -3974,6 +3974,159 @@ in
         '';
       };
 
+    # `rustProjectJson`: rust-analyzer, without cargo and rustc in PATH, knows
+    # every name in the workspace, and doesn't if parts of the project are
+    # missing. Its check command runs offline and reports an error that
+    # rust-analyzer doesn't find, and so do *Run* and *Run Test*.
+    rust_project =
+      let
+        src = ./sample_projects/rust_project;
+        generated = tools.generatedCargoNix { name = "rust_project"; inherit src; };
+        projectWith = config: (pkgs.callPackage generated { crate2nixConfig = config; }).rustProjectJson;
+        project = projectWith { };
+        # Neither rustc nor cargo in PATH, but two that must not be used.
+        # The results of the build scripts are those of the Nix build.
+        test = name: script: pkgs.runCommand "rust_project-${name}"
+          {
+            nativeBuildInputs = [
+              pkgs.rust-analyzer-unwrapped
+              pkgs.jq
+              # cargo links the build scripts and proc-macros.
+              pkgs.stdenv.cc
+              (pkgs.writeShellScriptBin "cargo" "echo 'cargo of the shell' >&2; exit 1")
+              (pkgs.writeShellScriptBin "rustc" "echo 'rustc of the shell' >&2; exit 1")
+            ];
+            inherit project;
+          } ''
+          cp -r --no-preserve=mode ${src} workspace
+          # Without symlinks, as rust-analyzer reports the paths.
+          cd "$(pwd -P)/workspace"
+          export HOME=$PWD/..
+          ${script}
+          touch $out
+        '';
+        # The unresolved names with the project changed by a jq filter,
+        # which break it, as `<file>: <name>`.
+        broken = {
+          "del(.crates[].env.OUT_DIR)" = [ "generated/src/lib.rs: NUMBER" ];
+          "del(.crates[].env.GENERATED_FILE)" = [ "src/main.rs: NUMBER" ];
+          ".crates[].cfg |= map(select(startswith(\"feature=\") | not))" = [
+            "src/main.rs: extra"
+            "tests/integration.rs: extra"
+          ];
+          ".crates[].cfg |= map(select(startswith(\"feature=\")))" = [ "src/main.rs: magic" ];
+          "del(.crates[].proc_macro_dylib_path)" = [ "src/main.rs: hello" ];
+          ".crates[].deps |= map(select(.name != \"json\"))" = [
+            "src/main.rs: json"
+            "src/main.rs: to_string"
+            "src/main.rs: unwrap"
+          ];
+          ".crates[].deps |= map(select(.name != \"pretty_assertions\"))" = [
+            "src/main.rs: assert_eq"
+            "src/main.rs: pretty_assertions"
+            "tests/integration.rs: assert_eq"
+            "tests/integration.rs: pretty_assertions"
+          ];
+        };
+      in
+      pkgs.linkFarm "rust_project" {
+        names = test "names" ''
+          unresolved() {
+            rust-analyzer unresolved-references . > log 2> errors || { cat log errors >&2; exit 1; }
+            # All members are there.
+            for file in src/main.rs tests/integration.rs examples/example.rs benches/bench.rs \
+              generated/build.rs generated/src/lib.rs "native & c#"/{build.rs,src/lib.rs} \
+              macros/src/lib.rs testing/src/lib.rs testing/src/bin/{one,two}.rs util/src/lib.rs \
+              build_helper/src/lib.rs; do
+              grep -q "^processing crate: .*, module: $PWD/$file$" errors || { echo "no $file" >&2; cat log errors >&2; exit 1; }
+            done
+            sed -n "s#^$PWD/\(.*\.rs\):[0-9]*:[0-9]*: #\1: #p" log | sort -u
+          }
+          ln -s $project rust-project.json
+          unresolved > actual
+          diff -u /dev/null actual
+          ${lib.concatStrings (lib.mapAttrsToList
+            (filter: names: ''
+              echo ${lib.escapeShellArg "without: ${filter}"}
+              rm rust-project.json
+              jq ${lib.escapeShellArg filter} $project > rust-project.json
+              unresolved > actual
+              printf '%s\n' ${lib.escapeShellArgs names} | diff -u - actual
+            '')
+            broken)}
+        '';
+
+        editor = test "editor" ''
+          ln -s $project rust-project.json
+          # For the crates of Cargo.lock, offline.
+          mkdir ../cargo-home
+          cp ${generated}/cargo/config ../cargo-home/config.toml
+          export CARGO_HOME=$PWD/../cargo-home
+          # `env` of crate2nix-config.nix, which cargo doesn't read.
+          export PROJECT_GREETING=hello
+
+          ${lib.getExe pkgs.python3} -I ${./nix/rust-analyzer-test.py} . src/main.rs \
+            'let point = Point { x: sum };' 'let point = Point { x: sum }; let _moved = point;' E0382 \
+            | tee ../result.json
+
+          jq --exit-status '.errors == [ ]' ../result.json
+          jq --raw-output '.definitions | to_entries[] | "\(.key): \(.value[])"' ../result.json > ../definitions
+          grep "^extra(hello): file://$PWD/util/src/lib.rs$" ../definitions
+          grep '^NUMBER: file:///nix/store/.*-rust_generated-0.1.0-build-script/lib/generated.out/generated.rs$' ../definitions
+          grep '^to_string: file:///nix/store/.*-serde_json-.*-src/src/ser.rs$' ../definitions
+          grep '^println!: file:///nix/store/.*/std/src/macros.rs$' ../definitions
+          jq --exit-status '.check | map(select(.code == "E0382" and .line == 20)) != [ ]' ../result.json
+
+          # The commands of the buttons, as the editor runs them.
+          runCommand() {
+            jq --raw-output --arg label "$1" '.runnables[$label] | [.program] + .args | @sh' ../result.json > ../command
+            cat ../command
+            eval "$(cat ../command)" | tee ../output
+          }
+          runCommand "src/main.rs: run rust_project@0.1.0"
+          grep '^{"x":90} from-links a=b, "quoted"$' ../output
+          runCommand "src/main.rs: test tests::unit"
+          grep '^test tests::unit ... ok$' ../output
+          runCommand "tests/integration.rs: test integration"
+          grep '^test integration ... ok$' ../output
+        '';
+
+        # Without the commands, and with the source of the standard library
+        # from an option.
+        options = test "options" ''
+          jq --exit-status '.runnables == [ ] and .sysroot_src == "${pkgs.rustPlatform.rustLibSrc}"' \
+            ${projectWith { rustProject = { check = null; sysrootSrc = pkgs.rustPlatform.rustLibSrc; }; }}
+        '';
+
+        # What the build script and the settings of a crate change.
+        settings = test "settings" ''
+          crate() {
+            jq --exit-status --arg name "$1" ".crates[] | select(.display_name == \$name) | $2" ${projectWith {
+              dotCargoConfig = true;
+              crates.serde_json = {
+                overrideBuildRustCrateArgs = _: { postPatch = "echo '// patched' >> src/lib.rs"; };
+                extraRustcOpts = [ "--cfg" "from_opts" ];
+              };
+            }}
+          }
+          # Its directory has characters that are special for sed.
+          crate native '.env.NATIVE_FILE == "native & c#/file"'
+          crate native '.cfg | index("last_line") != null'
+          crate rust_project '.env.FROM_CARGO_CONFIG == "yes"'
+          crate rust_project '.cfg | index("from_cargo_config") != null'
+          crate serde_json '.cfg | index("from_opts") != null'
+          tail -n 1 "$(crate serde_json .root_module | jq --raw-output .)" | grep '^// patched$'
+        '';
+
+        # While members don't compile, except those that the build scripts and
+        # proc-macros need.
+        brokenMembers = projectWith {
+          crates = lib.genAttrs [ "rust_project" "testing" "util" "generated" ] (_: {
+            preBuild = "echo 'must not be compiled'; exit 1";
+          });
+        };
+      };
+
     # Issue #183: JSON mode evaluates cfg(target_arch = "...") like rustc.
     json_target_arch =
       let

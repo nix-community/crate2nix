@@ -1,0 +1,24 @@
+[package]
+name = "rust_project"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+members = ["build_helper", "generated", "macros", "native & c#", "testing", "util"]
+
+[dependencies]
+generated = { path = "generated" }
+macros = { path = "macros" }
+# Only this member enables the feature.
+util = { path = "util", features = ["extra"] }
+serde = { version = "1", features = ["derive"] }
+# Renamed.
+json = { package = "serde_json", version = "1" }
+
+[dev-dependencies]
+pretty_assertions = "1"
+testing = { path = "testing" }
+
+[[bench]]
+name = "bench"
+harness = false

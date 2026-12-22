@@ -1,0 +1,9 @@
+[package]
+name = "testing"
+version = "0.1.0"
+edition = "2021"
+
+# Two binaries: `cargo run -p testing` couldn't tell which one to run.
+[dependencies]
+macros = { path = "../macros" }
+util = { path = "../util" }

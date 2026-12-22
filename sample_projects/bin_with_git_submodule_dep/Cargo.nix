@@ -77,7 +77,7 @@ let
   #   `checks`, `allWorkspaceMembersChecks`,
   #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDevInputs`,
   #   `allWorkspaceMembersDoc`, `allWorkspaceMembers`, `crateGraph`,
-  #   `crateGraphJson`,
+  #   `crateGraphJson`, `rustProjectJson` (for rust-analyzer),
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -230,6 +230,7 @@ let
         edition = "2018";
         readme = "README.md";
         sha256 = "1hkrccfri0223b2r5cvacy83ld6s76n2m68518bsfilrhk1ypz4z";
+        hasBuildScript = true;
         libPath = "lib.rs";
         authors = [
           "Jyun-Yan You <jyyou.tw@gmail.com>"
@@ -320,6 +321,7 @@ let
         edition = "2015";
         links = "bzip2";
         sha256 = "1p2crnv8d8gpz5c2vlvzl0j55i3yqg5bi0kwsl1531x77xgraskk";
+        hasBuildScript = true;
         libPath = "lib.rs";
         authors = [ "Alex Crichton <alex@alexcrichton.com>" ];
         dependencies = [
@@ -402,6 +404,7 @@ let
         links = "clang";
         readme = "README.md";
         sha256 = "1lb9ffil7bidvpsfg38wkkfj55946v82ia07ss4ikkp39cxkllk7";
+        hasBuildScript = true;
         authors = [ "Kyle Mayes <kyle@mayeses.com>" ];
         dependencies = [
           "glob"
@@ -516,6 +519,7 @@ let
         edition = "2015";
         readme = "README.md";
         sha256 = "1rsnma7hnw22w7jh9yqg43slddvfbnfzrvm3s7s4kinbj1jvzqqk";
+        hasBuildScript = true;
         authors = [ "The Rust Project Developers" ];
         features = {
           "default" = [ "std" ];
@@ -569,6 +573,7 @@ let
           rev = "66f04df013b6e6bd42b5a8c353406e09a7c7da2a";
           sha256 = "1rchvjrjamdaznx26gy4bmjj10rrf00mgc1wvkc489r9z1nh4h1h";
         };
+        hasBuildScript = true;
         authors = [
           "Karl Hobley <karlhobley10@gmail.com>"
           "Arkadiy Paronyan <arkadiy@ethcore.io>"
@@ -633,6 +638,7 @@ let
         links = "z";
         readme = "README.md";
         sha256 = "0yqahz2m5g44mpgfdy0k53hpfkfs5rfiv3a1y7p766ijbsr3fwfr";
+        hasBuildScript = true;
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
           "Josh Triplett <josh@joshtriplett.org>"
@@ -753,6 +759,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "136cp0fgl6rg5ljm3b1xpc0bn0lyvagzzmxvbxgk5hxml36mdz4m";
+        hasBuildScript = true;
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -1615,6 +1622,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "1n05v7qblg1ci3i567inc7xrkmywczxrs1z3lj3rkkxw18py6f1b";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1623,6 +1631,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "1g5l4ry968p73g6bg6jgyvy9lb8fyhcs54067yzxpcpkf44k2dfw";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1631,6 +1640,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "0gklnglwd9ilqx7ac3cn8hbhkraqisd0n83jxzf9837nvvkiand7";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1639,6 +1649,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "01m4rik437dl9rdf0ndnm2syh10hizvq0dajdkv2fjqcywrw4mcg";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1647,6 +1658,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "13kiqqcvz2vnyxzydjh73hwgigsdr2z1xpzx313kxll34nyhmm2k";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1655,6 +1667,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "1k24810wfbgz8k48c2yknqjmiigmql6kk3knmddkv8k8g1v54yqb";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1663,6 +1676,7 @@ let
         version = "0.48.5";
         edition = "2018";
         sha256 = "0f4mdp895kkjh9zv8dxvn4pc10xr7839lf5pa9l0193i2pkgr57d";
+        hasBuildScript = true;
         authors = [ "Microsoft" ];
 
       };
@@ -1686,6 +1700,7 @@ in
     allWorkspaceMembers
     crateGraph
     crateGraphJson
+    rustProjectJson
     defaultLocalCratesFileset
     crate2nixConfig
     crate2nixConfigCrates

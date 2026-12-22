@@ -85,6 +85,18 @@ in
     ] ++ [ [ ] ];
   };
 
+  testWarnsForRustProject = {
+    expr = map warningsOf [
+      { rustProject.check = null; }
+      { rustProject.sysrootSrc = "/library"; }
+      { }
+    ];
+    expected = map
+      (option: [
+        "crate2nix: JSON mode ignores these crate2nixConfig options: ${option}. `rustProjectJson` needs a generated Cargo.nix."
+      ]) [ "rustProject.check" "rustProject.sysrootSrc" ] ++ [ [ ] ];
+  };
+
   # One warning for everything that is ignored.
   testOneWarning = {
     expr = warningsOf {

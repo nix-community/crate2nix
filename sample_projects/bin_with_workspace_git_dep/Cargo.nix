@@ -77,7 +77,7 @@ let
   #   `checks`, `allWorkspaceMembersChecks`,
   #   `allWorkspaceMembersTestBuildOnly`, `allWorkspaceMembersDevInputs`,
   #   `allWorkspaceMembersDoc`, `allWorkspaceMembers`, `crateGraph`,
-  #   `crateGraphJson`,
+  #   `crateGraphJson`, `rustProjectJson` (for rust-analyzer),
   #   `registries` (with alternative registries), `defaultLocalCratesFileset`,
   #   `crate2nixConfig`, `crate2nixConfigCrates`, `crate2nixConfigLayers`.
   # * `rootCrate` and each of `workspaceMembers.<name>` have: `packageId`,
@@ -571,6 +571,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "1z2n7hl10fnk1xnv19ahhqxwnb4qi9aclnl6gigim2aaahw5mhxw";
+        hasBuildScript = true;
         authors = [ "The Rust Project Developers" ];
         features = {
           "default" = [ "std" ];
@@ -801,6 +802,7 @@ let
         edition = "2018";
         readme = "README.md";
         sha256 = "1zikiy9xhk6lfx1dn2gn2pxbnfpmlkn0byd7ib1n720x0cgj0xpz";
+        hasBuildScript = true;
         dependencies = [
           {
             name = "memchr";
@@ -910,6 +912,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "0ljavh4hfxmlyjr67hyii5875p55kjg24crkj6h937m7kxr02scw";
+        hasBuildScript = true;
         authors = [ "jam1garner <8260240+jam1garner@users.noreply.github.com>" ];
         features = {
           "supports-color" = [ "dep:supports-color" ];
@@ -925,6 +928,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "0d09nczyaj67x4ihqr5p7gxbkz38gxhk4asc0k8q23g9n85hzl4g";
+        hasBuildScript = true;
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
           "Alex Crichton <alex@alexcrichton.com>"
@@ -946,6 +950,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "1r7c7hxl66vz3q9qizgjhy77pdrrypqgk4ghc7260xvvfb7ypci1";
+        hasBuildScript = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
           {
@@ -981,6 +986,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "0d0z2zcw4rwzni1hm8snw8xdxwwrij336m31c4ghq66cghj9wv0l";
+        hasBuildScript = true;
         authors = [
           "Dan Gohman <dev@sunfishcode.online>"
           "Jakub Konka <kubkon@jakubkonka.com>"
@@ -1441,6 +1447,7 @@ let
         edition = "2021";
         readme = "README.md";
         sha256 = "1i7vcmw9900bvsmay7mww04ahahab7wmr8s925xc083rpjybb222";
+        hasBuildScript = true;
         authors = [ "David Tolnay <dtolnay@gmail.com>" ];
         dependencies = [
           "thiserror-impl"
@@ -2181,6 +2188,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "0lqvdm510mka9w26vmga7hbkmrw9glzc90l4gya5qbxlm1pl3n59";
+        hasBuildScript = true;
 
       };
       "windows_aarch64_msvc" = rec {
@@ -2189,6 +2197,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "01jh2adlwx043rji888b22whx4bm8alrk3khjpik5xn20kl85mxr";
+        hasBuildScript = true;
 
       };
       "windows_i686_gnu" = rec {
@@ -2197,6 +2206,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "18wkcm82ldyg4figcsidzwbg1pqd49jpm98crfz0j7nqd6h6s3ln";
+        hasBuildScript = true;
 
       };
       "windows_i686_gnullvm" = rec {
@@ -2205,6 +2215,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "030qaxqc4salz6l4immfb6sykc6gmhyir9wzn2w8mxj8038mjwzs";
+        hasBuildScript = true;
 
       };
       "windows_i686_msvc" = rec {
@@ -2213,6 +2224,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "1hi6scw3mn2pbdl30ji5i4y8vvspb9b66l98kkz350pig58wfyhy";
+        hasBuildScript = true;
 
       };
       "windows_x86_64_gnu" = rec {
@@ -2221,6 +2233,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "16d4yiysmfdlsrghndr97y57gh3kljkwhfdbcs05m1jasz6l4f4w";
+        hasBuildScript = true;
 
       };
       "windows_x86_64_gnullvm" = rec {
@@ -2229,6 +2242,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "1qbspgv4g3q0vygkg8rnql5c6z3caqv38japiynyivh75ng1gyhg";
+        hasBuildScript = true;
 
       };
       "windows_x86_64_msvc" = rec {
@@ -2237,6 +2251,7 @@ let
         edition = "2021";
         readme = "readme.md";
         sha256 = "0l6npq76vlq4ksn4bwsncpr8508mk0gmznm6wnhjg95d19gzzfyn";
+        hasBuildScript = true;
 
       };
     };
@@ -2259,6 +2274,7 @@ in
     allWorkspaceMembers
     crateGraph
     crateGraphJson
+    rustProjectJson
     defaultLocalCratesFileset
     crate2nixConfig
     crate2nixConfigCrates
