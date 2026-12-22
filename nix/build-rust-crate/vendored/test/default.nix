@@ -2501,6 +2501,70 @@ rec {
           else
             "touch $out"
         );
+      # Of the output of a build script, only the lines for cargo are installed,
+      # but all are in the build log. The log of autoconf's configure in OUT_DIR
+      # isn't installed. Both would make the build irreproducible.
+      buildScriptReproducibleOutputs =
+        let
+          crate = mkHostCrate {
+            crateName = "build-script-log";
+            src = symlinkJoin {
+              name = "build-script-log-src";
+              paths = [
+                (mkFile "build.rs" ''
+                  use std::{env, fs, path::PathBuf, time::SystemTime};
+
+                  fn main() {
+                      let now = format!("{:?}", SystemTime::now());
+                      let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+                      fs::create_dir_all(out.join("build")).unwrap();
+                      fs::create_dir_all(out.join("own")).unwrap();
+                      let header = "This file contains any messages produced by compilers while\n\
+                                    running configure, to aid debugging if configure makes a mistake.";
+                      fs::write(out.join("build/config.log"), format!("{header}\n{now}\n")).unwrap();
+                      fs::write(out.join("own/config.log"), "not of autoconf\n").unwrap();
+                      println!("running at {now}");
+                      println!("cargo:rustc-cfg=single_colon");
+                      println!("  cargo:not-for-cargo={now}");
+                      println!("cargo::rustc-env=DOUBLE_COLON=yes");
+                      println!("cargo:warning=a warning");
+                      print!("last line");
+                  }
+                '')
+                (mkFile "src/lib.rs" ''
+                  #[cfg(not(single_colon))]
+                  compile_error!("no cfg");
+                  pub const VALUE: &str = env!("DOUBLE_COLON");
+                '')
+              ];
+            };
+            preConfigure = ''
+              exec 3>&1 > configure.log
+              configureLog=$PWD/configure.log
+            '';
+            postConfigure = ''
+              exec >&3 3>&-
+              cat "$configureLog"
+            '';
+            postInstall = ''
+              cp "$configureLog" $out/configure.log
+            '';
+          };
+          lib' = "${crate.lib}/lib";
+        in
+        runCommand "run-buildRustCrate-buildScriptReproducibleOutputs" { } ''
+          diff -u - ${lib'}/build-script-log.opt <<EOF
+          cargo:rustc-cfg=single_colon
+          cargo::rustc-env=DOUBLE_COLON=yes
+          cargo:warning=a warning
+          EOF
+          test ! -e ${lib'}/build-script-log.out/build/config.log
+          test -e ${lib'}/build-script-log.out/own/config.log
+          for line in "running at " "  cargo:not-for-cargo=" "cargo:rustc-cfg=single_colon" "last line"; do
+            grep -F -- "$line" ${crate}/configure.log
+          done
+          touch $out
+        '';
       # With `rustdocOf`, the derivation doesn't compile the crate but
       # installs bin/run-rustdoc, which documents it like `cargo doc`, with
       # the dependencies, features, edition and the output of the build

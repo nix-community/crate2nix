@@ -321,7 +321,13 @@ in
        # We use `env` instead of `export` because it's possible for a Cargo feature name to contain a character that Bash does
        # not support for variables.
        env ${envFeatures} target/build/${crateName}/build_script_build | tee target/build/${crateName}.opt
-     )${reuseBuildScriptOutputEnd}
+     )
+     # Both are installed. For reproducible builds, keep only the lines for cargo
+     # of the output, all of which is in the build log. Other lines often have
+     # temporary paths and times, as does the log of autoconf's configure.
+     sed -i '/^cargo:/!d' target/build/${crateName}.opt
+     find "$OUT_DIR" -type f -name config.log \
+       -exec grep -q "This file contains any messages produced by compilers while" {} \; -delete${reuseBuildScriptOutputEnd}
 
      set +e
      # We want to support the new prefix invocation syntax which uses two colons
