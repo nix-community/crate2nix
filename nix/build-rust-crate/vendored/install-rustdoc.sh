@@ -189,6 +189,9 @@ EOF
       fi
       printf '; then\n'
       printf '  echo %q >&2\n' "run-rustdoc: documenting $name ($src)"
+      # Like cargo, which sets it per target (see setCargoCrateName in
+      # build-crate.nix).
+      printf '  CARGO_CRATE_NAME=%q \\\n' "${CRATE_NAME_OVERRIDE-$bin_crate}"
       printf '  %q %q --crate-name %q --crate-type bin -o "$out_dir" -L dependency=%q --cap-lints "$cap_lints"' \
         "$RUSTDOC" "$src" "$bin_crate" "$dir/deps"
       if [[ -n "$lib_file" ]]; then

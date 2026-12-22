@@ -46,6 +46,7 @@ let
   rustcOpts = lib.foldl' (opts: opt: opts + " " + opt) (
     if release then "-C opt-level=3" else "-C debuginfo=2"
   ) ([ "-C codegen-units=${toString codegenUnits}" ] ++ extraRustcOptsForBuildRs);
+  libCrateName = lib.replaceStrings [ "-" ] [ "_" ] libName;
   buildDeps = mkRustcDepArgs buildDependencies crateRenames;
   authors = lib.concatStringsSep ":" crateAuthors;
   optLevel = if release then 3 else 0;
@@ -298,7 +299,13 @@ in
      if [ -e target/link.build ]; then
        EXTRA_BUILD_FLAGS="$EXTRA_BUILD_FLAGS $(tr '\n' ' ' < target/link.build)"
      fi
-     noisily rustc --crate-name build_script_build $BUILD --crate-type bin ${rustcOpts} \
+     # Like cargo, unless CARGO_CRATE_NAME was set explicitly, i.e. to another
+     # value than the library's name (see setCargoCrateName in build-crate.nix).
+     local build_script_crate_name=build_script_build
+     if [[ "''${CARGO_CRATE_NAME-${libCrateName}}" != "${libCrateName}" ]]; then
+       build_script_crate_name="$CARGO_CRATE_NAME"
+     fi
+     CARGO_CRATE_NAME="$build_script_crate_name" noisily rustc --crate-name build_script_build $BUILD --crate-type bin ${rustcOpts} \
        ${mkRustcFeatureArgs crateFeatures} --out-dir target/build/${crateName} --emit=dep-info,link \
        -L dependency=target/buildDeps ${buildDeps} --cap-lints ${capLints} $EXTRA_BUILD_FLAGS --color ${colors}
 

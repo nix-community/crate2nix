@@ -58,6 +58,8 @@ You should also use it if
   settings or a profile's `build-override`: with nixpkgs', `rustc` can fail or pick
   the wrong copy,
 * a proc-macro package has binaries or integration tests that use its macro,
+* a build script, integration test or binary not named like the package reads
+  [`CARGO_CRATE_NAME`](#known-limitations),
 * you hit another of the [bugs that it fixes](/crate2nix/70_design/30_build_rust_crate/#bug-fixes).
 
 `runTests` with a [list of kinds](/crate2nix/37_testing/20_tests/#only-some-kinds-of-tests)
@@ -239,15 +241,20 @@ Notes:
 
 ## Known limitations
 
-Both `buildRustCrate` functions have these:
+Only nixpkgs' `buildRustCrate` has this one:
 
 * **`CARGO_CRATE_NAME`** is the name of the library (with `-` replaced by `_`)
   for all targets of a package. cargo sets it per target: e.g.
   `build_script_build` for the build script, and the binary's name for a
-  binary. `buildRustCrate` compiles all targets of a package in one derivation
-  and has no way to set environment variables per `rustc` call, so the value is only
-  right for the library and for binaries named like the package (the default
-  binary). See [#158](https://github.com/nix-community/crate2nix/issues/158).
+  binary. So the value is only right for the library and for binaries named like
+  the package (the default binary). See
+  [#158](https://github.com/nix-community/crate2nix/issues/158). crate2nix's sets
+  it per target like cargo, unless you set another value than the library's
+  name, e.g. with `env.CARGO_CRATE_NAME` in crate2nixConfig: that value applies
+  to all targets with both.
+
+Both `buildRustCrate` functions have these:
+
 * **Only the crate's own source** is available during its build, not e.g.
   other directories of the workspace. See [Known
   Restrictions](/crate2nix/90_reference/20_known_restrictions/) for a workaround.

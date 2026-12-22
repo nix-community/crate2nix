@@ -212,7 +212,7 @@ let
             crate_types+=(--crate-type "$t")
           done
           echo_build_heading $crate_name $main_file
-          noisily env "''${CARGO_BIN_EXE_ENV[@]}" "''${RUSTC_DRIVER:-rustc}" \
+          CARGO_CRATE_NAME="''${CRATE_NAME_OVERRIDE-$crate_name_}" noisily env "''${CARGO_BIN_EXE_ENV[@]}" "''${RUSTC_DRIVER:-rustc}" \
             --crate-name $crate_name_ \
             $main_file \
             "''${crate_types[@]}" \
@@ -453,6 +453,18 @@ let
     else
       "";
 
+  # cargo sets CARGO_CRATE_NAME per target: here to the library's name, and
+  # build_bin, build_example_lib and install_rustdoc to that of each other
+  # target. Another value than the library's name was set explicitly, e.g. by a
+  # crate override or `cargo:rustc-env`: CRATE_NAME_OVERRIDE keeps it for all
+  # targets. Exported, since make runs build_bin in new shells.
+  setCargoCrateName = ''
+    export CARGO_CRATE_NAME="''${CARGO_CRATE_NAME-$CRATE_NAME}"
+    if [[ "$CARGO_CRATE_NAME" != "$CRATE_NAME" ]]; then
+      export CRATE_NAME_OVERRIDE="$CARGO_CRATE_NAME"
+    fi
+  '';
+
   # rustdocOf: instead of compiling the crate, find out what install_rustdoc
   # (install-rustdoc.sh) needs to document it.
   rustdocBuildPhase = ''
@@ -463,6 +475,7 @@ let
     LIB_NAME="${libName}"
     LIB_EXT="${stdenv.hostPlatform.extensions.library}"
     CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
+    ${setCargoCrateName}
     RUSTDOC_LIB_SRC=""
     if [[ -e "$LIB_PATH" ]]; then
       RUSTDOC_LIB_SRC="$LIB_PATH"
@@ -518,7 +531,7 @@ else
   CAP_LINTS="${capLints}"
 
   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
-
+  ${setCargoCrateName}
   setup_link_paths
   ${checkOnlyPrelude}${testKindsPrelude}
   ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then

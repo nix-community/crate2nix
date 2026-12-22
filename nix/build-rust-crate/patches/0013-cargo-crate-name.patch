@@ -1,0 +1,327 @@
+cargo-crate-name
+
+cargo sets CARGO_CRATE_NAME for every rustc and rustdoc call to the name of
+the target being compiled: `build_script_build` for the build script, the
+name of each binary, integration test, example and benchmark (with `_` for
+`-`), and that of the library for the library, its unit tests and its
+documentation. buildRustCrate didn't set it, so `env!("CARGO_CRATE_NAME")`
+failed to compile, and setting it as an attribute of the crate, as crate2nix
+does with the library's name, gave all targets of the crate the same value.
+
+Now it is set for each call. A value that was set explicitly, i.e. one other
+than the library's name, whether by an attribute, a hook or the build script's
+`cargo:rustc-env` (which also wins with cargo), is kept for all targets, as
+before.
+
+Only the compilation of the build script gets it, not its run, unless
+CARGO_CRATE_NAME is an attribute. CARGO_BIN_NAME is still not set.
+
+Changes the derivations of all crates, since lib.sh and the build phase are
+part of their build scripts. The `-C metadata` hashes stay the same.
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -212,7 +212,7 @@
+             crate_types+=(--crate-type "$t")
+           done
+           echo_build_heading $crate_name $main_file
+-          noisily env "''${CARGO_BIN_EXE_ENV[@]}" "''${RUSTC_DRIVER:-rustc}" \
++          CARGO_CRATE_NAME="''${CRATE_NAME_OVERRIDE-$crate_name_}" noisily env "''${CARGO_BIN_EXE_ENV[@]}" "''${RUSTC_DRIVER:-rustc}" \
+             --crate-name $crate_name_ \
+             $main_file \
+             "''${crate_types[@]}" \
+@@ -453,6 +453,18 @@
+     else
+       "";
+ 
++  # cargo sets CARGO_CRATE_NAME per target: here to the library's name, and
++  # build_bin, build_example_lib and install_rustdoc to that of each other
++  # target. Another value than the library's name was set explicitly, e.g. by a
++  # crate override or `cargo:rustc-env`: CRATE_NAME_OVERRIDE keeps it for all
++  # targets. Exported, since make runs build_bin in new shells.
++  setCargoCrateName = ''
++    export CARGO_CRATE_NAME="''${CARGO_CRATE_NAME-$CRATE_NAME}"
++    if [[ "$CARGO_CRATE_NAME" != "$CRATE_NAME" ]]; then
++      export CRATE_NAME_OVERRIDE="$CARGO_CRATE_NAME"
++    fi
++  '';
++
+   # rustdocOf: instead of compiling the crate, find out what install_rustdoc
+   # (install-rustdoc.sh) needs to document it.
+   rustdocBuildPhase = ''
+@@ -463,6 +475,7 @@
+     LIB_NAME="${libName}"
+     LIB_EXT="${stdenv.hostPlatform.extensions.library}"
+     CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
++    ${setCargoCrateName}
+     RUSTDOC_LIB_SRC=""
+     if [[ -e "$LIB_PATH" ]]; then
+       RUSTDOC_LIB_SRC="$LIB_PATH"
+@@ -518,7 +531,7 @@
+   CAP_LINTS="${capLints}"
+ 
+   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
+-
++  ${setCargoCrateName}
+   setup_link_paths
+   ${checkOnlyPrelude}${testKindsPrelude}
+   ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
+diff -ruN a/configure-crate.nix b/configure-crate.nix
+--- a/configure-crate.nix
++++ b/configure-crate.nix
+@@ -46,6 +46,7 @@
+   rustcOpts = lib.foldl' (opts: opt: opts + " " + opt) (
+     if release then "-C opt-level=3" else "-C debuginfo=2"
+   ) ([ "-C codegen-units=${toString codegenUnits}" ] ++ extraRustcOptsForBuildRs);
++  libCrateName = lib.replaceStrings [ "-" ] [ "_" ] libName;
+   buildDeps = mkRustcDepArgs buildDependencies crateRenames;
+   authors = lib.concatStringsSep ":" crateAuthors;
+   optLevel = if release then 3 else 0;
+@@ -298,7 +299,13 @@
+      if [ -e target/link.build ]; then
+        EXTRA_BUILD_FLAGS="$EXTRA_BUILD_FLAGS $(tr '\n' ' ' < target/link.build)"
+      fi
+-     noisily rustc --crate-name build_script_build $BUILD --crate-type bin ${rustcOpts} \
++     # Like cargo, unless CARGO_CRATE_NAME was set explicitly, i.e. to another
++     # value than the library's name (see setCargoCrateName in build-crate.nix).
++     local build_script_crate_name=build_script_build
++     if [[ "''${CARGO_CRATE_NAME-${libCrateName}}" != "${libCrateName}" ]]; then
++       build_script_crate_name="$CARGO_CRATE_NAME"
++     fi
++     CARGO_CRATE_NAME="$build_script_crate_name" noisily rustc --crate-name build_script_build $BUILD --crate-type bin ${rustcOpts} \
+        ${mkRustcFeatureArgs crateFeatures} --out-dir target/build/${crateName} --emit=dep-info,link \
+        -L dependency=target/buildDeps ${buildDeps} --cap-lints ${capLints} $EXTRA_BUILD_FLAGS --color ${colors}
+ 
+diff -ruN a/install-rustdoc.sh b/install-rustdoc.sh
+--- a/install-rustdoc.sh
++++ b/install-rustdoc.sh
+@@ -189,6 +189,9 @@
+       fi
+       printf '; then\n'
+       printf '  echo %q >&2\n' "run-rustdoc: documenting $name ($src)"
++      # Like cargo, which sets it per target (see setCargoCrateName in
++      # build-crate.nix).
++      printf '  CARGO_CRATE_NAME=%q \\\n' "${CRATE_NAME_OVERRIDE-$bin_crate}"
+       printf '  %q %q --crate-name %q --crate-type bin -o "$out_dir" -L dependency=%q --cap-lints "$cap_lints"' \
+         "$RUSTDOC" "$src" "$bin_crate" "$dir/deps"
+       if [[ -n "$lib_file" ]]; then
+diff -ruN a/lib.sh b/lib.sh
+--- a/lib.sh
++++ b/lib.sh
+@@ -46,7 +46,7 @@
+     main_file=$2
+   fi
+   echo_build_heading $crate_name $main_file
+-  noisily env "${CARGO_BIN_EXE_ENV[@]}" "${RUSTC_DRIVER:-rustc}" \
++  CARGO_CRATE_NAME="${CRATE_NAME_OVERRIDE-$crate_name_}" noisily env "${CARGO_BIN_EXE_ENV[@]}" "${RUSTC_DRIVER:-rustc}" \
+     --crate-name $crate_name_ \
+     $main_file \
+     --crate-type bin \
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -2306,6 +2306,201 @@
+             ''
+         );
+ 
++      # Like cargo, CARGO_CRATE_NAME is the name of the target being compiled
++      # (or documented), whether it is unset or the library's name before. A
++      # value that was set explicitly, i.e. another one, is kept for all
++      # targets.
++      cargoCrateName =
++        let
++          show = kind: ''println!("${kind}=[{}]", env!("CARGO_CRATE_NAME"));'';
++          mkExe =
++            path: kind:
++            mkFile path ''
++              #![doc = concat!("${kind}=[", env!("CARGO_CRATE_NAME"), "]")]
++              fn main() {
++                ${show kind}
++              }
++              #[test]
++              fn show() {
++                ${show "${kind}-test"}
++              }
++            '';
++          mkIntegrationTest =
++            path: kind:
++            mkFile path ''
++              #[test]
++              fn show() {
++                println!("lib=[{}]", my_api::NAME);
++                println!("build-script=[{}]", my_api::BUILD_SCRIPT_NAME);
++                ${show kind}
++              }
++            '';
++          crateArgs = {
++            crateName = "my-api";
++            libName = "my_api";
++            edition = "2021";
++            crateBin = [
++              {
++                name = "my-api";
++                path = "src/main.rs";
++              }
++              {
++                name = "extra-tool";
++                path = "src/bin/extra-tool.rs";
++              }
++            ];
++            crateExamples = [
++              {
++                name = "my-ex";
++                path = "examples/my-ex.rs";
++              }
++              {
++                name = "my-dylib";
++                path = "examples/my-dylib.rs";
++                crateType = [ "cdylib" ];
++              }
++            ];
++            crateBenches = [
++              {
++                name = "my-bench";
++                path = "benches/my-bench.rs";
++              }
++            ];
++            src = symlinkJoin {
++              name = "cargo-crate-name-src";
++              paths = [
++                (mkFile "build.rs" ''
++                  fn main() {
++                    println!("cargo:rustc-env=BUILD_SCRIPT_NAME={}", env!("CARGO_CRATE_NAME"));
++                    if let Ok(name) = std::env::var("RUSTC_ENV_CRATE_NAME") {
++                      println!("cargo:rustc-env=CARGO_CRATE_NAME={}", name);
++                    }
++                  }
++                '')
++                (mkFile "src/lib.rs" ''
++                  #![doc = concat!("lib=[", env!("CARGO_CRATE_NAME"), "]")]
++                  pub const NAME: &str = env!("CARGO_CRATE_NAME");
++                  pub const BUILD_SCRIPT_NAME: &str = env!("BUILD_SCRIPT_NAME");
++                  #[test]
++                  fn show() {
++                    ${show "lib-test"}
++                  }
++                '')
++                (mkExe "src/main.rs" "bin")
++                (mkExe "src/bin/extra-tool.rs" "extra-bin")
++                (mkExe "examples/my-ex.rs" "example")
++                (mkFile "examples/my-dylib.rs" ''
++                  #[no_mangle]
++                  pub static CRATE_NAME: &str = concat!("example-lib=[", env!("CARGO_CRATE_NAME"), "]");
++                '')
++                (mkExe "benches/my-bench.rs" "bench")
++                (mkIntegrationTest "tests/it-flat.rs" "integration")
++                (mkIntegrationTest "tests/it-dir/main.rs" "integration-dir")
++              ];
++            };
++          };
++          names = {
++            lib = "my_api";
++            lib-test = "my_api";
++            build-script = "build_script_build";
++            bin = "my_api";
++            bin-test = "my_api";
++            extra-bin = "extra_tool";
++            extra-bin-test = "extra_tool";
++            example = "my_ex";
++            example-lib = "my_dylib";
++            bench-test = "my_bench";
++            integration = "it_flat";
++            integration-dir = "it_dir";
++          };
++          docs = [
++            "lib"
++            "bin"
++            "extra-bin"
++          ];
++          check =
++            {
++              args ? { },
++              expected ? names,
++            }:
++            let
++              crate = mkHostCrate (crateArgs // args);
++              tests = crate.override { buildTests = true; };
++              testsOfKinds = crate.override {
++                buildTests = true;
++                testKinds = [
++                  "lib"
++                  "bin"
++                  "test"
++                ];
++              };
++              targets = crate.override {
++                buildTargets = [
++                  "examples"
++                  "benches"
++                ];
++              };
++              doc = crate.override { rustdocOf = crate; };
++              expect = file: kind: ''
++                grep -qxF ${lib.escapeShellArg "${kind}=[${expected.${kind}}]"} ${file} || {
++                  echo "${file}: expected" ${lib.escapeShellArg "${kind}=[${expected.${kind}}]"}
++                  cat ${file}
++                  exit 1
++                }
++              '';
++            in
++            ''
++              for exe in ${crate}/bin/* ${targets}/examples/my-ex; do
++                $exe >> run.log
++              done
++              grep -aoE 'example-lib=\[[^]]*\]' ${targets}/examples/libmy_dylib* >> run.log
++              for tests in ${tests} ${testsOfKinds}; do
++                cp run.log tests.log
++                for exe in $tests/tests/* ${targets}/benches/*; do
++                  $exe --nocapture >> all.log
++                done
++                grep -oE '[a-z-]+=\[[^]]*\]' all.log >> tests.log
++                rm all.log
++                ${lib.concatMapStrings (expect "tests.log") (builtins.attrNames expected)}
++              done
++              # Separately: cargo and rustdoc keep only the library's page of a
++              # binary with the same name.
++              ${doc}/bin/run-rustdoc --out-dir doc-lib --lib
++              ${doc}/bin/run-rustdoc --out-dir doc-bins --bins
++              grep -rhoE '[a-z-]+=\[[^]]*\]' doc-lib doc-bins > doc.log
++              ${lib.concatMapStrings (expect "doc.log") docs}
++              rm -r *.log doc-lib doc-bins
++            '';
++          all = lib.mapAttrs (_: _: "set explicitly") names;
++        in
++        runCommand "run-buildRustCrate-cargoCrateName" { } (
++          if stdenv.hostPlatform == stdenv.buildPlatform then
++            ''
++              ${check { }}
++              # As crate2nix sets it, for nixpkgs' buildRustCrate.
++              ${check { args.CARGO_CRATE_NAME = "my_api"; }}
++              ${check {
++                args.CARGO_CRATE_NAME = "set explicitly";
++                expected = all;
++              }}
++              ${check {
++                args.preConfigure = ''
++                  export CARGO_CRATE_NAME="set explicitly"
++                '';
++                expected = all;
++              }}
++              # By the build script, for the other targets.
++              ${check {
++                args.RUSTC_ENV_CRATE_NAME = "set explicitly";
++                expected = all // {
++                  inherit (names) build-script;
++                };
++              }}
++              touch $out
++            ''
++          else
++            "touch $out"
++        );
+       # With `rustdocOf`, the derivation doesn't compile the crate but
+       # installs bin/run-rustdoc, which documents it like `cargo doc`, with
+       # the dependencies, features, edition and the output of the build

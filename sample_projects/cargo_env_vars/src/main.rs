@@ -25,6 +25,10 @@ fn main() {
     assert_eq!(MACRO_CARGO_VERSION, BUILD_RS_CARGO_VERSION);
     println!("lib crate name: {}", cargo_env_vars::LIB_CRATE_NAME);
     println!("bin crate name: {BIN_CRATE_NAME}");
+    println!(
+        "build script crate name: {}",
+        cargo_env_vars::BUILD_RS_CRATE_NAME
+    );
     println!("description: {DESCRIPTION}");
     println!("cargo version: {BUILD_RS_CARGO_VERSION}");
     println!("all cargo env vars are set");
