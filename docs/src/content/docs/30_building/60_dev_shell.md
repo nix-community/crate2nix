@@ -49,6 +49,40 @@ perSystem = { config, pkgs, ... }: {
 };
 ```
 
+## With devshell
+
+If your flake defines its shells with [devshell](https://numtide.github.io/devshell/) and its
+[flake-parts module](https://flake.parts/options/devshell.html), let crate2nix's
+[flake-parts module](/crate2nix/30_building/30_flakes/#with-flake-parts) add the
+`allWorkspaceMembersDevInputs` to them. `addToDevshells` lists the shells by name:
+
+```nix
+imports = [
+  inputs.devshell.flakeModule
+  inputs.crate2nix.flakeModules.default
+];
+perSystem = { pkgs, ... }: {
+  crate2nix.cargoNix = ./Cargo.nix;
+  crate2nix.addToDevshells = [ "default" ];
+  # Your own settings of the shell, merged with those of crate2nix.
+  devshells.default.packages = [ pkgs.rust-analyzer ];
+};
+```
+
+devshell doesn't run the setup hooks of packages, which tell e.g. pkg-config and the C
+compiler where the libraries are. So `devshell.packagesFrom` with `devInputs` isn't
+enough. crate2nix runs the hooks in a small build, and the shell loads the environment
+variables that they set.
+
+* **Your settings win.** If a program is both in your `packages` and in the inputs of the
+  crates, the shell has yours. A variable in the `env` of the shell wins over that of the
+  crates, also with `unset = true`. Search paths and compiler flags, such as
+  `PKG_CONFIG_PATH`, are joined, with yours first.
+* **Startup steps** of the shell that need the crates' variables must run after
+  crate2nix's: `devshell.startup.<name>.deps = [ "crate2nix" ]`.
+* **Only programs and variables** are added. Shell functions of setup hooks, and
+  variables that refer to the directory of a build, are not.
+
 ## Which crates
 
 | Attribute                                    | Collects from                                                              |

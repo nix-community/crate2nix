@@ -13,6 +13,11 @@ description: A list of all major changes per version.
   cargo builds in the shell what Nix builds. `devInputs` in a layer of `crate2nixConfig`
   changes only the shell. See [Development shell](/crate2nix/30_building/60_dev_shell/).
   ([#111](https://github.com/nix-community/crate2nix/issues/111))
+* `crate2nix.addToDevshells` of the flake-parts module adds them to shells of
+  [devshell's flake-parts module](https://flake.parts/options/devshell.html), with the
+  environment variables that setup hooks set, which devshell doesn't run. See
+  [With devshell](/crate2nix/30_building/60_dev_shell/#with-devshell).
+  ([#111](https://github.com/nix-community/crate2nix/issues/111))
 
 ### Fixes
 

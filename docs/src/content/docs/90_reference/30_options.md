@@ -1134,6 +1134,27 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 The options of `crate2nix.flakeModules.default`, under `perSystem`, see
 [With flake-parts](/crate2nix/30_building/30_flakes/#with-flake-parts).
 
+### `crate2nix.addToDevshells`
+
+The names of the shells of [devshell's flake-parts
+module](https://flake.parts/options/devshell.html)
+(`devshells.<name>`) to which to add what the workspace needs for
+development: the packages and environment variables of
+`allWorkspaceMembersDevInputs`, see
+[dev shell](/crate2nix/30_building/60_dev_shell/).
+They merge with your settings of the shell, which win. Import
+`inputs.devshell.flakeModule`, too.
+
+- Type: `list of string`
+- Default: `[ ]`
+- Example:
+
+  ```nix
+  [
+    "default"
+  ]
+  ```
+
 ### `crate2nix.args`
 
 Other arguments of `Cargo.nix`, e.g. `{ buildRustCrateForPkgs = ...; }`.
