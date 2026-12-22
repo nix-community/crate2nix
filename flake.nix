@@ -41,7 +41,7 @@
     # it to each new NixOS release, and crate2nix_stable to each new
     # crate2nix release.
     crate2nix_stable = {
-      url = "github:nix-community/crate2nix/7c33e664668faecf7655fa53861d7a80c9e464a2"; # 0.15.0
+      url = "github:nix-community/crate2nix/2142ab1db448fa8a42d1aa1166ecb425c2ba52e6"; # 0.16.0
       flake = false;
     };
     nixpkgs_stable = {
