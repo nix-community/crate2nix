@@ -4903,23 +4903,50 @@ rec {
       # The derivation whose proc-macro or build script results the project
       # has: that of the builds, unless only the tests need the crate or
       # features of it. Then that of the tests, maybe with their profile.
-      derivationOf =
+      derivationOf = packageId: (graphWith packageId).crates.${packageId};
+      graphWith =
         packageId:
         let
           inherit (nodes.${packageId}) graph;
           pick = graphs: if graph.forHost then graphs.build else graphs;
-          forBuild = pick graphs.build;
-          forTests = pick graphs.test;
-          sameFeatures =
-            forBuild.features ? ${packageId}
-            && forBuild.features.${packageId} == forTests.features.${packageId} or [ ];
+          # Not a graph that doesn't use the crate: without its features, it
+          # may not compile.
+          candidates = builtins.filter (g: g.features ? ${packageId}) [
+            (pick graphs.build)
+            (pick graphs.test)
+            graphs.build.build
+            graphs.test.build
+          ];
+          united = builtins.filter (
+            g: sortedUnique g.features.${packageId} == featuresOf.${packageId}
+          ) candidates;
         in
-        (if sameFeatures then forBuild else forTests).crates.${packageId};
+        builtins.head (united ++ candidates ++ [ (pick graphs.test) ]);
+
+      # The flags for rustc. Those of crate2nixConfig are arguments of
+      # buildRustCrate, except for proc-macros, so the derivation doesn't have
+      # them as an attribute.
+      rustcOptsOf =
+        packageId:
+        let
+          graph = graphWith packageId;
+          fromConfig =
+            if usesCrate2nixConfig && !(crates.${packageId}.procMacro or false) then
+              crate2nixConfigResolved.argumentListsFor {
+                inherit packageId;
+                forBuildPlatform = graph.forHost;
+                forTests = graph.profile.unwind;
+                usesBuildPackages = graph.forHost && isCrossCompiling;
+              }
+            else
+              { };
+        in
+        graph.crates.${packageId}.extraRustcOpts or [ ] ++ fromConfig.extraRustcOpts or [ ];
 
       hasBuildScript = packageId: crates.${packageId}.hasBuildScript or false;
 
-      # The directory of the workspace root: that of the first
-      # `.cargo/config.toml`, else that of Cargo.nix.
+      # The directory of the workspace root: the first one that can have a
+      # `.cargo/config.toml` (its parents follow), else that of Cargo.nix.
       workspaceRoot =
         if dotCargoConfigDirs != [ ] then builtins.head dotCargoConfigDirs else localCratesSrc "";
       # The directory of a crate: for a local one in the checkout, relative
@@ -5163,7 +5190,7 @@ rec {
         let
           crateConfig = crates.${packageId};
           drv = derivationOf packageId;
-          rustcOpts = drv.extraRustcOpts or [ ];
+          rustcOpts = rustcOptsOf packageId;
         in
         {
           inherit (crateConfig) crateName;
@@ -5515,6 +5542,9 @@ rec {
           return 1
         }
 
+        # For both sides of a sed `s#…#…#`.
+        sedQuote() { printf '%s' "$1" | sed 's/[][\\.*^$#&]/\\&/g'; }
+
         addFacts() {
           local id=$1 name=$2 dir=$3 src=$4 member=$5 script=$6 procMacro=$7 rustcOpts=$8 line
           fact() { printf '%s\t%s\t%s\n' "$id" "$1" "$2" >> "$facts"; }
@@ -5563,10 +5593,10 @@ rec {
             # Paths in the build directory: of OUT_DIR, and of the source.
             sed -n \
               -e "s#[^[:space:]\"'=:]*/target/build/$name\.out#$out#g" \
-              -e "s#$buildDir\([/\"':[:space:]]\|\$\)#$dir\1#g" \
+              -e "s#$(sedQuote "$buildDir")\([/\"':[:space:]]\|\$\)#$(sedQuote "$dir")\1#g" \
               -e 's/^cargo::\{0,1\}rustc-\(cfg\|env\)=/\1\t/p' \
               "$script/lib/$name.opt" \
-              | while IFS= read -r line; do
+              | while IFS= read -r line || [ -n "$line" ]; do
                 printf '%s\t%s\n' "$id" "$line"
               done >> "$facts"
           fi

@@ -3999,7 +3999,8 @@ in
             inherit project;
           } ''
           cp -r --no-preserve=mode ${src} workspace
-          cd workspace
+          # Without symlinks, as rust-analyzer reports the paths.
+          cd "$(pwd -P)/workspace"
           export HOME=$PWD/..
           ${script}
           touch $out
@@ -4034,7 +4035,7 @@ in
             rust-analyzer unresolved-references . > log 2> errors || { cat log errors >&2; exit 1; }
             # All members are there.
             for file in src/main.rs tests/integration.rs examples/example.rs benches/bench.rs \
-              generated/build.rs generated/src/lib.rs native/build.rs native/src/lib.rs \
+              generated/build.rs generated/src/lib.rs "native & c#"/{build.rs,src/lib.rs} \
               macros/src/lib.rs testing/src/lib.rs testing/src/bin/{one,two}.rs util/src/lib.rs \
               build_helper/src/lib.rs; do
               grep -q "^processing crate: .*, module: $PWD/$file$" errors || { echo "no $file" >&2; cat log errors >&2; exit 1; }
@@ -4095,6 +4096,26 @@ in
         options = test "options" ''
           jq --exit-status '.runnables == [ ] and .sysroot_src == "${pkgs.rustPlatform.rustLibSrc}"' \
             ${projectWith { rustProject = { check = null; sysrootSrc = pkgs.rustPlatform.rustLibSrc; }; }}
+        '';
+
+        # What the build script and the settings of a crate change.
+        settings = test "settings" ''
+          crate() {
+            jq --exit-status --arg name "$1" ".crates[] | select(.display_name == \$name) | $2" ${projectWith {
+              dotCargoConfig = true;
+              crates.serde_json = {
+                overrideBuildRustCrateArgs = _: { postPatch = "echo '// patched' >> src/lib.rs"; };
+                extraRustcOpts = [ "--cfg" "from_opts" ];
+              };
+            }}
+          }
+          # Its directory has characters that are special for sed.
+          crate native '.env.NATIVE_FILE == "native & c#/file"'
+          crate native '.cfg | index("last_line") != null'
+          crate rust_project '.env.FROM_CARGO_CONFIG == "yes"'
+          crate rust_project '.cfg | index("from_cargo_config") != null'
+          crate serde_json '.cfg | index("from_opts") != null'
+          tail -n 1 "$(crate serde_json .root_module | jq --raw-output .)" | grep '^// patched$'
         '';
 
         # While members don't compile, except those that the build scripts and

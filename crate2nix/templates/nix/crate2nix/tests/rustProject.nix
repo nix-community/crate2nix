@@ -259,6 +259,31 @@ in
     expected = { scripts = [ "generator" "testing" ]; procMacros = [ "macros" ]; testing = true; macros = true; };
   };
 
+  # An optional dependency that only the build dependency on `util` enables:
+  # the one of the graph for the build platform, which has its features.
+  testBuildWithFeatures = {
+    expr =
+      let
+        opt = (projectOf {
+          members = [ "a" ];
+          crates' = {
+            a = member "a" {
+              hasBuildScript = true;
+              dependencies = [ (dep "util") ];
+              buildDependencies = [ ((dep "util") // { features = [ "extra" ]; }) ];
+            };
+            util = crate "util" {
+              dependencies = [ ((dep "opt") // { optional = true; }) ];
+              features.extra = [ "dep:opt" ];
+            };
+            opt = crate "opt" { hasBuildScript = true; features.default = [ ]; };
+          };
+        }).facts.opt.buildScript;
+      in
+        opt.crateFeatures or opt.features;
+    expected = [ "default" ];
+  };
+
   # Crates for the target have it, those for the build platform don't.
   testCrossTarget = {
     expr = lib.mapAttrs (_: c: c.target or null) {

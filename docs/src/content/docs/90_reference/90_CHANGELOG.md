@@ -15,6 +15,8 @@ description: A list of all major changes per version.
   ([#268](https://github.com/nix-community/crate2nix/issues/268))
 * The default source filter ignores files named `rust-project.json`. Crates whose
   source contains one are rebuilt once.
+* `Cargo.nix` records `hasBuildScript = true` for crates with a build script. It is in
+  `crateGraphJson`, too, and changes no builds.
 
 ### Development shells
 

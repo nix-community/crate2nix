@@ -291,7 +291,9 @@ Nix build, with these differences:
   dev-dependency isn't resolved in the unit tests of its library.
   rust-analyzer has the same gap with cargo.
 * Files that hooks or patches of crate2nixConfig create in the source of a
-  member don't exist in your checkout, so rust-analyzer doesn't see them.
+  member don't exist in your checkout, so rust-analyzer doesn't see them. Of
+  dependencies, it sees what patches change, but not what hooks such as
+  `preConfigure` do.
 * New files need no update, except for new targets, e.g. in `src/bin/` or
   `tests/`: these are recorded by `crate2nix generate`.
 * `CARGO_BIN_EXE_<name>`, which integration tests read, is only a placeholder in

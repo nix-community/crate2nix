@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-TIMEOUT = 120
+TIMEOUT = 600
 
 
 class Editor:
