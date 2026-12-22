@@ -305,10 +305,10 @@ Nix build, with these differences:
   (`lib/build-from-json.nix`) doesn't have `rustProjectJson`, and warns about
   the options in `rustProject`.
 
-This was tested on Linux and with the toolchain of nixpkgs, but not yet with
-toolchains of rust-overlay or fenix, on macOS, or in particular editors. rust-analyzer
-calls the format of the file provisional, so a new version can need a new crate2nix.
-Please [report](https://github.com/nix-community/crate2nix/issues) what doesn't work.
+This was tested on Linux, with the toolchains of nixpkgs, rust-overlay and fenix, but
+not yet in particular editors. rust-analyzer calls the format of the file provisional,
+so a new version can need a new crate2nix. Please
+[report](https://github.com/nix-community/crate2nix/issues) what doesn't work.
 
 A command that updates the file by itself, and checks without cargo, are
 [proposals](/crate2nix/45_proposals/50_rust_analyzer_without_cargo/).
