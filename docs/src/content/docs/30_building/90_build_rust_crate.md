@@ -60,6 +60,8 @@ You should also use it if
 * a proc-macro package has binaries or integration tests that use its macro,
 * a build script, integration test or binary not named like the package reads
   [`CARGO_CRATE_NAME`](#known-limitations),
+* you want [reproducible builds](#known-limitations) of crates whose build script
+  runs `configure`, e.g. `jemalloc-sys`,
 * you hit another of the [bugs that it fixes](/crate2nix/70_design/30_build_rust_crate/#bug-fixes).
 
 `runTests` with a [list of kinds](/crate2nix/37_testing/20_tests/#only-some-kinds-of-tests)
@@ -241,7 +243,7 @@ Notes:
 
 ## Known limitations
 
-Only nixpkgs' `buildRustCrate` has this one:
+Only nixpkgs' `buildRustCrate` has these:
 
 * **`CARGO_CRATE_NAME`** is the name of the library (with `-` replaced by `_`)
   for all targets of a package. cargo sets it per target: e.g.
@@ -253,6 +255,15 @@ Only nixpkgs' `buildRustCrate` has this one:
   name, e.g. with `env.CARGO_CRATE_NAME` in crate2nixConfig: that value applies
   to all targets with both. If a crate override changes `libName`, all targets
   still get the original library name, unless it sets `CARGO_CRATE_NAME`, too.
+* **The output of build scripts** is installed completely, in
+  `lib/<crate>.opt`, and so is the `config.log` of autoconf's `configure`. Both
+  often have temporary paths and times, so that e.g. `jemalloc-sys` isn't
+  reproducible. crate2nix's installs only the lines that start with `cargo:`, and
+  an empty `config.log`. With both builders, `nix log` shows everything that the
+  build script printed. Outputs can still contain the path of the build directory,
+  which is always the same in the Linux sandbox. See
+  [#114](https://github.com/nix-community/crate2nix/issues/114), also for a
+  workaround.
 
 Both `buildRustCrate` functions have these:
 
