@@ -3,8 +3,9 @@
 Release checklist for crate2nix maintainers.
 
 - [ ] Update flake dependencies: `nix flake update`
-- [ ] Also in the template: `nix flake update --flake ./templates/flake-binary`, then
-      `nix flake check` in a copy of it
+- [ ] Also in the template, except crate2nix, which is locked to the release
+      afterwards: `nix flake update --flake ./templates/flake-binary nixpkgs
+      flake-parts rust-overlay`, then `nix flake check` in a copy of it
 - [ ] `./run_tests.sh`
 - [ ] Verify build on Mac OS X
 - [ ] Verify that generated output looks nice
@@ -27,6 +28,11 @@ Directly afterwards, before anything else is merged to master:
 - [ ] Bump version in `crate2nix/Cargo.toml` to the first alpha version of the
       next minor version, e.g. `0.17.0-alpha.1`
 - [ ] In `flake.nix`: bump input `crate2nix_stable` to the new tag
+- [ ] Lock the template's crate2nix to the same commit, so that `nix flake init`
+      gives the release:
+      `nix flake lock --flake ./templates/flake-binary --override-input crate2nix
+      github:nix-community/crate2nix/<commit of the tag>`. The check
+      `flake-template-locks-release` fails until both are bumped
 - [ ] Add an empty "Unreleased" section to the CHANGELOG
 - [ ] `./run_tests.sh` to regenerate sources after version bump. It fails if
       `docs/releases.nix` and the version don't fit together (but it doesn't
@@ -38,6 +44,7 @@ note that it is unreleased.
 
 For a patch release of an older minor version (e.g. `0.16.1` from a branch),
 master keeps its version: only change the `rev` and `hash` of that minor version
-in `docs/releases.nix`, and `crate2nix_stable` if it is the latest release.
+in `docs/releases.nix`, and `crate2nix_stable` and the template's lock if it is
+the latest release.
 If there is a docs branch for it, e.g. `docs/0.16`, merge the new tag into that and
 use its head as `rev`.
