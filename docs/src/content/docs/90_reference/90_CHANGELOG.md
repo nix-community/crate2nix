@@ -1035,6 +1035,18 @@ explicitly to keep your builds as they are (or choose a
   `rustc --print cfg --target <target>` for your target. JSON mode
   (`lib/build-from-json.nix`) evaluates `target_has_atomic` the same way,
   but has no override.
+* [#CRATE2NIX_PR](https://github.com/nix-community/crate2nix/pull/CRATE2NIX_PR):
+  `has_atomic` comes from nixpkgs' `rust.platform.target-has-atomic` when
+  nixpkgs provides it
+  ([NixOS/nixpkgs#604722](https://github.com/NixOS/nixpkgs/pull/604722), a
+  table scraped from rustc). This fixes targets where the approximation from
+  the CPU is wrong, e.g. riscv32imc-esp-espidf, x86_64-unknown-fuchsia, the
+  win7 targets, arm-linux-androideabi, bpf and mipsel-sony-psx. With older
+  nixpkgs, crate2nix still approximates them. With newer nixpkgs, a
+  platform whose rust target is not in rustc's target list (e.g. nixpkgs'
+  `aarch64-unknown-linux-android`) has no atomics, as it has an empty
+  `target_env`. `extraTargetFlags.has_atomic` still overrides both. JSON mode
+  does the same.
 * [#555](https://github.com/nix-community/crate2nix/pull/555): Dependencies
   under `cfg(target_arch = "x86")` are now enabled for i686 (and i386, i486,
   i586) targets: crate2nix used nixpkgs' CPU name `"i686"` where rustc says
