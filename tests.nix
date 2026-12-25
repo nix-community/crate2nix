@@ -1162,6 +1162,67 @@ let
       grep '${expectedOutput}' $out/without-path.log
     '';
 
+  # `allWorkspaceMembers` / `internal.builtRustCratesForRoots` evaluate all
+  # workspace members over one shared crate derivation table, and with
+  # featureUnification = "workspace" the members' `.build`s share one too
+  # (`internal.workspaceBuiltRustCrates`). Check that these yield exactly
+  # the derivations of unshared per-member memoization
+  # (./nix/shared-crate-table.nix), for every multi-member sample workspace,
+  # natively and cross-compiled, with all values of `featureUnification`,
+  # with and without tests. One check for each workspace and package set,
+  # `sharedCrateTable_<workspace>_<packages>`. They evaluate in the sandbox,
+  # so that evaluating the checks stays fast: the samples together take over
+  # a minute.
+  sharedCrateTableChecks =
+    let
+      workspaces = {
+        sample_workspace = ./sample_workspace;
+        workspace_with_nondefault_lib = ./sample_projects/workspace_with_nondefault_lib;
+        workspace_feature_unification = ./sample_projects/workspace_feature_unification;
+        many_members = pkgs.callPackage ./sample_projects/many_members { };
+      };
+      pkgsVariants = {
+        native = "null";
+        cross-aarch64 = "\"aarch64-multiplatform\"";
+      };
+      # The flake input itself: a path would be copied to the store again.
+      nixpkgsSource = if buildTestNixpkgs ? outPath then buildTestNixpkgs else buildTestPkgs.path;
+      check =
+        wsName: src: pkgsName: cross:
+        lib.nameValuePair "sharedCrateTable_${wsName}_${pkgsName}" (
+          pkgs.runCommand "shared_crate_table_${wsName}_${pkgsName}"
+            {
+              nativeBuildInputs = [ pkgs.jq pkgs.nix ];
+              cargoNix = tools.generatedCargoNix {
+                name = "shared_crate_table_${wsName}";
+                inherit src;
+              };
+            } ''
+            export HOME=$TMPDIR NIX_CONF_DIR=$TMPDIR
+            mkdir $out
+            for features in package workspace metadata; do
+              # Only computes the paths, without a store.
+              nix-instantiate --eval --strict --json --readonly-mode --store dummy:// \
+                ${./nix/shared-crate-table.nix} \
+                --arg nixpkgs ${nixpkgsSource} --argstr system ${buildTestPkgs.stdenv.hostPlatform.system} \
+                --arg cargoNix $cargoNix --arg cross '${cross}' \
+                --argstr featureUnification $features >lines.json
+              jq -r '.expected[]' lines.json >expected
+              jq -r '.actual[]' lines.json >$out/$features
+              test -s expected
+              diff -u expected $out/$features
+            done
+          ''
+        );
+    in
+    lib.listToAttrs (
+      lib.concatLists (
+        lib.mapAttrsToList
+          (wsName: src: lib.mapAttrsToList (check wsName src) pkgsVariants)
+          workspaces
+      )
+    );
+
   buildTestDerivationAttrSet =
     let
       buildTestDerivations =
@@ -1458,127 +1519,6 @@ in
       crate2nixTools = tools;
       src = nixTestRunnerSrc;
     };
-
-    # `allWorkspaceMembers` / `internal.builtRustCratesForRoots` evaluate all
-    # workspace members over one shared crate derivation table, and with
-    # featureUnification = "workspace" the members' `.build`s share one too
-    # (`internal.workspaceBuiltRustCrates`). Check that these yield exactly
-    # the derivations of unshared per-member memoization, for every
-    # multi-member sample workspace, natively and cross-compiled, with both
-    # values of `featureUnification`, with and without tests. Only drvPaths
-    # are compared; nothing is built.
-    sharedCrateTable =
-      let
-        workspaces = {
-          sample_workspace = ./sample_workspace;
-          workspace_with_nondefault_lib = ./sample_projects/workspace_with_nondefault_lib;
-          workspace_feature_unification = ./sample_projects/workspace_feature_unification;
-          many_members = pkgs.callPackage ./sample_projects/many_members { };
-        };
-        pkgsVariants = {
-          native = buildTestPkgs;
-          cross-aarch64 = buildTestPkgs.pkgsCross.aarch64-multiplatform;
-        };
-        featureUnifications = [ "package" "workspace" "metadata" ];
-        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
-        # symlinkJoin keeps its `paths` as output paths (strings).
-        outPath = drv: builtins.unsafeDiscardStringContext "${drv}";
-        compare =
-          wsName: src: pkgsName: testPkgs: featureUnification:
-          let
-            generated = tools.generatedCargoNix {
-              name = "shared_crate_table_${wsName}";
-              inherit src;
-            };
-            cargoNix = testPkgs.callPackage generated { crate2nixConfig = { inherit featureUnification; }; };
-            inherit (cargoNix) internal workspaceMembers allWorkspaceMembers;
-            packageIds = lib.mapAttrsToList (_: m: m.packageId) workspaceMembers;
-            buildRustCrateForPkgsFunc =
-              internal.buildRustCrateForPkgsWithOverrides testPkgs.defaultCrateOverrides;
-            withTests = internal.builtRustCratesForRoots {
-              inherit packageIds buildRustCrateForPkgsFunc;
-              features = [ "default" ];
-              runTests = true;
-            };
-            # Passing buildRustCrateForPkgsFunc explicitly bypasses the crate
-            # table that members share with featureUnification = "workspace".
-            unshared =
-              packageId:
-              (internal.builtRustCratesWithFeatures {
-                inherit packageId buildRustCrateForPkgsFunc;
-                features = [ "default" ];
-                runTests = false;
-              }).crates.${packageId};
-            unsharedLinkedTests =
-              packageId:
-              internal.buildRustCrateWithFeatures {
-                inherit packageId buildRustCrateForPkgsFunc;
-                runTests = true;
-              };
-            perMemberWithTests =
-              packageId:
-              (internal.builtRustCratesWithFeatures {
-                inherit packageId buildRustCrateForPkgsFunc;
-                features = [ "default" ];
-                runTests = true;
-              }).crates.${packageId};
-            line =
-              member: kind: drv:
-              "${wsName} ${pkgsName} ${featureUnification} ${member} ${kind} ${drvPath drv}";
-          in
-          assert lib.assertMsg (builtins.length packageIds > 1) "${wsName}: expected several members";
-          {
-            expected = lib.concatLists
-              (
-                lib.mapAttrsToList
-                  (name: m: [
-                    (line name "build" (unshared m.packageId))
-                    (line name "members" m.build)
-                    (line name "tests" (perMemberWithTests m.packageId))
-                    (line name "linked-tests" (unsharedLinkedTests m.packageId))
-                  ])
-                  workspaceMembers
-              ) ++ [
-              "${wsName} ${pkgsName} ${featureUnification} paths ${
-                toString (map (m: outPath m.build) (builtins.attrValues workspaceMembers))
-              }"
-            ];
-            actual = lib.concatLists
-              (
-                lib.mapAttrsToList
-                  (name: m: [
-                    (line name "build" m.build)
-                    (line name "members" allWorkspaceMembers.members.${name})
-                    (line name "tests" withTests.${m.packageId})
-                    (line name "linked-tests" (m.build.override { runTests = true; }))
-                  ])
-                  workspaceMembers
-              ) ++ [
-              "${wsName} ${pkgsName} ${featureUnification} paths ${
-                toString (map outPath allWorkspaceMembers.paths)
-              }"
-            ];
-          };
-        results = lib.concatLists (
-          lib.mapAttrsToList
-            (wsName: src: lib.concatLists (
-              lib.mapAttrsToList
-                (pkgsName: testPkgs: map (compare wsName src pkgsName testPkgs) featureUnifications)
-                pkgsVariants
-            ))
-            workspaces
-        );
-        listFile =
-          name: lines: pkgs.writeText name (lib.concatMapStrings (l: l + "\n") lines);
-      in
-      pkgs.runCommand "shared_crate_table"
-        {
-          expected = listFile "expected" (lib.concatMap (r: r.expected) results);
-          actual = listFile "actual" (lib.concatMap (r: r.actual) results);
-        } ''
-        diff -u $expected $actual
-        cp $actual $out
-      '';
 
     crate_graph_json =
       let
@@ -5223,6 +5163,7 @@ in
     sourcesNixGenerateJson = mkSourcesNix { fileName = "crate2nix-generate.json"; jsonDir = crate2nixJsonWithRipgrep; };
 
   } // buildTestDerivationAttrSet
+  // sharedCrateTableChecks
   // crate2nixBuildRustCrateTests
   // (import ./nix/build-rust-crate/tests.nix { inherit pkgs nixpkgs; });
 
