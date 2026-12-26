@@ -42,6 +42,7 @@ the patch yet. Help with that is welcome!
 | The binaries and integration tests of a proc-macro package can use its macro. Before: `extern location for … does not exist: ….rlib`. | [#651](https://github.com/nix-community/crate2nix/issues/651), [#652](https://github.com/nix-community/crate2nix/pull/652) | – |
 | `CARGO_CRATE_NAME` is the name of the target being compiled or documented, as with cargo, also for binaries, integration tests, examples, benchmarks and the build script. An explicitly set value (other than the library's name) is kept for all targets. Before, it wasn't set, and the library's name that crate2nix sets applied to all targets. | [#158](https://github.com/nix-community/crate2nix/issues/158) | – |
 | Of the output of a build script, only the lines that start with `cargo:` are installed, and autoconf's `config.log` is emptied. The build log still has all lines. Before, temporary paths and times in them made crates such as `jemalloc-sys` irreproducible. | [#114](https://github.com/nix-community/crate2nix/issues/114) | – |
+| Crates with a directory `deps` or `buildDeps` next to their `Cargo.toml` build. Before, linking a dependency without a dynamic library also created a link of that name there, which failed for a directory and replaced a file. | – | – |
 
 ### Performance
 
@@ -50,6 +51,7 @@ These don't change the interface.
 | Improvement | crate2nix | nixpkgs |
 | :-- | :-- | :-- |
 | Evaluation: the transitive dependencies are deduplicated in O(n log n) instead of quadratic time, which matters for large crate graphs. The derivations stay the same. | [#576](https://github.com/nix-community/crate2nix/pull/576) | [#602526](https://github.com/NixOS/nixpkgs/pull/602526) (open) |
+| Builds: the libraries and linker flags of the transitive dependencies are linked with a few processes instead of up to four for each dependency. For a crate with 795 dependencies, that takes 0.07 s instead of 3.4 s, and saves more on a busy machine. | – | – |
 | Builds: integration tests compile in parallel, if `testKinds` is set. crate2nix does that for `runTests` with only some kinds of tests, e.g. `[ "integration" ]`, not for `runTests = true` or the checks. | [#609](https://github.com/nix-community/crate2nix/pull/609), [#611](https://github.com/nix-community/crate2nix/pull/611) | – |
 
 ### Extensions of the interface

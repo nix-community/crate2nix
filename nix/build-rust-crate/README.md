@@ -101,8 +101,9 @@ Drop patches that are upstream by now. Then:
   `0010-own-proc-macro.patch`, which changes `lib.sh`, a part of the build
   script of all crates, `0013-cargo-crate-name.patch`, which changes
   `lib.sh` and the build script itself, and
-  `0014-reproducible-build-scripts.patch`, which changes the configure phase
-  of all crates.
+  `0014-reproducible-build-scripts.patch` and
+  `0015-link-dependencies-at-once.patch`, which change the configure phase of
+  all crates.
 * `*_crate2nixBuildRustCrate` in `../../tests.nix`: sample projects built with
   it.
 * `toolsAppliedCargoNix_crate2nix*` in `../perSystem-tools/flake-module.nix`:
