@@ -34,6 +34,8 @@ plus the patches in `patches/`.
   `all-packages.nix` and marks the builder, see [detecting
   it](https://nix-community.github.io/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
 * `tests.nix`: checks, part of `nix flake check` via `../../tests.nix`.
+* `same-derivations.nix`: what `buildRustCrate_sameDerivationsAsUpstream`
+  compares, evaluated in the sandbox.
 * `update.sh`: re-vendors from a nixpkgs revision and manages the patches.
 
 ## Policy

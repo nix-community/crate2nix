@@ -11,18 +11,24 @@
 }:
 let
   buildRustCrateLib = import ./. { };
-  inherit (buildRustCrateLib) buildRustCrateForPkgs buildRustCrateForPkgsFrom;
+  inherit (buildRustCrateLib) buildRustCrateForPkgs;
 
   upstream = lib.importJSON ./upstream.json;
+  # Fetched by a derivation and not by `builtins.fetchTree`, which downloads
+  # and unpacks all of nixpkgs whenever the checks are evaluated on a machine
+  # without it. Don't import from it here, that would fetch it again during
+  # evaluation.
   upstreamNixpkgs =
     if builtins.isAttrs nixpkgs && (nixpkgs.narHash or null) == upstream.narHash
     then nixpkgs
     else
-      builtins.fetchTree {
-        type = "github";
+      pkgs.fetchFromGitHub {
+        # The store path of the flake input.
+        name = "source";
         owner = "NixOS";
         repo = "nixpkgs";
-        inherit (upstream) rev narHash;
+        inherit (upstream) rev;
+        hash = upstream.narHash;
       };
   upstreamDir = "${upstreamNixpkgs}/pkgs/build-support/rust/build-rust-crate";
 
@@ -97,40 +103,41 @@ in
   # `buildRustCrate` in the nixpkgs revision that it is copied from. This also
   # checks that ./default.nix wires up the vendored builder like nixpkgs'
   # all-packages.nix does.
+  #
+  # ./same-derivations.nix computes both lists of derivation paths. It is
+  # evaluated in the sandbox, so that evaluating this check needs neither
+  # another nixpkgs nor an import from the derivation
+  # `vendoredWithoutDerivationChanges`.
   buildRustCrate_sameDerivationsAsUpstream =
     let
-      upstreamPkgs = import upstreamNixpkgs {
-        inherit (pkgs.stdenv.hostPlatform) system;
-        config = { };
-        overlays = [ ];
+      src = lib.fileset.toSource {
+        root = ../..;
+        fileset = lib.fileset.unions [
+          ./default.nix
+          ./same-derivations.nix
+          ./upstream.json
+          (lib.fileset.difference ../../crate2nix (lib.fileset.maybeMissing ../../crate2nix/target))
+        ];
       };
-      cargoNix = pkgs: buildRustCrateForPkgs:
-        import ../../crate2nix/Cargo.nix {
-          inherit pkgs buildRustCrateForPkgs;
-        };
-      drvPathsFor = pkgs: buildRustCrateForPkgs:
-        let
-          inherit (cargoNix pkgs buildRustCrateForPkgs) rootCrate;
-          crate = rootCrate.build;
-        in
-        [ crate.drvPath ] ++ map (d: d.drvPath) (crate.dependencies ++ crate.buildDependencies)
-        # Test builds, too, as long as they don't build doctests.
-        ++ [ rootCrate.testBuildOnly.drvPath ];
-      # Native and cross-compiled (which also uses buildPackages for build
-      # dependencies and proc-macros).
-      drvPaths = buildRustCrateForPkgs:
-        drvPathsFor upstreamPkgs buildRustCrateForPkgs
-        ++ drvPathsFor upstreamPkgs.pkgsCross.aarch64-multiplatform buildRustCrateForPkgs;
-      expected = drvPaths (pkgs: pkgs.buildRustCrate);
-      # Imports from the derivation `vendoredWithoutDerivationChanges`.
-      actual = drvPaths (buildRustCrateForPkgsFrom vendoredWithoutDerivationChanges);
     in
-    assert lib.assertMsg (expected == actual) ''
-      crate2nix's buildRustCrate without ${toString derivationChangingPatches} does not produce the derivations of nixpkgs ${upstream.rev}:
-      expected: ${builtins.toJSON expected}
-      actual: ${builtins.toJSON actual}
-    '';
-    pkgs.runCommand "build-rust-crate-same-derivations-as-upstream" { } ''
-      echo ${lib.escapeShellArg (builtins.unsafeDiscardStringContext (builtins.toJSON actual))} > $out
+    pkgs.runCommand "build-rust-crate-same-derivations-as-upstream"
+      {
+        nativeBuildInputs = [ pkgs.buildPackages.jq pkgs.buildPackages.nix ];
+      } ''
+      export HOME=$TMPDIR NIX_CONF_DIR=$TMPDIR
+      # Only computes the paths, without a store.
+      nix-instantiate --eval --strict --json --readonly-mode --store dummy:// \
+        ${src}/nix/build-rust-crate/same-derivations.nix \
+        --argstr nixpkgs ${upstreamNixpkgs} \
+        --argstr system ${pkgs.stdenv.hostPlatform.system} \
+        --argstr vendored ${vendoredWithoutDerivationChanges} >paths.json
+      jq -r '.expected[]' paths.json >expected
+      jq -r '.actual[]' paths.json >actual
+      test -s expected
+      if ! diff -u expected actual; then
+        echo "crate2nix's buildRustCrate without ${toString derivationChangingPatches} does not produce the derivations of nixpkgs ${upstream.rev}, see above" >&2
+        exit 1
+      fi
+      jq -c .actual paths.json >$out
     '';
 }
