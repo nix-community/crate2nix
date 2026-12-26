@@ -177,14 +177,41 @@ in
 
   runHook preConfigure
 
-  symlink_dependency() {
-    # $1 is the nix-store path of a dependency
-    # $2 is the target path
-    i=$1
-    ln -s -f $i/lib/*.rlib $2 #*/
-    ln -s -f $i/lib/*.so $i/lib/*.dylib $2 #*/
-    if [ -e $i/env ]; then
-        source $i/env
+  link_dependencies() {
+    # $1 is the target path for the libraries
+    # $2 is the file to which the linker flags are appended
+    # The other arguments are the nix-store paths of the dependencies
+    #
+    # Large crates have hundreds of dependencies, so this starts a few
+    # processes in total instead of some for each dependency.
+    #
+    # The sourced `env` files see the local variables, hence their names.
+    local _link_target=$1 _link_flags=$2 _link_file
+    shift 2
+    # The libraries by file name: if two have the same name, the last one wins.
+    # `ln` refuses to link two files of the same name in one call.
+    local -A _link_libraries=()
+    local _link_flag_files=()
+    for i in "$@"; do
+      for _link_file in $i/lib/*.rlib $i/lib/*.so $i/lib/*.dylib; do #*/
+        # Without `nullglob`, a pattern without matches stays as it is.
+        if [ -e "$_link_file" ]; then
+          _link_libraries["''${_link_file##*/}"]=$_link_file
+        fi
+      done
+      if [ -e "$i/lib/link" ]; then
+        _link_flag_files+=("$i/lib/link")
+      fi
+      if [ -e $i/env ]; then
+          source $i/env
+      fi
+    done
+    # With `xargs`, since the paths could exceed the size limit for arguments.
+    if (( ''${#_link_libraries[@]} )); then
+      printf '%s\0' "''${_link_libraries[@]}" | xargs -0 ln -s -f -t "$_link_target"
+    fi
+    if (( ''${#_link_flag_files[@]} )); then
+      printf '%s\0' "''${_link_flag_files[@]}" | xargs -0 cat >> "$_link_flags"
     fi
   }
 
@@ -208,24 +235,13 @@ in
   mkdir -p target/{deps,lib,build,buildDeps}
   chmod uga+w target -R
   echo ${extraLinkFlags} > target/link
-  echo ${extraLinkFlags} > target/link.final
 
   # Prepare crate dependencies
-  for i in ${completeDepsDir}; do
-    symlink_dependency $i target/deps
-    if [ -e "$i/lib/link" ]; then
-      cat $i/lib/link >> target/link
-      cat $i/lib/link >> target/link.final
-    fi
-  done
+  link_dependencies target/deps target/link ${completeDepsDir}
+  cp target/link target/link.final
 
   # Prepare crate build dependencies that are used for the build script.
-  for i in ${completeBuildDepsDir}; do
-    symlink_dependency $i target/buildDeps
-    if [ -e "$i/lib/link" ]; then
-      cat $i/lib/link >> target/link.build
-    fi
-  done
+  link_dependencies target/buildDeps target/link.build ${completeBuildDepsDir}
 
   # Remove duplicate linker flags from the build dependencies.
   if [[ -e target/link.build ]]; then

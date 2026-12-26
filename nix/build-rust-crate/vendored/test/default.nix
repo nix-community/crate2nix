@@ -2585,6 +2585,119 @@ rec {
           done
           touch $out
         '';
+      # The libraries and linker flags of all dependencies are linked at once.
+      # Proc-macros are also installed without the hash in the file name, so two
+      # versions of one have a file of the same name: the last one wins. The
+      # crate can have directories `deps` and `buildDeps` of its own.
+      linkDependencies =
+        let
+          macro =
+            crateVersion:
+            mkHostCrate {
+              crateName = "same-name-macro";
+              version = crateVersion;
+              procMacro = true;
+              edition = "2021";
+              src = symlinkJoin {
+                name = "same-name-macro-src";
+                paths = [
+                  (mkCargoToml {
+                    name = "same-name-macro";
+                    inherit crateVersion;
+                  })
+                  (mkFile "src/lib.rs" ''
+                    #[proc_macro]
+                    pub fn version(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+                        "\"${crateVersion}\"".parse().unwrap()
+                    }
+                  '')
+                ];
+              };
+            };
+          macro1 = macro "1.0.0";
+          macro2 = macro "2.0.0";
+          native =
+            name:
+            mkHostCrate {
+              crateName = name;
+              src = symlinkJoin {
+                name = "${name}-src";
+                paths = [
+                  (mkCargoToml { inherit name; })
+                  (mkFile "src/lib.rs" "")
+                  (mkFile "build.rs" ''
+                    fn main() {
+                        println!("cargo:rustc-link-search=native=/${name}");
+                        println!("cargo:rustc-link-search=native=/shared");
+                    }
+                  '')
+                ];
+              };
+            };
+          dependencies = [
+            macro1
+            macro2
+            (native "native-a")
+            (native "native-b")
+          ];
+          crate = mkHostCrate {
+            crateName = "link-dependencies";
+            edition = "2021";
+            inherit dependencies;
+            buildDependencies = dependencies;
+            crateRenames."same-name-macro" = [
+              {
+                version = "1.0.0";
+                rename = "macro1";
+              }
+              {
+                version = "2.0.0";
+                rename = "macro2";
+              }
+            ];
+            src = symlinkJoin {
+              name = "link-dependencies-src";
+              paths = [
+                (mkCargoToml { name = "link-dependencies"; })
+                (mkFile "deps/file" "")
+                (mkFile "buildDeps/file" "")
+                (mkFile "build.rs" ''
+                  fn main() {
+                      assert_eq!((macro1::version!(), macro2::version!()), ("1.0.0", "2.0.0"));
+                  }
+                '')
+                (mkFile "src/main.rs" ''
+                  fn main() {
+                      println!("{} {}", macro1::version!(), macro2::version!());
+                  }
+                '')
+              ];
+            };
+            postInstall = ''
+              for dir in deps buildDeps; do
+                mkdir $out/$dir
+                cp -P target/$dir/* $out/$dir
+              done
+              cp target/link.final target/link.build $out
+            '';
+          };
+          ext = stdenv.hostPlatform.extensions.sharedLibrary;
+        in
+        runCommand "run-buildRustCrate-linkDependencies" { } ''
+          test "$(${crate}/bin/link-dependencies)" = "1.0.0 2.0.0"
+          for dir in deps buildDeps; do
+            # Each macro with its hash, one without, and the two libraries.
+            test "$(ls ${crate}/$dir | wc -l)" = 5
+            test "$(readlink ${crate}/$dir/libsame_name_macro${ext})" = ${macro2.lib}/lib/libsame_name_macro${ext}
+            test -z "$(find ${crate}/$dir -xtype l)"
+          done
+          for file in link.final link.build; do
+            for name in native-a native-b shared; do
+              test "$(grep -c "native=/$name$" ${crate}/$file)" = 1
+            done
+          done
+          touch $out
+        '';
       # With `rustdocOf`, the derivation doesn't compile the crate but
       # installs bin/run-rustdoc, which documents it like `cargo doc`, with
       # the dependencies, features, edition and the output of the build

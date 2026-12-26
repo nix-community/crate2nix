@@ -50,6 +50,18 @@ description: A list of all major changes per version.
   build script, `<crate>.opt` has only the lines that start with `cargo:` now, and
   autoconf's `config.log` is empty, also for hooks from `postConfigure` on. The build
   log still shows the whole output. This rebuilds all crates once, too.
+* Crates with a directory `deps` or `buildDeps` next to their `Cargo.toml` now build
+  with [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/).
+  Before, they failed with `cannot overwrite directory`, and a file of that name was
+  replaced by a link.
+
+### Performance
+
+* Crates with many transitive dependencies build faster with [crate2nix's
+  `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/): it links the
+  dependencies with a few processes instead of up to four for each. For a crate
+  with 795 dependencies, that takes 0.07 s instead of 3.4 s. The gain is largest for
+  Clippy checks, which compile little. This rebuilds all crates once, too.
 
 ### Documentation
 

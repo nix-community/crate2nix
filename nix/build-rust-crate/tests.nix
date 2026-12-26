@@ -48,6 +48,8 @@ let
     "0013-cargo-crate-name.patch"
     # The configure phase of all crates.
     "0014-reproducible-build-scripts.patch"
+    # The configure phase of all crates.
+    "0015-link-dependencies-at-once.patch"
   ];
 
   # Shell commands that apply `patches` to the directory `dir`.
