@@ -15,43 +15,44 @@ This overview shows how the settings of several layers combine; the
 Every **layer** (`allCrates`, `localCrates`, `dependencyCrates`, `crates.<key>`) has the same
 build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 
-| Option                                                                  | Type                                   | Combined                                                     |
-| :---------------------------------------------------------------------- | :------------------------------------- | :----------------------------------------------------------- |
-| `extraRustcOpts`                                                        | list of strings                        | appended                                                     |
-| `extraRustcOptsForBuildRs`                                              | list of strings                        | appended                                                     |
-| `extraLinkFlags`                                                        | list of strings                        | appended                                                     |
-| `buildInputs`                                                           | list of packages                       | appended                                                     |
-| `nativeBuildInputs`                                                     | list of packages                       | appended                                                     |
-| `propagatedBuildInputs`                                                 | list of packages                       | appended                                                     |
-| `patches`                                                               | list of paths                          | appended                                                     |
-| `env`                                                                   | attribute set                          | merged by name; a variable set to different values conflicts |
-| `preConfigure`, `postConfigure`, `preBuild`, `postBuild`, `postInstall` | lines                                  | concatenated                                                 |
-| `capLints`                                                              | `null` or `"allow"` … `"forbid"`       | single value                                                 |
-| `lints`                                                                 | `null`, `"cargo"` or a `[lints]` table | single value; two tables merge by tool and lint              |
-| `src`                                                                   | `null` or a path                       | single value                                                 |
-| `workspaceMember`                                                       | `null`, `true` or a relative directory | single value                                                 |
-| `overrideBuildRustCrateArgs`                                            | function or list of functions          | all called, in layer order, last                             |
-| `dropDependencies`                                                      | bool (only `crates.<key>`)             | single value                                                 |
-| `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)   | single value; `null`: the option of the whole build          |
-| `buildPlatform`                                                         | the build options above                | merged for crates built for the build platform               |
-| `targetPlatform`                                                        | the build options above                | merged for all other crates                                  |
-| `test.build`                                                            | the build options above                | merged in the test graph                                     |
-| `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
-| `test.manifestDirInStore`                                               | bool, default `true`                   | single value                                                 |
-| `test.engine`                                                           | `"libtest"` (default) or `"nextest"`   | single value                                                 |
-| `test.nextest.package`                                                  | `null` or a package                    | single value                                                 |
-| `test.nextest.config`                                                   | path or attribute set                  | sets merge, the more specific layer's lists are first        |
-| `test.nextest.profile`                                                  | string, default `"default"`            | single value                                                 |
-| `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
-| `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
-| `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
-| `checks.docs.args`                                                      | list of strings                        | replaced by a definition, concatenated                       |
-| `doc.rustdocFlags`                                                      | list of strings                        | appended                                                     |
-| `doc.includeInDependents`                                               | bool, default `true`                   | single value                                                 |
-| `doc.features`                                                          | `"build"`, `"all"` or list of strings  | single value; only for workspace members                     |
-| `devInputs.enable`                                                      | bool, default `true`                   | single value                                                 |
-| `devInputs.inputs`                                                      | list of packages                       | appended                                                     |
-| `devInputs.env`                                                         | attribute set of values or `null`      | merged by name; `null` leaves a variable out                 |
+| Option                                                                  | Type                                                         | Combined                                                     |
+| :---------------------------------------------------------------------- | :----------------------------------------------------------- | :----------------------------------------------------------- |
+| `extraRustcOpts`                                                        | list of strings                                              | appended                                                     |
+| `extraRustcOptsForBuildRs`                                              | list of strings                                              | appended                                                     |
+| `extraLinkFlags`                                                        | list of strings                                              | appended                                                     |
+| `buildInputs`                                                           | list of packages                                             | appended                                                     |
+| `nativeBuildInputs`                                                     | list of packages                                             | appended                                                     |
+| `propagatedBuildInputs`                                                 | list of packages                                             | appended                                                     |
+| `patches`                                                               | list of paths                                                | appended                                                     |
+| `env`                                                                   | attribute set                                                | merged by name; a variable set to different values conflicts |
+| `preConfigure`, `postConfigure`, `preBuild`, `postBuild`, `postInstall` | lines                                                        | concatenated                                                 |
+| `capLints`                                                              | `null` or `"allow"` … `"forbid"`                             | single value                                                 |
+| `lints`                                                                 | `null`, `"cargo"` or a `[lints]` table                       | single value; two tables merge by tool and lint              |
+| `src`                                                                   | `null` or a path                                             | single value                                                 |
+| `workspaceMember`                                                       | `null`, `true` or a relative directory                       | single value                                                 |
+| `overrideBuildRustCrateArgs`                                            | function or list of functions                                | all called, in layer order, last                             |
+| `dropDependencies`                                                      | bool (only `crates.<key>`)                                   | single value                                                 |
+| `skipNestedCrates`                                                      | `null` or bool (only `crates.<key>`)                         | single value; `null`: the option of the whole build          |
+| `buildPlatform`                                                         | the build options above                                      | merged for crates built for the build platform               |
+| `targetPlatform`                                                        | the build options above                                      | merged for all other crates                                  |
+| `test.build`                                                            | the build options above                                      | merged in the test graph                                     |
+| `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                                                  | see below                                                    |
+| `test.manifestDirInStore`                                               | bool, default `true`                                         | single value                                                 |
+| `test.engine`                                                           | `"libtest"` (default) or `"nextest"`                         | single value                                                 |
+| `test.nextest.package`                                                  | `null` or a package                                          | single value                                                 |
+| `test.nextest.config`                                                   | path or attribute set                                        | sets merge, the more specific layer's lists are first        |
+| `test.nextest.profile`                                                  | string, default `"default"`                                  | single value                                                 |
+| `test.groups.<group>`                                                   | `filter`, `partitions`, `inputs`, `env`, `preRun`, `postRun` | by group and option, as in `test.run`                        |
+| `checks.<name>.enable`                                                  | `null` or bool                                               | single value                                                 |
+| `checks.clippy.args`                                                    | list of strings                                              | replaced by a definition, concatenated                       |
+| `checks.clippy.tests`                                                   | bool                                                         | single value                                                 |
+| `checks.docs.args`                                                      | list of strings                                              | replaced by a definition, concatenated                       |
+| `doc.rustdocFlags`                                                      | list of strings                                              | appended                                                     |
+| `doc.includeInDependents`                                               | bool, default `true`                                         | single value                                                 |
+| `doc.features`                                                          | `"build"`, `"all"` or list of strings                        | single value; only for workspace members                     |
+| `devInputs.enable`                                                      | bool, default `true`                                         | single value                                                 |
+| `devInputs.inputs`                                                      | list of packages                                             | appended                                                     |
+| `devInputs.env`                                                         | attribute set of values or `null`                            | merged by name; `null` leaves a variable out                 |
 
 "Single value": different values in the layers that apply to a crate are a
 conflict unless a priority decides, see [Merging](#merging). The options that

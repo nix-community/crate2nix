@@ -69,11 +69,13 @@ in
     expr = map warningsOf [
       { localCrates.test.engine = "nextest"; }
       { crates.nested_crates.test.nextest.profile = "ci"; }
+      { localCrates.test.groups.a.filter = "all()"; }
       { localCrates.test.engine = "libtest"; localCrates.test.nextest.profile = "default"; }
     ];
     expected = map warning [
       "localCrates.test.engine"
       "crates.\"nested_crates\".test.nextest"
+      "localCrates.test.groups"
     ] ++ [ [ ] ];
   };
 

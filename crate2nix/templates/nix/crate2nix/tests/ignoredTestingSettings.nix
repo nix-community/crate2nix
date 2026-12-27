@@ -73,6 +73,7 @@ in
       { crates."files@0.9".test.run."*".flags = [ "a" ]; }
       { crates.dep.test.run.integration.api.env.A = "1"; }
       { crates.dep.test = { engine = "nextest"; nextest.profile = "ci"; }; }
+      { crates.dep = { checks.testGroups.enable = true; test.groups.a.filter = "all()"; }; }
     ];
     expected = map error [
       [ "`crates.\"dep\".checks.tests` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
@@ -83,6 +84,7 @@ in
       [ "`crates.\"files@0.9\".test.run` ${from}: ${onlyMembers} `files@0.9.0`." ]
       [ "`crates.\"dep\".test.run` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
       [ "`crates.\"dep\".test.engine`, `crates.\"dep\".test.nextest` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
+      [ "`crates.\"dep\".checks.testGroups`, `crates.\"dep\".test.groups` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
     ];
   };
 
@@ -114,6 +116,18 @@ in
       { crates.dep.extraRustcOpts = [ "a" ]; crates.dep.test.build.extraRustcOpts = [ "b" ]; }
     ];
     expected = lib.genList (_: silent) 11;
+  };
+
+  # Groups without the check that runs them, unless it is disabled on purpose.
+  testWarnsForGroupsWithoutCheck = {
+    expr = map (config: map (w: builtins.match ".*`(.*)\\.test\\.groups`.*has no effect without.*" w) (reports config).warnings) [
+      { crates.my-app.test.groups.a.filter = "all()"; }
+      { localCrates.test.groups.rest.partitions = 2; }
+      { crates.my-app.test.groups.a.filter = "all()"; localCrates.checks.testGroups.enable = true; }
+      { localCrates.test.groups.rest.partitions = 2; crates.my-app.checks.testGroups.enable = true; }
+      { crates.my-app.test.groups.a.filter = "all()"; crates.my-app.checks.testGroups.enable = false; }
+    ];
+    expected = [ [ [ "crates.\"my-app\"" ] ] [ [ "localCrates" ] ] [ ] [ ] [ ] ];
   };
 
   testWarnsForDependencyCrates = {

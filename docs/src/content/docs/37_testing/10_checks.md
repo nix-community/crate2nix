@@ -170,7 +170,10 @@ builds and `runTests`.
 ### With cargo-nextest
 
 `test.engine = "nextest"` runs the tests of `tests` and `testTargets` with
-cargo-nextest, see [cargo-nextest](/crate2nix/37_testing/35_nextest/).
+cargo-nextest, see [cargo-nextest](/crate2nix/37_testing/35_nextest/). With it,
+`checks.testGroups` runs [groups of tests](/crate2nix/37_testing/35_nextest/#groups)
+that you choose, down to single tests, in derivations of their own, e.g. those
+that need a database.
 
 ## Clippy
 

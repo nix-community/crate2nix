@@ -190,6 +190,7 @@ let
         ++ lib.optional
           (trueOrFails (lib.any (name: layer.test.nextest.${name} != defaults.test.nextest.${name}) (builtins.attrNames defaults.test.nextest)))
           "${layerName}.test.nextest"
+        ++ lib.optional (trueOrFails (layer.test.groups != defaults.test.groups)) "${layerName}.test.groups"
         # Only the `benches` check, which JSON mode doesn't have, runs the
         # benchmarks.
         ++ lib.optional (trueOrFails (benchRunAsksFor layer.bench.run)) "${layerName}.bench.run"
