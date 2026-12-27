@@ -38,6 +38,10 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `test.build`                                                            | the build options above                | merged in the test graph                                     |
 | `test.run."*"`, `test.run.<kind>."*"`, `test.run.<kind>.<target>`       | run options                            | see below                                                    |
 | `test.manifestDirInStore`                                               | bool, default `true`                   | single value                                                 |
+| `test.engine`                                                           | `"libtest"` (default) or `"nextest"`   | single value                                                 |
+| `test.nextest.package`                                                  | `null` or a package                    | single value                                                 |
+| `test.nextest.config`                                                   | path or attribute set                  | sets merge, the more specific layer's lists are first        |
+| `test.nextest.profile`                                                  | string, default `"default"`            | single value                                                 |
 | `checks.<name>.enable`                                                  | `null` or bool                         | single value                                                 |
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
@@ -75,7 +79,9 @@ store, which still exists when they run (`env!("CARGO_MANIFEST_DIR")`), see
 With `false`, it is the build directory, as in crate2nix 0.15. It changes only
 the test build of the crate, and doesn't apply in JSON mode.
 
-Run options: `enable` (`null` or bool), `inputs` (appended), `env` (merged by
+Run options: `enable` (`null` or bool), `engine` (`null`, `"libtest"` or
+`"nextest"`; the most specific one wins, like `enable`, but for a target with
+`harness = false` only that of the target itself counts), `inputs` (appended), `env` (merged by
 name), `flags` (appended), `preRun`/`postRun` (concatenated), `runner` (one
 value, only for a single target, see [A
 runner](/crate2nix/37_testing/30_test_binaries/#a-runner-a-test-in-a-nixos-vm)). Across the
@@ -89,7 +95,9 @@ runs other kinds. `flags` go to the test executables, for `doc` as `rustdoc
 --test-args`; `preRun` and `postRun` run around each test executable, in a
 subshell with `env`, after the setup hooks of `inputs` in `preCheck`, which see
 `env`, too (see [A test that needs a database](/crate2nix/37_testing/20_tests/#a-test-that-needs-a-database)).
-A failing one stops the check, without its `postRun`. The
+A failing one stops the check, without its `postRun`. With cargo-nextest,
+some of them work differently, see [How `test.run`
+applies](/crate2nix/37_testing/35_nextest/#how-testrun-applies). The
 targets are named as in `tests.json`, the library with `_` for `-`; `doc` has
 one, the library. Priorities belong on single options (`test.run."*".flags =
 lib.mkDefault [ … ]`): as for submodules in NixOS, a priority on a block

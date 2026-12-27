@@ -725,6 +725,22 @@ crate in the test graph only (the test builds of `runTests` and `testBuildOnly`,
 checks `tests` and `doctests`), never for `build`. Merged with the other settings; no
 `buildPlatform` or `targetPlatform` of its own.
 
+### `test.engine`
+
+What runs the tests in the checks `tests` and `testTargets` and in
+`runTests`: `"libtest"` runs each test executable once, like
+`cargo test`; `"nextest"` runs them with
+[cargo-nextest](https://nexte.st), which starts a process for
+each test and runs the tests of all executables in parallel. The
+test executables are the same, so switching compiles nothing
+again. The doctests always run with rustdoc, and an integration
+test with `harness = false` runs as a program, as with
+`"libtest"`. `test.run.<kind>.<target>.engine` chooses another
+one for a target.
+
+- Type: `one of "libtest", "nextest"`
+- Default: `"libtest"`
+
 ### `test.manifestDirInStore`
 
 Whether the tests of a local crate are compiled with
@@ -740,6 +756,50 @@ are built; doesn't change any other build.
 
 - Type: `boolean`
 - Default: `true`
+
+### `test.nextest.config`
+
+The [configuration of
+cargo-nextest](https://nexte.st/docs/configuration/): a file, e.g.
+`./.config/nextest.toml`, or its content as an attribute set, which
+merges with that of other layers. Lists are concatenated, that of the
+more specific layer first, as the first matching one of `overrides`,
+and of the wrapper scripts in `scripts`, decides for cargo-nextest.
+Without it, cargo-nextest reads `.config/nextest.toml` in the crate's
+directory, if there is one.
+
+- Type: `absolute path or TOML table`
+- Default: `{ }`
+- Example:
+
+  ```nix
+  {
+    profile = {
+      default = {
+        retries = 2;
+        slow-timeout = {
+          period = "60s";
+          terminate-after = 2;
+        };
+      };
+    };
+  }
+  ```
+
+### `test.nextest.package`
+
+The cargo-nextest that runs the tests; `null` is `cargo-nextest` of the
+package set that the tests are built for.
+
+- Type: `null or package`
+- Default: `null`
+
+### `test.nextest.profile`
+
+The profile of cargo-nextest (`--profile`), not of cargo.
+
+- Type: `string`
+- Default: `"default"`
 
 ### `test.run`
 
@@ -805,6 +865,20 @@ decides; with none, the tests of the kinds that the check runs do
 (`tests`: `lib`, `bins` and `integration`; `doctests`: `doc`).
 
 - Type: `null or boolean`
+- Default: `null`
+
+#### `test.run.<…>.engine`
+
+What runs the tests, instead of `test.engine` (`null`): e.g.
+`"libtest"` for a target whose tests share something in one process,
+as cargo-nextest starts a process for each test. Not for the
+doctests, which always run with rustdoc. The most specific setting
+that isn't `null` decides. For an integration test with `harness =
+false`, only `"nextest"` for the target itself counts, e.g. if it
+uses libtest-mimic: other programs don't tell cargo-nextest their
+tests. If it lists none, that is an error.
+
+- Type: `null or one of "libtest", "nextest"`
 - Default: `null`
 
 #### `test.run.<…>.env`

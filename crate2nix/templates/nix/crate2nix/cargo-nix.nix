@@ -302,7 +302,7 @@ let
     checks = internal.memberChecks packageId;
     # A derivation that runs selected tests of `testBuildOnly` with the
     # default runner: `runTests { kinds ? [ "lib" "bins" "integration" ];
-    # targets ? null; inputs; env; flags; preRun; postRun; name; }`, with the
+    # targets ? null; inputs; env; flags; preRun; postRun; engine; name; }`, with the
     # settings of crate2nixConfig's `test.run` and then these.
     runTests = internal.memberRunTests packageId;
     # A program that runs the tests of `testBuildOnly` in the crate's

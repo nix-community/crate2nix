@@ -1,0 +1,4 @@
+# crate2nixConfig's `test.engine = "nextest"`, see tests.nix ("nextest").
+[workspace]
+resolver = "2"
+members = ["crates/*"]

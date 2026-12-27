@@ -65,6 +65,18 @@ in
     ];
   };
 
+  testWarnsForNextest = {
+    expr = map warningsOf [
+      { localCrates.test.engine = "nextest"; }
+      { crates.nested_crates.test.nextest.profile = "ci"; }
+      { localCrates.test.engine = "libtest"; localCrates.test.nextest.profile = "default"; }
+    ];
+    expected = map warning [
+      "localCrates.test.engine"
+      "crates.\"nested_crates\".test.nextest"
+    ] ++ [ [ ] ];
+  };
+
   # The checks `examples` and `benches` and `bench.run`, which only the
   # `benches` check uses, are ignored; `benchCargoProfile` too. The builds
   # of the examples and benchmarks (`example.build`, `bench.targets`, ...)

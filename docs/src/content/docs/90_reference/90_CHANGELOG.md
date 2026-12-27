@@ -18,6 +18,14 @@ description: A list of all major changes per version.
 * `Cargo.nix` records `hasBuildScript = true` for crates with a build script. It is in
   `crateGraphJson`, too, and changes no builds.
 
+### Tests
+
+* `test.engine = "nextest"` in `crate2nixConfig` runs the tests of the checks `tests` and
+  `testTargets` and of `runTests` with [cargo-nextest](https://nexte.st), configured by
+  `test.nextest`, on the same test build. Nothing changes without it. Integration
+  tests with `harness = false` run as programs, as with libtest, unless their target has
+  `engine = "nextest"`. See [cargo-nextest](/crate2nix/37_testing/35_nextest/).
+
 ### Development shells
 
 * `devInputs` of `rootCrate` and of the `workspaceMembers`, and

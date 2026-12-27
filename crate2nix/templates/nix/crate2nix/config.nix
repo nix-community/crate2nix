@@ -448,6 +448,24 @@ let
             are built; doesn't change any other build.
           '';
         };
+        engine = mkOption {
+          type = types.enum testEngines;
+          default = "libtest";
+          description = ''
+            What runs the tests in the checks `tests` and `testTargets` and in
+            `runTests`: `"libtest"` runs each test executable once, like
+            `cargo test`; `"nextest"` runs them with
+            [cargo-nextest](https://nexte.st), which starts a process for
+            each test and runs the tests of all executables in parallel. The
+            test executables are the same, so switching compiles nothing
+            again. The doctests always run with rustdoc, and an integration
+            test with `harness = false` runs as a program, as with
+            `"libtest"`. `test.run.<kind>.<target>.engine` chooses another
+            one for a target.
+          '';
+        };
+        # The settings of cargo-nextest, for `engine = "nextest"`.
+        nextest = nextestOptions;
       };
       # The examples of the crate, if it is a workspace member
       # (`examplesBuild` and the `examples` check).
@@ -688,7 +706,7 @@ let
 
   # The options of how tests run, at `test.run."*"`, `test.run.<kind>."*"`
   # and `test.run.<kind>.<target>`. Where several apply to a target, the
-  # more specific one wins (`enable`, the variables of `env`) or comes
+  # more specific one wins (`enable`, `engine`, the variables of `env`) or comes
   # last (`flags`, `inputs`, `preRun`, `postRun`).
   runOptions = {
     enable = mkOption {
@@ -752,6 +770,20 @@ let
       default = "";
       description = "Shell commands after each test executable ran. Concatenated.";
     };
+    engine = mkOption {
+      type = types.nullOr (types.enum testEngines);
+      default = null;
+      description = ''
+        What runs the tests, instead of `test.engine` (`null`): e.g.
+        `"libtest"` for a target whose tests share something in one process,
+        as cargo-nextest starts a process for each test. Not for the
+        doctests, which always run with rustdoc. The most specific setting
+        that isn't `null` decides. For an integration test with `harness =
+        false`, only `"nextest"` for the target itself counts, e.g. if it
+        uses libtest-mimic: other programs don't tell cargo-nextest their
+        tests. If it lists none, that is an error.
+      '';
+    };
     runner = mkOption {
       type = types.nullOr (
         lib.mkOptionType {
@@ -783,6 +815,75 @@ let
   };
 
   runOptionsType = types.submodule { options = runOptions; };
+
+  testEngines = [
+    "libtest"
+    "nextest"
+  ];
+
+  # A value of `test.nextest.config`: what TOML can express, and packages and
+  # paths, which become store paths. Attribute sets merge, lists concatenate.
+  tomlType =
+    let
+      value =
+        types.oneOf [
+          types.bool
+          types.int
+          types.float
+          types.str
+          types.path
+          types.package
+          table
+          (types.listOf value)
+        ]
+        // {
+          description = "TOML value";
+        };
+      # Not a derivation, which is a file or a string: as a table, it would
+      # merge with other tables, which would then be lost.
+      table = types.addCheck (types.attrsOf value) (v: !(lib.isDerivation v));
+    in
+    table // { description = "TOML table"; };
+
+  # The options of `test.nextest`.
+  nextestOptions = {
+    package = mkOption {
+      type = types.nullOr types.package;
+      default = null;
+      description = ''
+        The cargo-nextest that runs the tests; `null` is `cargo-nextest` of the
+        package set that the tests are built for.
+      '';
+    };
+    config = mkOption {
+      type = types.either types.path tomlType;
+      default = { };
+      example = {
+        profile.default = {
+          retries = 2;
+          slow-timeout = {
+            period = "60s";
+            terminate-after = 2;
+          };
+        };
+      };
+      description = ''
+        The [configuration of
+        cargo-nextest](https://nexte.st/docs/configuration/): a file, e.g.
+        `./.config/nextest.toml`, or its content as an attribute set, which
+        merges with that of other layers. Lists are concatenated, that of the
+        more specific layer first, as the first matching one of `overrides`,
+        and of the wrapper scripts in `scripts`, decides for cargo-nextest.
+        Without it, cargo-nextest reads `.config/nextest.toml` in the crate's
+        directory, if there is one.
+      '';
+    };
+    profile = mkOption {
+      type = types.str;
+      default = "default";
+      description = "The profile of cargo-nextest (`--profile`), not of cargo.";
+    };
+  };
 
   # The kinds of tests in `test.run.<kind>`, with the kinds of `tests.json`.
   runKinds = {
@@ -2043,6 +2144,10 @@ rec {
         ++ lib.optional (
           runSet && (runs run."*" || lib.any (n: n != [ ]) (builtins.attrValues names))
         ) "test.run"
+        ++ lib.optional (isSetByUser evaluation.options.test.engine) "test.engine"
+        ++ lib.optional (lib.any (name: isSetByUser evaluation.options.test.nextest.${name}) (
+          builtins.attrNames nextestOptions
+        )) "test.nextest"
         ++ targetPaths;
       targets = lib.mapAttrs (_: builtins.filter (name: name != "*")) names;
     };
@@ -2324,6 +2429,7 @@ rec {
           options:
           builtins.deepSeq [
             options.enable
+            (options.engine or null)
             # A function: only to weak head normal form, for its conflicts.
             (builtins.seq (options.runner or null) null)
             options.flags
@@ -2337,6 +2443,15 @@ rec {
           ++ lib.concatMap builtins.attrValues (map (kind: run.${kind}) (builtins.attrNames runKinds))
         )
     ) (lib.optional (testRun ? run) testRun.run);
+
+  # Forces the merged `test.nextest` settings `nextest` (see
+  # `mergeVariants`) so that conflicts show up: not the package nor the
+  # values of `config`.
+  forceNextest =
+    nextest:
+    builtins.deepSeq (nextest.profile or null) (
+      builtins.seq (nextest.package or null) (builtins.seq (nextest.config or null) true)
+    );
 
   # Forces the merged `example` or `bench` settings `targetSettings` (see
   # `mergeVariants`) so that conflicts and unknown names show up:
@@ -2492,15 +2607,34 @@ rec {
                   )
               ) checkOptions;
               # How the tests run: `{ run = { "*" = ...; lib = ...; ... };
-              # manifestDirInStore = ...; }`, without those that no layer
-              # sets.
-              testRun = mergeOptions [ "run" "manifestDirInStore" ] (loc ++ [ "test" ]) (
+              # manifestDirInStore = ...; engine = ...; }`, without those that
+              # no layer sets.
+              testRun = mergeOptions [ "run" "manifestDirInStore" "engine" ] (loc ++ [ "test" ]) (
                 map (layer: {
                   inherit (layer) name;
                   block = ".test";
                   options = layer.evaluation.options.test;
                 }) applying
               );
+              # The settings of cargo-nextest, without those that no layer
+              # sets. From the most specific layer on: for cargo-nextest, the
+              # first of the matching `overrides` in `config` wins.
+              nextest =
+                mergeOptions (builtins.attrNames nextestOptions)
+                  (
+                    loc
+                    ++ [
+                      "test"
+                      "nextest"
+                    ]
+                  )
+                  (
+                    map (layer: {
+                      inherit (layer) name;
+                      block = ".test.nextest";
+                      options = layer.evaluation.options.test.nextest;
+                    }) (lib.reverseList applying)
+                  );
               # The examples and benchmarks: `{ example = { targets = ...; };
               # bench = { targets = ...; run = ...; }; }`, without those
               # that no layer sets.
@@ -2694,13 +2828,34 @@ rec {
             ++ lib.mapAttrsToList (target: _: "test.run.doc.${target}.runner") (
               lib.filterAttrs (_: s: s.runner or null != null) (removeAttrs run.doc [ "*" ])
             );
+          docEngines = lib.mapAttrsToList (target: _: "test.run.doc.\"${target}\".engine") (
+            lib.filterAttrs (_: s: s.engine or null == "nextest") run.doc
+          );
         in
         builtins.seq checked (
           if misplaced != [ ] then
             throw "crate2nix: ${lib.concatStringsSep ", " misplaced} of ${packageId} in crate2nixConfig: a runner is only for a single target of the kinds lib, bins or integration, e.g. test.run.integration.<target>.runner"
+          else if docEngines != [ ] then
+            throw "crate2nix: ${lib.concatStringsSep ", " docEngines} of ${packageId} in crate2nixConfig: cargo-nextest doesn't run doctests, they always run with rustdoc"
           else
             run
         );
+
+      # What runs the tests of the crate `packageId`: `{ engine; nextest = {
+      # package; config; profile; }; }`.
+      testEngineFor =
+        packageId:
+        let
+          # As in `testRunFor`.
+          table = if crates.${packageId}.procMacro or false then tables.build else tables.target;
+          entry =
+            table.crates.${packageId}
+              or table.defaults.${if crates.${packageId} ? localCrate then "local" else "other"};
+        in
+        builtins.seq checked {
+          engine = entry.testRun.engine or "libtest";
+          nextest = lib.mapAttrs (name: o: entry.nextest.${name} or o.default) nextestOptions;
+        };
 
       # The single test targets of the crate `packageId` that its
       # `crates.<key>` layers have `test.run` settings for, with the names of
@@ -2921,6 +3076,10 @@ rec {
               [
                 "test"
                 "build"
+              ]
+              [
+                "test"
+                "nextest"
               ]
               [ "checks" ]
               [ "doc" ]
@@ -3177,6 +3336,7 @@ rec {
             && builtins.deepSeq perVariant.checks true
             && builtins.deepSeq perVariant.doc true
             && forceTestRun perVariant.testRun
+            && builtins.seq (perVariant.testRun.engine or null) (forceNextest perVariant.nextest)
             && lib.all (kind: forceTargetSettings perVariant.targetSettings.${kind}) targetKinds
           )
           (
@@ -3404,6 +3564,7 @@ rec {
         settingsFor
         checksFor
         testRunFor
+        testEngineFor
         testTargetsFor
         targetSettingsFor
         targetNamesFor

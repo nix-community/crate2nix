@@ -182,6 +182,8 @@ As with `cargo test`, it runs once and its exit code decides. Its arguments are
 the `flags` of `test.run`, also those for all targets, e.g. in
 `test.run."*".flags`: a program that doesn't know them may fail. As with cargo,
 it doesn't run with `test = false` or if its `required-features` aren't enabled.
+With [cargo-nextest](/crate2nix/37_testing/35_nextest/), it runs in the same way, unless
+the target itself has `engine = "nextest"`.
 
 This needs crate2nix's
 [`buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/) and a `Cargo.nix`

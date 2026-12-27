@@ -693,6 +693,17 @@ rec {
         }
       );
 
+  # The integration tests with `harness = false` in Cargo.toml whose
+  # `required-features` are enabled, as Cargo.nix records them.
+  testsWithoutHarness =
+    { testCrate, crateConfig }:
+    let
+      features = testCrate.crateFeatures or [ ];
+    in
+    builtins.filter (
+      t: !(t.harness or true) && lib.all (f: lib.elem f features) (t.requiredFeatures or [ ])
+    ) (crateConfig.testTargets or [ ]);
+
   /*
     The arguments of buildRustCrate for the integration tests with `harness =
     false` in Cargo.toml: crate2nix's builds them as programs that decide with
@@ -705,10 +716,7 @@ rec {
   testsWithoutHarnessArgs =
     { testCrate, crateConfig }:
     let
-      features = testCrate.crateFeatures or [ ];
-      tests = builtins.filter (
-        t: !(t.harness or true) && lib.all (f: lib.elem f features) (t.requiredFeatures or [ ])
-      ) (crateConfig.testTargets or [ ]);
+      tests = testsWithoutHarness { inherit testCrate crateConfig; };
     in
     if tests == [ ] then
       { }
@@ -794,6 +802,297 @@ rec {
   // lib.mapAttrs (_: _: { }) testRunKinds;
 
   /*
+    What the `flags` of `test.run`, arguments of libtest, mean for
+    cargo-nextest, which starts a process for each test and itself chooses,
+    schedules and reports them:
+
+    * `list`: the arguments that choose tests (`--skip`, `--exact` and
+      filters), for listing the tests of the executable.
+    * `ignored`: "" (without the ignored tests), "only" (`--ignored`) or
+      "all" (`--include-ignored`).
+    * `testThreads`: the number of `--test-threads` or null.
+    * `showOutput`: whether to print the output of tests that pass
+      (`--nocapture`, `--show-output`).
+
+    Any other flag is an error: libtest would get it for each test, or not at
+    all, and it would silently mean something else. `where` says whose they
+    are.
+  */
+  nextestFlags =
+    where: flags:
+    let
+      empty = {
+        options = [ ];
+        filters = [ ];
+        ignored = "";
+        testThreads = null;
+        showOutput = false;
+      };
+      fail =
+        what:
+        throw "crate2nix: ${where}: ${what} in `flags` of `test.run` doesn't work with cargo-nextest. It supports `--skip`, `--exact`, `--ignored`, `--include-ignored`, `--test-threads`, `--nocapture`, `--show-output` and filters; use `test.nextest.config` for others, or `engine = \"libtest\"` for the target.";
+      threads =
+        value: acc:
+        if builtins.match "[1-9][0-9]*" value == null then
+          fail "`--test-threads ${value}`"
+        else
+          acc // { testThreads = value; };
+      ignored =
+        value: acc:
+        if
+          !(builtins.elem acc.ignored [
+            ""
+            value
+          ])
+        then
+          fail "`--ignored` together with `--include-ignored`"
+        else
+          acc // { ignored = value; };
+      parse =
+        acc: flags:
+        let
+          flag = builtins.head flags;
+          rest = builtins.tail flags;
+          # The value of an option that is an argument of its own.
+          needsValue = v: if rest == [ ] then fail "`${flag}` without a value" else v;
+          value = needsValue (builtins.head rest);
+          afterValue = needsValue (builtins.tail rest);
+          option = option: acc // { options = acc.options ++ option; };
+        in
+        if flags == [ ] then
+          acc
+        else if flag == "--skip" then
+          parse (option [
+            flag
+            value
+          ]) afterValue
+        else if flag == "--test-threads" then
+          parse (threads value acc) afterValue
+        else if flag == "--" then
+          acc // { filters = acc.filters ++ rest; }
+        else
+          parse (
+            if lib.hasPrefix "--skip=" flag then
+              option [ flag ]
+            else if flag == "--exact" then
+              if builtins.elem flag acc.options then acc else option [ flag ]
+            else if lib.hasPrefix "--test-threads=" flag then
+              threads (lib.removePrefix "--test-threads=" flag) acc
+            else if flag == "--ignored" then
+              ignored "only" acc
+            else if flag == "--include-ignored" then
+              ignored "all" acc
+            else if
+              builtins.elem flag [
+                "--nocapture"
+                "--no-capture"
+                "--show-output"
+              ]
+            then
+              acc // { showOutput = true; }
+            else if lib.hasPrefix "-" flag then
+              fail "`${flag}`"
+            else
+              acc // { filters = acc.filters ++ [ flag ]; }
+          ) rest;
+      parsed = parse empty flags;
+    in
+    {
+      inherit (parsed) ignored testThreads showOutput;
+      list = parsed.options ++ lib.optionals (parsed.filters != [ ]) ([ "--" ] ++ parsed.filters);
+    };
+
+  /*
+    What cargo-nextest needs to know about the crate with the config
+    `crateConfig` and, with `withWorkspace`, about the other workspace
+    members, for `nextestMetadataScript`: `{ package; others; }`, each
+    package with its `name`, `version`, `edition`, `authors`, `libKind`,
+    `targets` (`{ kind; name; }`) and `dependencies` on other members.
+
+    A filterset that names a package or a test binary that cargo-nextest
+    doesn't know is an error, so the configuration of a workspace needs all
+    members. Without their versions, so that these don't run the tests of
+    the others again.
+  */
+  nextestPackages =
+    {
+      crateConfig,
+      withWorkspace,
+    }:
+    let
+      packageOf =
+        crate:
+        let
+          libKind = if crate.procMacro or false then "proc-macro" else "lib";
+          recorded = recordedTestTargets crate;
+          target = kind: name: { inherit kind name; };
+          dependenciesOf =
+            kind: dependencies:
+            map
+              (id: {
+                inherit kind;
+                name = crates.${id}.crateName;
+              })
+              (
+                lib.unique (
+                  builtins.filter (id: builtins.elem id workspaceMemberIds) (map (d: d.packageId) dependencies)
+                )
+              );
+        in
+        {
+          name = crate.crateName;
+          version = "0.0.0";
+          edition = crate.edition or "2015";
+          authors = [ ];
+          inherit libKind;
+          targets =
+            lib.optionals (crate.hasLib or true) (map (target libKind) recorded.lib)
+            ++ map (target "bin") recorded.bins
+            ++ map (target "test") (lib.unique (recorded.integration ++ crate.integrationTestNames or [ ]));
+          dependencies = lib.optionals withWorkspace (
+            dependenciesOf null (crate.dependencies or [ ])
+            ++ dependenciesOf "dev" (crate.devDependencies or [ ])
+            ++ dependenciesOf "build" (crate.buildDependencies or [ ])
+          );
+        };
+    in
+    {
+      package = packageOf crateConfig // {
+        inherit (crateConfig) version;
+        authors = crateConfig.authors or [ ];
+      };
+      others = lib.optionals withWorkspace (
+        map packageOf (
+          builtins.filter (crate: crate.crateName != crateConfig.crateName) (
+            map (id: crates.${id}) workspaceMemberIds
+          )
+        )
+      );
+    };
+
+  /*
+    The jq programs that write what cargo and cargo-nextest would find out
+    about the build: `cargo`, the output of `cargo metadata`, and `binaries`,
+    that of `cargo nextest list --list-type binaries-only`, for the test
+    executables with the names and paths in the arguments. Both get
+    `$packages` (`nextestPackages`), `$tests` (tests.json) and `$root`, the
+    directory that the tests run in, as the root of the workspace and the
+    directory of the crate.
+  */
+  nextestMetadataScript =
+    let
+      common = ''
+        def package($dir): . + { $dir, id: "path+file://\($dir)#\(.name)@\(.version)" };
+        ($packages[0].package | package($root)) as $package
+        | ($packages[0].others | map(package("\($root)/target/crate2nix-nextest/members/\(.name)"))) as $others
+        | def kind: if .kind == "lib" then $package.libKind else .kind end;
+      '';
+    in
+    {
+      cargo = common + ''
+        ([$package, $others[]] | map({ key: .name, value: . }) | from_entries) as $byName
+        | {
+          version: 1,
+          workspace_root: $root,
+          target_directory: "\($root)/target",
+          metadata: null,
+          workspace_members: [$byName[].id],
+          workspace_default_members: [$package.id],
+          packages: [
+            $byName[] | . as $p | {
+              name, version, id, edition, authors,
+              source: null,
+              features: {},
+              manifest_path: "\(.dir)/Cargo.toml",
+              dependencies: [
+                .dependencies[] | {
+                  name, kind,
+                  source: null, req: "*", rename: null, optional: false,
+                  uses_default_features: true, features: [], target: null,
+                  path: $byName[.name].dir
+                }
+              ],
+              targets: (
+                .targets + (if .id == $package.id then [$tests[0][] | { kind: kind, name }] else [] end)
+                | unique
+                | map({
+                  kind: [.kind],
+                  crate_types: [if .kind == "lib" or .kind == "proc-macro" then .kind else "bin" end],
+                  name,
+                  src_path: "\($p.dir)/\(.kind)/\(.name).rs",
+                  edition: $p.edition,
+                  doc: false, doctest: false, test: true
+                })
+              )
+            }
+          ],
+          resolve: {
+            root: $package.id,
+            nodes: [
+              $byName[] | {
+                id,
+                features: [],
+                dependencies: ([.dependencies[] | $byName[.name].id] | unique),
+                deps: (
+                  .dependencies | group_by(.name) | map({
+                    name: (.[0].name | gsub("-"; "_")),
+                    pkg: $byName[.[0].name].id,
+                    dep_kinds: map({ kind, target: null })
+                  })
+                )
+              }
+            ]
+          }
+        }
+      '';
+      binaries = common + ''
+        def platform: if . == "proc-macro" then "host" else "target" end;
+        {
+          "rust-build-meta": {
+            "target-directory": "\($root)/target",
+            "base-output-directories": ["debug"],
+            "non-test-binaries": {
+              ($package.id): [
+                $bins[] | {
+                  name: ., kind: "bin-exe", path: "debug/\(.)",
+                  "build-platform": ($package.libKind | platform)
+                }
+              ]
+            },
+            "build-script-out-dirs": {},
+            "linked-paths": [],
+            "target-platforms": [],
+            "target-platform": null
+          },
+          "rust-binaries": (
+            $ARGS.positional as $args
+            | [
+              range(0; $args | length; 2) as $i
+              | $tests[0][$args[$i]]
+              | kind as $kind
+              | (
+                $package.name
+                + if $kind == $package.libKind then "" elif $kind == "test" then "::\(.name)" else "::\($kind)/\(.name)" end
+              ) as $id
+              | {
+                key: $id,
+                value: {
+                  "binary-id": $id,
+                  "binary-name": .name,
+                  "package-id": $package.id,
+                  kind: $kind,
+                  "binary-path": $args[$i + 1],
+                  "build-platform": ($package.libKind | platform)
+                }
+              }
+            ]
+            | from_entries
+          )
+        }
+      '';
+    };
+
+  /*
     The derivation that runs the test executables of the kinds `testKinds`
     ("lib", "bin", "test", "doc", see selectedTestKinds) of `testCrate`, the
     crate built in the test graph, with the crate's binaries next to them,
@@ -834,6 +1133,13 @@ rec {
       but isn't in tests.json fails the derivation, or is a warning in the
       log if Cargo.nix records it (see `recordedTestTargets`), e.g. without
       its `required-features`.
+    engine: with `run`, what runs the test executables, unless the `engine`
+      of `run` says otherwise: "libtest" or "nextest", see `test.engine` in
+      config.nix.
+    nextest: the settings of cargo-nextest, `{ package; config; profile;
+      }`, see `test.nextest` in config.nix.
+    noTests: with cargo-nextest, whether it is fine ("pass") or an error
+      ("fail") if it runs no test at all.
     manifestDirInStore: without `testBuild`, that of `crateTestBuild`.
     testPkgs: the package set that the crate is built for, see `rootPkgsOf`.
       With that of another platform, nixpkgs would skip the `checkPhase`.
@@ -848,6 +1154,13 @@ rec {
     directory they run in, the writable copy of the source. For insta,
     `INSTA_WORKSPACE_ROOT` is that directory, too, and `INSTA_UPDATE` is
     `no`, unless `env` sets them.
+
+    With cargo-nextest, the targets run together in one `cargo nextest run`,
+    which gets the executables and what cargo would tell about them from
+    `nextestMetadataScript`. An executable whose target has `env` or `flags`
+    is replaced by a script that sets them and `exec`s it. A target with
+    `preRun` or `postRun` gets a run of its own, in the same shell as these,
+    so that they mean the same as with libtest.
   */
   testRun =
     {
@@ -868,6 +1181,9 @@ rec {
       withRunner ? { },
       asScript ? false,
       namedTargets ? { },
+      engine ? "libtest",
+      nextest ? { },
+      noTests ? "pass",
       manifestDirInStore ? false,
       testPkgs ? pkgs,
     }:
@@ -937,6 +1253,35 @@ rec {
       # settings of each test target, from the most general to the most
       # specific of `run."*"`, `run.<kind>."*"` and `run.<kind>.<target>`.
       configKinds = lib.mapAttrs' (kind: jsonKind: lib.nameValuePair jsonKind kind) testRunKinds;
+      # The integration tests with `harness = false`, by their names in
+      # tests.json, those of their files (see `crateTestBuild`). None if no
+      # target can run with cargo-nextest: then they are like the others.
+      withoutHarness =
+        let
+          engines = [
+            engine
+            (run."*".engine or null)
+            (if extraRun == null then null else extraRun.engine or null)
+          ]
+          ++ map (s: s.engine or null) (
+            lib.concatMap (kind: builtins.attrValues (run.${kind} or { })) (builtins.attrValues configKinds)
+          );
+          nameOf = t: lib.removeSuffix ".rs" (baseNameOf (lib.removeSuffix "/main.rs" (t.path or t.name)));
+        in
+        lib.optionals (run != null && lib.elem "nextest" engines) (
+          map nameOf (testsWithoutHarness {
+            inherit testCrate crateConfig;
+          })
+        );
+      # The targets of the kind `jsonKind` that may run differently than the
+      # other ones of the kind (`"*"`).
+      targetsWithSettings =
+        jsonKind:
+        lib.unique (
+          builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { }))
+          ++ lib.optionals (jsonKind == "test") withoutHarness
+          ++ (if only == null then [ ] else only)
+        );
       # The settings of the target `name` (`"*"` for one without settings of
       # its own) of the kind `jsonKind`, as in tests.json.
       targetSettings =
@@ -950,6 +1295,18 @@ rec {
           ++ lib.optional (name != "*" && kind ? ${name}) kind.${name}
           ++ lib.optional (extraRun != null) extraRun;
           enables = builtins.filter (e: e != null) (map (l: l.enable) levels);
+          # A program without libtest's harness needn't know the arguments
+          # with which cargo-nextest asks for its tests: only if the target
+          # itself has `engine = "nextest"`.
+          engineLevels =
+            if
+              jsonKind == "test"
+              && lib.elem name withoutHarness
+              && (kind.${name} or { }).engine or null != "nextest"
+            then
+              [ { engine = "libtest"; } ]
+            else
+              levels;
         in
         {
           ownRunner = only == null && lib.elem name (withRunner.${configKinds.${jsonKind}} or [ ]);
@@ -962,6 +1319,11 @@ rec {
               lib.elem jsonKind testKinds
             else
               lib.last enables;
+          # A program without libtest's harness that opted in.
+          customHarness = jsonKind == "test" && lib.elem name withoutHarness;
+          engine = lib.foldl' (
+            engine: l: if l.engine or null == null then engine else l.engine
+          ) engine engineLevels;
           env = lib.mapAttrs (_: testRunEnvValue) (lib.foldl' (env: l: env // l.env) { } levels);
           flags = lib.concatMap (l: l.flags) levels;
           preRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.preRun) levels));
@@ -1004,10 +1366,7 @@ rec {
           named = lib.concatMap (
             jsonKind:
             map (name: branch (lib.escapeShellArg "${jsonKind}/${name}") (body jsonKind name)) (
-              lib.unique (
-                builtins.filter (n: n != "*") (builtins.attrNames (run.${configKinds.${jsonKind}} or { }))
-                ++ (if only == null then [ ] else only)
-              )
+              targetsWithSettings jsonKind
             )
           ) jsonKinds;
           general = map (jsonKind: branch "${lib.escapeShellArg jsonKind}/*" (body jsonKind "*")) jsonKinds;
@@ -1019,6 +1378,264 @@ rec {
       # Runs the test executable `$crate2nixTest` of the kind `$kind` and the name `$name`
       # with its settings.
       runTargetCase = command: targetCase "$kind/$name" (runTargetWith command);
+
+      # The settings of the test executables that cargo-nextest runs, for the
+      # targets with settings of their own and the other ones of each kind.
+      nextestSettings =
+        if run == null then
+          [ ]
+        else
+          builtins.filter (s: s.enable && s.engine == "nextest") (
+            lib.concatMap (
+              jsonKind:
+              map (targetSettings jsonKind) (
+                if only != null then only else [ "*" ] ++ targetsWithSettings jsonKind
+              )
+            ) (lib.remove "doc" testKinds)
+          );
+      usesNextest = nextestSettings != [ ];
+      nextestPackage =
+        if nextest.package or null != null then nextest.package else testPkgs.cargo-nextest;
+      nextestConfig = nextest.config or { };
+      nextestConfigFile =
+        if builtins.isAttrs nextestConfig && !(lib.isDerivation nextestConfig) then
+          (testPkgs.formats.toml { }).generate "nextest.toml" nextestConfig
+        else
+          nextestConfig;
+      flagsFor = s: nextestFlags testCrate.crateName s.flags;
+      # Whether the crate's directory is that of the workspace, so that
+      # cargo-nextest finds the workspace's `.config/nextest.toml`.
+      isWorkspaceRoot = (crateConfig.localCrate.relativePath or null) == "";
+      nextestPackagesFile = testPkgs.writeText "crate2nix-nextest-packages.json" (
+        builtins.toJSON (nextestPackages {
+          inherit crateConfig;
+          # Only if a filterset may name them, as they are a reason to run
+          # the tests again.
+          withWorkspace = nextestConfig != { } || isWorkspaceRoot;
+        })
+      );
+      # crate2nix's defaults for cargo-nextest, which the configuration of the
+      # user overrides (`--tool-config-file`): all tests run, also after a
+      # failure, as the log is all that a failed derivation leaves; and the
+      # groups for `--test-threads`.
+      nextestToolConfig = testPkgs.writeText "crate2nix-nextest.toml" (
+        ''
+          [profile.default]
+          fail-fast = false
+        ''
+        +
+          lib.concatMapStrings
+            (threads: ''
+
+              [test-groups."@tool:crate2nix:test-threads-${threads}"]
+              max-threads = ${threads}
+            '')
+            (lib.unique (builtins.filter (n: n != null) (map (s: (flagsFor s).testThreads) nextestSettings)))
+      );
+      # Before the test executables: the metadata and the functions.
+      nextestSetup = ''
+        # cargo-nextest
+        set -eo pipefail
+        crate2nixNextestDir=$PWD/target/crate2nix-nextest
+        mkdir -p "$crate2nixNextestDir/bin"
+        # cargo-nextest wants the workspace's Cargo.toml, but doesn't read it.
+        [ -e Cargo.toml ] || touch Cargo.toml
+        cp ${nextestToolConfig} "$crate2nixNextestDir/crate2nix.toml"
+        chmod +w "$crate2nixNextestDir/crate2nix.toml"
+        crate2nixNextestMetadata() {
+          jq -n --arg root "$PWD" --slurpfile packages ${nextestPackagesFile} --slurpfile tests ${drv}/tests.json "$@"
+        }
+        crate2nixNextestMetadata -f ${testPkgs.writeText "crate2nix-nextest-cargo.jq" nextestMetadataScript.cargo} \
+          > "$crate2nixNextestDir/cargo-metadata.json"
+        crate2nixNextestBins=$(for i in ${if binariesFromTestBuild then drv else crate}/bin/*; do
+          [ ! -f "$i" ] || basename "$i"
+        done | jq -R . | jq -s .)
+        # The run <1> has the test executables <name in tests/> <path> ...
+        crate2nixNextestPrepare() {
+          local run=$1
+          shift
+          crate2nixNextestMetadata --argjson bins "$crate2nixNextestBins" \
+            -f ${testPkgs.writeText "crate2nix-nextest-binaries.jq" nextestMetadataScript.binaries} --args "$@" \
+            > "$crate2nixNextestDir/binaries-$run.json"
+        }
+        # Fails, i.e. exits, whatever the shell options, which `preRun` or a
+        # setup hook may have changed: with the status of cargo-nextest and not
+        # that of the pipe.
+        crate2nixNextestRun() {
+          local code
+          rm -f "$crate2nixNextestDir/exit-code"
+          {
+            code=0
+            NEXTEST_NO_TESTS=fail ${nextestPackage}/bin/cargo-nextest nextest run \
+              --cargo-metadata "$crate2nixNextestDir/cargo-metadata.json" \
+              --binaries-metadata "$crate2nixNextestDir/binaries-$1.json" \
+              --tool-config-file "crate2nix:$crate2nixNextestDir/crate2nix.toml" \
+              --user-config-file none --show-progress none \
+              ${lib.optionalString (nextestConfig != { }) "--config-file ${nextestConfigFile} "}--profile ${
+                lib.escapeShellArg (nextest.profile or "default")
+              } || code=$?
+            echo "$code" > "$crate2nixNextestDir/exit-code"
+          } 2>&1 | tee -a "$crate2nixLog"
+          code=$(cat "$crate2nixNextestDir/exit-code") || exit 1
+          # Exit code 4: no tests to run. Another run may have some, see the
+          # end.
+          if [ "$code" = 4 ]; then
+            return 0
+          fi
+          if [ "$code" != 0 ]; then
+            exit "$code"
+          fi
+          touch "$crate2nixNextestDir/ran"
+        }
+        # The test executables of the run for all targets without `preRun` and
+        # `postRun`.
+        crate2nixNextestShared=()
+        # The names of all targets that cargo-nextest runs.
+        crate2nixNextestNames=""
+      '';
+      # What replaces the test executable `$crate2nixExe` for cargo-nextest,
+      # which calls it with `--list --format terse` for all tests, the same
+      # with `--ignored` for the ignored ones, and with `--exact <test>
+      # --nocapture` for each test. Only the listing gets the flags that
+      # choose tests: with `--skip` for a single test, libtest would run
+      # nothing and succeed.
+      nextestWrapper =
+        name: s: exports:
+        let
+          flags = flagsFor s;
+          command = args: "exec \"$crate2nixExe\" \"$@\"${args}\n";
+        in
+        ''
+          crate2nixList=""
+          crate2nixIgnored=""
+          for crate2nixArg in "$@"; do
+            case "$crate2nixArg" in
+              --list) crate2nixList=1 ;;
+              --ignored) crate2nixIgnored=1 ;;
+            esac
+          done
+        ''
+        + exports
+        + "if [ -n \"$crate2nixList\" ]; then\n"
+        # A program that ignores the arguments would have no tests for
+        # cargo-nextest, and pass. Before `flags` choose among them.
+        + lib.optionalString s.customHarness ''
+          if [ -z "$crate2nixIgnored" ]; then
+            crate2nixTests=$("$crate2nixExe" --list --format terse) || exit
+            case "$crate2nixTests"$'\n' in
+              *": test"$'\n'* | *": benchmark"$'\n'*) ;;
+              *)
+                echo ${lib.escapeShellArg "crate2nix: error: the test target ${name} of ${testCrate.crateName} has `harness = false` and `engine = \"nextest\"`, but lists no tests with `--list --format terse`. Remove `test.run.integration.${name}.engine` to run it as a program."} >&2
+                exit 1
+                ;;
+            esac
+          fi
+        ''
+        # With `--ignored` or `--include-ignored` in `flags`, all listed tests
+        # run: none is ignored for cargo-nextest.
+        + lib.optionalString (flags.ignored != "") "[ -z \"$crate2nixIgnored\" ] || exit 0\n"
+        + command (
+          lib.optionalString (flags.ignored == "only") " --ignored"
+          + lib.concatMapStrings (flag: " ${lib.escapeShellArg flag}") flags.list
+        )
+        + "fi\n"
+        + command (lib.optionalString (flags.ignored != "") " --include-ignored");
+      # As `runTargetWith`, for a target that cargo-nextest runs.
+      nextestTarget =
+        jsonKind: name:
+        let
+          s = targetSettings jsonKind name;
+          flags = flagsFor s;
+          exports = lib.concatStrings (
+            lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n") s.env
+          );
+          ownRun = s.preRun != "" || s.postRun != "";
+          needsWrapper =
+            ownRun || s.customHarness || s.env != { } || flags.list != [ ] || flags.ignored != "";
+          override = setting: ''
+            printf '\n[[profile.default.overrides]]\nfilter = "binary_id(=%s)"\n%s\n' "$crate2nixNextestId" ${lib.escapeShellArg setting} \
+              >> "$crate2nixNextestDir/crate2nix.toml"
+          '';
+        in
+        ''
+          crate2nixNextestPath=$PWD/$f
+          crate2nixNextestNames="$crate2nixNextestNames $name"
+        ''
+        + lib.optionalString needsWrapper ''
+          crate2nixNextestPath=$crate2nixNextestDir/bin/$file
+          {
+            printf '#!%s\ncrate2nixExe=%q\n' ${testPkgs.runtimeShell} "$PWD/$f"
+            printf '%s' ${
+              lib.escapeShellArg (
+                nextestWrapper name s (
+                  # In a run of its own, the `env` is that of the shell, which
+                  # `preRun` may change. cargo-nextest sets this one itself.
+                  if ownRun then
+                    "export CARGO_MANIFEST_DIR=$crate2nixManifestDir\nunset crate2nixManifestDir\n"
+                  else
+                    exports
+                )
+              )
+            }
+          } > "$crate2nixNextestPath"
+          chmod +x "$crate2nixNextestPath"
+        ''
+        + lib.optionalString (flags.testThreads != null || flags.showOutput) (
+          ''
+            case "$kind" in
+              lib) crate2nixNextestId=${testCrate.crateName} ;;
+              bin) crate2nixNextestId=${testCrate.crateName}::bin/$name ;;
+              *) crate2nixNextestId=${testCrate.crateName}::$name ;;
+            esac
+          ''
+          + lib.optionalString (flags.testThreads != null) (
+            override "test-group = \"@tool:crate2nix:test-threads-${flags.testThreads}\""
+          )
+          + lib.optionalString flags.showOutput (override "success-output = \"immediate\"")
+        )
+        + (
+          if ownRun then
+            ''
+              crate2nixNextestPrepare "$file" "$file" "$crate2nixNextestPath"
+              crate2nixNextestTarget=$file
+              (
+                ${exports}${s.preRun}
+                set -eo pipefail
+                export crate2nixManifestDir=$CARGO_MANIFEST_DIR
+                crate2nixNextestRun "$crate2nixNextestTarget"
+                touch "$crate2nixNextestDir/done-$crate2nixNextestTarget"
+                ${s.postRun}
+              )
+              crate2nixNextestCode=$?
+              if [ "$crate2nixNextestCode" != 0 ]; then
+                exit "$crate2nixNextestCode"
+              fi
+              # E.g. after `exit 0` in `preRun`.
+              if [ ! -e "$crate2nixNextestDir/done-$crate2nixNextestTarget" ]; then
+                echo "crate2nix: error: \`preRun\` of the test target $name ($kind) of ${testCrate.crateName} ended before its tests ran" >&2
+                exit 1
+              fi
+            ''
+          else
+            ''
+              crate2nixNextestShared+=("$file" "$crate2nixNextestPath")
+            ''
+        )
+        + lib.optionalString (only != null) "crate2nixRan=\"$crate2nixRan $name\"\n";
+      # After the loop over the test executables.
+      nextestFinish = ''
+
+        if [ -n "''${crate2nixNextestShared[*]}" ]; then
+          crate2nixNextestPrepare shared "''${crate2nixNextestShared[@]}"
+          crate2nixNextestRun shared
+        fi
+      ''
+      + lib.optionalString (noTests == "fail") ''
+        if [ -n "$crate2nixNextestNames" ] && [ ! -e "$crate2nixNextestDir/ran" ]; then
+          echo "crate2nix: error: the selected targets of ${testCrate.crateName} that run with cargo-nextest have no tests to run:$crate2nixNextestNames" >&2
+          exit 1
+        fi
+      '';
       # Prints "<file> <kind> <name>" of the test executables of `testKinds`.
       selectTests = ''
         jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
@@ -1265,15 +1882,30 @@ rec {
             # and `$crate2nixLog` are used.
             crate2nixLog=$out
             crate2nixRan=""
-            # On file descriptor 3, so that the tests don't read it.
+            ${lib.optionalString usesNextest nextestSetup}# On file descriptor 3, so that the tests don't read it.
             while read -r file kind name <&3; do
               [ -n "$file" ] || continue
               f=$testRoot/$file
               crate2nixTest=$f
               cp ${drv}/tests/$file $f
-              ${runTargetCase (flags: "\"$crate2nixTest\" $testCrateFlags ${lib.escapeShellArgs flags}")}
+              ${
+                let
+                  libtest = flags: "\"$crate2nixTest\" $testCrateFlags ${lib.escapeShellArgs flags}";
+                in
+                targetCase "$kind/$name" (
+                  jsonKind: name:
+                  let
+                    s = targetSettings jsonKind name;
+                  in
+                  if s.enable && s.engine == "nextest" && jsonKind != "doc" then
+                    nextestTarget jsonKind name
+                  else
+                    runTargetWith libtest jsonKind name
+                )
+              }
             done 3<<<"$selected"
           ''
+          + lib.optionalString usesNextest nextestFinish
       )
       + lib.optionalString runDoctests (
         if run == null then
@@ -2559,7 +3191,7 @@ rec {
     * `checks`: see `memberChecks`.
     * `runTests { kinds ? [ "lib" "bins" "integration" ], targets ? null,
       inputs ? [ ], env ? { }, flags ? [ ], preRun ? "", postRun ? "",
-      name ? "<crate>-run-tests" }`: a derivation that runs the selected
+      engine ? null, name ? "<crate>-run-tests" }`: a derivation that runs the selected
       tests of the test build with the default runner: those of the kinds
       `kinds` (`lib`, `bins`, `integration`, `doc`), only the targets
       `targets` if given (whether `test.run` enables them or not), with
@@ -2616,22 +3248,29 @@ rec {
       };
       check =
         name: testKinds:
-        testRun {
-          inherit
-            crate
-            testCrate
-            crateConfig
-            testKinds
-            testPkgs
-            ;
-          testBuild = testBuilds.${name};
-          name = "${crate.name}-${name}";
-          inCheckPhase = true;
-          run = configRun;
-          inherit namedTargets withRunner;
-        };
+        testRun (
+          testEngine
+          // {
+            inherit
+              crate
+              testCrate
+              crateConfig
+              testKinds
+              testPkgs
+              ;
+            testBuild = testBuilds.${name};
+            name = "${crate.name}-${name}";
+            inCheckPhase = true;
+            run = configRun;
+            inherit namedTargets withRunner;
+          }
+        );
       configRun =
         if usesCrate2nixConfig then crate2nixConfigResolved.testRunFor packageId else emptyTestRun;
+      # `{ engine; nextest; }` of `testRun`. The crate2nixConfig library of an
+      # older crate2nix doesn't have it.
+      testEngine =
+        if usesCrate2nixConfig then (crate2nixConfigResolved.testEngineFor or (_: { })) packageId else { };
       namedTargets =
         if usesCrate2nixConfig then crate2nixConfigResolved.testTargetsFor packageId else { };
       knownTargets = recordedTestTargets crateConfig;
@@ -2665,7 +3304,8 @@ rec {
               runWith =
                 args:
                 testRun (
-                  {
+                  testEngine
+                  // {
                     inherit
                       crate
                       testCrate
@@ -2747,6 +3387,7 @@ rec {
           flags ? [ ],
           preRun ? "",
           postRun ? "",
+          engine ? null,
           name ? "${crate.name}-run-tests",
         }:
         let
@@ -2765,31 +3406,37 @@ rec {
         else if unknown != [ ] then
           throw "crate2nix: runTests: ${crate.crateName} has no targets ${lib.concatStringsSep ", " unknown} of the kinds ${lib.concatStringsSep ", " kinds}; it has: ${lib.concatStringsSep ", " known}"
         else
-          testRun {
-            inherit
-              crate
-              testCrate
-              crateConfig
-              testKinds
-              name
-              namedTargets
-              testPkgs
-              ;
-            testBuild = if lib.elem "doc" testKinds then testBuilds.doctests else testBuilds.tests;
-            inCheckPhase = true;
-            run = configRun;
-            only = targets;
-            extraRun = {
-              enable = null;
+          testRun (
+            testEngine
+            // {
               inherit
-                inputs
-                env
-                flags
-                preRun
-                postRun
+                crate
+                testCrate
+                crateConfig
+                testKinds
+                name
+                namedTargets
+                testPkgs
                 ;
-            };
-          };
+              testBuild = if lib.elem "doc" testKinds then testBuilds.doctests else testBuilds.tests;
+              inCheckPhase = true;
+              run = configRun;
+              only = targets;
+              # Selected targets without tests ran nothing.
+              noTests = if targets == null then "pass" else "fail";
+              extraRun = {
+                enable = null;
+                inherit
+                  engine
+                  inputs
+                  env
+                  flags
+                  preRun
+                  postRun
+                  ;
+              };
+            }
+          );
       # The member compiled once more with clippy-driver, in the graph of
       # `build` (`runTests = false`): the dependencies are those of `build`;
       # or in the graph of the tests (`runTests = true`): with the member's
