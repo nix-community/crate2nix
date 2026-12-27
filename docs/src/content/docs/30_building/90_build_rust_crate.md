@@ -182,6 +182,9 @@ notice these differences:
   shell variable name, e.g. `glib-2.0`, are skipped. A variable that is already
   set, e.g. by a crate override, is kept. The variables named after the crate
   stay as they are.
+* **Integration tests with `harness = false`** run, and can fail: nixpkgs'
+  compiles them so that they run no tests, see [Tests without libtest's
+  harness](/crate2nix/37_testing/20_tests/#tests-without-libtests-harness).
 * **`passthru`**: every derivation has a `crate2nix` attribute, the
   [marker](/crate2nix/70_design/30_build_rust_crate/#detecting-crate2nixs-buildrustcrate).
   A crate override that sets `passthru` replaces it, and then e.g. the doctest

@@ -805,8 +805,21 @@ let
     let
       isProcMacro = resolved.crates.${packageId}.procMacro or false;
       cratePkgs = if isProcMacro then pkgs.buildPackages else pkgs;
+      drv = buildCrate (rootGraphOf packageId) cratePkgs (buildRustCrateFor cratePkgs) true packageId;
+      crateInfo = resolved.crates.${packageId};
+      # As `testsWithoutHarnessArgs` in the generated Cargo.nix: the
+      # integration tests with `harness = false` are programs of their own.
+      withoutHarness = builtins.filter
+        (t: !(t.harness or true)
+          && lib.all (f: lib.elem f (crateInfo.resolvedDefaultFeatures or [ ])) (t.requiredFeatures or [ ]))
+        (crateInfo.testTargets or [ ]);
+      marker = drv.crate2nix or { };
     in
-    buildCrate (rootGraphOf packageId) cratePkgs (buildRustCrateFor cratePkgs) true packageId;
+    if withoutHarness == [ ] then drv
+    else if (marker.builder or null) == "crate2nix" && builtins.elem "testsWithoutHarness" (marker.features or [ ]) then
+      drv.override (_: { testsWithoutHarness = map (t: t.path) withoutHarness; })
+    else
+      lib.warn "crate2nix: the integration tests ${lib.concatMapStringsSep ", " (t: t.name) withoutHarness} of ${crateInfo.crateName} have `harness = false`, but don't run: this `buildRustCrate` compiles them with libtest's harness, which finds no tests in them. Use crate2nix's, see https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/" drv;
 
   # The examples (`targets = "example"`) or benchmarks (`"bench"`) of one
   # workspace member, with its dev-dependencies, from the shared graph like

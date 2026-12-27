@@ -1,0 +1,169 @@
+tests-without-harness
+
+With `buildTests`, buildRustCrate compiles all files in `tests/` with `rustc
+--test`. For an integration test with `harness = false` in Cargo.toml, a
+program with a `main` function of its own, libtest then replaces `main`, finds
+no tests and succeeds, so that the test never runs.
+
+The new argument `testsWithoutHarness` (default `[ ]`) lists the files of
+these tests, e.g. `[ "tests/custom.rs" ]`. They are compiled as plain
+executables with `--cfg test`, as cargo does, into the same place as the
+others. buildRustCrate can't find them out itself: only Cargo.toml has them.
+
+Without `testsWithoutHarness`, the derivations don't change: the function that
+compiles them is in the build phase and not in `lib.sh`.
+
+Upstream status: not proposed yet
+
+diff -ruN a/build-crate.nix b/build-crate.nix
+--- a/build-crate.nix
++++ b/build-crate.nix
+@@ -34,6 +34,7 @@
+   buildTargets ? null,
+   crateExamples ? [ ],
+   crateBenches ? [ ],
++  testsWithoutHarness ? [ ],
+   rustdocOf ? null,
+   rustdocLintFlags ? [ ],
+ }:
+@@ -249,6 +250,21 @@
+       ''
+     );
+ 
++  # testsWithoutHarness: build_bin_test compiles these integration tests as
++  # cargo does with `harness = false`: programs with a `main` function of
++  # their own. A function, so that the builds of other crates and lib.sh stay
++  # the same.
++  testsWithoutHarnessPrelude = lib.optionalString (buildTests && testsWithoutHarness != [ ]) ''
++    # testsWithoutHarness: not with `--test`.
++    build_bin_test() {
++      local mode=--test
++      case "$2" in
++        ${lib.concatMapStringsSep "|" lib.escapeShellArg testsWithoutHarness}) mode="--cfg test" ;;
++      esac
++      EXTRA_RUSTC_FLAGS="$mode $EXTRA_RUSTC_FLAGS" build_bin "$1" "$2"
++    }
++  '';
++
+   # With `testKinds`, a test build compiles only the test executables of
+   # those kinds ("lib", "bin", "test") and what they need: the library
+   # itself (an rlib) only for the tests of the binaries, the integration
+@@ -534,7 +550,7 @@
+   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
+   ${setCargoCrateName}
+   setup_link_paths
+-  ${checkOnlyPrelude}${testKindsPrelude}
++  ${testsWithoutHarnessPrelude}${checkOnlyPrelude}${testKindsPrelude}
+   ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
+      build_lib "$LIB_PATH"
+   elif [[ -e src/lib.rs ]]; then
+diff -ruN a/default.nix b/default.nix
+--- a/default.nix
++++ b/default.nix
+@@ -387,6 +387,11 @@
+       # with `buildTests` or `checkOnly`.
+       # Default: null
+       buildTargets,
++      # The files of the integration tests with `harness = false` in
++      # Cargo.toml, e.g. `[ "tests/custom.rs" ]`: `buildTests` compiles them,
++      # like cargo, as plain executables with `--cfg test`, not with `--test`.
++      # Default: []
++      testsWithoutHarness,
+       # A build of this crate with the same arguments, i.e. the derivation
+       # of buildRustCrate without `rustdocOf`. If set, the derivation
+       # doesn't compile the crate but installs what is needed to document it
+@@ -453,6 +458,7 @@
+         "buildTargets"
+         "crateExamples"
+         "crateBenches"
++        "testsWithoutHarness"
+         "rustdocOf"
+         "codegenUnits"
+         "targetCfgFromRustc"
+@@ -864,7 +870,7 @@
+           testKinds = testKinds_;
+           inherit checkOnly;
+           buildTargets = buildTargets_;
+-          inherit crateExamples crateBenches;
++          inherit crateExamples crateBenches testsWithoutHarness;
+           inherit rustdocOf rustdocLintFlags;
+         };
+         # checkOnly: nothing to strip in the metadata; rustdocOf: nothing
+@@ -961,5 +967,6 @@
+     testKinds = crate_.testKinds or null;
+     checkOnly = crate_.checkOnly or false;
+     buildTargets = crate_.buildTargets or null;
++    testsWithoutHarness = crate_.testsWithoutHarness or [ ];
+     rustdocOf = crate_.rustdocOf or null;
+   }
+diff -ruN a/test/default.nix b/test/default.nix
+--- a/test/default.nix
++++ b/test/default.nix
+@@ -1635,6 +1635,67 @@
+             ''
+         );
+ 
++      # An integration test of `testsWithoutHarness` is a program of its own,
++      # compiled with `cfg(test)` like with cargo, with and without
++      # `testKinds`; the others have libtest's harness.
++      testsWithoutHarness =
++        let
++          crateWith =
++            args:
++            mkHostCrate (
++              {
++                crateName = "noharness";
++                buildTests = true;
++                testsWithoutHarness = [
++                  "tests/no-harness.rs"
++                  "tests/dir/main.rs"
++                ];
++                src = symlinkJoin {
++                  name = "tests-without-harness";
++                  paths = [
++                    (mkLib "src/lib.rs")
++                    (mkFile "tests/no-harness.rs" ''
++                      fn main() {
++                        println!("no-harness {}", cfg!(test));
++                      }
++                    '')
++                    (mkFile "tests/dir/main.rs" ''
++                      fn main() {
++                        println!("dir {}", cfg!(test));
++                      }
++                    '')
++                    (mkFile "tests/harness.rs" ''
++                      #[test]
++                      fn with_harness() {}
++                    '')
++                  ];
++                };
++              }
++              // args
++            );
++        in
++        runCommand "buildRustCrate-tests-without-harness" { } (
++          lib.concatMapStrings
++            (
++              crate:
++              if stdenv.hostPlatform == stdenv.buildPlatform then
++                ''
++                  ${crate}/tests/no-harness | grep -x 'no-harness true'
++                  ${crate}/tests/dir | grep -x 'dir true'
++                  ${crate}/tests/harness | grep 'test with_harness ... ok'
++                ''
++              else
++                ''
++                  test -x ${crate}/tests/no-harness
++                ''
++            )
++            [
++              (crateWith { })
++              (crateWith { testKinds = [ "test" ]; })
++            ]
++          + "touch $out\n"
++        );
++
+       # With `buildTargets`, the examples and the benchmarks are built, with
+       # the dev-dependencies, into `examples/` and `benches/`, named after
+       # their targets: examples as executables or (with another `crateType`)

@@ -291,21 +291,18 @@ impl CrateDerivation {
         let examples = member_targets("example ", "examples", &|t| {
             t.kind.contains(&TargetKind::Example)
         });
-        // `cargo metadata` doesn't report `harness`: from Cargo.toml.
         let benches = member_targets("bench ", "benches", &|t| {
             t.kind.contains(&TargetKind::Bench)
         });
-        let benches = if benches.is_empty() {
-            benches
+        // `cargo metadata` doesn't report `harness`: from Cargo.toml.
+        let (test_targets, benches) = if test_targets.is_empty() && benches.is_empty() {
+            (test_targets, benches)
         } else {
-            let without_harness = benches_without_harness(package.manifest_path.as_std_path());
-            benches
-                .into_iter()
-                .map(|b| BuildTarget {
-                    harness: !without_harness.contains(&b.name),
-                    ..b
-                })
-                .collect()
+            let manifest = manifest_for_harness(package.manifest_path.as_std_path());
+            (
+                with_harness_from(&manifest, "test", test_targets),
+                with_harness_from(&manifest, "bench", benches),
+            )
         };
         let source_roots = member_targets("", "sourceRoots", &|_| true)
             .into_iter()
@@ -968,7 +965,8 @@ pub struct BuildTarget {
     #[serde(default)]
     pub crate_types: Vec<String>,
     /// Whether the target uses libtest's harness (`harness` in `Cargo.toml`,
-    /// which `cargo metadata` doesn't report; only read for benchmarks).
+    /// which `cargo metadata` doesn't report; only read for integration tests
+    /// and benchmarks).
     #[serde(default = "default_true")]
     pub harness: bool,
     /// Whether the target is documented, like with `cargo doc` (`doc` in
@@ -981,36 +979,53 @@ fn default_true() -> bool {
     true
 }
 
-/// The names of the `[[bench]]` targets with `harness = false` in the
-/// manifest at `manifest_path`. Errors are warnings and give none: the
-/// benchmarks are then built with the harness.
-fn benches_without_harness(manifest_path: &Path) -> std::collections::BTreeSet<String> {
-    let manifest = match std::fs::read_to_string(manifest_path)
+/// The manifest at `manifest_path`, to read `harness` from. Errors are
+/// warnings and give an empty one: the targets are then built with the
+/// harness.
+fn manifest_for_harness(manifest_path: &Path) -> toml::Table {
+    std::fs::read_to_string(manifest_path)
         .map_err(Error::from)
         .and_then(|content| toml::from_str::<toml::Table>(&content).map_err(Error::from))
-    {
-        Ok(manifest) => manifest,
-        Err(e) => {
+        .unwrap_or_else(|e| {
             eprintln!(
-                "warning: can't read `harness` of the benchmarks from {}: {}",
+                "warning: can't read `harness` of the tests and benchmarks from {}: {}",
                 manifest_path.display(),
                 e
             );
-            return Default::default();
-        }
-    };
-    benches_without_harness_in(&manifest)
+            Default::default()
+        })
 }
 
-/// The names of the `[[bench]]` targets with `harness = false` in `manifest`.
-fn benches_without_harness_in(manifest: &toml::Table) -> std::collections::BTreeSet<String> {
+/// `targets` with `harness` as in the `[[<table>]]` entries (`test` or
+/// `bench`) of `manifest`.
+fn with_harness_from(
+    manifest: &toml::Table,
+    table: &str,
+    targets: Vec<BuildTarget>,
+) -> Vec<BuildTarget> {
+    let without_harness = targets_without_harness(manifest, table);
+    targets
+        .into_iter()
+        .map(|t| BuildTarget {
+            harness: !without_harness.contains(&t.name),
+            ..t
+        })
+        .collect()
+}
+
+/// The names of the `[[<table>]]` targets with `harness = false` in
+/// `manifest`.
+fn targets_without_harness(
+    manifest: &toml::Table,
+    table: &str,
+) -> std::collections::BTreeSet<String> {
     manifest
-        .get("bench")
-        .and_then(|b| b.as_array())
+        .get(table)
+        .and_then(|t| t.as_array())
         .into_iter()
         .flatten()
-        .filter(|b| b.get("harness").and_then(|h| h.as_bool()) == Some(false))
-        .filter_map(|b| b.get("name").and_then(|n| n.as_str()).map(str::to_string))
+        .filter(|t| t.get("harness").and_then(|h| h.as_bool()) == Some(false))
+        .filter_map(|t| t.get("name").and_then(|n| n.as_str()).map(str::to_string))
         .collect()
 }
 
@@ -1919,7 +1934,7 @@ pub fn nested_crates() {
 }
 
 #[test]
-pub fn benches_without_harness_from_manifest() {
+pub fn targets_without_harness_from_manifest() {
     let manifest: toml::Table = toml::from_str(
         r#"
         [package]
@@ -1939,13 +1954,41 @@ pub fn benches_without_harness_from_manifest() {
     )
     .unwrap();
     assert_eq!(
-        benches_without_harness_in(&manifest)
+        targets_without_harness(&manifest, "bench")
             .into_iter()
             .collect::<Vec<_>>(),
         vec!["plain".to_string()]
     );
     let without_benches: toml::Table = toml::from_str("[package]\nname = \"p\"").unwrap();
-    assert!(benches_without_harness_in(&without_benches).is_empty());
+    assert!(targets_without_harness(&without_benches, "bench").is_empty());
+    assert!(targets_without_harness(&manifest, "test").is_empty());
+}
+
+/// Cargo.nix records `harness = false` of the integration tests that `cargo
+/// test` runs.
+#[test]
+pub fn harness_of_integration_tests() {
+    let manifest: toml::Table = toml::from_str(
+        r#"
+        [[test]]
+        name = "custom-main"
+        harness = false
+
+        [[test]]
+        name = "harnessed"
+
+        [[bench]]
+        name = "harnessed"
+        harness = false
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        targets_without_harness(&manifest, "test")
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec!["custom-main".to_string()]
+    );
 }
 
 /// The examples and benchmarks of the sample project

@@ -3666,6 +3666,64 @@ in
         touch $out
       '';
 
+    # Integration tests with `harness = false` are programs whose exit code
+    # decides, as with `cargo test`.
+    tests_without_harness =
+      let
+        src = ./sample_projects/tests_without_harness;
+        generated = tools.generatedCargoNix { name = "tests_without_harness"; inherit src; };
+        rootCrateWith = args: (pkgs.callPackage generated args).rootCrate;
+        withConfig = config: rootCrateWith {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        };
+        checks = {
+          tests.enable = true;
+          testTargets.enable = true;
+          clippy = { enable = true; tests = true; };
+        };
+        member = withConfig { localCrates = { inherit checks; }; };
+        inherit (member.checks) tests testTargets clippyTests;
+        failing = pkgs.testers.testBuildFailure (withConfig {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.run.integration.custom-main = { env.FAIL = "1"; flags = [ "a b" ]; };
+        }).checks.tests;
+        overridden = (member.build.override { runTests = true; }).test;
+        # Compiled with libtest's harness, with a warning.
+        nixpkgs = (rootCrateWith {
+          buildRustCrateForPkgs = pkgs: pkgs.buildRustCrate;
+          crate2nixConfig.localCrates.checks.tests.enable = true;
+        }).checks.tests;
+        json = (import ./lib/build-from-json.nix {
+          inherit pkgs lib src;
+          inherit (tools) buildRustCrateForPkgs;
+          resolvedJson = "${tools.generatedCargoNix {
+            name = "tests_without_harness_json";
+            inherit src;
+            additionalCargoNixArgs = [ "--format" "json" ];
+          }}/crate/Cargo-generated.nix";
+        }).rootCrate.testBuildOnly;
+      in
+      # What a Cargo.nix of an older crate2nix doesn't have, only for these.
+      assert map (t: "${t.name} ${lib.boolToString (t.harness or true)}")
+        (pkgs.callPackage generated { }).internal.crates.tests_without_harness.testTargets
+      == [ "custom-main false" "gated false" "harnessed true" "in-dir false" ];
+      pkgs.runCommand "tests_without_harness" { } ''
+        for log in ${tests} ${testTargets.integration.custom-main} ${overridden}; do
+          cat $log
+          grep -x 'custom-main: answer 42, cfg(test) true, args \[\]' $log
+        done
+        grep -x 'in-dir ran' ${tests}
+        grep 'test with_harness ... ok' ${tests}
+        log=${failing}/testBuildFailure.log
+        grep 'custom-main: .*args \["a b"\]' $log
+        [ "$(cat ${failing}/testBuildFailure.exit)" != 0 ]
+        if grep 'custom-main:' ${nixpkgs}; then exit 1; fi
+        test -e ${clippyTests}
+        ${json}/tests/custom-main | grep 'custom-main: answer 42'
+        touch $out
+      '';
+
     # #494: in JSON mode, a dev-dependency that depends back on the tested
     # member gets the member's normal build, as with cargo, not its test
     # build (with real derivations, that recursed infinitely).

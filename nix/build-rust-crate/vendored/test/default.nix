@@ -1635,6 +1635,67 @@ rec {
             ''
         );
 
+      # An integration test of `testsWithoutHarness` is a program of its own,
+      # compiled with `cfg(test)` like with cargo, with and without
+      # `testKinds`; the others have libtest's harness.
+      testsWithoutHarness =
+        let
+          crateWith =
+            args:
+            mkHostCrate (
+              {
+                crateName = "noharness";
+                buildTests = true;
+                testsWithoutHarness = [
+                  "tests/no-harness.rs"
+                  "tests/dir/main.rs"
+                ];
+                src = symlinkJoin {
+                  name = "tests-without-harness";
+                  paths = [
+                    (mkLib "src/lib.rs")
+                    (mkFile "tests/no-harness.rs" ''
+                      fn main() {
+                        println!("no-harness {}", cfg!(test));
+                      }
+                    '')
+                    (mkFile "tests/dir/main.rs" ''
+                      fn main() {
+                        println!("dir {}", cfg!(test));
+                      }
+                    '')
+                    (mkFile "tests/harness.rs" ''
+                      #[test]
+                      fn with_harness() {}
+                    '')
+                  ];
+                };
+              }
+              // args
+            );
+        in
+        runCommand "buildRustCrate-tests-without-harness" { } (
+          lib.concatMapStrings
+            (
+              crate:
+              if stdenv.hostPlatform == stdenv.buildPlatform then
+                ''
+                  ${crate}/tests/no-harness | grep -x 'no-harness true'
+                  ${crate}/tests/dir | grep -x 'dir true'
+                  ${crate}/tests/harness | grep 'test with_harness ... ok'
+                ''
+              else
+                ''
+                  test -x ${crate}/tests/no-harness
+                ''
+            )
+            [
+              (crateWith { })
+              (crateWith { testKinds = [ "test" ]; })
+            ]
+          + "touch $out\n"
+        );
+
       # With `buildTargets`, the examples and the benchmarks are built, with
       # the dev-dependencies, into `examples/` and `benches/`, named after
       # their targets: examples as executables or (with another `crateType`)

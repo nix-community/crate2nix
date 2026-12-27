@@ -387,6 +387,11 @@ lib.makeOverridable
       # with `buildTests` or `checkOnly`.
       # Default: null
       buildTargets,
+      # The files of the integration tests with `harness = false` in
+      # Cargo.toml, e.g. `[ "tests/custom.rs" ]`: `buildTests` compiles them,
+      # like cargo, as plain executables with `--cfg test`, not with `--test`.
+      # Default: []
+      testsWithoutHarness,
       # A build of this crate with the same arguments, i.e. the derivation
       # of buildRustCrate without `rustdocOf`. If set, the derivation
       # doesn't compile the crate but installs what is needed to document it
@@ -453,6 +458,7 @@ lib.makeOverridable
         "buildTargets"
         "crateExamples"
         "crateBenches"
+        "testsWithoutHarness"
         "rustdocOf"
         "codegenUnits"
         "targetCfgFromRustc"
@@ -864,7 +870,7 @@ lib.makeOverridable
           testKinds = testKinds_;
           inherit checkOnly;
           buildTargets = buildTargets_;
-          inherit crateExamples crateBenches;
+          inherit crateExamples crateBenches testsWithoutHarness;
           inherit rustdocOf rustdocLintFlags;
         };
         # checkOnly: nothing to strip in the metadata; rustdocOf: nothing
@@ -961,5 +967,6 @@ lib.makeOverridable
     testKinds = crate_.testKinds or null;
     checkOnly = crate_.checkOnly or false;
     buildTargets = crate_.buildTargets or null;
+    testsWithoutHarness = crate_.testsWithoutHarness or [ ];
     rustdocOf = crate_.rustdocOf or null;
   }

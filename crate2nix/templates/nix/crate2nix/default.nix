@@ -523,6 +523,9 @@ rec {
     kinds and what they need (its `testKinds`); other builders build all of
     them. `null` builds all of them.
 
+    The integration tests with `harness = false` in `crateConfig` are
+    programs of their own (see `testsWithoutHarnessArgs`).
+
     With `manifestDirInStore` (see `testManifestDirInStore`), the test
     executables are compiled with `CARGO_MANIFEST_DIR` set to the crate's
     directory in its source in the store rather than in the build directory,
@@ -552,6 +555,7 @@ rec {
       // lib.optionalAttrs passTestKinds {
         inherit testKinds;
       }
+      // testsWithoutHarnessArgs { inherit testCrate crateConfig; }
     )).overrideAttrs
       (
         old:
@@ -688,6 +692,34 @@ rec {
             '';
         }
       );
+
+  /*
+    The arguments of buildRustCrate for the integration tests with `harness =
+    false` in Cargo.toml: crate2nix's builds them as programs that decide with
+    their exit code, like cargo. Others compile them with libtest's harness,
+    so that they run no tests: with a warning. None for a crate without such
+    tests, or whose Cargo.nix doesn't record them (from an older crate2nix).
+    As with cargo, not those that need features that aren't enabled; they
+    keep the harness and run nothing.
+  */
+  testsWithoutHarnessArgs =
+    { testCrate, crateConfig }:
+    let
+      features = testCrate.crateFeatures or [ ];
+      tests = builtins.filter (
+        t: !(t.harness or true) && lib.all (f: lib.elem f features) (t.requiredFeatures or [ ])
+      ) (crateConfig.testTargets or [ ]);
+    in
+    if tests == [ ] then
+      { }
+    else if buildRustCrateSupports "testsWithoutHarness" testCrate then
+      { testsWithoutHarness = map (t: t.path) tests; }
+    else
+      lib.warn
+        "crate2nix: the integration tests ${
+          lib.concatMapStringsSep ", " (t: t.name) tests
+        } of ${crateConfig.crateName} have `harness = false`, but don't run: this `buildRustCrate` compiles them with libtest's harness, which finds no tests in them. Use crate2nix's, see https://nix-community.github.io/crate2nix/30_building/90_build_rust_crate/"
+        { };
 
   # The kinds of tests of crate2nixConfig's `test.run` (and `runTests`),
   # with the kinds of tests.json.
@@ -2854,9 +2886,13 @@ rec {
         in
         asClippyCheck (
           if buildRustCrateSupports "checkOnly" testCrate then
-            testCrate.override (_: {
-              buildTests = true;
-            })
+            testCrate.override (
+              _:
+              {
+                buildTests = true;
+              }
+              // testsWithoutHarnessArgs { inherit testCrate crateConfig; }
+            )
           else
             crateTestBuild {
               inherit testCrate crateConfig;

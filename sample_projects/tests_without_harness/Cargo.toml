@@ -1,0 +1,28 @@
+# Integration tests with `harness = false`, see tests.nix
+# ("tests_without_harness").
+[package]
+name = "tests_without_harness"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+extra = []
+
+[[test]]
+name = "custom-main"
+harness = false
+
+[[test]]
+name = "in-dir"
+harness = false
+
+# Neither is run by `cargo test`.
+[[test]]
+name = "gated"
+harness = false
+required-features = ["extra"]
+
+[[test]]
+name = "manual"
+harness = false
+test = false
