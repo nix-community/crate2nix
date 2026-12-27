@@ -185,6 +185,10 @@ let
         map (check: "${layerName}.checks.${check}")
           (builtins.filter (check: trueOrFails (asksFor defaults.checks.${check} layer.checks.${check}))
             (builtins.attrNames defaults.checks))
+        # The checks that the config defines itself.
+        ++ map (check: "${layerName}.checks.${check}")
+          (builtins.filter (check: trueOrFails (asksFor { enable = null; check = null; } layer.checks.${check}))
+            (builtins.attrNames (removeAttrs layer.checks (builtins.attrNames defaults.checks))))
         ++ lib.optional (trueOrFails (testRunAsksFor layer.test.run)) "${layerName}.test.run"
         # Only the `benches` check, which JSON mode doesn't have, runs the
         # benchmarks.

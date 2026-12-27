@@ -2247,6 +2247,8 @@ rec {
     * `docs`: its docs, as `doc` generates them, with its lints uncapped
       and `checks.docs.args`, see `memberDocsIn`; needs crate2nix's
       buildRustCrate.
+    * the checks that crate2nixConfig defines itself (`checks.<name>.check`),
+      see `customCheck`.
 
     Never part of the member's `build`. Checks that run executables of the
     host platform are left out if the build platform can't run them. None
@@ -2758,6 +2760,66 @@ rec {
                 ;
             };
           };
+      /*
+        A check that crate2nixConfig defines itself, `checks.<name>.check`
+        (`check`, see `mkCheck` in config.nix): its script in the
+        `checkPhase`, between `runHook preCheck` and `runHook postCheck` (so
+        that setup hooks such as `postgresqlTestHook` work), in a writable
+        copy of the source of the tests, as `tests` runs in. Its output is
+        what the script puts into `$out`, or else the log.
+
+        What the script doesn't refer to isn't built. In the context,
+        `binaries` has the crate's executables in `bin/`, for the tests: as
+        in `testRun`, those of the test build, if it has them.
+      */
+      customCheck =
+        name: check:
+        let
+          context = {
+            crate = {
+              inherit (crate) crateName version;
+              inherit packageId;
+              edition = crateConfig.edition or "2015";
+              features = testCrate.crateFeatures or [ ];
+              relativePath = crateConfig.localCrate.relativePath or null;
+            };
+            src = testCrate.src or crate.src;
+            build = crate;
+            testBinaries = testBuilds.tests;
+            binaries = if buildRustCrateSupports "testKinds" testCrate then testBuilds.tests else crate;
+            testRun = configRun;
+            pkgs = testPkgs;
+          };
+          env = lib.toFunction check.env context;
+        in
+        if check == null then
+          throw "crate2nix: `checks.${name}` of ${crate.crateName} in crate2nixConfig is enabled, but no layer that applies to the crate has a `checks.${name}.check`"
+        else
+          testPkgs.stdenvNoCC.mkDerivation {
+            name = "${crate.name}-${name}";
+            inherit (context) src;
+            nativeBuildInputs = lib.toFunction check.inputs context;
+            env = lib.mapAttrs (_: testRunEnvValue) env;
+            dontConfigure = true;
+            dontBuild = true;
+            dontInstall = true;
+            doCheck = true;
+            checkPhase = ''
+              runHook preCheck
+              crate2nixLog=$(mktemp)
+              (
+              ${check.script context}
+              ) 2>&1 | tee "$crate2nixLog"
+              if [ ! -e "$out" ]; then
+                cp "$crate2nixLog" "$out"
+              fi
+              runHook postCheck
+            '';
+          };
+      # Those that are enabled.
+      customChecks = lib.mapAttrs (name: settings: customCheck name settings.check) (
+        lib.filterAttrs (_: settings: settings ? check && settings.enable) enabled
+      );
       # The member compiled once more with clippy-driver, in the graph of
       # `build` (`runTests = false`): the dependencies are those of `build`;
       # or in the graph of the tests (`runTests = true`): with the member's
@@ -3011,6 +3073,8 @@ rec {
               {
                 testTargets = testTargetChecksWith false;
               }
+          # They may run the crate's executables.
+          // customChecks
         )
         // lib.optionalAttrs clippyEnabled { inherit clippy; }
         # No executables run: also when cross-compiling.
@@ -3798,6 +3862,8 @@ rec {
             enabled.tests.enable or false
             || enabled.doctests.enable or false
             || enabled.testTargets.enable or false
+            # Checks of the config itself may use the test build.
+            || lib.any (check: check ? check && check.enable) (builtins.attrValues enabled)
           )
         )
         || (enabled.clippy.enable or false && enabled.clippy.tests or false);

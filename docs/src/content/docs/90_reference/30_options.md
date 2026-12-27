@@ -973,7 +973,9 @@ Whether the example is built, by `examplesBuild` and the
 ## Checks
 
 Options of a layer, for the checks of the workspace members among its crates, see
-[Checks](/crate2nix/37_testing/10_checks/).
+[Checks](/crate2nix/37_testing/10_checks/). `checks.<name>` with another name is a
+check of your own, with the options `enable` and `check`, see
+[Your own checks](/crate2nix/37_testing/10_checks/#your-own-checks).
 
 ### `checks.benches.enable`
 

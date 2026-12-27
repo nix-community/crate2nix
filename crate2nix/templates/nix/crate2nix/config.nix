@@ -883,6 +883,46 @@ let
     };
   };
 
+  # The options of a check that crate2nixConfig defines itself,
+  # `checks.<name>` with a `check`, see `customCheckNames`.
+  customCheckOptions = name: {
+    enable = mkOption {
+      type = types.nullOr types.bool;
+      default = null;
+      description = ''
+        Whether the crate, if it is a workspace member, has the check
+        `${name}`. `null` (the default) is the same as `false`.
+      '';
+    };
+    check = mkOption {
+      type = types.nullOr (
+        lib.mkOptionType {
+          name = "check";
+          description = "check made with `mkCheck`";
+          check = value: value._type or null == checkType;
+          merge = lib.mergeOneOption;
+        }
+      );
+      default = null;
+      description = "What the check `${name}` does, made with `mkCheck`.";
+    };
+  };
+
+  # The `_type` of what `mkCheck` returns.
+  checkType = "crate2nix-check";
+
+  # The names in `checks` that a check can't have: attributes of a member's
+  # `checks` that aren't options.
+  reservedCheckNames = [ "clippyTests" ];
+
+  # The options in `checks` of an evaluated layer, by check.
+  checkOptionsIn =
+    evaluation:
+    checkOptions
+    // lib.genAttrs (builtins.filter (name: !(checkOptions ? ${name})) (
+      builtins.attrNames evaluation.options.checks
+    )) customCheckOptions;
+
   # The built-in checks and what they do.
   checkDescriptions = {
     tests = ''
@@ -973,6 +1013,33 @@ let
 in
 rec {
   inherit isEnvironmentVariable;
+
+  /*
+    A check of your own, for `checks.<name>.check`:
+
+    * `script`: a function from the check's context (see `customCheck` in
+      default.nix) to the shell commands of the check. A failing command
+      fails it.
+    * `inputs`: packages for the `PATH`, whose setup hooks run, too: a list,
+      or a function from the context to one.
+    * `env`: environment variables, also for the setup hooks: an attribute
+      set, or a function from the context to one.
+
+    Also the module argument `mkCheck` of crate2nixConfig.
+  */
+  mkCheck =
+    {
+      script,
+      inputs ? [ ],
+      env ? { },
+    }:
+    if !(lib.isFunction script) then
+      throw "crate2nix: mkCheck: `script` must be a function from the check's context to a shell script, e.g. `{ build, ... }: \"...\"`"
+    else
+      {
+        _type = checkType;
+        inherit script inputs env;
+      };
 
   /*
     The version of this library's interface to Cargo.nix (`resolve`,
@@ -1625,7 +1692,10 @@ rec {
       modules = [
         optionsModule
         baseConfigModule
-        { _module.args.pkgs = lib.mkDefault pkgs; }
+        {
+          _module.args.pkgs = lib.mkDefault pkgs;
+          _module.args.mkCheck = mkCheck;
+        }
       ]
       ++ modules;
     };
@@ -1953,14 +2023,44 @@ rec {
     `crates.<key>`) on its
     own, with the package set `pkgs` as the module argument `pkgs`.
   */
-  evaluateLayer =
-    pkgs: layer:
+  evaluateLayer = evaluateLayerWith [ ];
+
+  # `evaluateLayer` with the options of the checks `customChecks` (names).
+  evaluateLayerWith =
+    customChecks: pkgs: layer:
     lib.evalModules {
       modules = [
         layer
-        { _module.args.pkgs = lib.mkDefault pkgs; }
-      ];
+        {
+          _module.args.pkgs = lib.mkDefault pkgs;
+          _module.args.mkCheck = mkCheck;
+        }
+      ]
+      ++ lib.optional (customChecks != [ ]) {
+        _file = "crate2nix's options of the checks that crate2nixConfig defines";
+        options.checks = lib.genAttrs customChecks customCheckOptions;
+      };
     };
+
+  /*
+    The names of the checks that the evaluated layers define themselves:
+    those with a `check` in any of them that aren't built in. Other unknown
+    names in `checks` stay errors, e.g. a typo in the name of a built-in
+    check.
+  */
+  customCheckNames =
+    evaluations:
+    lib.unique (
+      lib.concatMap (
+        evaluation:
+        let
+          inherit (evaluation.config) checks;
+        in
+        builtins.filter (name: !(checkOptions ? ${name}) && checks.${name} ? check) (
+          builtins.attrNames checks
+        )
+      ) evaluations
+    );
 
   # The names of the settings that change how a crate is compiled.
   settingNames = builtins.attrNames buildOptions ++ [
@@ -2009,11 +2109,11 @@ rec {
       checks = builtins.filter (
         check:
         valueOr false (
-          asksFor checkOptions.${check} (
+          asksFor (checkOptionsIn evaluation).${check} (
             name: isSetByUser evaluation.options.checks.${check}.${name}
           ) evaluation.config.checks.${check}
         )
-      ) (builtins.attrNames checkOptions);
+      ) (builtins.attrNames (checkOptionsIn evaluation));
       run = evaluation.config.test.run;
       runSet = isSetByUser evaluation.options.test.run;
       runs = settings: valueOr false (asksFor runOptions (_: true) settings);
@@ -2423,17 +2523,33 @@ rec {
           pkgs = evaluation._module.args.pkgs;
           layer = name: {
             inherit name;
-            evaluation = evaluateLayer pkgs evaluation.config.${name};
+            evaluation = withCustomChecks evaluation.config.${name} firstPass.${name};
             files = lib.unique evaluation.options.${name}.files;
           };
+          # The layers without the options of the config's own checks, to find
+          # the names of these.
+          firstPass = lib.genAttrs [
+            "allCrates"
+            "localCrates"
+            "dependencyCrates"
+          ] (name: evaluateLayer pkgs evaluation.config.${name});
+          firstPassCrates = lib.mapAttrs (_: evaluateLayer pkgs) evaluation.config.crates;
+          customChecks = customCheckNames (
+            builtins.attrValues firstPass ++ builtins.attrValues firstPassCrates
+          );
+          # With these options, so that they merge across the layers, with
+          # priorities, like those of the built-in checks.
+          withCustomChecks =
+            module: first: if customChecks == [ ] then first else evaluateLayerWith customChecks pkgs module;
         in
         {
+          inherit customChecks;
           allCrates = layer "allCrates";
           localCrates = layer "localCrates";
           dependencyCrates = layer "dependencyCrates";
           crates = lib.mapAttrs (key: module: {
             name = "crates.\"${key}\"";
-            evaluation = evaluateLayer pkgs module;
+            evaluation = withCustomChecks module firstPassCrates.${key};
             # The files that define this key.
             files = lib.unique (
               map (def: def.file) (
@@ -2473,9 +2589,11 @@ rec {
             ) variants
             // {
               # The settings of each check, e.g. `{ tests.enable = true; }`.
+              # Those of the config itself are only merged: what they do is a
+              # function.
               checks = lib.mapAttrs (
-                check: _:
-                mergeOptions (builtins.attrNames checkOptions.${check})
+                check: options:
+                mergeOptions (builtins.attrNames options)
                   (
                     loc
                     ++ [
@@ -2490,7 +2608,7 @@ rec {
                       options = layer.evaluation.options.checks.${check};
                     }) applying
                   )
-              ) checkOptions;
+              ) (checkOptions // lib.genAttrs layers.customChecks customCheckOptions);
               # How the tests run: `{ run = { "*" = ...; lib = ...; ... };
               # manifestDirInStore = ...; }`, without those that no layer
               # sets.
@@ -2651,6 +2769,7 @@ rec {
       # The settings of the checks of the crate `packageId`, with their
       # defaults and `enable` a bool, e.g.
       # `{ tests.enable = true; clippy = { enable = false; args = [ ... ]; }; }`.
+      # Only the checks that the config defines itself have a `check`.
       checksFor =
         packageId:
         let
@@ -2665,7 +2784,7 @@ rec {
             // {
               enable = (entry.checks.${name}.enable or null) == true;
             }
-          ) checkOptions
+          ) (checkOptions // lib.genAttrs targetLayers.customChecks customCheckOptions)
         );
 
       # How the tests of the crate `packageId` run (see `runOptions`):
@@ -2944,10 +3063,28 @@ rec {
             ++ map (check: [
               "checks"
               check
-            ]) (builtins.attrNames checkOptions)
+            ]) (builtins.attrNames (checkOptionsIn evaluation))
           );
         in
         unknown
+        ++
+          map
+            (
+              check:
+              "`${name}.checks.${check}`${where}: ${
+                if lib.elem check reservedCheckNames then
+                  "crate2nix has a check of this name"
+                else
+                  "the name of a check is part of the names of derivations, so it can only have letters, digits, `-` and `_`"
+              }. Choose another name."
+            )
+            (
+              builtins.filter (
+                check:
+                !(checkOptions ? ${check})
+                && (lib.elem check reservedCheckNames || builtins.match "[A-Za-z0-9_-]+" check == null)
+              ) (builtins.attrNames (checkOptionsIn evaluation))
+            )
         ++ lib.concatMap (
           { label, settings }:
           map (
@@ -3174,7 +3311,9 @@ rec {
           (
             perVariant:
             lib.all (variant: forceSettings perVariant.${variant}.settings) (builtins.attrNames variants)
-            && builtins.deepSeq perVariant.checks true
+            && lib.all (
+              check: builtins.deepSeq (removeAttrs check [ "check" ]) (builtins.seq (check.check or null) true)
+            ) (builtins.attrValues perVariant.checks)
             && builtins.deepSeq perVariant.doc true
             && forceTestRun perVariant.testRun
             && lib.all (kind: forceTargetSettings perVariant.targetSettings.${kind}) targetKinds

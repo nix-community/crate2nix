@@ -85,6 +85,15 @@ in
     ] ++ [ [ ] ];
   };
 
+  # The checks that the config defines itself, too.
+  testWarnsForCustomChecks = {
+    expr = map warningsOf [
+      ({ mkCheck, ... }: { localCrates.checks.help = { enable = true; check = mkCheck { script = _: "true"; }; }; })
+      ({ mkCheck, ... }: { localCrates.checks.help = { enable = false; check = mkCheck { script = _: "true"; }; }; })
+    ];
+    expected = [ (warning "localCrates.checks.help") [ ] ];
+  };
+
   testWarnsForRustProject = {
     expr = map warningsOf [
       { rustProject.check = null; }

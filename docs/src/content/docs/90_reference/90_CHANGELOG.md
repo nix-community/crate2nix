@@ -18,6 +18,15 @@ description: A list of all major changes per version.
 * `Cargo.nix` records `hasBuildScript = true` for crates with a build script. It is in
   `crateGraphJson`, too, and changes no builds.
 
+### Checks
+
+* `checks.<name>.check` in `crate2nixConfig` is a check of your own: a script that gets
+  the crate's source, build and test build, made with `mkCheck`, an argument of the
+  modules. The docs have an example that runs the tests with cargo-nextest, in groups
+  of tests or partitions with a derivation each. See [Your own
+  checks](/crate2nix/37_testing/10_checks/#your-own-checks).
+  ([#462](https://github.com/nix-community/crate2nix/pull/462))
+
 ### Development shells
 
 * `devInputs` of `rootCrate` and of the `workspaceMembers`, and

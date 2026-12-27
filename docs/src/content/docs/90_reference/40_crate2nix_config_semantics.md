@@ -42,6 +42,7 @@ build options, plus `buildPlatform`, `targetPlatform`, `test` and `checks`:
 | `checks.clippy.args`                                                    | list of strings                        | replaced by a definition, concatenated                       |
 | `checks.clippy.tests`                                                   | bool                                   | single value                                                 |
 | `checks.docs.args`                                                      | list of strings                        | replaced by a definition, concatenated                       |
+| `checks.<name>.check`                                                   | a check (`mkCheck`)                    | single value, for a check that is not built in               |
 | `doc.rustdocFlags`                                                      | list of strings                        | appended                                                     |
 | `doc.includeInDependents`                                               | bool, default `true`                   | single value                                                 |
 | `doc.features`                                                          | `"build"`, `"all"` or list of strings  | single value; only for workspace members                     |
@@ -369,8 +370,6 @@ and check options, it was 18% and 5%.
 
 These parts of the design don't exist yet. Setting their options is an error.
 
-* **Your own checks** (`checks.<name>.check`), see
-  [Checks](/crate2nix/37_testing/10_checks/#not-implemented-yet).
 * **Named variants** (`variants.<name>`) of the members with other features or
   another profile. Until then, use `build.override { features = …;
   cargoProfile = …; }`.
