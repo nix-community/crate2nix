@@ -24,7 +24,9 @@ description: A list of all major changes per version.
   `testTargets` and of `runTests` with [cargo-nextest](https://nexte.st), configured by
   `test.nextest`, on the same test build. Nothing changes without it. Integration
   tests with `harness = false` run as programs, as with libtest, unless their target has
-  `engine = "nextest"`. See [cargo-nextest](/crate2nix/37_testing/35_nextest/).
+  `engine = "nextest"`. Adding, removing or renaming a test target in one member doesn't
+  run the checks of other members again, unless their filtersets may name it. See
+  [cargo-nextest](/crate2nix/37_testing/35_nextest/).
 * `checks.testGroups` with `test.groups.<group>` runs groups of tests, chosen by a filterset
   of cargo-nextest, in derivations of their own, with their own packages, variables and
   commands, e.g. a PostgreSQL server; `rest` has all tests that no group selects. The check

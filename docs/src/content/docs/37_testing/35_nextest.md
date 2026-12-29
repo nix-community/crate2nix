@@ -71,9 +71,23 @@ what it would ask cargo.
   test targets, and `deps()` and `rdeps()` know the dependencies between
   members. Any other package, such as a dependency from crates.io, is an error of
   cargo-nextest (`operator didn't match any packages`).
-* With `config`, with [groups](#groups), and for a root crate, adding a member, a test
-  target or a dependency between members therefore runs the tests of all
-  members again.
+* Adding, removing or renaming a test target in one member doesn't run the
+  cargo-nextest checks of other members again, unless their filtersets, those in
+  `config` and of their [groups](#groups), may name it. A check gets the packages and
+  targets of other members whose names occur anywhere in the text of these. It gets all
+  of them, and then also runs again after a change to the dependencies between members, with:
+  * a pattern for packages or targets, e.g. `binary(api*)` or `package(/^my_/)`. Patterns
+    for tests, e.g. `test(/^db::/)`, are fine; only together with `binary`, `binary_id` or
+    `package`, a pattern after a second parenthesis counts, too: `test(/^(a|b.*)$/)`,
+  * `deps()` or `rdeps()`, or escapes such as `\u0061` in the configuration file,
+  * a `config` that is a derivation or a string rather than a path or an attribute set,
+  * no `config`, but [groups](#groups) or a root crate, and a `.config/nextest.toml` in the
+    crate's directory, or a source that isn't a directory, e.g. an archive.
+* Without `config` and groups, a `.config/nextest.toml` in the directory of a member other
+  than the root crate can't name other members.
+* A `.config/nextest.toml` that `preRun` writes is not seen when choosing these names.
+* The checks of one member share one test build: after a change to any of its
+  test targets, all of them run again.
 
 ## How `test.run` applies
 
