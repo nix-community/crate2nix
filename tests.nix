@@ -3408,6 +3408,157 @@ in
         touch $out
       '';
 
+    # A check with cargo-nextest only knows the test targets of other members
+    # that its filtersets name: another one there doesn't run its tests again.
+    nextest_names =
+      let
+        # The workspace with a member that only has a binary, and with
+        # `command`.
+        checksWith = command: config:
+          let
+            generated = tools.generatedCargoNix {
+              name = "nextest";
+              src = pkgs.runCommand "nextest-names-src" { } ''
+                cp -r ${./sample_projects/nextest} $out
+                chmod -R u+w $out
+                mkdir -p $out/crates/tool/src
+                cat > $out/crates/tool/Cargo.toml <<'EOF'
+                [package]
+                name = "my-cli"
+                version = "0.1.0"
+                edition = "2021"
+
+                [[bin]]
+                name = "other"
+                path = "src/main.rs"
+                EOF
+                echo 'fn main() {}' > $out/crates/tool/src/main.rs
+                printf '\n[[package]]\nname = "my-cli"\nversion = "0.1.0"\n' >> $out/Cargo.lock
+                cd $out/crates
+                ${command}
+              '';
+            };
+          in
+          (pkgs.callPackage generated {
+            inherit (tools) buildRustCrateForPkgs;
+            crate2nixConfig.imports = [{ localCrates.test.engine = "nextest"; } config];
+          }).workspaceMembers;
+        withFilter = filter: {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.nextest.config.profile.default.overrides = [{ inherit filter; retries = 1; }];
+        };
+        withFile = text: {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.nextest.config = /. + builtins.unsafeDiscardStringContext (builtins.toFile "nextest.toml" text);
+        };
+        named = "binary_id(my-app::cli) | binary(=serial) | binary_id(my-app::bin/my-tool) | binary_id(my-app) | package(my-cli) | binary(other)";
+        withGroups = groups: {
+          localCrates.checks.testGroups.enable = true;
+          crates.my-macros.test.groups = groups;
+        };
+        groups = withGroups {
+          a.filter = "all() - (${named})";
+          b.filter = "test(=nothing) | binary_id(my-app::cli)";
+        };
+        drvPaths = checks: map (c: c.drvPath) (
+          lib.optional (checks ? tests) checks.tests
+            ++ lib.optionals (checks ? testGroups) (builtins.attrValues checks.testGroups)
+            ++ lib.optional (checks ? testGroupsDisjoint) checks.testGroupsDisjoint
+        );
+        unchanged = command: config: member:
+          drvPaths (checksWith "" config).${member}.checks == drvPaths (checksWith command config).${member}.checks;
+        addTarget = "echo '#[test] fn t() {}' > app/tests/another.rs";
+        changeTarget = "echo '// Changed.' >> app/tests/serial.rs";
+        removeTarget = "rm app/tests/setup.rs";
+        failure = config: "${pkgs.testers.testBuildFailure (checksWith "" config).my-macros.checks.tests}/testBuildFailure.log";
+        macros = config: (checksWith "" config).my-macros.checks;
+        # Without `config`, cargo-nextest reads the file of the crate itself.
+        onlyTests.localCrates.checks.tests.enable = true;
+        writeConfig = dir: filter: "mkdir -p ${dir}/.config; printf '[[profile.default.overrides]]\\nfilter = \"${filter}\"\\nretries = 1\\n' > ${dir}/.config/nextest.toml\n";
+        # The workspace's directory with a crate, too.
+        addRoot = ''
+          printf '[package]\nname = "root"\nversion = "0.1.0"\nedition = "2021"\n' >> ../Cargo.toml
+          printf '\n[[package]]\nname = "root"\nversion = "0.1.0"\n' >> ../Cargo.lock
+          mkdir ../src
+          echo '#[test] fn in_root() {}' > ../src/lib.rs
+        '';
+        implicit = command: member: (checksWith command onlyTests).${member}.checks.tests;
+        # The source of `my-macros` as a derivation, and as an archive, with the
+        # file.
+        sourceDerivation = pkgs.runCommand "nextest-names-macros" { } ''
+          cp -r ${./sample_projects/nextest/crates/macros} $out
+          chmod -R u+w $out
+          cd $out
+          ${writeConfig "." "binary(cli)"}
+        '';
+        archive =
+          let
+            directory = pkgs.runCommand "nextest-names-archive" { } ''
+              mkdir $out
+              cp -r ${sourceDerivation} macros
+              tar czf $out/macros.tar.gz macros
+            '';
+          in
+          # A path and not a string, as `./macros.tar.gz`.
+          /. + builtins.unsafeDiscardStringContext (builtins.path { path = "${directory}/macros.tar.gz"; });
+        withSource = src: (macros {
+          localCrates.checks.testGroups.enable = true;
+          crates.my-macros.test = { build = { inherit src; }; groups.a.filter = "test(in_a)"; };
+        }).testGroups.a;
+        implicitFailure = command: member: "${pkgs.testers.testBuildFailure (implicit command member)}/testBuildFailure.log";
+      in
+      assert lib.all
+        (config: lib.all (command: unchanged command config "my-macros") [ addTarget changeTarget removeTarget ])
+        [
+          { localCrates.checks.tests.enable = true; localCrates.test.nextest.config.profile.default.retries = 2; }
+          (withFilter named)
+          # The binary ID of the library `my_app`.
+          (withFilter "binary_id(my-app)")
+          # Patterns only for tests.
+          (withFilter "test(/^tests::(in.*|b)$/) | test(~db)")
+          (withFilter "binary(cli) and test(/^db::\\d/)")
+          # Without a filterset, as nothing is known about the source.
+          { localCrates.checks.tests.enable = true; crates.my-macros.test.build.src = archive; }
+          { localCrates.checks.tests.enable = true; crates.my-macros.test.build.src = sourceDerivation; }
+          (withFile "# (No filterset.)\n[[profile.default.overrides]]\nfilter = '${named}'\nretries = 1\n")
+          groups
+        ];
+      # One that a filterset names is gone, so cargo-nextest has to say so.
+      assert !(unchanged "rm app/tests/cli.rs" (withFilter named) "my-macros");
+      # All targets, where the names aren't certain.
+      assert lib.all (filter: !(unchanged addTarget (withFilter filter) "my-macros")) [
+        "binary(cli*)"
+        "binary_id(/cli/)"
+        "rdeps(my-macros)"
+      ];
+      # Also in the crate's own file.
+      assert (implicit "" "my-macros").drvPath == (implicit addTarget "my-macros").drvPath;
+      assert (implicit (writeConfig "macros" "test(a)") "my-macros").drvPath
+        == (implicit (writeConfig "macros" "test(a)" + addTarget) "my-macros").drvPath;
+      # The test executables of a member are one derivation.
+      assert !(unchanged changeTarget (withFilter "test(a)") "my-app");
+      pkgs.runCommand "nextest_names" { } ''
+        for log in ${(macros (withFilter named)).tests} ${(macros (withFilter "binary_id(my-app)")).tests} ${(macros (withFilter "rdeps(my-macros)")).tests} \
+          ${(macros groups).testGroups.a}; do
+          grep 'PASS .* my-macros tests::in_a_proc_macro_crate$' $log
+          grep '1 test run: 1 passed' $log
+        done
+        grep '0 tests run' ${(macros groups).testGroups.rest}
+        grep -x 'a: 1 test' ${(macros groups).testGroupsDisjoint}
+        grep -x 'b: 0 tests' ${(macros groups).testGroupsDisjoint}
+        grep '1 test run: 1 passed' ${implicit (writeConfig "macros" "binary(my_macros)") "my-macros"}
+        grep "didn't match any" ${implicitFailure (writeConfig "macros" "binary(cli)") "my-macros"}
+        grep '1 test run: 1 passed' ${withSource archive}
+        grep '1 test run: 1 passed' ${withSource sourceDerivation}
+        grep 'PASS .* root in_root$' ${implicit addRoot "root"}
+        grep 'PASS .* root in_root$' ${implicit (addRoot + writeConfig ".." "binary(cli)") "root"}
+        grep "didn't match any" ${implicitFailure (addRoot + writeConfig ".." "binary(typo)") "root"}
+        # Still errors.
+        grep "didn't match any" ${failure (withFilter "binary_id(my-app::typo)")}
+        grep "didn't match any" ${failure (withFilter "package(typo)")}
+        touch $out
+      '';
+
     # `env` and `preRun` may use the names of the test runner's variables,
     # e.g. `for f in fixtures/*`.
     test_run_runner_variables =

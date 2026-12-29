@@ -903,23 +903,127 @@ rec {
     };
 
   /*
+    The text with all filtersets of a crate with the source `src`: those in
+    `config` (`test.nextest.config`) and `filtersets`. Any package or test
+    target that they name occurs in it. `null` if that isn't certain: with
+    patterns for them, escapes for letters, `deps()` and `rdeps()`, which need
+    the dependencies between all members, or a configuration that isn't known
+    without building.
+
+    Not a parser: too many names only cost running tests again, while a missing
+    one is an error of cargo-nextest.
+  */
+  nextestFilterText =
+    {
+      config,
+      src,
+      filtersets,
+    }:
+    let
+      # Any string, whatever its option.
+      stringsIn =
+        value:
+        if builtins.isString value then
+          [ value ]
+        else if builtins.isList value then
+          lib.concatMap stringsIn value
+        else if builtins.isAttrs value && !(value ? outPath) then
+          lib.concatMap stringsIn (builtins.attrValues value)
+        else
+          [ ];
+      # Of a filtered source, the one before the filter: it has at least the
+      # same files.
+      directory = if builtins.isAttrs src then src.origSrc or null else src;
+      configTexts =
+        if config == { } then
+          # cargo-nextest reads the file in the source, which may be an archive.
+          if
+            builtins.isPath directory
+            && lib.pathIsDirectory directory
+            && !(builtins.pathExists (directory + "/.config/nextest.toml"))
+          then
+            [ ]
+          else
+            null
+        else if builtins.isPath config then
+          [ (builtins.readFile config) ]
+        else if builtins.isAttrs config && !(config ? outPath) then
+          stringsIn config
+        else
+          null;
+      text = lib.concatStringsSep "\n" (configTexts ++ filtersets);
+      hasAny = strings: text: builtins.replaceStrings strings (map (_: "") strings) text != text;
+      withoutSpace = builtins.replaceStrings [ " " "\t" "\r" "\n" ] [ "" "" "" "" ];
+      # Whether `rest`, what follows a `(` after `before`, starts with a pattern
+      # for packages or targets. Not in `test(..)` and `group(..)`.
+      isPattern =
+        before: rest:
+        let
+          argument = builtins.head (lib.splitString ")" rest);
+          word = withoutSpace before;
+        in
+        !(lib.hasSuffix "test" word || lib.hasSuffix "group" word)
+        && (
+          hasAny [ "*" "?" "[" "{" "\\" ] argument
+          || builtins.elem (builtins.substring 0 1 (withoutSpace argument)) [
+            "~"
+            "#"
+            "/"
+          ]
+        );
+      parts = lib.splitString "(" text;
+      hasPatterns = builtins.elem true (lib.zipListsWith isPattern parts (builtins.tail parts));
+      # In TOML, `b\u0069nary(api)` is `binary(api)`, and a line that ends with
+      # `\` continues with the next word.
+      escapes = [
+        "\\u"
+        "\\U"
+        "\\x"
+        "\\ "
+        "\\\t"
+        "\\\r"
+        "\\\n"
+      ];
+    in
+    if
+      configTexts == null
+      || hasAny ([ "deps" ] ++ escapes) text
+      || hasAny [ "package" "binary" ] text && hasPatterns
+    then
+      null
+    else
+      text;
+
+  /*
     What cargo-nextest needs to know about the crate with the config
-    `crateConfig` and, with `withWorkspace`, about the other workspace
-    members, for `nextestMetadataScript`: `{ package; others; }`, each
-    package with its `name`, `version`, `edition`, `authors`, `libKind`,
-    `targets` (`{ kind; name; }`) and `dependencies` on other members.
+    `crateConfig` and about the other workspace members, for
+    `nextestMetadataScript`: `{ package; others; }`, each package with its
+    `name`, `version`, `edition`, `authors`, `libKind`, `targets` (`{ kind;
+    name; }`) and `dependencies` on other members.
 
     A filterset that names a package or a test binary that cargo-nextest
-    doesn't know is an error, so the configuration of a workspace needs all
-    members. Without their versions, so that these don't run the tests of
-    the others again.
+    doesn't know is an error, so it needs those of the other members whose
+    names occur in `filterText` (see `nextestFilterText`), or if that is `null`
+    all of them, with the dependencies between members. No more than that, and
+    without versions, as any change here runs the tests again.
   */
   nextestPackages =
     {
       crateConfig,
-      withWorkspace,
+      filterText,
     }:
     let
+      isNamed =
+        name: filterText == null || builtins.replaceStrings [ name ] [ "" ] filterText != filterText;
+      # The binary ID of a library is the name of its package.
+      onlyNamed =
+        package:
+        package
+        // {
+          targets = builtins.filter (
+            t: isNamed t.name || t.kind == package.libKind && isNamed package.name
+          ) package.targets;
+        };
       packageOf =
         crate:
         let
@@ -949,7 +1053,8 @@ rec {
             lib.optionals (crate.hasLib or true) (map (target libKind) recorded.lib)
             ++ map (target "bin") recorded.bins
             ++ map (target "test") (lib.unique (recorded.integration ++ crate.integrationTestNames or [ ]));
-          dependencies = lib.optionals withWorkspace (
+          # Only `deps()` and `rdeps()` need them.
+          dependencies = lib.optionals (filterText == null) (
             dependenciesOf null (crate.dependencies or [ ])
             ++ dependenciesOf "dev" (crate.devDependencies or [ ])
             ++ dependenciesOf "build" (crate.buildDependencies or [ ])
@@ -961,11 +1066,9 @@ rec {
         inherit (crateConfig) version;
         authors = crateConfig.authors or [ ];
       };
-      others = lib.optionals withWorkspace (
-        map packageOf (
-          builtins.filter (crate: crate.crateName != crateConfig.crateName) (
-            map (id: crates.${id}) workspaceMemberIds
-          )
+      others = builtins.filter (package: package.targets != [ ] || isNamed package.name) (
+        map (id: onlyNamed (packageOf crates.${id})) (
+          builtins.filter (id: crates.${id}.crateName != crateConfig.crateName) workspaceMemberIds
         )
       );
     };
@@ -1455,16 +1558,24 @@ rec {
           group.partition
         ];
       flagsFor = s: nextestFlags testCrate.crateName s.flags;
-      # Whether the crate's directory is that of the workspace, so that
-      # cargo-nextest finds the workspace's `.config/nextest.toml`.
       isWorkspaceRoot = (crateConfig.localCrate.relativePath or null) == "";
+      filtersets =
+        lib.optional (groupFilterset != null) groupFilterset
+        ++ lib.optionals (compareGroups != null) (builtins.attrValues compareGroups);
       nextestPackagesFile = testPkgs.writeText "crate2nix-nextest-packages.json" (
         builtins.toJSON (nextestPackages {
           inherit crateConfig;
-          # Only if a filterset may name them, as they are a reason to run
-          # the tests again.
-          withWorkspace =
-            nextestConfig != { } || isWorkspaceRoot || groupFilterset != null || compareGroups != null;
+          # Without `config` and groups, only the file of the workspace's
+          # directory may name other members.
+          filterText =
+            if nextestConfig == { } && filtersets == [ ] && !isWorkspaceRoot then
+              ""
+            else
+              nextestFilterText {
+                inherit filtersets;
+                config = nextestConfig;
+                src = testCrate.src or crate.src;
+              };
         })
       );
       # crate2nix's defaults for cargo-nextest, which the configuration of the

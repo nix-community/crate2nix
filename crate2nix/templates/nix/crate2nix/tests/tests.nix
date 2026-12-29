@@ -26,6 +26,7 @@ let
     "jsonModeIgnoredOptions"
     "makeDefaultTarget"
     "metadataFeatures"
+    "nextestNames"
     "packageFeatures"
     "resolverVersion"
     "rustProject"
