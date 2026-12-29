@@ -194,6 +194,9 @@ pub struct TestTarget {
     pub name: String,
     /// Source path relative to crate root.
     pub path: String,
+    /// Whether it uses libtest's harness (`harness` in Cargo.toml).
+    #[serde(skip_serializing_if = "is_true", default = "default_true")]
+    pub harness: bool,
     /// The features that must be enabled for the test to be built.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub required_features: Vec<String>,
@@ -484,6 +487,7 @@ pub fn to_resolved_workspace(build_info: &BuildInfo) -> ResolvedWorkspace {
                     .map(|t| TestTarget {
                         name: t.name.clone(),
                         path: t.src_path.to_string_lossy().to_string(),
+                        harness: t.harness,
                         required_features: t.required_features.clone(),
                     })
                     .collect(),

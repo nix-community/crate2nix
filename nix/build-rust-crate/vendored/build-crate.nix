@@ -34,6 +34,7 @@
   buildTargets ? null,
   crateExamples ? [ ],
   crateBenches ? [ ],
+  testsWithoutHarness ? [ ],
   rustdocOf ? null,
   rustdocLintFlags ? [ ],
 }:
@@ -248,6 +249,21 @@ let
         } | make --no-print-directory -j"''${NIX_BUILD_CORES:-1}" -f -
       ''
     );
+
+  # testsWithoutHarness: build_bin_test compiles these integration tests as
+  # cargo does with `harness = false`: programs with a `main` function of
+  # their own. A function, so that the builds of other crates and lib.sh stay
+  # the same.
+  testsWithoutHarnessPrelude = lib.optionalString (buildTests && testsWithoutHarness != [ ]) ''
+    # testsWithoutHarness: not with `--test`.
+    build_bin_test() {
+      local mode=--test
+      case "$2" in
+        ${lib.concatMapStringsSep "|" lib.escapeShellArg testsWithoutHarness}) mode="--cfg test" ;;
+      esac
+      EXTRA_RUSTC_FLAGS="$mode $EXTRA_RUSTC_FLAGS" build_bin "$1" "$2"
+    }
+  '';
 
   # With `testKinds`, a test build compiles only the test executables of
   # those kinds ("lib", "bin", "test") and what they need: the library
@@ -534,7 +550,7 @@ else
   CRATE_NAME='${lib.replaceStrings [ "-" ] [ "_" ] libName}'
   ${setCargoCrateName}
   setup_link_paths
-  ${checkOnlyPrelude}${testKindsPrelude}
+  ${testsWithoutHarnessPrelude}${checkOnlyPrelude}${testKindsPrelude}
   ${libGuardOpen}if [[ -e "$LIB_PATH" ]]; then
      build_lib "$LIB_PATH"
   elif [[ -e src/lib.rs ]]; then

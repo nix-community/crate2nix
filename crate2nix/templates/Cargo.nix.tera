@@ -280,6 +280,9 @@ let
           {
             name = {{ test.name }};
             path = {{ test.src_path }};
+            {%- if not test.harness %}
+            harness = false;
+            {%- endif %}
             {{ test.required_features | nix_binding(name="requiredFeatures", indent=12) | safe }}
           }
         {%- endfor %}

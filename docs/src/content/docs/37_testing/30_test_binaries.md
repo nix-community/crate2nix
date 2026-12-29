@@ -22,11 +22,11 @@ ls result/tests
 
 The output contains:
 
-| Path         | Content                                                                                                                                                                         |
-| :----------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tests/`     | One libtest executable per test target: the unit tests of the library and of each binary, and each integration test in `tests/`. These are the executables that the checks run. |
-| `bin/`       | The crate's normal binaries, so that integration tests can find them through `CARGO_BIN_EXE_<name>`, as with cargo (with a recent nixpkgs).                                     |
-| `tests.json` | The target name and kind of each executable in `tests/`, see [below](#the-test-targets-file-testsjson).                                                                         |
+| Path         | Content                                                                                                                                                                                                                                                                              |
+| :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/`     | One executable per test target (of libtest, except for [`harness = false`](/crate2nix/37_testing/20_tests/#tests-without-libtests-harness)): the unit tests of the library and of each binary, and each integration test in `tests/`. These are the executables that the checks run. |
+| `bin/`       | The crate's normal binaries, so that integration tests can find them through `CARGO_BIN_EXE_<name>`, as with cargo (with a recent nixpkgs).                                                                                                                                          |
+| `tests.json` | The target name and kind of each executable in `tests/`, see [below](#the-test-targets-file-testsjson).                                                                                                                                                                              |
 
 The JSON output (`lib/build-from-json.nix`) also has a `testBuildOnly` attribute,
 but without `tests.json`, and its executables keep the names that

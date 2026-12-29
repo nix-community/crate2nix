@@ -54,6 +54,12 @@ description: A list of all major changes per version.
   with [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/).
   Before, they failed with `cannot overwrite directory`, and a file of that name was
   replaced by a link.
+* Integration tests with `harness = false` now run, and their exit code decides, with
+  [crate2nix's `buildRustCrate`](/crate2nix/30_building/90_build_rust_crate/) and a
+  regenerated `Cargo.nix`. Before, they were compiled with libtest's harness, ran no
+  tests and always passed, so **checks can fail now that passed before**. nixpkgs'
+  `buildRustCrate` still does that; the evaluation then warns about it. See [Tests without
+  libtest's harness](/crate2nix/37_testing/20_tests/#tests-without-libtests-harness).
 
 ### Performance
 
