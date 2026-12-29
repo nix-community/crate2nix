@@ -273,11 +273,11 @@ in
         }] "pkg_pm";
       };
       expected = {
-        none = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        local = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        dependency = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        byKey = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
-        otherLocal = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; examples = false; benches = false; };
+        none = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; testGroups = false; examples = false; benches = false; };
+        local = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; testGroups = false; examples = false; benches = false; };
+        dependency = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; testGroups = false; examples = false; benches = false; };
+        byKey = { tests = false; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; testGroups = false; examples = false; benches = false; };
+        otherLocal = { tests = true; doctests = false; docs = false; clippy = false; fmt = false; testTargets = false; testGroups = false; examples = false; benches = false; };
       };
     };
 
@@ -344,6 +344,57 @@ in
         fileAndSet = [ false false false true ];
         unknownEngine = false;
         conflict = false;
+      };
+    };
+
+  # `test.groups`: one entry per derivation, always with `rest`.
+  testTestGroupsFor =
+    let
+      groupsFor = modules: (crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.testGroupsFor "pkg_root";
+      groupsOf = groups: groupsFor [{ crates.root.test.groups = groups; }];
+      selection = lib.mapAttrs (_: g: { inherit (g) filterset partition mayBeEmpty; });
+      fails = groups: !(builtins.tryEval (builtins.deepSeq (selection (groupsOf groups)) true)).success;
+    in
+    {
+      expr = {
+        none = selection (groupsFor [ ]);
+        groups = selection (groupsOf { a.filter = "test(a) | test(b)"; b.filter = "all()"; });
+        partitions = selection (groupsOf { a = { filter = "test(a)"; partitions = 2; }; });
+        # Without the partition.
+        groupNames = lib.mapAttrs (_: g: g.group) (groupsOf { a = { filter = "test(a)"; partitions = 2; }; });
+        onlyPartitions = lib.mapAttrs (_: g: g.isFirst) (groupsOf { rest.partitions = 2; });
+        merged = lib.mapAttrs (_: g: { inherit (g) env preRun; }) (groupsFor [{
+          localCrates.test.groups.rest = { env.A = "1"; preRun = "a"; };
+          crates.root.test.groups.rest = { env.B = "2"; preRun = "b"; };
+        }]);
+        shared = map (layer: (builtins.tryEval (groupsFor [{ ${layer}.test.groups.a.filter = "all()"; }])).success) [ "allCrates" "localCrates" ];
+        errors = map fails [
+          { a = { }; }
+          { a.filter = " "; }
+          { rest.filter = "all()"; }
+          { "a b".filter = "all()"; }
+          { "a-1".filter = "all()"; a = { filter = "all()"; partitions = 2; }; }
+          { a = { filter = "all()"; partitions = 0; }; }
+          { a = { filter = "all()"; typo = 1; }; }
+        ];
+      };
+      expected = {
+        none.rest = { filterset = null; partition = null; mayBeEmpty = true; };
+        groups = {
+          a = { filterset = "(test(a) | test(b))"; partition = null; mayBeEmpty = false; };
+          b = { filterset = "(all())"; partition = null; mayBeEmpty = false; };
+          rest = { filterset = "not ((test(a) | test(b)) or (all()))"; partition = null; mayBeEmpty = true; };
+        };
+        partitions = {
+          a-1 = { filterset = "(test(a))"; partition = "slice:1/2"; mayBeEmpty = false; };
+          a-2 = { filterset = "(test(a))"; partition = "slice:2/2"; mayBeEmpty = true; };
+          rest = { filterset = "not ((test(a)))"; partition = null; mayBeEmpty = true; };
+        };
+        groupNames = { a-1 = "a"; a-2 = "a"; rest = "rest"; };
+        onlyPartitions = { rest-1 = true; rest-2 = false; };
+        merged.rest = { env = { A = "1"; B = "2"; }; preRun = "a\nb"; };
+        shared = [ false false ];
+        errors = [ true true true true true true true ];
       };
     };
 

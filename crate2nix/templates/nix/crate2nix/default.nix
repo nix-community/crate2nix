@@ -1093,6 +1093,29 @@ rec {
     };
 
   /*
+    The jq program that reads `{ group; filter; tests; }` of each group of
+    tests of the crate `$crate` and prints the error message if a test is in
+    several of them.
+  */
+  nextestOverlapScript = ''
+    . as $groups
+    | [$groups[] | .group as $group | .tests[] | { test: ., $group }]
+    | group_by(.test)
+    | map({ test: .[0].test, groups: map(.group) } | select(.groups | length > 1))
+    | select(length > 0)
+    | (map(.groups[]) | unique) as $overlapping
+    | (if length == 1 then "1 test of \($crate) is" else "\(length) tests of \($crate) are" end) as $tests
+    | "crate2nix: error: \($tests) in several groups of `test.groups` and would run in each of them:",
+      "",
+      (.[] | "  \(.test): \(.groups | join(", "))"),
+      "",
+      "Leave each test in one group: subtract one filter from the other, `<filter> - <other filter>`.",
+      "The filters of these groups:",
+      "",
+      ($groups[] | select(.group | IN($overlapping[])) | "  \(.group): \(.filter)")
+  '';
+
+  /*
     The derivation that runs the test executables of the kinds `testKinds`
     ("lib", "bin", "test", "doc", see selectedTestKinds) of `testCrate`, the
     crate built in the test graph, with the crate's binaries next to them,
@@ -1138,6 +1161,13 @@ rec {
       config.nix.
     nextest: the settings of cargo-nextest, `{ package; config; profile;
       }`, see `test.nextest` in config.nix.
+    group: with cargo-nextest, runs only the tests of this group, an entry
+      of `testGroupsFor` in config.nix. The targets that run with libtest
+      belong to (the first partition of) the group `rest`.
+    compareGroups: with cargo-nextest, runs no tests, but lists those of
+      each of these groups, `{ <group> = <filterset>; }`, and fails if a test
+      is in several of them. With the settings that decide which tests there
+      are, as with `group`, but without `inputs`, `preRun` and `postRun`.
     noTests: with cargo-nextest, whether it is fine ("pass") or an error
       ("fail") if it runs no test at all.
     manifestDirInStore: without `testBuild`, that of `crateTestBuild`.
@@ -1184,6 +1214,8 @@ rec {
       engine ? "libtest",
       nextest ? { },
       noTests ? "pass",
+      group ? null,
+      compareGroups ? null,
       manifestDirInStore ? false,
       testPkgs ? pkgs,
     }:
@@ -1307,11 +1339,20 @@ rec {
               [ { engine = "libtest"; } ]
             else
               levels;
+          engineOfTarget = lib.foldl' (
+            engine: l: if l.engine or null == null then engine else l.engine
+          ) engine engineLevels;
+          notInGroup =
+            engineOfTarget != "nextest"
+            && (compareGroups != null || group != null && !(group.isRest && group.isFirst));
         in
         {
+          inherit notInGroup;
           ownRunner = only == null && lib.elem name (withRunner.${configKinds.${jsonKind}} or [ ]);
           enable =
             if only == null && lib.elem name (withRunner.${configKinds.${jsonKind}} or [ ]) then
+              false
+            else if notInGroup then
               false
             else if only != null then
               lib.elem jsonKind testKinds && lib.elem name only
@@ -1321,9 +1362,7 @@ rec {
               lib.last enables;
           # A program without libtest's harness that opted in.
           customHarness = jsonKind == "test" && lib.elem name withoutHarness;
-          engine = lib.foldl' (
-            engine: l: if l.engine or null == null then engine else l.engine
-          ) engine engineLevels;
+          engine = engineOfTarget;
           env = lib.mapAttrs (_: testRunEnvValue) (lib.foldl' (env: l: env // l.env) { } levels);
           flags = lib.concatMap (l: l.flags) levels;
           preRun = lib.concatStringsSep "\n" (builtins.filter (s: s != "") (map (l: l.preRun) levels));
@@ -1341,6 +1380,8 @@ rec {
           ''echo "Skipping the $kind test $name: ${
             if s.ownRunner then
               "it runs with its runner (test.run.${configKinds.${jsonKind}}.${name}.runner)"
+            else if s.notInGroup then
+              "it runs with libtest, in the group rest"
             else if only != null then
               "not selected"
             else
@@ -1393,7 +1434,7 @@ rec {
               )
             ) (lib.remove "doc" testKinds)
           );
-      usesNextest = nextestSettings != [ ];
+      usesNextest = nextestSettings != [ ] || group != null || compareGroups != null;
       nextestPackage =
         if nextest.package or null != null then nextest.package else testPkgs.cargo-nextest;
       nextestConfig = nextest.config or { };
@@ -1402,6 +1443,17 @@ rec {
           (testPkgs.formats.toml { }).generate "nextest.toml" nextestConfig
         else
           nextestConfig;
+      groupFilterset = if group == null then null else group.filterset;
+      # The tests of the group.
+      nextestArgs =
+        lib.optionals (groupFilterset != null) [
+          "-E"
+          groupFilterset
+        ]
+        ++ lib.optionals (group != null && group.partition != null) [
+          "--partition"
+          group.partition
+        ];
       flagsFor = s: nextestFlags testCrate.crateName s.flags;
       # Whether the crate's directory is that of the workspace, so that
       # cargo-nextest finds the workspace's `.config/nextest.toml`.
@@ -1411,7 +1463,8 @@ rec {
           inherit crateConfig;
           # Only if a filterset may name them, as they are a reason to run
           # the tests again.
-          withWorkspace = nextestConfig != { } || isWorkspaceRoot;
+          withWorkspace =
+            nextestConfig != { } || isWorkspaceRoot || groupFilterset != null || compareGroups != null;
         })
       );
       # crate2nix's defaults for cargo-nextest, which the configuration of the
@@ -1432,6 +1485,12 @@ rec {
             '')
             (lib.unique (builtins.filter (n: n != null) (map (s: (flagsFor s).testThreads) nextestSettings)))
       );
+      # The arguments of all cargo-nextest commands.
+      nextestOptions =
+        "--cargo-metadata \"$crate2nixNextestDir/cargo-metadata.json\""
+        + " --tool-config-file \"crate2nix:$crate2nixNextestDir/crate2nix.toml\" --user-config-file none"
+        + lib.optionalString (nextestConfig != { }) " --config-file ${nextestConfigFile}"
+        + " --profile ${lib.escapeShellArg (nextest.profile or "default")}";
       # Before the test executables: the metadata and the functions.
       nextestSetup = ''
         # cargo-nextest
@@ -1467,12 +1526,10 @@ rec {
           {
             code=0
             NEXTEST_NO_TESTS=fail ${nextestPackage}/bin/cargo-nextest nextest run \
-              --cargo-metadata "$crate2nixNextestDir/cargo-metadata.json" \
+              ${nextestOptions} \
               --binaries-metadata "$crate2nixNextestDir/binaries-$1.json" \
-              --tool-config-file "crate2nix:$crate2nixNextestDir/crate2nix.toml" \
-              --user-config-file none --show-progress none \
-              ${lib.optionalString (nextestConfig != { }) "--config-file ${nextestConfigFile} "}--profile ${
-                lib.escapeShellArg (nextest.profile or "default")
+              --show-progress none${
+                lib.concatMapStrings (arg: " ${lib.escapeShellArg arg}") nextestArgs
               } || code=$?
             echo "$code" > "$crate2nixNextestDir/exit-code"
           } 2>&1 | tee -a "$crate2nixLog"
@@ -1518,8 +1575,9 @@ rec {
         + exports
         + "if [ -n \"$crate2nixList\" ]; then\n"
         # A program that ignores the arguments would have no tests for
-        # cargo-nextest, and pass. Before `flags` choose among them.
-        + lib.optionalString s.customHarness ''
+        # cargo-nextest, and pass. Before `flags` choose among them. Not for
+        # `compareGroups`, where the tests may lack what lists them (`preRun`).
+        + lib.optionalString (s.customHarness && compareGroups == null) ''
           if [ -z "$crate2nixIgnored" ]; then
             crate2nixTests=$("$crate2nixExe" --list --format terse) || exit
             case "$crate2nixTests"$'\n' in
@@ -1549,7 +1607,7 @@ rec {
           exports = lib.concatStrings (
             lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg v}\n") s.env
           );
-          ownRun = s.preRun != "" || s.postRun != "";
+          ownRun = compareGroups == null && (s.preRun != "" || s.postRun != "");
           needsWrapper =
             ownRun || s.customHarness || s.env != { } || flags.list != [ ] || flags.ignored != "";
           override = setting: ''
@@ -1622,6 +1680,58 @@ rec {
             ''
         )
         + lib.optionalString (only != null) "crate2nixRan=\"$crate2nixRan $name\"\n";
+      # Instead of `nextestFinish`, for `compareGroups`.
+      nextestCompare = ''
+        # <group> <filterset>
+        crate2nixNextestList() {
+          local code=0
+          ${nextestPackage}/bin/cargo-nextest nextest list \
+            ${nextestOptions} \
+            --binaries-metadata "$crate2nixNextestDir/binaries-shared.json" \
+            --message-format json -E "$2" \
+            > "$crate2nixNextestDir/list.json" 2> "$crate2nixNextestDir/list.log" || code=$?
+          if [ "$code" != 0 ]; then
+            cat "$crate2nixNextestDir/list.log" >&2
+            echo "crate2nix: error: cargo-nextest can't list the tests of the group $1 of ${testCrate.crateName}" >&2
+            exit "$code"
+          fi
+          # Those that would run, e.g. not the ignored ones.
+          jq --arg group "$1" --arg filter "$2" '{
+            $group,
+            $filter,
+            tests: [
+              ."rust-suites"[]
+              | ."binary-id" as $id
+              | .testcases
+              | to_entries[]
+              | select(.value."filter-match".status == "matches")
+              | "\($id) \(.key)"
+            ]
+          }' "$crate2nixNextestDir/list.json" >> "$crate2nixNextestDir/groups.json"
+        }
+
+        if [ -n "''${crate2nixNextestShared[*]}" ]; then
+          crate2nixNextestPrepare shared "''${crate2nixNextestShared[@]}"
+        ${lib.concatStrings (
+          lib.mapAttrsToList (name: filterset: ''
+            crate2nixNextestList ${
+              lib.escapeShellArgs [
+                name
+                filterset
+              ]
+            }
+          '') compareGroups
+        )}
+          jq -r '"\(.group): \(.tests | length) test\(if .tests | length == 1 then "" else "s" end)"' "$crate2nixNextestDir/groups.json" | tee -a "$crate2nixLog"
+          jq -rs --arg crate ${lib.escapeShellArg testCrate.crateName} \
+            -f ${testPkgs.writeText "crate2nix-nextest-groups.jq" nextestOverlapScript} \
+            "$crate2nixNextestDir/groups.json" > "$crate2nixNextestDir/overlap"
+          if [ -s "$crate2nixNextestDir/overlap" ]; then
+            cat "$crate2nixNextestDir/overlap" >&2
+            exit 1
+          fi
+        fi
+      '';
       # After the loop over the test executables.
       nextestFinish = ''
 
@@ -1631,11 +1741,20 @@ rec {
         fi
       ''
       + lib.optionalString (noTests == "fail") ''
-        if [ -n "$crate2nixNextestNames" ] && [ ! -e "$crate2nixNextestDir/ran" ]; then
-          echo "crate2nix: error: the selected targets of ${testCrate.crateName} that run with cargo-nextest have no tests to run:$crate2nixNextestNames" >&2
+        if [ ! -e "$crate2nixNextestDir/ran" ]${
+          # Of `runTests`: only if cargo-nextest got any of the targets.
+          lib.optionalString (group == null) " && [ -n \"$crate2nixNextestNames\" ]"
+        }; then
+          echo ${
+            if group != null then
+              lib.escapeShellArg "crate2nix: error: cargo-nextest ran no tests of ${testCrate.crateName}: the group `${toString groupFilterset}` selects none"
+            else
+              "\"crate2nix: error: the selected targets of ${testCrate.crateName} that run with cargo-nextest have no tests to run:$crate2nixNextestNames\""
+          } >&2
           exit 1
         fi
       '';
+      groupCommands = group != null && (group.preRun != "" || group.postRun != "");
       # Prints "<file> <kind> <name>" of the test executables of `testKinds`.
       selectTests = ''
         jq -r --argjson kinds ${lib.escapeShellArg (builtins.toJSON testKinds)} \
@@ -1649,6 +1768,7 @@ rec {
       envForHooks = env: lib.mapAttrs (_: testRunEnvValue) (removeAttrs env [ "PATH" ]);
       hooksNeedEnv =
         run != null
+        && compareGroups == null
         && lib.any (s: envForHooks s.env != { }) (
           [ run."*" ]
           ++ lib.optional (extraRun != null) extraRun
@@ -1773,7 +1893,7 @@ rec {
             ) (lib.filterAttrs (name: _: (targetSettings jsonKind name).enable) (namedTargets.${kind} or { }))
           ) testKinds;
         in
-        lib.optionalString (only == null && checks != [ ]) ''
+        lib.optionalString (only == null && compareGroups == null && checks != [ ]) ''
           # The targets with settings of their own in crate2nixConfig's
           # `crates.<key>.test.run` exist.
           crate2nixCheckTarget() {
@@ -1810,7 +1930,7 @@ rec {
 
         '';
       # The `inputs` of the settings of the selected kinds.
-      runInputs = lib.optionals (run != null) (
+      runInputs = lib.optionals (run != null && compareGroups == null) (
         run."*".inputs
         ++ lib.optionals (extraRun != null) extraRun.inputs
         ++ lib.concatMap (
@@ -1882,7 +2002,20 @@ rec {
             # and `$crate2nixLog` are used.
             crate2nixLog=$out
             crate2nixRan=""
-            ${lib.optionalString usesNextest nextestSetup}# On file descriptor 3, so that the tests don't read it.
+            ${lib.optionalString groupCommands ''
+              # The group: its commands run once, around all its tests.
+              crate2nixGroupDone=$PWD/target/crate2nix-group-done
+              (
+              ${
+                lib.concatStrings (
+                  lib.mapAttrsToList (n: v: "export ${n}=${lib.escapeShellArg (testRunEnvValue v)}\n") group.env
+                )
+              }${group.preRun}
+              set -eo pipefail
+              testRoot=target/debug
+              out=$crate2nixLog
+              selected=$(${selectTests})
+            ''}${lib.optionalString usesNextest nextestSetup}# On file descriptor 3, so that the tests don't read it.
             while read -r file kind name <&3; do
               [ -n "$file" ] || continue
               f=$testRoot/$file
@@ -1905,7 +2038,21 @@ rec {
               }
             done 3<<<"$selected"
           ''
-          + lib.optionalString usesNextest nextestFinish
+          + lib.optionalString usesNextest (if compareGroups == null then nextestFinish else nextestCompare)
+          + lib.optionalString groupCommands ''
+            touch "$crate2nixGroupDone"
+            ${group.postRun}
+            )
+            crate2nixGroupCode=$?
+            if [ "$crate2nixGroupCode" != 0 ]; then
+              exit "$crate2nixGroupCode"
+            fi
+            # E.g. after `exit 0` in `preRun`.
+            if [ ! -e "$crate2nixGroupDone" ]; then
+              echo "crate2nix: error: \`preRun\` of a group of tests of ${testCrate.crateName} ended before the tests ran" >&2
+              exit 1
+            fi
+          ''
       )
       + lib.optionalString runDoctests (
         if run == null then
@@ -3362,6 +3509,65 @@ rec {
               target: testRunEnabled configRun kind target && (all || targetRunner kind target != null)
             ) names) (checkFor kind)
           ) targets;
+      # crate2nixConfig's `checks.testGroups`: `testGroups`, one derivation per
+      # group of tests, or partition of one, and `testGroupsDisjoint`, which
+      # fails if a test is in several of them.
+      testGroupChecks =
+        let
+          groups =
+            if testEngine.engine or "libtest" != "nextest" then
+              throw "crate2nix: the `testGroups` check of ${crate.crateName} needs cargo-nextest: set `test.engine = \"nextest\"` in crate2nixConfig"
+            else
+              crate2nixConfigResolved.testGroupsFor packageId;
+          filtersets = lib.mapAttrs' (_: settings: lib.nameValuePair settings.group settings.filterset) (
+            lib.filterAttrs (_: settings: !settings.isRest) groups
+          );
+          runWith =
+            args:
+            testRun (
+              testEngine
+              // {
+                inherit
+                  crate
+                  testCrate
+                  crateConfig
+                  testPkgs
+                  namedTargets
+                  withRunner
+                  ;
+                testKinds = selectedTestKinds true;
+                testBuild = testBuilds.tests;
+                inCheckPhase = true;
+                run = configRun;
+              }
+              // args
+            );
+        in
+        {
+          testGroups = lib.mapAttrs (
+            group: settings:
+            runWith {
+              name = "${crate.name}-test-group-${group}";
+              group = settings;
+              noTests = if settings.mayBeEmpty then "pass" else "fail";
+              extraRun = {
+                enable = null;
+                inherit (settings) inputs env;
+                flags = [ ];
+                preRun = "";
+                postRun = "";
+              };
+            }
+          ) groups;
+        }
+        # `rest` can't overlap with a group, nor the partitions of a group with
+        # each other.
+        // lib.optionalAttrs (lib.length (builtins.attrNames filtersets) > 1) {
+          testGroupsDisjoint = runWith {
+            name = "${crate.name}-test-groups-disjoint";
+            compareGroups = filtersets;
+          };
+        };
       # crate2nixConfig's `test.run.<kind>.<target>.runner` of a target, or
       # null.
       targetRunner = kind: target: (configRun.${kind}.${target} or { }).runner or null;
@@ -3683,14 +3889,19 @@ rec {
             tests = check "tests" (selectedTestKinds true);
           }
           // lib.optionalAttrs doc { doctests = check "doctests" [ "doc" ]; }
-          # With `testTargets`, all targets; otherwise, with `tests`, those
-          # with a runner of their own.
+          // lib.optionalAttrs (enabled.testGroups.enable or false) testGroupChecks
+          # With `testTargets`, all targets; otherwise, with `tests` or
+          # `testGroups`, those with a runner of their own.
           // lib.optionalAttrs (enabled.testTargets.enable or false) {
             testTargets = testTargetChecksWith true;
           }
           //
             lib.optionalAttrs
-              (!(enabled.testTargets.enable or false) && (enabled.tests.enable or false) && hasRunners)
+              (
+                !(enabled.testTargets.enable or false)
+                && (enabled.tests.enable or false || enabled.testGroups.enable or false)
+                && hasRunners
+              )
               {
                 testTargets = testTargetChecksWith false;
               }
@@ -4441,6 +4652,11 @@ rec {
           lib.concatMapAttrs (
             kind: lib.mapAttrs' (target: lib.nameValuePair "${name}-test-${kind}-${target}")
           ) value
+        # `testGroups.<group>`: `<member>-test-group-<group>`.
+        else if check == "testGroups" then
+          lib.mapAttrs' (group: lib.nameValuePair "${name}-test-group-${group}") value
+        else if check == "testGroupsDisjoint" then
+          { "${name}-test-groups-disjoint" = value; }
         else
           { "${name}-${check}" = value; }
       ) member.checks
@@ -4481,6 +4697,7 @@ rec {
             enabled.tests.enable or false
             || enabled.doctests.enable or false
             || enabled.testTargets.enable or false
+            || enabled.testGroups.enable or false
           )
         )
         || (enabled.clippy.enable or false && enabled.clippy.tests or false);

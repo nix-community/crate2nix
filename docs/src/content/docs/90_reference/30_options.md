@@ -741,6 +741,90 @@ one for a target.
 - Type: `one of "libtest", "nextest"`
 - Default: `"libtest"`
 
+### `test.groups`
+
+Groups of tests for the `testGroups` check (`checks.testGroups.enable`),
+each with `inputs`, `env` and commands of its own, on top of those of
+`test.run`. The group `rest`, all tests that no other group selects, is
+always there and can have settings, too. A test may only be in one
+group: otherwise the check `testGroupsDisjoint` fails. The groups except
+`rest` can only be set in `crates.<key>`, as a group that selects no test
+fails.
+
+- Type: `attribute set of (submodule)`
+- Default: `{ }`
+- Example:
+
+  ```nix
+  {
+    db = {
+      filter = "test(/^db::/)";
+    };
+    rest = {
+      partitions = 2;
+    };
+  }
+  ```
+
+### `test.groups.<name>.env`
+
+Environment variables for running the tests. Merged by name; the
+more specific setting wins, different values in the layers that
+apply to a crate are a conflict unless a priority decides. The
+`preCheck` and `postCheck` hooks of `inputs`, which run once for
+all tests, see the variables (except `PATH`) of all targets that
+run; where these have different values, that of `test.run."*"`, if
+any.
+
+- Type: `attribute set of (string or absolute path or package or signed integer or boolean)`
+- Default: `{ }`
+
+### `test.groups.<name>.filter`
+
+The tests of the group, as a
+[filterset](https://nexte.st/docs/filtersets/) of cargo-nextest. The
+group `rest` has none: it is all tests that no other group selects.
+
+- Type: `null or string`
+- Default: `null`
+- Example: `"binary_id(my_server::api)"`
+
+### `test.groups.<name>.inputs`
+
+Packages for running the tests, e.g. `[ pkgs.postgresql
+pkgs.postgresqlTestHook ]`: inputs of the derivation that runs
+them, so setup hooks apply to all its tests. Those that run in
+`preCheck` and `postCheck` see the `env` of the tests. Appended.
+
+- Type: `list of package`
+- Default: `[ ]`
+
+### `test.groups.<name>.partitions`
+
+Into how many derivations to divide the tests of the group, e.g. to
+run them on several machines: with `4`, `<name>-1` to `<name>-4`
+instead of `<name>`.
+
+- Type: `positive integer, meaning >0`
+- Default: `1`
+
+### `test.groups.<name>.postRun`
+
+Shell commands after the tests of the group, if they passed.
+Concatenated.
+
+- Type: `strings concatenated with "\n"`
+- Default: `""`
+
+### `test.groups.<name>.preRun`
+
+Shell commands before the tests of the group, after the `preCheck`
+hooks of `inputs`: once for the whole group. The tests see the
+variables that it exports, unless an `env` sets them. Concatenated.
+
+- Type: `strings concatenated with "\n"`
+- Default: `""`
+
 ### `test.manifestDirInStore`
 
 Whether the tests of a local crate are compiled with
@@ -1195,6 +1279,24 @@ unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
 - Type: `null or boolean`
 - Default: `null`
 
+### `checks.testGroups.enable`
+
+Whether the crate, if it is a workspace member, has the `testGroups`
+check: each group of tests in `test.groups`, and `rest`, all tests that no
+group selects, runs in a derivation of its own, with the same test
+build: `checks.testGroups.<group>` of the member and
+`<member>-test-group-<group>` in `checks` of Cargo.nix. Needs
+`test.engine = "nextest"`. Without the doctests, see `doctests`.
+Usually instead of `tests`, which runs them all once more. With two or
+more groups besides `rest`, also `checks.testGroupsDisjoint`, which
+lists the tests of each group and fails if one is in several of them.
+`null` (the default) is the same as `false`.
+Different values in the layers that apply to a crate are a conflict
+unless a priority (`lib.mkDefault`, `lib.mkForce`) decides.
+
+- Type: `null or boolean`
+- Default: `null`
+
 ### `checks.testTargets.enable`
 
 Whether the crate, if it is a workspace member, has the `testTargets`
@@ -1281,7 +1383,9 @@ library, for a `Cargo.nix` that doesn't embed it).
 ### `crate2nix.checks.enable`
 
 Whether to enable the checks of `Cargo.nix` (`cargoNix.checks`, `"<member>-<check>"`,
-`"<member>-test-<kind>-<target>"` for `checks.testTargets`)
+`"<member>-test-<kind>-<target>"` for `checks.testTargets`,
+`"<member>-test-group-<group>"` and
+`"<member>-test-groups-disjoint"` for `checks.testGroups`)
 as the flake's `checks`. Which checks exist is decided by
 `config` (`checks.<name>.enable`, e.g. by the base config "0.16").
 

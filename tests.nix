@@ -3165,6 +3165,29 @@ in
           src = ./sample_projects/test_run_services;
         };
         withPostgres = pkgs.stdenv.hostPlatform.isLinux;
+        # The example of "Groups" in
+        # docs/src/content/docs/37_testing/35_nextest.md. Keep them in sync.
+        groups = (pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = { pkgs, lib, ... }: {
+            crates.my_server.checks.tests.enable = lib.mkForce false;
+            # Instead of the settings of the target in crate2nix-config.nix.
+            crates.my_server.test.run.integration = lib.mkForce {
+              needs_network.enable = false;
+            };
+            crates.my_server.checks.testGroups.enable = true;
+            crates.my_server.test = {
+              engine = "nextest";
+              groups.db = {
+                filter = "binary_id(my_server::api) - test(=env_of_all_tests)";
+                inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+                env.PGDATABASE = "api_test";
+                preRun = "psql -v ON_ERROR_STOP=1 -f tests/fixtures/schema.sql";
+              };
+              groups.env.filter = "test(=tests::env_of_all_tests) & binary_id(my_server)";
+            };
+          };
+        }).checks;
         member = (pkgs.callPackage generated {
           inherit (tools) buildRustCrateForPkgs;
           crate2nixConfig = { lib, ... }: {
@@ -3186,7 +3209,202 @@ in
         ${lib.optionalString withPostgres ''
           grep 'PASS .* my_server::api database' $log
           grep 'PASS .* my_server::api schema_of_pre_run' $log
+
+          db=${groups.my_server-test-group-db}
+          grep '2 tests run: 2 passed' $db
+          grep 'PASS .* my_server::api database' $db
+          grep '1 test run: 1 passed' ${groups.my_server-test-group-env}
+          # Without the server.
+          rest=${groups.my_server-test-group-rest}
+          grep '2 tests run: 2 passed' $rest
+          grep 'PASS .* my_server::api env_of_all_tests' $rest
+          if grep -i postgres $rest ${groups.my_server-test-groups-disjoint}; then exit 1; fi
         ''}
+        touch $out
+      '';
+
+    # `checks.testGroups`: a derivation for each group of `test.groups` and
+    # `rest` for all other tests.
+    nextest_groups =
+      let
+        generated = tools.generatedCargoNix {
+          name = "nextest";
+          src = ./sample_projects/nextest;
+        };
+        cargoNixWith = config: pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig.imports = [
+            {
+              localCrates.checks.testGroups.enable = true;
+              localCrates.test.engine = lib.mkDefault "nextest";
+              crates.my-app.test.run = {
+                "*".env.LEVEL = "all";
+                lib."*".flags = [ "--skip" "slow" ];
+                integration.cli.env = { LEVEL = "cli"; ONLY_CLI = "a 'b' \"c\" $HOME\nline 2 "; };
+                integration.one_process.engine = "libtest";
+                integration.serial.flags = [ "--test-threads=1" ];
+              };
+            }
+            config
+          ];
+        };
+        withGroups = groups: cargoNixWith { crates.my-app.test.groups = groups; };
+        cargoNix = withGroups {
+          # A single test.
+          single.filter = "binary_id(my-app::cli) & test(=environment)";
+          setup = {
+            filter = "binary_id(my-app::setup)";
+            inputs = [ pkgs.hello ];
+            # Wins over `test.run`.
+            env = { GREETING = "a 'greeting'"; LEVEL = "pre-run"; };
+            # Once for the group.
+            preRun = "hello -g \"$GREETING\" >> $out; echo 1 >> pre-run; export FROM_PRE_RUN=yes";
+            postRun = "echo \"postRun: $FROM_PRE_RUN $(cat pre-run)\" >> $out";
+          };
+          cli = { filter = "binary_id(my-app::cli) - test(=environment)"; partitions = 2; };
+          serial = { filter = "binary_id(my-app::serial)"; partitions = 4; };
+        };
+        inherit (cargoNix.workspaceMembers.my-app.checks) testGroups testGroupsDisjoint;
+        partitionedChecks = (withGroups {
+          rest.partitions = 2;
+          rest.env.LEVEL = "all";
+          setup = { filter = "binary_id(my-app::setup) | binary_id(my-app::cli)"; partitions = 2; };
+        }).workspaceMembers.my-app.checks;
+        partitioned = partitionedChecks.testGroups;
+        # Targets that are disabled or have a runner, also if a group names
+        # them, and a target of another member.
+        excluding = (cargoNixWith {
+          crates.my-app.test.run.integration = {
+            setup.enable = false;
+            serial.runner = { name, ... }: pkgs.runCommand name { } "touch $out";
+          };
+          crates.my-app.test.groups.a.filter = "binary(setup) | binary(serial) | binary(cli) | binary(my_macros)";
+          # No overlap: only tests that don't run in a group are in both.
+          crates.my-app.test.groups.b.filter = "binary(setup) | binary(serial) | binary(one_process) | test(=ignored) | test(slow)";
+          crates.my-app.test.groups.c.filter = "binary(ignored) | binary(one_process) | binary_id(my-app)";
+        }).workspaceMembers.my-app.checks;
+        # Tests in several groups. The check doesn't run `preRun`.
+        overlapping = (cargoNixWith {
+          crates.my-app.test.run.integration = {
+            setup.preRun = "echo preRun; exit 1";
+            # Without its tests: only its run knows what it needs to list them.
+            plain = { engine = "nextest"; env.QUIET = "1"; };
+            ignored.flags = [ "--include-ignored" ];
+          };
+          crates.my-app.test.groups = {
+            cli.filter = "binary_id(my-app::cli)";
+            cli.partitions = 2;
+            cli.preRun = "echo preRun; exit 1";
+            single.filter = "test(=environment)";
+            some.filter = "test(=environment) | test(=sees_pre_run) | test(=ignored)";
+            others.filter = "binary(setup) | binary(ignored)";
+          };
+        }).workspaceMembers.my-app.checks.testGroupsDisjoint;
+        failure = drv: "${pkgs.testers.testBuildFailure drv}/testBuildFailure.log";
+        groupOf = filter: (withGroups { a.filter = filter; }).workspaceMembers.my-app.checks.testGroups.a;
+        # `preRun` that ends early or changes the shell options doesn't hide
+        # tests that fail or didn't run.
+        withPreRun = group: preRun: failure (withGroups {
+          ${group} = { inherit preRun; env.LEVEL = "wrong"; } // pkgs.lib.optionalAttrs (group != "rest") { filter = "binary(serial)"; };
+        }).workspaceMembers.my-app.checks.testGroups.${group};
+        fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+      in
+      assert builtins.attrNames cargoNix.checks == [
+        "my-app-test-group-cli-1"
+        "my-app-test-group-cli-2"
+        "my-app-test-group-rest"
+        "my-app-test-group-serial-1"
+        "my-app-test-group-serial-2"
+        "my-app-test-group-serial-3"
+        "my-app-test-group-serial-4"
+        "my-app-test-group-setup"
+        "my-app-test-group-single"
+        "my-app-test-groups-disjoint"
+        "my-macros-test-group-rest"
+      ];
+      assert cargoNix.checks.my-app-test-group-cli-1.drvPath == testGroups.cli-1.drvPath;
+      # It compiles nothing again.
+      assert testGroupsDisjoint.testCrate.drvPath == testGroups.rest.testCrate.drvPath;
+      # `rest` and the partitions of one group can't overlap.
+      assert !(partitionedChecks ? testGroupsDisjoint);
+      # Without cargo-nextest.
+      assert fails (cargoNixWith { localCrates.test.engine = "libtest"; }).checks.my-app-test-group-rest.drvPath;
+      pkgs.runCommand "nextest_groups" { } ''
+        # The tests that ran in <logs>, sorted.
+        passed() {
+          sed -nE 's/^ *PASS \[[^]]*\] (\([^)]*\) )?//p; s/^test (.*) \.\.\. ok$/libtest \1/p; s/^(plain|protocol) ran, args \[\]$/program \1/p' "$@" | sort
+        }
+        is() {
+          diff <(printf '%s\n' "$@" | sort | sed '/^$/d') <(passed $logs) || { cat $logs; exit 1; }
+        }
+        logs=${testGroups.single}; is "my-app::cli environment"
+        logs="${testGroups.cli-1} ${testGroups.cli-2}"
+        is "my-app::cli binaries" "my-app::cli current_exe"
+        logs=${testGroups.setup}; is "my-app::setup sees_pre_run" "my-app::setup also_sees_pre_run"
+        grep -x "a 'greeting'" $logs
+        grep -x "postRun: yes 1" $logs
+        # More partitions than tests.
+        logs="${testGroups.serial-1} ${testGroups.serial-2} ${testGroups.serial-3} ${testGroups.serial-4}"
+        is "my-app::serial a" "my-app::serial b" "my-app::serial c"
+        # What no group selects, with the targets that run with libtest.
+        logs=${testGroups.rest}
+        is "my-app tests::first_call" "my-app tests::also_the_first_call" "my-app tests::env_of_all_targets" \
+          "my-app::ignored not_ignored" "libtest one" "libtest two" "program plain" "program protocol"
+        logs="${partitioned.rest-1} ${partitioned.rest-2}"
+        is "my-app tests::first_call" "my-app tests::also_the_first_call" "my-app tests::env_of_all_targets" \
+          "my-app::ignored not_ignored" "libtest one" "libtest two" "program plain" "program protocol" \
+          "my-app::serial a" "my-app::serial b" "my-app::serial c"
+        logs=${excluding.testGroups.a}
+        is "my-app::cli binaries" "my-app::cli current_exe" "my-app::cli environment"
+        logs=${excluding.testGroups.rest}
+        is "libtest one" "libtest two" "program plain" "program protocol"
+        test -e ${excluding.testTargets.integration.serial}
+        # A member without groups.
+        logs=${cargoNix.checks.my-macros-test-group-rest}; is "my-macros tests::in_a_proc_macro_crate"
+
+        echo "== tests in several groups"
+        cat > expected <<'EOF'
+        cli: 2 tests
+        serial: 3 tests
+        setup: 2 tests
+        single: 1 test
+        EOF
+        diff expected <(grep -E ': [0-9]+ tests?$' ${testGroupsDisjoint})
+        log=${excluding.testGroupsDisjoint}
+        grep -x 'a: 3 tests' $log
+        grep -x 'b: 0 tests' $log
+        grep -x 'c: 4 tests' $log
+        log=${failure overlapping}
+        cat > expected <<'EOF'
+        crate2nix: error: 3 tests of my-app are in several groups of `test.groups` and would run in each of them:
+
+          my-app::cli environment: cli, single, some
+          my-app::ignored ignored: others, some
+          my-app::setup sees_pre_run: others, some
+
+        Leave each test in one group: subtract one filter from the other, `<filter> - <other filter>`.
+        The filters of these groups:
+
+          cli: (binary_id(my-app::cli))
+          others: (binary(setup) | binary(ignored))
+          single: (test(=environment))
+          some: (test(=environment) | test(=sees_pre_run) | test(=ignored))
+        EOF
+        diff expected <(sed -n '/crate2nix: error/,/^  some:/p' $log) || { cat $log; exit 1; }
+        if grep '^preRun$' $log; then exit 1; fi
+
+        echo "== failures"
+        grep '`preRun` of a group of tests of my-app ended before the tests ran' ${withPreRun "a" "exit 0"}
+        grep '`preRun` of a group of tests of my-app ended before the tests ran' ${withPreRun "rest" "exit 0"}
+        grep 'tests run: .* failed' ${withPreRun "rest" "set +e"}
+        grep 'tests run: .* failed' ${withPreRun "rest" "set +o pipefail"}
+
+        # Groups that select nothing: a typo, and a target of libtest.
+        grep 'the group `(test(=typo))` selects none' ${failure (groupOf "test(=typo)")}
+        grep 'selects none' ${failure (groupOf "binary_id(my-app::one_process)")}
+        # An unknown target or a syntax error.
+        grep "didn't match any" ${failure (groupOf "binary_id(my-app::typo)")}
+        grep 'expected' ${failure (groupOf "test(")}
         touch $out
       '';
 
