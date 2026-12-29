@@ -116,7 +116,8 @@ A layer can also be a module with arguments, inline or in a file of its own:
 }
 ```
 
-Layers get `pkgs`, `lib`, and `config` and `options` (those of the layer).
+Layers get `pkgs`, `lib`, `mkCheck` (for [your own checks](/crate2nix/37_testing/10_checks/#your-own-checks)),
+and `config` and `options` (those of the layer).
 Other module arguments only reach the surrounding module.
 
 ### Defaults for local crates

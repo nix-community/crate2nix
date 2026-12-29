@@ -391,6 +391,110 @@ in
     expected = [ true true true false ];
   };
 
+  # Checks of the config itself, `checks.<name>.check`: `enable` and `check`
+  # merge across the layers like the options of the built-in checks, also in
+  # different layers and with priorities.
+  testCustomChecks =
+    let
+      enabled = module:
+        let
+          checks = (crate2nixWith { crate2nixConfigModules = [ module ]; }).crate2nixConfigResolved.checksFor "pkg_root";
+        in
+        lib.mapAttrs (_: check: check.enable) (lib.filterAttrs (_: check: check ? check) checks);
+    in
+    {
+      expr = map enabled [
+        ({ mkCheck, ... }: { localCrates.checks.help.check = mkCheck { script = _: "true"; }; })
+        ({ mkCheck, ... }: { localCrates.checks.help = { enable = true; check = mkCheck { script = _: "true"; }; }; })
+        ({ mkCheck, ... }: {
+          localCrates.checks.help = { enable = lib.mkDefault true; check = mkCheck { script = _: "true"; }; };
+          crates.root.checks.help.enable = false;
+        })
+        ({ mkCheck, ... }: {
+          allCrates.checks.help.check = mkCheck { script = _: "true"; };
+          crates.root.checks.help.enable = true;
+        })
+        # In a function as a layer, too.
+        { crates.root = { mkCheck, ... }: { checks.help = { enable = true; check = mkCheck { script = _: "true"; }; }; }; }
+        { localCrates.checks.tests.enable = true; }
+      ];
+      expected = [{ help = false; } { help = true; } { help = false; } { help = true; } { help = true; } { }];
+    };
+
+  testCustomChecksErrors = {
+    expr = map (module: fails (withModules [ module ])) [
+      # Not made with `mkCheck`.
+      { localCrates.checks.help = { enable = true; check = "true"; }; }
+      # The options of a check are known.
+      ({ mkCheck, ... }: { localCrates.checks.help = { enabled = true; check = mkCheck { script = _: "true"; }; }; })
+      # Built-in checks have no `check`.
+      ({ mkCheck, ... }: { localCrates.checks.tests.check = mkCheck { script = _: "true"; }; })
+      ({ mkCheck, ... }: { localCrates.checks.clippyTests.check = mkCheck { script = _: "true"; }; })
+      ({ mkCheck, ... }: { localCrates.checks."a check".check = mkCheck { script = _: "true"; }; })
+      # Different checks of the same name conflict, unless a priority decides.
+      ({ mkCheck, ... }: {
+        localCrates.checks.help.check = mkCheck { script = _: "true"; };
+        crates.root.checks.help.check = mkCheck { script = _: "false"; };
+      })
+      # Only workspace members have checks.
+      ({ mkCheck, ... }: { crates.dep.checks.help = { enable = true; check = mkCheck { script = _: "true"; }; }; })
+      # The script must be a function.
+      ({ mkCheck, ... }: { localCrates.checks.help.check = mkCheck { script = "true"; }; })
+      ({ mkCheck, ... }: {
+        localCrates.checks.help = { enable = true; check = lib.mkDefault (mkCheck { script = _: "true"; }); };
+        crates.root.checks.help.check = mkCheck { script = _: "false"; };
+      })
+    ];
+    expected = [ true true true true true true true true false ];
+  };
+
+  # The derivation of a check: its script gets the context, what the script
+  # doesn't use isn't evaluated (these mock crates can't be built), and
+  # `inputs` and `env` may be functions of the context.
+  testCustomCheckDerivation =
+    let
+      checksWith = module: (crate2nixWith {
+        # No checks of a mock builder's arguments here, only their names.
+        buildRustCrateForPkgs = _: lib.makeOverridable (args: pkgs.runCommand "rust_${args.crateName}-${args.version}"
+          { passthru = { inherit (args) crateName version; crateFeatures = [ ]; src = ./.; }; } "touch $out");
+        crate2nixConfigModules = [ module ];
+      }).memberChecks "pkg_root";
+      checks = checksWith ({ mkCheck, ... }: {
+        localCrates.checks.help = {
+          enable = true;
+          check = mkCheck {
+            inputs = { pkgs, ... }: [ pkgs.hello ];
+            env = { testRun, ... }: testRun."*".env // { CHECKED = true; };
+            script = { crate, ... }: "echo ${crate.crateName} ${crate.version} ${crate.relativePath}";
+          };
+        };
+        localCrates.test.run."*".env.RUST_LOG = "debug";
+        localCrates.checks.off.check = mkCheck { script = _: "true"; };
+      });
+      withoutCheck = checksWith ({ mkCheck, ... }: {
+        crates.pm.checks.help.check = mkCheck { script = _: "true"; };
+        crates.root.checks.help.enable = true;
+      });
+    in
+    {
+      expr = {
+        names = builtins.attrNames checks;
+        inherit (checks.help) name;
+        inputs = map lib.getName checks.help.nativeBuildInputs;
+        env = { inherit (checks.help) CHECKED RUST_LOG; };
+        script = lib.hasInfix "\necho root 1.0.0 /root\n" checks.help.checkPhase;
+        withoutCheckFails = !(builtins.tryEval withoutCheck.help.drvPath).success;
+      };
+      expected = {
+        names = [ "help" ];
+        name = "rust_root-1.0.0-help";
+        inputs = [ "hello" ];
+        env = { CHECKED = "1"; RUST_LOG = "debug"; };
+        script = true;
+        withoutCheckFails = true;
+      };
+    };
+
   # Equal values don't conflict.
   testEqualValues = {
     expr = (withModules [{

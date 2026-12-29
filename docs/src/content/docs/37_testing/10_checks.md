@@ -22,8 +22,8 @@ You enable them in a
 check is enabled [by default](/crate2nix/30_building/20_crate2nix_config/#base-configs-baseconfig).
 The recommended `baseConfig = "0.16"` enables `tests` for all workspace members.
 
-Checks that you define in `crate2nixConfig` are [not implemented
-yet](#not-implemented-yet).
+You can add [your own checks](#your-own-checks) to them, e.g. to [run the tests
+with cargo-nextest](#example-running-the-tests-with-cargo-nextest).
 
 ## What checks have in common
 
@@ -287,23 +287,124 @@ benchmarks](/crate2nix/37_testing/40_examples_and_benches/).
 
 ## Your own checks
 
-You don't need support from crate2nix for a check that uses the crate's binaries
-or its test executables: write a derivation that uses
-`workspaceMembers.<member>.build` or
-[`testBuildOnly`](/crate2nix/37_testing/30_test_binaries/):
+`mkCheck`, an argument of `crate2nixConfig` modules, makes a check from a script.
+Give it a name in `checks` and enable it, like a built-in check:
 
 ```nix
+{ mkCheck, ... }:
 {
-  checks = cargoNix.checks // {
-    my_cli-help = pkgs.runCommand "my-cli-help" { } ''
-      ${cargoNix.workspaceMembers.my_cli.build}/bin/my-cli --help > $out
-    '';
+  crates.my_cli.checks.help = {
+    enable = true;
+    check = mkCheck {
+      # Runs the executable of the crate.
+      script = { build, ... }: ''
+        ${build}/bin/my-cli --help
+      '';
+    };
   };
 }
 ```
 
-To run selected tests in a derivation of their own, use
+This is `workspaceMembers.my_cli.checks.help`, and `my_cli-help` in
+`cargoNix.checks`. In `localCrates.checks.<name>`, all members of the workspace
+get the check. `enable` and `check` merge across the layers like the other
+options, so `crates.<name>.checks.help.enable = false` disables it for one crate if
+`localCrates` uses `lib.mkDefault true`.
+
+`mkCheck` takes
+
+* `script`: a function from the **context** to shell commands. A command that
+  fails (also in a pipe) fails the check.
+* `inputs`: packages for the `PATH`: a list, or a function from the context to
+  one. Their setup hooks run, so `postgresqlTestHook` works as in the
+  [tests](/crate2nix/37_testing/20_tests/#a-test-that-needs-a-database).
+* `env`: environment variables, which these hooks see, too: an attribute set, or a
+  function from the context to one.
+
+The context has these attributes. Take it as `{ build, ... }:`, as it may get
+more:
+
+| Attribute      | Content                                                                                                                                                                |
+| :------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crate`        | `{ crateName, version, edition, features, packageId, relativePath }`; `features` are those of the test build                                                           |
+| `src`          | the source that the tests are compiled from                                                                                                                            |
+| `build`        | the crate's normal build                                                                                                                                               |
+| `testBinaries` | the test build of the `tests` check, with the test executables in `tests/` and [`tests.json`](/crate2nix/37_testing/30_test_binaries/#the-test-targets-file-testsjson) |
+| `binaries`     | a build with the crate's executables in `bin/`, for the tests: `testBinaries`, or `build` with a `buildRustCrate` whose test build has none                            |
+| `testRun`      | the crate's settings of `test.run`: `{ "*" = { inputs, env, … }; lib = { … }; … }`; they only apply if the script (or `inputs`, `env`) uses them                       |
+| `pkgs`         | the package set that the crate is built for                                                                                                                            |
+
+* Only what the script refers to is built: a check that only looks at the source
+  doesn't wait for the crate.
+* The script runs in a writable copy of `src`. What it prints is the check's
+  output, unless it creates `$out` itself, e.g. as a directory with reports. A check
+  that fails has no output, only the log of the build.
+* The checks don't exist if the build platform can't run the crate's executables
+  (cross-compilation), like `tests`.
+* A name in `checks` that isn't built in and has no `check` is an error, e.g. a
+  typo. Your names can't be those of built-in checks.
+
+You don't need this for a derivation that only belongs to one crate: it can use
+`workspaceMembers.<member>.build` or
+[`testBuildOnly`](/crate2nix/37_testing/30_test_binaries/) directly. To run
+selected tests in a derivation of their own, use
 [`runTests`](/crate2nix/37_testing/30_test_binaries/#running-selected-tests-runtests).
+
+### Example: running the tests with cargo-nextest
+
+[cargo-nextest](https://nexte.st) runs each test in a process of its own, can
+select tests with [filtersets](https://nexte.st/docs/filtersets/), retries flaky
+tests and writes JUnit reports. It can run the test executables that crate2nix has
+built, without cargo, if it gets the metadata that it would ask cargo for.
+[`nextest.nix`](https://github.com/nix-community/crate2nix/blob/master/sample_projects/nextest/nextest.nix)
+in crate2nix's sample projects does that with `mkCheck`. The metadata formats belong
+to nextest and may change with it, so copy the file into your project:
+
+```nix
+# crate2nix-config.nix
+{ lib, pkgs, mkCheck, ... }:
+let
+  nextest = import ./nextest.nix { inherit lib mkCheck; };
+in
+{
+  # Two derivations: the tests in tests/db.rs, with a PostgreSQL server, and
+  # all other ones, without it.
+  crates.my_server.checks = nextest.groupChecks {
+    db = {
+      filter = "binary(db)";
+      inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
+      env.PGDATABASE = "my_server";
+    };
+  };
+}
+```
+
+These are the checks `nextest-db` and `nextest-rest`. The latter runs all tests that
+no group selects, so that no test is left out. `nextest.nix` has
+
+* `check { filter; config; flags; inputs; env; preRun; postRun; }`: one check,
+  `config` being the content of nextest's configuration file,
+* `groupChecks`, as above,
+* `partitionChecks <count> { … }`: the tests split into `count` checks,
+* `metadata` and `archive`: the metadata, and the tests packed like `cargo nextest
+  archive` does, e.g. to run them in a NixOS VM.
+
+To keep in mind:
+
+* **Caching**: all of these checks depend on the same test build. After a change of the
+  crate all of them run again. Splitting only helps to run them in parallel, with
+  different inputs, or again after a failure.
+* **Doctests** don't run with nextest: enable `doctests`, too, and disable `tests`,
+  which would run the other tests twice.
+* **`test.run`**: only the `inputs` and `env` of `test.run."*"` apply. nextest runs
+  single tests, not test executables, so the settings of targets, `enable`,
+  `flags`, `preRun`, `postRun` and `runner` have no effect.
+* **No tests**: a filter that selects no test fails the check. For members that
+  have none, use `flags = [ "--no-tests=pass" ]`. A filter with a `binary(…)` or
+  `package(…)` that the member doesn't have is an error even then, so set such
+  filters for single members, not in `localCrates`.
+* **Shared state**: tests in different processes don't share a `static`, e.g. a server
+  that the first test starts. They do share the server of a setup hook.
 
 ## Workspace-wide checks
 
@@ -323,10 +424,9 @@ checks.deny = pkgs.runCommand "cargo-deny-check" {
 
 ## Not implemented yet
 
-These parts of the design don't exist yet. Setting their options is an error.
+These parts of the design don't exist yet.
 
-* **Your own checks in `crate2nixConfig`** (`checks.<name>.check`), made with a
-  function `mkCheck` from a script that gets the crate's source, build, test
-  build and toolchain. This would also be the way to run the tests with
-  cargo-nextest
-  ([#462](https://github.com/nix-community/crate2nix/pull/462)).
+* **The toolchain** (`rustc`, `cargo`, …) in the context of your own checks. Until
+  then, add yours to `inputs`.
+* **A compiler wrapper** for your own checks (`rustcWrapper` instead of `script`),
+  to compile the crate once more like `clippy` does.

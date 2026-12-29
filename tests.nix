@@ -2888,6 +2888,120 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `mkCheck`: checks of the config itself
+    # (`checks.<name>.check`), with the script of the sample project
+    # "nextest" that runs the tests with cargo-nextest (10_checks.md).
+    custom_checks_nextest =
+      let
+        generated = tools.generatedCargoNix {
+          name = "nextest";
+          src = ./sample_projects/nextest;
+        };
+        withPostgres = pkgs.stdenv.hostPlatform.isLinux;
+        # The sample project's crate2nix-config.nix.
+        documented = pkgs.callPackage generated { };
+        withConfig = args: config: pkgs.callPackage generated (args // {
+          crate2nixConfigFile = null;
+          crate2nixConfig = { lib, mkCheck, ... }: {
+            crates.nextest-server.checks = config (import ./sample_projects/nextest/nextest.nix { inherit lib mkCheck; }) mkCheck;
+          };
+        });
+        # With crate2nix's buildRustCrate, whose test build has the
+        # executables of the crate. Without the tests that need the server.
+        checks = (withConfig { inherit (tools) buildRustCrateForPkgs; } (nextest: mkCheck:
+          nextest.partitionChecks 2 { filter = "not binary(db)"; } // {
+            nextest-junit = {
+              enable = true;
+              check = nextest.check {
+                filter = "test(adds)";
+                config = ''
+                  [profile.default.junit]
+                  path = "junit.xml"
+                '';
+                postRun = "mkdir $out; cp target/nextest/default/junit.xml $out/";
+              };
+            };
+            # Without a server, so its tests fail.
+            nextest-failing = { enable = true; check = nextest.check { filter = "binary(db)"; }; };
+            nextest-nothing = { enable = true; check = nextest.check { filter = "test(no_such_test)"; }; };
+            # The archive, from which nextest runs the tests on its own.
+            archive = {
+              enable = true;
+              check = mkCheck {
+                inputs = { pkgs, ... }: [ pkgs.cargo-nextest ];
+                script = context: ''
+                  cargo-nextest nextest run --archive-file ${nextest.archive context}/tests.tar.zst \
+                    --workspace-remap "$PWD" --user-config-file none -E 'not binary(db)'
+                '';
+              };
+            };
+            # A failing command that isn't the last one.
+            failing = { enable = true; check = mkCheck { script = _: "echo before; false\necho after"; }; };
+            # Only the crate's normal build.
+            help = {
+              enable = true;
+              check = mkCheck { script = { build, ... }: "${build}/bin/nextest-server"; };
+            };
+          })).workspaceMembers.nextest-server.checks;
+        # A member without executables and tests.
+        noTests = (pkgs.callPackage generated {
+          crate2nixConfigFile = null;
+          crate2nixConfig = { lib, mkCheck, ... }: {
+            crates.no_tests.checks.nextest = {
+              enable = true;
+              check = (import ./sample_projects/nextest/nextest.nix { inherit lib mkCheck; }).check { flags = [ "--no-tests=pass" ]; };
+            };
+          };
+        }).checks.no_tests-nextest;
+        plain = pkgs.callPackage generated { crate2nixConfigFile = null; };
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        failure = pkgs.testers.testBuildFailure';
+        inherit (documented.workspaceMembers) nextest-server;
+      in
+      assert builtins.attrNames documented.checks == [ "nextest-server-nextest-db" "nextest-server-nextest-rest" ];
+      # The same derivations if all checks are evaluated together. (nixpkgs
+      # has postgresqlTestHook only on Linux.)
+      assert lib.all (name: drvPath documented.checks.${name} == drvPath documented.allWorkspaceMembersChecks.checks.${name})
+        ([ "nextest-server-nextest-rest" ] ++ lib.optional withPostgres "nextest-server-nextest-db");
+      # The checks change neither the builds nor the test builds.
+      assert drvPath nextest-server.build == drvPath plain.workspaceMembers.nextest-server.build;
+      assert drvPath nextest-server.testBuildOnly == drvPath plain.workspaceMembers.nextest-server.testBuildOnly;
+      pkgs.runCommand "custom_checks_nextest" { } ''
+        # The names of the tests that passed.
+        passed() {
+          sed -n 's/^ *PASS \[[^]]*\] *//p' "$@" | sed 's/^([^)]*) //' | sort
+        }
+        expect() {
+          printf '%s\n' "$@" | sort | diff -u - actual
+        }
+        rest=(
+          "nextest-server tests::adds"
+          "nextest-server tests::runs_in_the_source"
+          "nextest-server::api nextest_knows_the_binary"
+          "nextest-server::api runs_the_binary"
+          "nextest-server::bin/nextest-server tests::in_the_binary"
+        )
+        passed ${documented.checks.nextest-server-nextest-rest} > actual
+        expect "''${rest[@]}"
+        ${lib.optionalString withPostgres ''
+          passed ${documented.checks.nextest-server-nextest-db} > actual
+          expect "nextest-server::db connects" "nextest-server::db writes"
+        ''}
+        # Together, the partitions run each test once.
+        passed ${checks.nextest-1of2} ${checks.nextest-2of2} > actual
+        expect "''${rest[@]}"
+        passed ${checks.archive} > actual
+        expect "''${rest[@]}"
+        grep 'testcase name="tests::adds"' ${checks.nextest-junit}/junit.xml
+        grep -x '1 + 2 = 3' ${checks.help}
+        grep ' 0 tests run' ${noTests}
+        echo ${failure { drv = checks.failing; expectedBuilderLogEntries = [ "before" ]; }}
+        # nextest's exit codes: 100 for failing tests, 4 for no tests.
+        echo ${failure { drv = checks.nextest-failing; expectedBuilderExitCode = 100; expectedBuilderLogEntries = [ "nextest-server::db connects" ]; }}
+        echo ${failure { drv = checks.nextest-nothing; expectedBuilderExitCode = 4; expectedBuilderLogEntries = [ "no tests to run" ]; }}
+        touch $out
+      '';
+
     # `env` and `preRun` may use the names of the test runner's variables,
     # e.g. `for f in fixtures/*`.
     test_run_runner_variables =
