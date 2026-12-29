@@ -153,7 +153,7 @@ cargoNix.workspaceMembers.my_server.runTests {
   inputs = [ pkgs.postgresql pkgs.postgresqlTestHook ];
   env.PGDATABASE = "api_test";
   flags = [ "--test-threads=1" ];
-  # Also: preRun, postRun, name.
+  # Also: preRun, postRun, name, engine ("libtest" or "nextest").
 }
 ```
 

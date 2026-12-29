@@ -72,6 +72,7 @@ in
       { crates.dep.checks.testTargets.enable = true; }
       { crates."files@0.9".test.run."*".flags = [ "a" ]; }
       { crates.dep.test.run.integration.api.env.A = "1"; }
+      { crates.dep.test = { engine = "nextest"; nextest.profile = "ci"; }; }
     ];
     expected = map error [
       [ "`crates.\"dep\".checks.tests` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
@@ -81,6 +82,7 @@ in
       [ "`crates.\"dep\".checks.testTargets` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
       [ "`crates.\"files@0.9\".test.run` ${from}: ${onlyMembers} `files@0.9.0`." ]
       [ "`crates.\"dep\".test.run` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
+      [ "`crates.\"dep\".test.engine`, `crates.\"dep\".test.nextest` ${from}: ${onlyMembers} `dep@1.2.3`, `dep@2.0.0`." ]
     ];
   };
 
@@ -256,6 +258,8 @@ in
         invalidKey = resolved { crates."dep:1.2.3".checks.tests.enable = true; };
         unknownKey = resolved { crates.depp.checks.tests.enable = true; };
         unknownOption = resolved { crates.dep.checks.test.enable = true; };
+        # Arguments of cargo-nextest could leave tests out unnoticed.
+        nextestArgs = resolved { localCrates.test.nextest.args = [ "-Enone()" ]; };
       in
       {
         conflict = reportsOf conflict;
@@ -263,6 +267,7 @@ in
         invalidKey = invalidKey.errors;
         unknownKey = unknownKey.errors;
         unknownOption = lib.length unknownOption.errors;
+        nextestArgs = map (lib.hasInfix "`localCrates.test.nextest.args`") nextestArgs.errors;
         brokenFails = fails (broken.checksFor "pkg_app");
       };
     expected = {
@@ -271,6 +276,7 @@ in
       invalidKey = [ "`crates.\"dep:1.2.3\"`: use `@` between name and version, e.g. `crates.\"dep@1.2.3\"`." ];
       unknownKey = [ "`crates.\"depp\"`: there is no crate `depp` in Cargo.nix. Did you mean `dep`?" ];
       unknownOption = 1;
+      nextestArgs = [ true ];
       brokenFails = true;
     };
   };

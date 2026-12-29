@@ -281,6 +281,103 @@ in
       };
     };
 
+  # `test.engine` and `test.nextest`, merged like the settings: tables
+  # by name, lists with that of the more specific layer first, as cargo-nextest
+  # takes the first matching one of `overrides`.
+  testTestEngineFor =
+    let
+      engineFor = modules: (crate2nixWith { crate2nixConfigModules = modules; }).crate2nixConfigResolved.testEngineFor "pkg_root";
+      defaults = { package = null; config = { }; profile = "default"; };
+    in
+    {
+      expr = {
+        none = engineFor [ ];
+        merged = engineFor [{
+          localCrates.test = {
+            engine = lib.mkDefault "nextest";
+            nextest.config.profile.default = { retries = 1; overrides = [{ filter = "all()"; }]; };
+          };
+          crates.root.test.nextest = {
+            profile = "ci";
+            config.profile.default.overrides = [{ filter = "none()"; }];
+            config.profile.ci.fail-fast = true;
+          };
+        }];
+        file = (engineFor [{ localCrates.test.nextest.config = ./crate2nixConfig.nix; }]).nextest.config == ./crate2nixConfig.nix;
+        # A derivation is a file, too: on its own it works, with an attribute
+        # set in another layer it is a conflict, in either order.
+        derivation = (engineFor [{ localCrates.test.nextest.config = pkgs.emptyFile; }]).nextest.config.outPath == pkgs.emptyFile.outPath;
+        fileAndSet = map
+          ({ local, crate }: (builtins.tryEval (builtins.deepSeq
+            (builtins.attrNames (engineFor [{
+              localCrates.test.nextest.config = local;
+              crates.root.test.nextest.config = crate;
+            }]).nextest.config)
+            true)).success)
+          (
+            let set = { profile.default.retries = 1; }; in
+            [
+              { local = pkgs.emptyFile; crate = set; }
+              { local = set; crate = pkgs.emptyFile; }
+              { local = ./crate2nixConfig.nix; crate = set; }
+              { local = set; crate = { profile.default.retries = lib.mkForce 2; }; }
+            ]
+          );
+        unknownEngine = (builtins.tryEval (engineFor [{ localCrates.test.engine = "cargo"; }]).engine).success;
+        conflict = (builtins.tryEval (engineFor [{ localCrates.test.engine = "nextest"; crates.root.test.engine = "libtest"; }]).engine).success;
+      };
+      expected = {
+        none = { engine = "libtest"; nextest = defaults; };
+        merged = {
+          engine = "nextest";
+          nextest = {
+            package = null;
+            profile = "ci";
+            config.profile = {
+              default = { retries = 1; overrides = [{ filter = "none()"; } { filter = "all()"; }]; };
+              ci.fail-fast = true;
+            };
+          };
+        };
+        file = true;
+        derivation = true;
+        fileAndSet = [ false false false true ];
+        unknownEngine = false;
+        conflict = false;
+      };
+    };
+
+  # What the `flags` of `test.run` mean for cargo-nextest.
+  testNextestFlags =
+    let
+      parse = crate2nix.nextestFlags "a crate";
+      fails = flags: !(builtins.tryEval (builtins.deepSeq (parse flags) true)).success;
+      none = { list = [ ]; ignored = ""; testThreads = null; showOutput = false; };
+    in
+    {
+      expr = {
+        empty = parse [ ];
+        filters = (parse [ "a" "--skip" "b" "--exact" "--skip=c" "d" "--exact" "--" "-e" ]).list;
+        others = parse [ "--test-threads" "4" "--test-threads=2" "--nocapture" "--ignored" ];
+        all = (parse [ "--include-ignored" ]).ignored;
+        errors = map fails [
+          [ "--format=json" ]
+          [ "-q" ]
+          [ "--skip" ]
+          [ "--test-threads" ]
+          [ "--test-threads=0" ]
+          [ "--ignored" "--include-ignored" ]
+        ];
+      };
+      expected = {
+        empty = none;
+        filters = [ "--skip" "b" "--exact" "--skip=c" "--" "a" "d" "-e" ];
+        others = none // { ignored = "only"; testThreads = "2"; showOutput = true; };
+        all = "all";
+        errors = [ true true true true true true ];
+      };
+    };
+
   # `test.run`: merged across the layers like the settings: lists in layer
   # order, single values by priority; unknown kinds are errors.
   testTestRunFor =
@@ -341,7 +438,7 @@ in
         runnerPriority = true;
         runnerMisplaced = [ false false false ];
         none = {
-          "*" = { enable = null; inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; runner = null; };
+          "*" = { enable = null; engine = null; inputs = [ ]; env = { }; flags = [ ]; preRun = ""; postRun = ""; runner = null; };
           lib = { };
           bins = { };
           integration = { };

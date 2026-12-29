@@ -1,0 +1,18 @@
+[package]
+name = "my-app"
+version = "1.2.3"
+edition = "2021"
+
+[dependencies]
+my-macros = { path = "../macros" }
+
+# Programs with a `main` function of their own. buildRustCrate names the first
+# one after its file, `plain`.
+[[test]]
+name = "own-main"
+path = "tests/plain.rs"
+harness = false
+
+[[test]]
+name = "protocol"
+harness = false

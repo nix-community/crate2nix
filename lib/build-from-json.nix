@@ -186,6 +186,10 @@ let
           (builtins.filter (check: trueOrFails (asksFor defaults.checks.${check} layer.checks.${check}))
             (builtins.attrNames defaults.checks))
         ++ lib.optional (trueOrFails (testRunAsksFor layer.test.run)) "${layerName}.test.run"
+        ++ lib.optional (trueOrFails (layer.test.engine != defaults.test.engine)) "${layerName}.test.engine"
+        ++ lib.optional
+          (trueOrFails (lib.any (name: layer.test.nextest.${name} != defaults.test.nextest.${name}) (builtins.attrNames defaults.test.nextest)))
+          "${layerName}.test.nextest"
         # Only the `benches` check, which JSON mode doesn't have, runs the
         # benchmarks.
         ++ lib.optional (trueOrFails (benchRunAsksFor layer.bench.run)) "${layerName}.bench.run"

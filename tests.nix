@@ -2888,6 +2888,308 @@ in
         touch $out
       '';
 
+    # crate2nixConfig's `test.engine = "nextest"`: the test executables of the
+    # `tests` and `testTargets` checks and of `runTests` run with
+    # cargo-nextest, with the settings of `test.run`.
+    nextest =
+      let
+        generated = tools.generatedCargoNix {
+          name = "nextest";
+          src = ./sample_projects/nextest;
+        };
+        withArgs = args: config: (pkgs.callPackage generated ({
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = config;
+        } // args)).workspaceMembers;
+        withConfig = config: withArgs { } {
+          imports = [
+            { localCrates.test.engine = "nextest"; }
+            config
+          ];
+        };
+        run = {
+          "*".env.LEVEL = "all";
+          lib."*".flags = [ "--skip" "slow" ];
+          integration.cli.env = { LEVEL = "cli"; ONLY_CLI = "a 'b' \"c\" $HOME\nline 2 "; };
+          integration.ignored.flags = [ "--include-ignored" "--nocapture" ];
+          integration.one_process = { engine = "libtest"; flags = [ "--test-threads=2" ]; };
+          # `harness = false`, but it supports cargo-nextest.
+          integration.protocol.engine = "nextest";
+          integration.serial.flags = [ "--test-threads=1" ];
+          integration.setup = {
+            preRun = "export FROM_PRE_RUN=yes LEVEL=pre-run; echo 1 >> pre-run";
+            postRun = "echo \"postRun: $FROM_PRE_RUN $(cat pre-run)\" >> $out";
+          };
+        };
+        checks = {
+          tests.enable = true;
+          testTargets.enable = true;
+          doctests.enable = true;
+        };
+        members = withConfig ({ lib, ... }: {
+          localCrates.checks = checks;
+          # Of the whole workspace: it names both members.
+          localCrates.test.nextest.config.profile.default = {
+            status-level = "pass";
+            overrides = [
+              { filter = "package(my-app) & rdeps(my-macros)"; retries = 1; }
+            ];
+          };
+          crates.my-app.test.nextest.config.profile.default.overrides = [
+            { filter = "binary_id(my-app::cli)"; priority = 100; }
+          ];
+          crates.my-app.test.run = run;
+        });
+        inherit (members.my-app.checks) tests testTargets doctests;
+        # The same checks with libtest: the same test build, and explicitly
+        # choosing it changes nothing.
+        libtest = engine: (withArgs { } ({ lib, ... }: {
+          localCrates.checks = checks;
+          localCrates.test = lib.mkIf (engine != null) { inherit engine; };
+          crates.my-app.test.run = run;
+        })).my-app.checks;
+        drvPath = drv: builtins.unsafeDiscardStringContext drv.drvPath;
+        fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
+
+        plain = withConfig { };
+        runTests = args: plain.my-app.runTests ({ kinds = [ "integration" ]; } // args);
+        withFlags = flags: runTests { targets = [ "ignored" ]; inherit flags; };
+        onlyIgnored = withFlags [ "--ignored" ];
+        filtered = withFlags [ "not_ign" "--exact" "not_ignored" ];
+        nothingLeft = pkgs.testers.testBuildFailure (withFlags [ "--skip" "ignored" ]);
+        noTests = pkgs.testers.testBuildFailure (runTests { targets = [ "without_tests" ]; });
+        # All tests run after a failure, unless the config says otherwise.
+        failing = config: pkgs.testers.testBuildFailure ((withConfig {
+          localCrates.test.nextest = config;
+        }).my-app.runTests {
+          kinds = [ "lib" ];
+          env.LEVEL = "wrong";
+        });
+        failFast = failing {
+          config = pkgs.writeText "nextest.toml" ''
+            [profile.first]
+            fail-fast = true
+            test-threads = 1
+            [[profile.first.overrides]]
+            filter = "test(slow)"
+            priority = 100
+          '';
+          profile = "first";
+        };
+        # A failing test fails, whatever `preRun` or a setup hook do to the
+        # shell options.
+        failingWith = args: "${pkgs.testers.testBuildFailure (plain.my-app.runTests ({
+          kinds = [ "lib" ];
+          env.LEVEL = "wrong";
+        } // args))}/testBuildFailure.log";
+        failingWithPipefailHook = failingWith {
+          inputs = [
+            (pkgs.makeSetupHook { name = "no-pipefail-hook"; } (pkgs.writeText "no-pipefail-hook.sh" ''
+              noPipefail() { set +eo pipefail; }
+              preCheckHooks+=(noPipefail)
+            ''))
+          ];
+        };
+        # Ends the run before the tests.
+        exitInPreRun = pkgs.testers.testBuildFailure (withConfig {
+          localCrates.checks.tests.enable = true;
+          crates.my-app.test.run = run // {
+            integration = run.integration // { cli = run.integration.cli // { preRun = "exit 0"; }; };
+          };
+        }).my-app.checks.tests;
+        # The override of the more specific layer wins.
+        overridden = (withConfig {
+          localCrates.test.nextest.config.profile.default.overrides = [
+            { filter = "all()"; success-output = "never"; }
+          ];
+          crates.my-app.test.nextest.config.profile.default.overrides = [
+            { filter = "test(=not_ignored)"; success-output = "immediate"; }
+          ];
+        }).my-app.runTests { targets = [ "ignored" ]; };
+        # `harness = false`: only the `engine` of the target itself counts.
+        withoutHarness = runTests { targets = [ "protocol" ]; engine = "nextest"; };
+        failingWithoutHarness = pkgs.testers.testBuildFailure (withConfig {
+          localCrates.checks.tests.enable = true;
+          crates.my-app.test.run = run // {
+            integration = run.integration // { plain.env.FAIL_PLAIN = "1"; };
+          };
+        }).my-app.checks.tests;
+        # A program that doesn't know the arguments of cargo-nextest.
+        plainWithNextest = env: pkgs.testers.testBuildFailure (withConfig {
+          localCrates.checks.testTargets.enable = true;
+          crates.my-app.test.run.integration.plain = { engine = "nextest"; inherit env; };
+        }).my-app.checks.testTargets.integration.plain;
+        # Its tests are there, but `flags` leave none: fine, as with libtest.
+        protocolWithoutTests = (withConfig {
+          localCrates.checks.testTargets.enable = true;
+          crates.my-app.test.run.integration.protocol = { engine = "nextest"; flags = [ "none" ]; };
+        }).my-app.checks.testTargets.integration.protocol;
+        # Selected targets that don't run with cargo-nextest, for all `kinds`.
+        withoutNextest = map
+          (targets: (withConfig {
+            crates.my-app.test.run.integration.one_process.engine = "libtest";
+          }).my-app.runTests { inherit targets; }) [ [ "protocol" ] [ "one_process" ] [ "ignored" "one_process" "protocol" ] ];
+        # One target without tests, and one that runs with libtest.
+        noTestsAndLibtest = pkgs.testers.testBuildFailure ((withConfig {
+          crates.my-app.test.run = run;
+        }).my-app.runTests { kinds = [ "integration" ]; targets = [ "without_tests" "one_process" ]; });
+        # With nixpkgs' buildRustCrate, and `engine` of `runTests`.
+        nixpkgsBuilder = (withArgs { buildRustCrateForPkgs = p: p.buildRustCrate; } { }).my-macros.runTests {
+          engine = "nextest";
+        };
+        # The flags for all kinds of targets, with another profile.
+        oneByOne = (withConfig {
+          localCrates.checks.tests.enable = true;
+          localCrates.test.nextest = { profile = "first"; config.profile.first.retries = 0; };
+          crates.my-app.test.run = run // {
+            "*" = { env.LEVEL = "all"; flags = [ "--test-threads=1" "--nocapture" ]; };
+            integration = removeAttrs run.integration [ "serial" ] // { one_process.enable = false; };
+          };
+        }).my-app.checks.tests;
+        # The script for a runner of a target.
+        runner = (withConfig {
+          localCrates.checks.tests.enable = true;
+          crates.my-app.test.run = run // {
+            integration = run.integration // {
+              cli = run.integration.cli // {
+                runner = { runScript, name, ... }: pkgs.runCommand name { } ''
+                  ${runScript} | tee $out
+                '';
+              };
+            };
+          };
+        }).my-app.checks.testTargets.integration.cli;
+      in
+      assert drvPath tests.testCrate == drvPath (libtest null).tests.testCrate;
+      assert drvPath (libtest null).tests == drvPath (libtest "libtest").tests;
+      assert drvPath (libtest null).tests != drvPath tests;
+      assert drvPath (libtest null).doctests == drvPath doctests;
+      # Arguments of libtest that mean nothing to cargo-nextest.
+      assert fails (withFlags [ "--format" "json" ]).drvPath;
+      assert fails (withFlags [ "--test-threads=many" ]).drvPath;
+      assert fails (withFlags [ "--ignored" "--include-ignored" ]).drvPath;
+      assert fails (withFlags [ "--skip" ]).drvPath;
+      # The doctests can't run with it.
+      assert fails (withConfig {
+        localCrates.checks = checks;
+        localCrates.test.run.doc."*".engine = "nextest";
+      }).my-app.checks.tests.drvPath;
+      pkgs.runCommand "nextest" { } ''
+        has() {
+          grep -qE -- "$2" "$1" || { cat "$1"; echo "missing in $1: $2" >&2; exit 1; }
+        }
+        hasNot() {
+          if grep -E -- "$2" "$1"; then cat "$1"; echo "found in $1: $2" >&2; exit 1; fi
+        }
+
+        log=${tests}
+        for test in \
+          "my-app tests::first_call" "my-app tests::also_the_first_call" "my-app tests::env_of_all_targets" \
+          "my-app::cli binaries" "my-app::cli current_exe" "my-app::cli environment" \
+          "my-app::ignored ignored" "my-app::ignored not_ignored" \
+          "my-app::serial a" "my-app::serial b" "my-app::serial c" \
+          "my-app::protocol first" "my-app::protocol second" \
+          "my-app::setup sees_pre_run" "my-app::setup also_sees_pre_run"; do
+          has $log "PASS \[.*\] $test\$"
+        done
+        hasNot $log 'slow'
+        has $log 'the ignored test ran'
+        has $log '^test one \.\.\. ok'
+        has $log '^postRun: yes 1$'
+        has $log '13 tests run: 13 passed'
+        # Once, and not to list its tests.
+        [ "$(grep -c '^plain ran, args \[\]$' $log)" = 1 ]
+        hasNot $log 'my-app::plain'
+        # The run of `setup`.
+        has $log '2 tests run: 2 passed'
+        has ${members.my-macros.checks.tests} 'PASS .* my-macros tests::in_a_proc_macro_crate$'
+        has ${doctests} 'test src/lib.rs - call .*ok'
+
+        echo "== one derivation per target"
+        has ${testTargets.integration.serial} '3 tests run: 3 passed'
+        has ${testTargets.integration.setup} '^postRun: yes 1$'
+        has ${testTargets.lib.my_app} '3 tests run: 3 passed'
+        has ${testTargets.integration.without_tests} '0 tests run'
+        has ${testTargets.integration.one_process} '^test two \.\.\. ok'
+        has ${testTargets.integration.plain} '^plain ran, args \[\]$'
+        has ${testTargets.integration.protocol} '2 tests run: 2 passed'
+        has ${runner} '3 tests run: 3 passed'
+
+        echo "== flags and runTests"
+        has ${oneByOne} 'PASS .* my-app::serial c$'
+        has ${oneByOne} '^ *test tests::first_call \.\.\. ok'
+        has ${onlyIgnored} 'PASS .* my-app::ignored ignored$'
+        has ${onlyIgnored} '1 test run: 1 passed'
+        has ${filtered} 'PASS .* my-app::ignored not_ignored$'
+        has ${filtered} '1 test run: 1 passed'
+        has ${nothingLeft}/testBuildFailure.log 'cargo-nextest have no tests to run: ignored$'
+        has ${noTests}/testBuildFailure.log 'cargo-nextest have no tests to run: without_tests$'
+        has ${noTestsAndLibtest}/testBuildFailure.log 'cargo-nextest have no tests to run: without_tests$'
+        has ${withoutHarness} '^protocol ran, args \[\]$'
+        hasNot ${withoutHarness} 'PASS|tests? run:'
+        has ${lib.elemAt withoutNextest 0} '^protocol ran, args \[\]$'
+        has ${lib.elemAt withoutNextest 1} '^test two \.\.\. ok'
+        has ${lib.elemAt withoutNextest 2} '1 test run: 1 passed'
+        has ${lib.elemAt withoutNextest 2} '^test two \.\.\. ok'
+        has ${lib.elemAt withoutNextest 2} '^protocol ran, args \[\]$'
+        has ${overridden} '^ *test not_ignored \.\.\. ok'
+        has ${nixpkgsBuilder} 'PASS .* my-macros tests::in_a_proc_macro_crate$'
+
+        echo "== failures"
+        log=${failing { }}/testBuildFailure.log
+        has $log 'FAIL .* my-app tests::slow$'
+        has $log 'FAIL .* my-app tests::env_of_all_targets$'
+        has $log '4 tests run: 2 passed, 2 failed'
+        has ${failFast}/testBuildFailure.log '1/4 tests run: 0 passed, 1 failed'
+        for log in ${failingWith { }} ${failingWith { preRun = "set +e"; postRun = "echo post"; }} \
+          ${failingWith { preRun = "set +o pipefail"; }} ${failingWithPipefailHook}; do
+          has $log 'tests run: 2 passed, 2 failed'
+        done
+        has ${failingWithoutHarness}/testBuildFailure.log '^plain ran, args \[\]$'
+        [ "$(cat ${failingWithoutHarness}/testBuildFailure.exit)" != 0 ]
+        # Also without output.
+        for log in ${plainWithNextest { }} ${plainWithNextest { QUIET = "1"; }}; do
+          has $log/testBuildFailure.log 'the test target plain of my-app has .* but lists no tests'
+        done
+        has ${protocolWithoutTests} '0 tests run'
+        has ${exitInPreRun}/testBuildFailure.log '`preRun` of the test target cli .test. of my-app ended before its tests ran'
+        touch $out
+      '';
+
+    # The same settings with a database as in `test_run_services`, with
+    # cargo-nextest.
+    nextest_services =
+      let
+        generated = tools.generatedCargoNix {
+          name = "test_run_services";
+          src = ./sample_projects/test_run_services;
+        };
+        withPostgres = pkgs.stdenv.hostPlatform.isLinux;
+        member = (pkgs.callPackage generated {
+          inherit (tools) buildRustCrateForPkgs;
+          crate2nixConfig = { lib, ... }: {
+            localCrates.test.engine = "nextest";
+            crates.my_server.test.run.integration.needs_network.enable = false;
+            imports = lib.optional (!withPostgres) {
+              crates.my_server.test.run.integration.api = {
+                inputs = lib.mkForce [ ];
+                enable = lib.mkForce false;
+              };
+            };
+          };
+        }).workspaceMembers.my_server;
+      in
+      pkgs.runCommand "nextest_services" { } ''
+        log=${member.checks.tests}
+        grep 'PASS .* my_server::fixture fixture' $log
+        grep 'PASS .* my_server tests::env_of_all_tests' $log
+        ${lib.optionalString withPostgres ''
+          grep 'PASS .* my_server::api database' $log
+          grep 'PASS .* my_server::api schema_of_pre_run' $log
+        ''}
+        touch $out
+      '';
+
     # `env` and `preRun` may use the names of the test runner's variables,
     # e.g. `for f in fixtures/*`.
     test_run_runner_variables =

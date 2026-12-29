@@ -167,6 +167,11 @@ See [Rust tests](/crate2nix/37_testing/20_tests/) for `test.run` and `test.build
 and [Test binaries and runners](/crate2nix/37_testing/30_test_binaries/) for the test
 builds and `runTests`.
 
+### With cargo-nextest
+
+`test.engine = "nextest"` runs the tests of `tests` and `testTargets` with
+cargo-nextest, see [cargo-nextest](/crate2nix/37_testing/35_nextest/).
+
 ## Clippy
 
 `clippy` compiles the member's library and binaries with `clippy-driver`, against
@@ -327,6 +332,4 @@ These parts of the design don't exist yet. Setting their options is an error.
 
 * **Your own checks in `crate2nixConfig`** (`checks.<name>.check`), made with a
   function `mkCheck` from a script that gets the crate's source, build, test
-  build and toolchain. This would also be the way to run the tests with
-  cargo-nextest
-  ([#462](https://github.com/nix-community/crate2nix/pull/462)).
+  build and toolchain.
