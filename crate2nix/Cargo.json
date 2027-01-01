@@ -399,7 +399,7 @@
         },
         {
           "name": "itertools",
-          "packageId": "itertools 0.12.1"
+          "packageId": "itertools 0.16.0"
         },
         {
           "name": "lazy_static",
@@ -1129,11 +1129,11 @@
         "bluss"
       ]
     },
-    "itertools 0.12.1": {
+    "itertools 0.16.0": {
       "crateName": "itertools",
-      "version": "0.12.1",
+      "version": "0.16.0",
       "edition": "2018",
-      "sha256": "0s95jbb3ndj1lvfxyq5wanc0fm0r6hg6q4ngb92qlfdxvci10ads",
+      "sha256": "1s5zhbc8znragq5v8fcwq3y23asz5cdpgrgf339dq8gkllrsnyny",
       "source": {
         "type": "crates-io"
       },

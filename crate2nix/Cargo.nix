@@ -623,7 +623,7 @@ let
           "hex"
           {
             name = "itertools";
-            packageId = "itertools 0.12.1";
+            packageId = "itertools 0.16.0";
           }
           "lazy_static"
           "nix-base32"
@@ -1498,12 +1498,12 @@ let
           ];
         };
       };
-      "itertools 0.12.1" = rec {
+      "itertools 0.16.0" = rec {
         crateName = "itertools";
-        version = "0.12.1";
+        version = "0.16.0";
         edition = "2018";
         readme = "README.md";
-        sha256 = "0s95jbb3ndj1lvfxyq5wanc0fm0r6hg6q4ngb92qlfdxvci10ads";
+        sha256 = "1s5zhbc8znragq5v8fcwq3y23asz5cdpgrgf339dq8gkllrsnyny";
         authors = [ "bluss" ];
         dependencies = [
           {
