@@ -275,10 +275,10 @@ let
       };
       "cargo-platform" = rec {
         crateName = "cargo-platform";
-        version = "0.3.3";
+        version = "0.3.5";
         edition = "2024";
         readme = "README.md";
-        sha256 = "1fm418dzcc5rm8qm8a5vlrql7vamflwic3m05vhzl5crfgd6206x";
+        sha256 = "1dxjcvv8sn5v5cry6bd87vm1ly1l7lxal8rga8c1np0xkghqxaph";
         dependencies = [
           {
             name = "serde";
