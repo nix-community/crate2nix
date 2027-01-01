@@ -140,7 +140,7 @@ dependencies = [
  "colored-diff",
  "fs_extra",
  "hex",
- "itertools 0.12.1",
+ "itertools 0.16.0",
  "lazy_static",
  "nix-base32",
  "pathdiff",
@@ -365,9 +365,9 @@ dependencies = [
 
 [[package]]
 name = "itertools"
-version = "0.12.1"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba291022dbbd398a455acf126c1e341954079855bc60dfdda641363bd6922569"
+checksum = "de7aab33a5f321dcd218eee5771b2b5fab21fcc09c39b40b7e2adb8fd882bfe8"
 dependencies = [
  "either",
 ]
